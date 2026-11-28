@@ -78,9 +78,10 @@ export function installAvatarFallback(): void {
     if (!(img instanceof HTMLImageElement)) return;
     if (img.src.startsWith('data:image/svg+xml')) return; // already the fallback
     if (img.dataset.avatar === undefined && !img.classList.contains('rounded-full')) return;
-    // A relative /uploads/… photo may live on the API server: try that address once before giving up.
+    // A relative /uploads/… photo (or one on an old Render address) lives on the current API server:
+    // try that address once before giving up.
     const raw = img.getAttribute('src') || '';
-    if (raw.startsWith('/') && !raw.startsWith('//') && img.dataset.avatarRetried !== '1') {
+    if (img.dataset.avatarRetried !== '1' && !raw.startsWith('//')) {
       const absolute = assetUrl(raw);
       if (absolute !== raw) { img.dataset.avatarRetried = '1'; img.src = absolute; return; }
     }

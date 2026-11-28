@@ -10,6 +10,7 @@ import express, { Request, Response } from 'express';
 import { db, hashPassword } from './server/db.js';
 import { SocketManager } from './server/socket.js';
 import { firebaseProjectId, firestore, getFirebaseAdminAuth } from './server/firebase-admin.js';
+import { cloudinaryDeleteConfigured, destroyCloudinaryImage, removeDuplicateProfilePhotoPosts } from './server/photoCleanup.js';
 import { verifyFirebaseIdToken } from './server/firebase-token.js';
 import { cleanNotificationText, messagePreview } from './server/messagePreview.js';
 import type { DirectMessageRecord } from './server/persistence.js';
@@ -1043,6 +1044,12 @@ app.put('/api/users/:id', (req: Request, res: Response) => {
 
   if (!updated) return res.status(404).json({ error: 'User not found' });
   const sanitized = db.sanitizeUser(updated);
+
+  // Replaced profile / cover picture: delete the old file from Cloudinary (it is no longer shown anywhere).
+  const previousCover = before?.coverPhoto;
+  for (const old of [previousAvatar !== updated.avatar ? previousAvatar : '', previousCover !== updated.coverPhoto ? previousCover : '']) {
+    if (old && old !== updated.avatar && old !== updated.coverPhoto) void destroyCloudinaryImage(old);
+  }
 
   // Name or photo changed: refresh every copy saved in older posts/comments/stories/reels (Facebook-style).
   if (updated.name !== previousName || updated.avatar !== previousAvatar) {
@@ -3771,6 +3778,12 @@ async function startServer() {
   server.listen(PORT, '0.0.0.0', () => {
     console.info(`[Echat] Listening on ${PORT}`);
   });
+  // Once after start: old "updated their profile picture" posts → keep only each person's newest.
+  setTimeout(() => {
+    removeDuplicateProfilePhotoPosts(firestore)
+      .then(count => console.info(`[Photos] Removed ${count} old profile-picture posts. Cloudinary delete: ${cloudinaryDeleteConfigured() ? 'on' : 'off (set CLOUDINARY_API_KEY + CLOUDINARY_API_SECRET)'}`))
+      .catch(error => console.warn('[Photos] Profile-picture post cleanup failed:', error instanceof Error ? error.message : error));
+  }, 20_000);
 
   // Bind Render's port before starting the existing database initialization.
   void Promise.resolve(db.init()).then(() => {

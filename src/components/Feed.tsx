@@ -8,7 +8,7 @@ import { LiveStream, Post, User } from '../types';
 import { StoriesBar } from './StoriesBar';
 import { PostCard } from './PostCard';
 import { ProfilePhotoPostCard } from './ProfilePhotoPostCard';
-import { listenProfilePhotoPosts, type ProfilePhotoPost } from '../services/profilePhotoPosts';
+import { listenProfilePhotoPosts, removeOldProfilePhotoPosts, type ProfilePhotoPost } from '../services/profilePhotoPosts';
 import { CreatePostModal } from './CreatePostModal';
 import { DashboardHeader } from './DashboardHeader';
 import { LiveFeedBanner } from './LiveFeedBanner';
@@ -47,6 +47,13 @@ export const Feed: React.FC<FeedProps> = ({
   // "[Name] updated their profile picture" posts live in Firestore; merged into the stream by time.
   const [photoPosts, setPhotoPosts] = useState<ProfilePhotoPost[]>([]);
   useEffect(() => listenProfilePhotoPosts(setPhotoPosts), []);
+  // Clean up profile-picture posts left over from earlier picture changes (keeps only the newest).
+  useEffect(() => {
+    if (!user?.id) return;
+    const key = `echat_pp_cleanup_${user.id}`;
+    try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { /* private mode */ }
+    void removeOldProfilePhotoPosts(user.id).catch(() => {});
+  }, [user?.id]);
   const touchStartY = useRef<number | null>(null);
   const [pullDistance, setPullDistance] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);

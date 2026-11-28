@@ -13,8 +13,18 @@ export function apiUrl(path: string): string {
   return `${API_URL}${path}`;
 }
 
+/**
+ * Photos saved while the API ran on an older Render address (e.g. echat-8ljn.onrender.com, now down)
+ * still point there; the same files are on the current server. Rewrite them so they load.
+ */
+const OLD_RENDER_UPLOAD = /^https?:\/\/[a-z0-9-]+\.onrender\.com(\/uploads\/.+)$/i;
+
 /** Turns a server-relative upload path (/uploads/x.png) into a loadable URL. */
 export function assetUrl(path: string): string {
+  if (path && API_URL) {
+    const old = path.match(OLD_RENDER_UPLOAD);
+    if (old && !path.startsWith(`${API_URL}/`)) return `${API_URL}${old[1]}`;
+  }
   if (!path || /^(https?:|data:|blob:)/i.test(path)) return path;
   return `${API_URL}${path.startsWith('/') ? path : `/${path}`}`;
 }

@@ -9,7 +9,7 @@
  * second post (the rules also refuse it).
  */
 import {
-  collection, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, orderBy, limit,
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, orderBy, limit,
   arrayUnion, arrayRemove, increment, writeBatch, type Unsubscribe
 } from 'firebase/firestore';
 import { firestore } from './firebase';
@@ -86,7 +86,12 @@ export async function onProfilePictureChanged(user: { id: string; name: string }
   const id = profilePhotoPostId(user.id, await photoFingerprint(fresh));
   const ref = doc(posts(), id);
   const existing = await getDoc(ref).catch(() => null);
-  if (existing?.exists()) return null;
+  if (existing?.exists()) {
+    // Same picture as an older post: bring that post back to the top, drop the others.
+    await updateDoc(ref, { createdAt: Date.now(), oldPhotoURL: '' }).catch(() => {});
+    await removeOldProfilePhotoPosts(user.id, id);
+    return null;
+  }
   const data = {
     type: PROFILE_PICTURE_UPDATE,
     userId: user.id,
@@ -98,13 +103,33 @@ export async function onProfilePictureChanged(user: { id: string; name: string }
     comments: 0
   };
   await setDoc(ref, data);
+  // Only the current picture stays in the feed: delete this person's older picture posts.
+  await removeOldProfilePhotoPosts(user.id, id);
   return toPost(id, data);
 }
+
+/** Deletes every profile-picture post of this user except `keepId` (or except the newest). */
+export async function removeOldProfilePhotoPosts(userId: string, keepId?: string): Promise<number> {
+  if (!userId) return 0;
+  const snapshot = await getDocs(query(posts(), where('type', '==', PROFILE_PICTURE_UPDATE), where('userId', '==', userId))).catch(() => null);
+  if (!snapshot) return 0;
+  const mine = snapshot.docs.map(item => toPost(item.id, item.data())).sort((a, b) => b.createdAt - a.createdAt);
+  const keep = keepId || mine[0]?.id;
+  const extra = mine.filter(item => item.id !== keep);
+  await Promise.all(extra.map(item => deleteDoc(doc(posts(), item.id)).catch(() => {})));
+  return extra.length;
+}
+
+/** One post per person: their newest picture only (older ones are hidden even before they are deleted). */
+const newestPerUser = (items: ProfilePhotoPost[]) => {
+  const seen = new Set<string>();
+  return items.filter(item => (seen.has(item.userId) ? false : (seen.add(item.userId), true)));
+};
 
 /** Newest profile-picture posts, live. */
 export function listenProfilePhotoPosts(onChange: (items: ProfilePhotoPost[]) => void, max = 20): Unsubscribe {
   const map = (docs: { id: string; data: () => Record<string, unknown> }[]) =>
-    docs.map(item => toPost(item.id, item.data())).filter(item => item.newPhotoURL).sort((a, b) => b.createdAt - a.createdAt);
+    newestPerUser(docs.map(item => toPost(item.id, item.data())).filter(item => item.newPhotoURL).sort((a, b) => b.createdAt - a.createdAt));
   let fallback: Unsubscribe | null = null;
   const primary = onSnapshot(
     query(posts(), where('type', '==', PROFILE_PICTURE_UPDATE), orderBy('createdAt', 'desc'), limit(max)),

@@ -1,5 +1,6 @@
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from './UserAvatar';
+import { assetUrl } from '../services/apiBase';
 import React, { useState, useEffect } from 'react';
 import { User, Post } from '../types';
 import { api } from '../services/api';
@@ -278,16 +279,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {/* Avatar */}
             <div className="flex items-end gap-4">
               <div className="relative">
-                <img
-                  src={user.avatar}
-                  alt={user.name}
+                <div
                   role="button"
                   tabIndex={0}
                   title="View profile picture"
                   onClick={avatarClick({ userId: user.id, name: user.name, avatar: user.avatar })}
                   onKeyDown={event => { if (event.key === 'Enter') openAvatarViewer({ userId: user.id, name: user.name, avatar: user.avatar }); }}
-                  className="w-32 h-32 sm:w-40 sm:h-40 cursor-pointer rounded-full object-cover border-4 border-white shadow-lg bg-white transition hover:brightness-95"
-                />
+                  className="h-32 w-32 cursor-pointer overflow-hidden rounded-full border-4 border-white bg-white shadow-lg transition hover:brightness-95 sm:h-40 sm:w-40"
+                >
+                  <UserAvatar src={user.avatar} name={user.name} fill />
+                </div>
                 {user.isOnline && (
                   <span className="absolute bottom-3 right-3 w-5 h-5 bg-emerald-500 rounded-full ring-4 ring-white" />
                 )}
@@ -682,7 +683,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <div className="flex justify-center">
                     <button type="button" disabled={photoUpload.uploading !== null} onClick={() => photoUpload.choose('avatar')} className="group relative block h-40 w-40 rounded-full" aria-label="Upload profile picture">
                       <span className="absolute inset-0 grid place-items-center rounded-full bg-gradient-to-br from-[#f3dc9b] to-[#b68428] text-5xl font-extrabold text-[#1f3d1a]">{(editName || user.name || '?').trim().charAt(0).toUpperCase()}</span>
-                      {editAvatar && <img key={editAvatar} src={editAvatar} alt="Profile picture" onError={event => { event.currentTarget.style.display = 'none'; }} className="absolute inset-0 h-full w-full rounded-full object-cover" />}
+                      {editAvatar && <img key={editAvatar} src={assetUrl(editAvatar)} alt="Profile picture" onError={event => { event.currentTarget.style.display = 'none'; }} className="absolute inset-0 h-full w-full rounded-full object-cover" />}
                       <span className="absolute inset-0 rounded-full ring-4 ring-[#ffffff] shadow-[0_0_0_2px_#e2c06e]" />
                       {photoUpload.uploading === 'avatar'
                         ? <span className="absolute inset-0 grid place-items-center rounded-full bg-[#000000]/45 text-[#ffffff]"><span className="h-9 w-9 animate-spin rounded-full border-4 border-[#ffffff]/40 border-t-[#ffffff]" /></span>
