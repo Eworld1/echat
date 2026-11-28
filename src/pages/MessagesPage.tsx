@@ -191,7 +191,15 @@ interface ComposerProps {
 const iconButton = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
 
 const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, onSend, onSendMedia, onSendAttachments, sending, uploadStatus, onTyping, onRecording, topBar, editing, focusSignal }) => {
-  const onChange = (text:string) => { setValue(text); onTyping?.(text); };
+  // Android keyboards can re-insert the word they were composing right after the box is cleared
+  // (the "Ok bro" stays in the box). Ignore that echo, and remount the textarea so the keyboard restarts empty.
+  const lastSentRef = useRef<{ text: string; at: number } | null>(null);
+  const [inputKey, setInputKey] = useState(0);
+  const onChange = (text:string) => {
+    const last = lastSentRef.current;
+    if (last && !value && Date.now() - last.at < 1500 && text.trim() === last.text) return;
+    setValue(text); onTyping?.(text);
+  };
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const attachMenuRef = useRef<HTMLDivElement>(null);
@@ -259,8 +267,9 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
       return;
     }
     if(!hasText) return;
+    if(!editing) { lastSentRef.current = { text: value.trim(), at: Date.now() }; setInputKey(k => k + 1); }
     void onSend();
-    textareaRef.current?.focus();
+    window.setTimeout(() => textareaRef.current?.focus(), 0);
   };
   const startRecording = async () => {
     try { const stream=await navigator.mediaDevices.getUserMedia({audio:true}); const rec=new MediaRecorder(stream); chunksRef.current=[]; recRef.current=rec; rec.ondataavailable=e=>{ if(e.data.size) chunksRef.current.push(e.data); }; rec.onstop=()=>{ stream.getTracks().forEach(tr=>tr.stop()); const blob=new Blob(chunksRef.current,{type:rec.mimeType||'audio/webm'}); if(blob.size>=1200&&recSecsRef.current>=1) setVoicePreview({ blob, seconds: recSecsRef.current }); else setNotice('Recording too short. Hold the mic a bit longer.'); }; rec.start(250); setRecording(true); onRecording?.(true); setRecSecs(0); recTimerRef.current=window.setInterval(()=>setRecSecs(s=>s+1),1000); }
@@ -309,7 +318,7 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
         <button ref={emojiButtonRef} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>setPickerOpen(o=>!o)} aria-label="Emoji" className={`${iconButton} ${pickerOpen?'bg-blue-50 text-blue-600':''}`}><Smile size={22}/></button>
         {!editing && <button type="button" onClick={()=>{setPickerOpen(false);setAttachSheetOpen(o=>!o);}} aria-label="Attach files" aria-expanded={attachSheetOpen} title="Attach files, images, or videos" className={iconButton} disabled={sending}><Paperclip size={21}/></button>}
         <div className="flex min-w-0 flex-1 items-end rounded-3xl border border-transparent bg-slate-100 px-4 py-2 focus-within:border-blue-300 focus-within:bg-white">
-          {recording ? <div className="flex w-full items-center gap-2 text-sm text-red-600"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-600"/> Recording {fmtCall(recSecs)} — tap ■ to stop and listen</div> : pendingAttachments.length ? <span className="w-full py-1 text-xs text-slate-500">{pendingAttachments.length} file{pendingAttachments.length===1?'':'s'} ready to send</span> : <textarea ref={textareaRef} value={value} rows={1} maxLength={MAX_MESSAGE_LENGTH} placeholder="Type a message" aria-label="Type a message" onChange={e=>onChange(e.target.value.slice(0,MAX_MESSAGE_LENGTH))} onKeyDown={e=>{ if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); void submit(); } }} className="block max-h-[100px] w-full resize-none bg-transparent text-sm leading-5 text-slate-900 outline-none placeholder:text-slate-400" />}
+          {recording ? <div className="flex w-full items-center gap-2 text-sm text-red-600"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-600"/> Recording {fmtCall(recSecs)} — tap ■ to stop and listen</div> : pendingAttachments.length ? <span className="w-full py-1 text-xs text-slate-500">{pendingAttachments.length} file{pendingAttachments.length===1?'':'s'} ready to send</span> : <textarea key={inputKey} ref={textareaRef} value={value} rows={1} maxLength={MAX_MESSAGE_LENGTH} placeholder="Type a message" aria-label="Type a message" onChange={e=>onChange(e.target.value.slice(0,MAX_MESSAGE_LENGTH))} onKeyDown={e=>{ if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); void submit(); } }} className="block max-h-[100px] w-full resize-none bg-transparent text-sm leading-5 text-slate-900 outline-none placeholder:text-slate-400" />}
         </div>
         {!editing && <button type="button" onClick={()=>setShowCamera(s=>!s)} aria-label="Camera" title="Take photo" className={iconButton} disabled={sending}><Camera size={21}/></button>}
         {recording ? <button type="button" onClick={stopRecording} aria-label="Stop recording" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-600 text-white"><Square size={18}/></button>
@@ -621,7 +630,26 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     catch(err){ setSendError(err instanceof Error?err.message:'Could not edit this message.'); }
     finally{ setSending(false); }
   };
-  const send = async () => { if(editing){ await saveEdit(); return; } const text=draft.trim(); if(!selectedUserId||!text||sending) return; setSending(true); setSendError(''); try{ const sent=await api.sendDm(selectedUserId,text,undefined,currentUser?.id,replyTo?._id); isNearBottomRef.current=true; setMessages(p=>dedupeMessages([...p,sent])); updateConversationPreview(sent); setDraft(''); setReplyTo(null); }catch(err){ console.error('[DM] User send failed',err); setSendError('Message could not be sent. Please try again.'); }finally{ setSending(false); } };
+  // Sending: the box empties at once (Send button and Enter). If the server refuses, the text comes
+  // back so nothing is lost, with "Failed to send, tap to retry". sendingRef blocks double taps.
+  const sendingRef = useRef(false);
+  const [failedSend, setFailedSend] = useState(false);
+  const send = async () => {
+    if(editing){ await saveEdit(); return; }
+    const text=draft.trim();
+    if(!selectedUserId||!text||sendingRef.current) return;
+    sendingRef.current=true;
+    const reply=replyTo;
+    setDraft(''); setReplyTo(null); setSending(true); setSendError(''); setFailedSend(false);
+    try{
+      const sent=await api.sendDm(selectedUserId,text,undefined,currentUser?.id,reply?._id);
+      isNearBottomRef.current=true; setMessages(p=>dedupeMessages([...p,sent])); updateConversationPreview(sent);
+    }catch(err){
+      console.error('[DM] User send failed',err);
+      setDraft(current=>current.trim()?current:text); setReplyTo(current=>current||reply);
+      setSendError('Failed to send, tap to retry'); setFailedSend(true);
+    }finally{ sendingRef.current=false; setSending(false); }
+  };
   const sendMedia = async (text:string):Promise<boolean> => { if(!selectedUserId||sending) return false; setSending(true); setSendError(''); try{ const sent=await api.sendDm(selectedUserId,text,undefined,currentUser?.id,replyTo?._id); isNearBottomRef.current=true; setMessages(p=>dedupeMessages([...p,sent])); updateConversationPreview(sent); setReplyTo(null); return true; }catch(err){ console.error('[DM] Media send failed',err); setSendError('Media could not be sent. Please try again.'); return false; }finally{ setSending(false); } };
   const canEditMessage = (m:DirectMessage) => m.senderId===currentUser?.id && isPlainText(m) && Date.now()-m.createdAt<=EDIT_WINDOW_MS;
   const startReply = (m:DirectMessage) => { if(m.deletedForEveryone) return; setEditing(null); setReplyTo(m); setActionFor(null); setFocusSignal(n=>n+1); };
@@ -764,7 +792,9 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
       </section>
     </div>
     {mediaNotice && <div role="status" className="border-t border-blue-100 bg-blue-50 px-4 py-2 text-sm text-blue-700">{mediaNotice}</div>}
-    {sendError && <div role="alert" className="border-t border-rose-100 bg-rose-50 px-4 py-2 text-sm text-rose-700">{sendError}</div>}
+    {sendError && (failedSend && sendError==='Failed to send, tap to retry'
+      ? <button type="button" role="alert" onClick={()=>void send()} className="block w-full border-t border-rose-100 bg-rose-50 px-4 py-2 text-left text-sm font-semibold text-rose-700">{sendError}</button>
+      : <div role="alert" className="border-t border-rose-100 bg-rose-50 px-4 py-2 text-sm text-rose-700">{sendError}</div>)}
     {viewerIndex!==null&&<ChatMediaViewer items={mediaItems} index={viewerIndex} onIndexChange={setViewerIndex} onClose={()=>setViewerIndex(null)}/>}
 
   </section>;
