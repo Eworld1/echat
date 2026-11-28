@@ -1,4 +1,5 @@
 import { usePreferences } from '../context/PreferencesContext';
+import { UserAvatar } from './UserAvatar';
 import React, { useState, useEffect } from 'react';
 import { User } from '../types';
 import { api } from '../services/api';
@@ -174,7 +175,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
               {filteredUsers(requestsReceived).map(u => (
                 <div key={u.id} className="bg-white rounded-2xl overflow-hidden shadow-xs border border-slate-200 flex flex-col">
                   <div className="h-44 overflow-hidden relative cursor-pointer" onClick={() => onViewProfile(u.id)}>
-                    <img src={u.avatar} alt={u.name} className="w-full h-full object-cover hover:scale-105 transition duration-300" />
+                    <UserAvatar src={u.avatar} name={u.name} fill shape="square" imgClassName="hover:scale-105 transition duration-300" />
                   </div>
                   <div className="p-3.5 flex-1 flex flex-col justify-between">
                     <div>
@@ -228,7 +229,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                     isDev ? 'bg-purple-50/70 border-purple-200' : 'bg-white border-slate-200'
                   }`}>
                     <div className="flex items-center gap-3 min-w-0 cursor-pointer" onClick={() => onViewProfile(u.id)}>
-                      <img src={u.avatar} alt={displayName} className={`w-14 h-14 rounded-2xl object-cover border ${
+                      <UserAvatar src={u.avatar} name={displayName} size={56} shape="rounded" className={`border ${
                         isDev ? 'border-purple-300 ring-2 ring-purple-300' : 'border-slate-100'
                       }`} />
                       <div className="min-w-0">
@@ -293,7 +294,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                     isDev ? 'bg-purple-50/60 border-purple-200' : 'bg-white border-slate-200'
                   }`}>
                     <div className="h-44 overflow-hidden relative cursor-pointer" onClick={() => onViewProfile(u.id)}>
-                      <img src={u.avatar} alt={displayName} className="w-full h-full object-cover hover:scale-105 transition duration-300" />
+                      <UserAvatar src={u.avatar} name={displayName} fill shape="square" imgClassName="hover:scale-105 transition duration-300" />
                       {isDev && (
                         <div className="absolute top-2 left-2 bg-purple-700/90 backdrop-blur-xs text-white text-[10px] font-extrabold px-2.5 py-1 rounded-full flex items-center gap-1 shadow-md">
                           <Sparkles size={11} /> Official Developer

@@ -1,4 +1,5 @@
 import { usePreferences } from '../context/PreferencesContext';
+import { UserAvatar } from './UserAvatar';
 import { isLowDataMode } from '../services/lowData';
 import { BrandWordmark, GlowLogo } from './BrandLogo';
 import { initialsAvatar } from '../utils/avatar';
@@ -1126,7 +1127,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   }}
                   className="mb-3 flex min-h-16 w-full items-center gap-3 rounded-xl bg-slate-50 p-3 pr-12 text-left transition hover:bg-slate-100 dark:bg-white/5 dark:hover:bg-white/10"
                 >
-                  <img src={user?.avatar || initialsAvatar(user?.name || '')} alt={user?.name} className="h-12 w-12 shrink-0 rounded-full object-cover" />
+                  <UserAvatar src={user?.avatar} name={user?.name || ''} size={48} />
                   <div className="min-w-0">
                     <p className="truncate text-[17px] font-bold text-slate-900 dark:text-white">{user?.name}</p>
                     <p className="text-sm text-slate-500 dark:text-slate-300">{t('see_profile')}</p>

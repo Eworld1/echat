@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { UserAvatar } from './UserAvatar';
 import { Eye, Radio } from 'lucide-react';
 import type { LiveStream } from '../types';
 import { VerifiedBadge } from './VerifiedBadge';
@@ -60,7 +61,7 @@ export const LiveFeedBanner: React.FC<LiveFeedBannerProps> = ({ onWatch, onSeeAl
                 <span className="flex items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] font-bold"><Eye size={11} />{stream.viewersCount || 0}</span>
               </span>
               <span className="relative">
-                <img src={avatar} alt="" className="mb-1.5 h-9 w-9 rounded-full border-2 border-rose-500 object-cover" />
+                <UserAvatar src={avatar} name={name} size={36} className="mb-1.5 border-2 border-rose-500" />
                 <span className="flex items-center gap-1 text-xs font-extrabold"><span className="truncate">{mine ? 'You' : name}</span>{verified && <VerifiedBadge size={12} />}</span>
                 <span className="mt-0.5 line-clamp-2 text-[11px] leading-tight text-slate-200">{stream.title || `${name} is live`}</span>
               </span>

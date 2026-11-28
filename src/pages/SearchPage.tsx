@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { UserAvatar } from '../components/UserAvatar';
 import { FileText, Search, Users, Store, Layers3, Loader2 } from 'lucide-react';
 import { api } from '../services/api';
 import { getV2Listings, type V2MarketListing } from '../services/v2Market';
@@ -89,7 +90,7 @@ export const SearchPage: React.FC<Props> = ({ onViewProfile, onOpenListing, onNa
   };
 
   const people = results.users.map(person => <article key={person.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-    <button onClick={() => onViewProfile(person.id)} className="shrink-0" aria-label={`View ${person.name}'s profile`}><img src={person.avatar} alt="" className="h-12 w-12 rounded-full bg-slate-100 object-cover" /></button>
+    <button onClick={() => onViewProfile(person.id)} className="shrink-0" aria-label={`View ${person.name}'s profile`}><UserAvatar src={person.avatar} name={person.name} size={48} /></button>
     <div className="min-w-0 flex-1"><button onClick={() => onViewProfile(person.id)} className="block max-w-full truncate text-left font-bold text-slate-900">{person.name}</button><p className="truncate text-xs text-slate-500">{person.location || 'Echat member'}</p></div>
     <button onClick={() => onViewProfile(person.id)} className="min-h-10 shrink-0 rounded-lg bg-blue-700 px-3 text-xs font-bold text-white">View Profile</button>
   </article>);

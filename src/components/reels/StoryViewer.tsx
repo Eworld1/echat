@@ -560,7 +560,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
             )}
             {music && (
               <span className={`grid h-11 w-11 place-items-center rounded-full border-[6px] border-[#222] bg-[#111] ${muted || held ? '' : 'animate-[spin_4s_linear_infinite]'}`} aria-hidden="true">
-                <img src={group.authorAvatar || '/logo-mark-blue.svg'} alt="" className="h-6 w-6 rounded-full object-cover" />
+                <UserAvatar src={group.authorAvatar} name={group.authorName} size={24} />
               </span>
             )}
           </div>
@@ -691,7 +691,7 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
           {comments?.length === 0 && <li className="py-6 text-center text-sm text-slate-500">No comments yet. Be the first!</li>}
           {comments?.map(comment => (
             <li key={comment.id} className="flex gap-2.5">
-              <img src={comment.authorAvatar || '/logo-mark-blue.svg'} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
+              <UserAvatar src={comment.authorAvatar} name={comment.authorName} size={32} />
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-slate-500">{comment.authorName} · {timeAgo(comment.createdAt)}</p>
                 <p className="whitespace-pre-wrap break-words text-sm">{comment.text}</p>
@@ -757,7 +757,7 @@ const ShareSheet: React.FC<{ story: ViewerStory; onClose: () => void; onDone: (m
                 {friends.map(friend => (
                   <li key={friend.id} className="w-16 shrink-0 text-center">
                     <button type="button" onClick={() => void sendTo(friend)} disabled={Boolean(sending)} className="flex w-full flex-col items-center gap-1 disabled:opacity-60">
-                      <span className="relative"><img src={friend.avatar || '/logo-mark-blue.svg'} alt="" className="h-12 w-12 rounded-full object-cover ring-2 ring-[#e2c06e]" />{sending === friend.id && <Loader2 size={18} className="absolute inset-0 m-auto animate-spin text-white" />}</span>
+                      <span className="relative"><UserAvatar src={friend.avatar} name={friend.name} size={48} className="ring-2 ring-[#e2c06e]" />{sending === friend.id && <Loader2 size={18} className="absolute inset-0 m-auto animate-spin text-white" />}</span>
                       <span className="w-full truncate text-[11px] font-semibold">{friend.name}</span>
                     </button>
                   </li>

@@ -319,7 +319,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
         className="fixed bottom-0 right-4 sm:right-20 z-40 bg-white border border-slate-200 rounded-t-2xl shadow-xl px-4 py-2.5 flex items-center gap-3 cursor-pointer hover:bg-slate-50 transition w-64"
       >
         <div className="relative">
-          <img src={partner.avatar} alt={partner.name} className="w-8 h-8 rounded-full object-cover" />
+          <UserAvatar src={partner.avatar} name={partner.name} size={32} />
           {isPartnerOnline && (
             <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 rounded-full ring-2 ring-white" />
           )}
@@ -519,7 +519,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
         {/* Typing indicator bubble */}
         {isPartnerTyping && (
           <div className="flex items-center gap-2 text-slate-500 text-xs py-1">
-            <img src={partner.avatar} alt={partner.name} className="w-6 h-6 rounded-full object-cover" />
+            <UserAvatar src={partner.avatar} name={partner.name} size={24} />
             <div className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 ${activityInfo?.recording ? 'border-red-200 bg-red-50 text-red-600' : 'border-slate-200 bg-white'}`}>
               {activityInfo && <span className="font-semibold">{activityInfo.text}</span>}
               {!activityInfo?.recording && <>

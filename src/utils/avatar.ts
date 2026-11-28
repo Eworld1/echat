@@ -16,23 +16,23 @@ function toDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+/** "Elvera Smith" → "ES" (first + last name); one name → its first 2 letters: "Elder" → "EL". */
 export function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
-  const first = Array.from(parts[0])[0] ?? '?';
-  const last = parts.length > 1 ? Array.from(parts[parts.length - 1])[0] : '';
-  return (first + last).toUpperCase();
+  if (parts.length === 1) return Array.from(parts[0]).slice(0, 2).join('').toUpperCase();
+  return (Array.from(parts[0])[0] + Array.from(parts[parts.length - 1])[0]).toUpperCase();
 }
 
+/** The same initials circle as an image URL (purple → blue gradient, white bold initials). */
 export function initialsAvatar(name: string): string {
-  const color = PALETTE[hash(name || '?') % PALETTE.length];
+  const text = initialsOf(name || '?').replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">` +
-    `<rect width="256" height="256" fill="${color}"/>` +
+    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C3AED"/>` +
+    `<stop offset="1" stop-color="#2563EB"/></linearGradient></defs><rect width="256" height="256" fill="url(#g)"/>` +
     `<text x="50%" y="50%" dy=".35em" text-anchor="middle" fill="#fff" ` +
-    `font-family="Arial,Helvetica,sans-serif" font-size="120" font-weight="700">${(Array.from(name.trim())[0] || '?').toUpperCase()
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')}</text></svg>`;
+    `font-family="Inter,Arial,Helvetica,sans-serif" font-size="104" font-weight="700">${text}</text></svg>`;
   return toDataUrl(svg);
 }
 

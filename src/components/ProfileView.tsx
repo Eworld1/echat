@@ -1,4 +1,5 @@
 import { useSocket } from '../context/SocketContext';
+import { UserAvatar } from './UserAvatar';
 import React, { useState, useEffect } from 'react';
 import { User, Post } from '../types';
 import { api } from '../services/api';
@@ -612,7 +613,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     onClick={() => onViewProfile(f.id)}
                     className="p-3 bg-slate-50 hover:bg-slate-100 rounded-2xl border border-slate-200/60 cursor-pointer flex items-center gap-3 transition"
                   >
-                    <img src={f.avatar} alt={f.name} className="w-12 h-12 rounded-xl object-cover" />
+                    <UserAvatar src={f.avatar} name={f.name} size={48} shape="rounded" />
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-slate-900 truncate">{f.name}</p>
                       <p className="text-[11px] text-slate-500 truncate">{f.location || f.email}</p>

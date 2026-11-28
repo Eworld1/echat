@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { UserAvatar } from '../UserAvatar';
 import { Bookmark, BookmarkCheck, Copy, EyeOff, Flag, Heart, Link2, Loader2, MessageCircle, Music2, Pause, Pencil, Play, Repeat2, Send, Share2, SquarePlus, Trash2, Users, X } from 'lucide-react';
 import { api } from '../../services/api';
 import {
@@ -68,7 +69,7 @@ export const CommentsSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClos
 
   const row = (comment: ReelComment, isReply = false) => (
     <li key={comment.id} className={`flex gap-2.5 ${isReply ? 'ml-10' : ''}`}>
-      <img src={comment.authorAvatar || '/logo-mark-blue.svg'} alt="" className={`${isReply ? 'h-7 w-7' : 'h-9 w-9'} shrink-0 rounded-full object-cover`} />
+      <UserAvatar src={comment.authorAvatar} name={comment.authorName} size={isReply ? 28 : 36} />
       <div className="min-w-0 flex-1">
         <p className="text-xs font-bold text-slate-900">{comment.authorName} <span className="font-normal text-slate-400">· {ago(comment.createdAt)}</span></p>
         <p className="whitespace-pre-wrap break-words text-sm text-slate-800">{comment.text}</p>

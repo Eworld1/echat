@@ -342,7 +342,7 @@ export const Feed: React.FC<FeedProps> = ({
                           isDev ? 'bg-purple-50/60 border-purple-200 dark:bg-purple-950/20 dark:border-purple-800/30' : 'bg-white border-slate-200 dark:bg-[#1e173f] dark:border-white/10'
                         }`}>
                           <div className="h-32 overflow-hidden relative cursor-pointer" onClick={() => onViewProfile(u.id)}>
-                            <img src={u.avatar} alt={displayName} className="w-full h-full object-cover hover:scale-105 transition duration-300" />
+                            <UserAvatar src={u.avatar} name={displayName} fill shape="square" imgClassName="hover:scale-105 transition duration-300" />
                             {isDev && (
                               <div className="absolute top-2 left-2 bg-purple-700/95 backdrop-blur-xs text-white text-[9px] font-extrabold px-2 py-0.5 rounded-full flex items-center gap-1 shadow-md">
                                 <Sparkles size={10} /> Official

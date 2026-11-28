@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { UserAvatar } from '../UserAvatar';
 import { Activity, Cpu, Database, MessageSquare, RefreshCw, Users, FileText, Image as ImageIcon, Wifi } from 'lucide-react';
 import { api } from '../../services/api';
 import type { AdminAnalytics, AdminSystemInfo } from '../../types/admin';
@@ -178,7 +179,7 @@ export const AdminOverview: React.FC<Props> = ({ onlineUsers, pendingReports, on
           <ul className="space-y-2.5">
             {analytics.topAuthors.map(a => (
               <li key={a.id} className="flex items-center gap-2.5 text-xs">
-                <img src={a.avatar} alt="" className="w-8 h-8 rounded-full object-cover bg-slate-100" />
+                <UserAvatar src={a.avatar} name={a.name} size={32} />
                 <span className="flex-1 font-semibold text-slate-800 truncate">{a.name}</span>
                 <span className="text-slate-500 font-bold">{a.posts} posts</span>
               </li>
