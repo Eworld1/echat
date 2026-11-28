@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { UserAvatar } from './UserAvatar';
 import { Check, Eye, Flame, Phone, Radio, TrendingUp, UserPlus, Video } from 'lucide-react';
 import { api } from '../services/api';
 import { followCreator, listenFollowingIds, listenLiveStreams, unfollowCreator } from '../services/liveDiscovery';
 import { useLiveProfiles } from '../services/liveProfiles';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
-import { avatarSrc } from './UserAvatar';
 import { VerifiedBadge } from './VerifiedBadge';
 import { TermsModal } from './TermsModal';
 import { BirthdayCard } from './BirthdayCard';
@@ -97,7 +97,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({ onOpenChat, onViewPr
             {lives.map(stream => (
               <button key={stream.id} type="button" onClick={() => (onWatchLive ? onWatchLive(stream) : onOpenLive?.())} className="flex w-full items-center gap-3 rounded-2xl p-1.5 text-left transition hover:bg-violet-50 dark:hover:bg-white/5">
                 <span className="relative shrink-0 rounded-full bg-gradient-to-br from-pink-500 to-rose-500 p-[2px]">
-                  <img src={avatarSrc(liveHosts[stream.hostId]?.avatar || stream.hostAvatar, liveHosts[stream.hostId]?.name || stream.hostName)} alt="" className="h-10 w-10 rounded-full border-2 border-white object-cover dark:border-[#161033]" />
+                  <UserAvatar src={liveHosts[stream.hostId]?.avatar || stream.hostAvatar} name={liveHosts[stream.hostId]?.name || stream.hostName} size={40} className="border-2 border-white dark:border-[#161033]" />
                   <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded bg-rose-600 px-1 text-[8px] font-black leading-3 tracking-wider text-white">LIVE</span>
                 </span>
                 <span className="min-w-0 flex-1">
@@ -120,7 +120,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({ onOpenChat, onViewPr
               const name = isOfficial(person) ? 'EChat Official' : person.name;
               return (
                 <div key={person.id} className="flex items-center gap-3">
-                  <button type="button" onClick={() => onViewProfile(person.id)} className="shrink-0"><img src={avatarSrc(person.avatar, person.name)} alt="" className="h-10 w-10 rounded-full object-cover ring-2 ring-violet-100 dark:ring-white/10" /></button>
+                  <button type="button" onClick={() => onViewProfile(person.id)} className="shrink-0"><UserAvatar src={person.avatar} name={person.name} size={40} className="ring-2 ring-violet-100 dark:ring-white/10" /></button>
                   <button type="button" onClick={() => onViewProfile(person.id)} className="min-w-0 flex-1 text-left">
                     <span className="flex items-center gap-1 text-sm font-bold text-slate-900 dark:text-white"><span className="truncate">{name}</span>{(person.isVerified || isOfficial(person)) && <VerifiedBadge size={13} />}</span>
                     <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{person.location && person.location !== 'Global' ? person.location : person.bio || 'On EChat'}</span>
@@ -172,7 +172,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({ onOpenChat, onViewPr
                 <div key={contact.id} role="button" tabIndex={0} onClick={() => onOpenChat(contact)} onKeyDown={event => { if (event.key === 'Enter') onOpenChat(contact); }}
                   className="group flex cursor-pointer items-center gap-3 rounded-2xl p-1.5 transition hover:bg-white/80 dark:hover:bg-white/5">
                   <span className="relative shrink-0">
-                    <img src={avatarSrc(contact.avatar, contact.name)} alt="" className="h-9 w-9 rounded-full object-cover" />
+                    <UserAvatar src={contact.avatar} name={contact.name} size={36} />
                     {online && <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#0d0a1f]" />}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{name}</span>

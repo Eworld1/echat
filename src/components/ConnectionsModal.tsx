@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { UserAvatar } from './UserAvatar';
 import { ArrowLeft, Loader2, Search, UserCheck, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import type { User } from '../types';
 import { api } from '../services/api';
@@ -6,7 +7,6 @@ import { getUserById } from '../services/db';
 import { followCreator, listenFollowerIds, listenFollowingIds, unfollowCreator } from '../services/liveDiscovery';
 import { useAuth } from '../context/AuthContext';
 import { useBackButton } from '../hooks/useBackButton';
-import { avatarSrc } from './UserAvatar';
 
 /**
  * Facebook-style "Friends | Following | Followers" list for a profile.
@@ -222,7 +222,7 @@ export const ConnectionsModal: React.FC<ConnectionsModalProps> = ({ profileUser,
               {visible.map(person => (
                 <li key={person.id} className="flex items-center gap-3 rounded-2xl px-2 py-2.5 hover:bg-[#fafafa]">
                   <button type="button" onClick={() => openProfile(person.id)} aria-label={`Open ${person.name}'s profile`} className="shrink-0 rounded-full ring-2 ring-[#f0dca6] transition hover:ring-[#d6aa4c]">
-                    <img src={avatarSrc(person.avatar, person.name)} alt="" data-avatar="" data-name={person.name} className="h-12 w-12 rounded-full object-cover" />
+                    <UserAvatar src={person.avatar} name={person.name} size={48} />
                   </button>
                   <button type="button" onClick={() => openProfile(person.id)} className="min-w-0 flex-1 text-left">
                     <span className="block truncate text-[15px] font-bold hover:underline">{person.name}</span>

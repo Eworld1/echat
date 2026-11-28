@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { UserAvatar } from './UserAvatar';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { liveRtcConfig } from '../utils/liveRtc';
@@ -624,7 +625,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       {comments.length === 0 && <p className="py-6 text-center text-sm text-neutral-400">No comments yet. Say hi 👋</p>}
       {comments.map(c => (
         <div key={c.id} className="relative flex items-start gap-3 text-sm animate-in fade-in slide-in-from-bottom-1 duration-200">
-          <img src={avatarSrc(c.userAvatar, c.userName)} alt={c.userName} className="h-7 w-7 shrink-0 rounded-full object-cover" />
+          <UserAvatar src={c.userAvatar} name={c.userName} size={28} />
           <div className="min-w-0 flex-1">
             <span className="mr-1.5 text-xs font-semibold text-neutral-400">{c.userName}</span>
             <span className="break-words text-white">{c.text}</span>
@@ -637,7 +638,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   );
   const chatInput = (
     <form onSubmit={handleSendComment} className="flex items-center gap-2 border-t border-white/10 p-3">
-      <img src={avatarSrc(user?.avatar, user?.name || 'You')} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
+      <UserAvatar src={user?.avatar} name={user?.name || 'You'} size={32} />
       <input type="text" value={commentInput} onChange={e => setCommentInput(e.target.value)} placeholder="Add a comment..." aria-label="Add a comment" maxLength={500}
         className="min-w-0 flex-1 rounded-full bg-white/10 px-4 py-2.5 text-sm text-white placeholder:text-neutral-400 outline-none focus:bg-white/15" />
       <button type="submit" aria-label="Send comment" disabled={!commentInput.trim()} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-rose-600 text-white disabled:opacity-40"><Send size={16} /></button>
@@ -669,11 +670,11 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
             {/* Portrait phone cameras: blurred fill behind so the 16:9 player has no black bars and no cut-off faces. */}
             {remoteVideo && portraitVideo && qualityPref !== 'audio' && <img aria-hidden="true" src={avatarSrc(hostAvatar, hostName)} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl" />}
             <video ref={videoRef} autoPlay playsInline muted={currentStream.liveKitRoom ? true : isMuted} className={`absolute inset-0 h-full w-full ${portraitVideo ? 'object-contain' : 'object-cover'} ${remoteVideo ? 'block' : 'hidden'}`} />
-            {remoteVideo && qualityPref === 'audio' && <div className="absolute inset-0 grid place-items-center bg-neutral-950 text-center"><div><img src={avatarSrc(hostAvatar, hostName)} alt="" className="mx-auto h-16 w-16 rounded-full object-cover ring-4 ring-rose-500/70" /><p className="mt-2 text-sm font-bold">🎧 Audio only</p></div></div>}
+            {remoteVideo && qualityPref === 'audio' && <div className="absolute inset-0 grid place-items-center bg-neutral-950 text-center"><div><UserAvatar src={hostAvatar} name={hostName} size={64} className="mx-auto block ring-4 ring-rose-500/70" /><p className="mt-2 text-sm font-bold">🎧 Audio only</p></div></div>}
             {showCaptions && liveCaption && <div className={`absolute bottom-16 left-1/2 z-30 line-clamp-2 max-w-[85%] -translate-x-1/2 rounded bg-black/80 px-3 py-1.5 text-center font-semibold ${captionSize === 'sm' ? 'text-sm' : captionSize === 'lg' ? 'text-xl' : 'text-base'}`}>{liveCaption}</div>}
 
             {!remoteVideo && <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
-              <img src={avatarSrc(hostAvatar, hostName)} alt={hostName} className="h-14 w-14 rounded-full object-cover ring-4 ring-rose-500/80" />
+              <UserAvatar src={hostAvatar} name={hostName} size={56} className="ring-4 ring-rose-500/80" />
               <p className="mt-2 text-xs font-bold uppercase tracking-wider text-rose-400">
                 {!videoJoined ? 'Low Data Mode is ON'
                   : hostLive.stale ? 'Reconnecting to the host…'
@@ -749,7 +750,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
             </div>}
 
             <div className="mt-3 flex items-center gap-3">
-              <img src={avatarSrc(hostAvatar, hostName)} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+              <UserAvatar src={hostAvatar} name={hostName} size={40} />
               <div className="min-w-0">
                 <p className="flex items-center gap-1 truncate text-sm font-bold">{hostName}<VerifiedBadge size={13} /></p>
                 <p className="text-xs text-neutral-400">{compact(followerCount)} {followerCount === 1 ? 'subscriber' : 'subscribers'}</p>
@@ -770,7 +771,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
             {/* Comments box → bottom sheet with the full live chat */}
             {layout === 'portrait' && <button type="button" onClick={() => setCommentsOpen(true)} aria-label="Open comments" className="mt-3 w-full rounded-xl bg-white/10 p-3 text-left hover:bg-white/15">
               <span className="flex items-center justify-between text-sm font-bold">Comments {comments.length}<ChevronDown size={16} className="text-neutral-400" /></span>
-              {latestComment ? <span className="mt-2 flex items-start gap-2"><img src={avatarSrc(latestComment.userAvatar, latestComment.userName)} alt="" className="h-6 w-6 shrink-0 rounded-full object-cover" /><span className="line-clamp-2 text-sm text-neutral-200">{latestComment.text}</span></span>
+              {latestComment ? <span className="mt-2 flex items-start gap-2"><UserAvatar src={latestComment.userAvatar} name={latestComment.userName} size={24} /><span className="line-clamp-2 text-sm text-neutral-200">{latestComment.text}</span></span>
                 : <span className="mt-2 block text-sm text-neutral-400">Be the first to comment</span>}
             </button>}
           </div>}

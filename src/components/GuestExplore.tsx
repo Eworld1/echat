@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { UserAvatar } from './UserAvatar';
 import { ArrowLeft, Eye, Heart, MessageCircle, Moon, Radio, Share2, ShoppingBag, Sparkles, Sun, X } from 'lucide-react';
 import { api } from '../services/api';
 import { assetUrl } from '../services/apiBase';
@@ -102,7 +103,7 @@ export const GuestExplore: React.FC<Props> = ({ onLogin, onSignUp }) => {
               return (
                 <article key={post.id} className="ec-card overflow-hidden rounded-[20px] bg-white dark:bg-[#151030]">
                   <header className="flex items-center gap-3 px-4 pt-4">
-                    <img src={avatarSrc(post.author?.avatar, name)} alt="" className="h-10 w-10 rounded-full object-cover" />
+                    <UserAvatar src={post.author?.avatar} name={name} size={40} />
                     <div className="min-w-0"><p className="truncate text-sm font-bold">{name}</p><p className="text-xs text-slate-500">{timeAgo(post.createdAt)} · Public</p></div>
                   </header>
                   {post.content && <p className="line-clamp-4 whitespace-pre-wrap break-words px-4 pt-3 text-[15px] leading-relaxed">{post.content}</p>}

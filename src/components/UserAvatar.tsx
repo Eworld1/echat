@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useCallback, useId, useState } from 'react';
 import { assetUrl } from '../services/apiBase';
 import { initialsAvatar, initialsOf, isUsableAvatarUrl } from '../utils/avatar';
 
@@ -40,14 +40,35 @@ export const AvatarInitials: React.FC<{ name: string }> = ({ name }) => {
 const SHAPES = { circle: 'rounded-full', rounded: 'rounded-2xl', square: '' } as const;
 
 /**
- * Profile picture. The initials circle is always drawn underneath; the photo fades in on top only
- * once it has loaded, and is removed if it fails. So there is never a broken-image icon, and a
- * missing, empty or dead URL shows "ES" for Elvera Smith, "EL" for Elder.
+ * Cloudinary photos come in their small size (a 40px avatar does not need a 2 MB original): low data.
+ * Other addresses are used as they are.
+ */
+const sizedPhotoUrl = (src: string, px: number) => {
+  const url = assetUrl(src);
+  const match = url.match(/^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(v\d+\/.+)$/);
+  if (!match) return url;
+  const side = px <= 64 ? 128 : px <= 160 ? 320 : 640;
+  return `${match[1]}c_fill,g_face,w_${side},h_${side},f_auto,q_auto/${match[2]}`;
+};
+
+/**
+ * THE profile picture, used everywhere. The initials circle is always drawn underneath; the photo
+ * fades in on top once it has loaded and is removed if it fails: never a broken-image icon, and a
+ * missing / dead URL shows "ES" for Elvera Smith, "EL" for Elder.
  */
 export const UserAvatar: React.FC<UserAvatarProps> = ({ src, name, size = 40, className = '', ring, onClick, title, shape = 'circle', fill = false, imgClassName = '' }) => {
-  const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading');
-  useEffect(() => { setState('loading'); }, [src]);
-  const showPhoto = isUsableAvatarUrl(src) && state !== 'failed';
+  const photoUrl = isUsableAvatarUrl(src) ? sizedPhotoUrl(src, fill ? 320 : size) : '';
+  // Load / error are remembered per address (not reset in an effect): a cached photo that finished
+  // loading before an effect ran used to be hidden again, leaving the initials on screen for good.
+  const [loadedUrl, setLoadedUrl] = useState('');
+  const [failedUrl, setFailedUrl] = useState('');
+  const loaded = Boolean(photoUrl) && loadedUrl === photoUrl;
+  const showPhoto = Boolean(photoUrl) && failedUrl !== photoUrl;
+  // Already complete when it reaches the page (browser cache): no load event to wait for.
+  const checkComplete = useCallback((img: HTMLImageElement | null) => {
+    if (!img || !img.complete) return;
+    if (img.naturalWidth > 0) setLoadedUrl(photoUrl);
+  }, [photoUrl]);
   return (
     <span
       role="img"
@@ -60,15 +81,17 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({ src, name, size = 40, cl
       <AvatarInitials name={name} />
       {showPhoto && (
         <img
-          src={assetUrl(src)}
+          ref={checkComplete}
+          key={photoUrl}
+          src={photoUrl}
           alt=""
           loading="lazy"
           decoding="async"
           draggable={false}
-          onLoad={() => setState('loaded')}
-          onError={() => setState('failed')}
+          onLoad={() => setLoadedUrl(photoUrl)}
+          onError={() => setFailedUrl(photoUrl)}
           className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ${imgClassName}`}
-          style={{ opacity: state === 'loaded' ? 1 : 0 }}
+          style={{ opacity: loaded ? 1 : 0 }}
         />
       )}
     </span>

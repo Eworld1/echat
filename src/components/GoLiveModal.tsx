@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { UserAvatar } from './UserAvatar';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { liveRtcConfig } from '../utils/liveRtc';
@@ -1285,7 +1286,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                 ) : (
                   comments.map(c => (
                     <div key={c.id} className="relative text-xs bg-slate-800/60 p-2 rounded-xl border border-slate-800 flex items-start gap-2">
-                      <img src={avatarSrc(c.userAvatar, c.userName)} alt={c.userName} className="w-6 h-6 rounded-full object-cover shrink-0" />
+                      <UserAvatar src={c.userAvatar} name={c.userName} size={24} />
                       <div className="min-w-0">
                         <span className="font-bold text-rose-400 mr-1.5">{c.userName}:</span>
                         <span className="text-slate-200">{c.text}</span>

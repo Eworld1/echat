@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { UserAvatar } from './UserAvatar';
 import { ArrowLeft, Bell, Eye, LockKeyhole, MapPin, Radio, Search } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import type { LiveCategory, LiveLocation, LiveStream } from '../types';
 import { LIVE_CATEGORIES, LIVE_LOCATIONS, getLiveDiscoveryUserData, invalidateLiveDiscoveryUserData, listenLiveStreams, markLiveNotificationsRead } from '../services/liveDiscovery';
 import { LiveUserActions } from './LiveUserActions';
-import { avatarSrc } from './UserAvatar';
 import { getGoLiveEligibility } from '../config/featureFlags';
 import { useLiveProfiles } from '../services/liveProfiles';
 
@@ -114,7 +114,7 @@ export const LiveDiscoveryFeed: React.FC<Props> = ({ onWatchLive, onOpenGoLive, 
           <span className="relative z-10 line-clamp-2 text-base font-extrabold">{stream.title || `${stream.hostName} is live`}</span>
         </button>
         <div className="space-y-2.5 p-3">
-          <div className="flex items-center gap-2"><img src={avatarSrc(stream.hostAvatar, stream.hostName)} alt="" className="h-10 w-10 rounded-full object-cover"/><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold text-slate-900">{stream.hostName}{stream.hostId === user?.id && <span className="ml-1.5 rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-rose-700">You</span>}</p><p className="truncate text-xs text-slate-500">{stream.location ? `Live from ${stream.location}` : 'Broadcasting now'}</p></div></div>
+          <div className="flex items-center gap-2"><UserAvatar src={stream.hostAvatar} name={stream.hostName} size={40} /><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold text-slate-900">{stream.hostName}{stream.hostId === user?.id && <span className="ml-1.5 rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-rose-700">You</span>}</p><p className="truncate text-xs text-slate-500">{stream.location ? `Live from ${stream.location}` : 'Broadcasting now'}</p></div></div>
           <div className="flex flex-wrap items-center justify-between gap-2"><span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-blue-800">{stream.category || 'Just Chatting'}</span>{stream.location && <span className="flex items-center gap-1 text-xs text-slate-500"><MapPin size={13}/>{stream.location}</span>}<LiveUserActions targetUserId={stream.hostId} targetName={stream.hostName} streamId={stream.id} compact/></div>
           <button type="button" onClick={() => onWatchLive(stream)} className="min-h-10 w-full rounded-xl bg-slate-900 text-sm font-bold text-white hover:bg-slate-800">Watch live</button>
         </div>

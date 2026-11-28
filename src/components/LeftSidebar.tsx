@@ -1,8 +1,8 @@
 import type { AppView } from './Navbar';
+import { UserAvatar } from './UserAvatar';
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { usePreferences } from '../context/PreferencesContext';
-import { avatarSrc } from './UserAvatar';
 import { useActiveLives } from '../services/liveDiscovery';
 import {
   BarChart3, Bookmark, Briefcase, Calendar, ChevronDown, Film, Flag, Gamepad2, Home, MessageCircle, Package, Radio,
@@ -76,7 +76,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
   const content = (
     <>
       <button type="button" onClick={() => onNavigate('profile', user.id)} className="ec-card mb-3 flex w-full items-center gap-3 bg-white p-3 text-left transition hover:shadow-md dark:bg-[#161033]">
-        <span className="ec-story-ring shrink-0 rounded-full p-[2px]"><img src={avatarSrc(user.avatar, user.name)} alt="" className="h-11 w-11 rounded-full border-2 border-white object-cover dark:border-[#161033]" /></span>
+        <span className="ec-story-ring shrink-0 rounded-full p-[2px]"><UserAvatar src={user.avatar} name={user.name} size={44} className="border-2 border-white dark:border-[#161033]" /></span>
         <span className="min-w-0">
           <span className="block truncate text-sm font-extrabold text-slate-900 dark:text-white">{user.name}</span>
           <span className="block truncate text-xs text-slate-500 dark:text-slate-400">View your profile</span>
