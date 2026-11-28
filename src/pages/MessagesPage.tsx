@@ -15,8 +15,16 @@ import { dmChatId, useActivitySender, useChatActivity } from '../services/chatAc
 import { ChatActivityIndicator } from '../components/ChatActivityIndicator';
 import { ConfirmDialog, DeleteMessageModal, MessageActionSheet, ReplyQuote, SwipeableMessage, VoiceNotePreview } from '../components/chat/ChatActions';
 import { useLiveProfiles, withLive } from '../services/liveProfiles';
+import { readCachedConversations, readCachedMessages, saveCachedConversations, saveCachedMessages } from '../services/chatCache';
 
-interface MessagesPageProps { initialUserId: string | null; onViewProfile: (userId: string) => void; }
+interface MessagesPageProps {
+  initialUserId: string | null;
+  onViewProfile: (userId: string) => void;
+  /** 'messenger' = eChat Messenger app: full screen, search box, no page header. */
+  variant?: 'page' | 'messenger';
+  /** Shown above the chat list (Messenger: top bar + stories). */
+  listHeader?: React.ReactNode;
+}
 /** "Active now" / "Active 5m ago" / "Last seen 12 Mar" — '' when we don't know. */
 const lastSeenLabel = (online: boolean, lastSeen?: number) => {
   if (online) return 'Active now';
@@ -313,11 +321,13 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
   );
 };
 
-export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onViewProfile }) => {
+export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onViewProfile, variant = 'page', listHeader }) => {
+  const isMessenger = variant === 'messenger';
   const { user: currentUser } = useAuth();
   const { startCall, isConnected, onDirectMessage, onDirectMessagesRead, onlineUserIds } = useSocket();
   const onlineSet = useMemo(() => new Set(onlineUserIds), [onlineUserIds]);
-  const [savedConversations, setConversations] = useState<DirectConversation[]>([]);
+  // Last saved chats show instantly (and offline); the server list replaces them when it arrives.
+  const [savedConversations, setConversations] = useState<DirectConversation[]>(() => currentUser ? readCachedConversations(currentUser.id) : []);
   const [selectedUserId, setSelectedUserId] = useState<string|null>(initialUserId);
   const [savedSelectedUser, setSelectedUser] = useState<User|null>(null);
   // Live names/photos in the chat list and chat header (update instantly when someone changes theirs).
@@ -345,7 +355,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const [clearError, setClearError] = useState('');
   const [highlightId, setHighlightId] = useState<string|null>(null);
   const [focusSignal, setFocusSignal] = useState(0);
-  const [loadingList, setLoadingList] = useState(true);
+  const [loadingList, setLoadingList] = useState(() => !savedConversations.length);
   const [loadingChat, setLoadingChat] = useState(false);
   const [chatReloadKey, setChatReloadKey] = useState(0);
   const [sending, setSending] = useState(false);
@@ -359,6 +369,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const [showContacts, setShowContacts] = useState(false);
   const [contacts, setContacts] = useState<User[]>([]);
   const [loadingContacts, setLoadingContacts] = useState(false);
+  const [query, setQuery] = useState('');
 
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
@@ -396,6 +407,14 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
       window.visualViewport?.removeEventListener('scroll', updateViewport);
     };
   }, []);
+
+  useEffect(() => { if (currentUser?.id && savedConversations.length) saveCachedConversations(currentUser.id, savedConversations); }, [currentUser?.id, savedConversations]);
+  useEffect(() => {
+    if (!currentUser?.id || !selectedUserId || !hasLoadedChat) return;
+    // Only this chat's messages (right after switching chats the previous chat's list is still in state).
+    const rows = messages.filter(m => m.senderId === selectedUserId || m.receiverId === selectedUserId);
+    if (rows.length) saveCachedMessages(currentUser.id, selectedUserId, rows);
+  }, [currentUser?.id, selectedUserId, hasLoadedChat, messages]);
 
   const loadConversations = useCallback(async (): Promise<boolean> => {
     if (loadingConversationsRef.current) return true;
@@ -482,7 +501,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     };
   }, [currentUser?.id, onDirectMessage, onDirectMessagesRead]);
 
-  useEffect(()=>{ if(!showContacts) return; let alive=true; setLoadingContacts(true); void api.getUsers().then(u=>{ if(alive) setContacts(u.filter(c=>c.id!==currentUser?.id)); }).catch(()=>{ if(alive) setMediaNotice('Could not load contacts. Please try again.'); }).finally(()=>{ if(alive) setLoadingContacts(false); }); return ()=>{alive=false;}; },[showContacts, currentUser?.id]);
+  const wantContacts = showContacts || (isMessenger && query.trim().length > 0 && contacts.length === 0);
+  useEffect(()=>{ if(!wantContacts) return; let alive=true; setLoadingContacts(true); void api.getUsers().then(u=>{ if(alive) setContacts(u.filter(c=>c.id!==currentUser?.id)); }).catch(()=>{ if(alive) setMediaNotice('Could not load contacts. Please try again.'); }).finally(()=>{ if(alive) setLoadingContacts(false); }); return ()=>{alive=false;}; },[wantContacts, currentUser?.id]);
   useEffect(()=>{ setSelectedUserId(initialUserId); },[initialUserId]);
 
   useEffect(() => {
@@ -495,8 +515,9 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
       setSendError('');
       return () => { alive = false; };
     }
-    setMessages([]);
-    setHasLoadedChat(false);
+    const cached = currentUser?.id ? readCachedMessages(currentUser.id, selectedUserId) : [];
+    setMessages(cached);
+    setHasLoadedChat(cached.length > 0);
     setLoadingChat(true);
     setSendError('');
     isNearBottomRef.current = true;
@@ -697,14 +718,19 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
 
   const selectConversation=(item:DirectConversation)=>{ setConversations(previous=>previous.map(c=>c.user.id===item.user.id?{...c,unreadCount:0}:c)); setSelectedUserId(item.user.id); setSelectedUser(item.user); setShowContacts(false); };
   const selectContact=(contact:User)=>{ setSelectedUserId(contact.id); setSelectedUser(contact); setShowContacts(false); };
-  const chatHeight = Math.max(180, visibleViewportHeight - (keyboardOpen ? 90 : 150));
+  const chatHeight = isMessenger ? Math.max(180, visibleViewportHeight) : Math.max(180, visibleViewportHeight - (keyboardOpen ? 90 : 150));
+  const search = query.trim().toLowerCase();
+  const shownConversations = search ? conversations.filter(item => (item.user.name || '').toLowerCase().includes(search)) : conversations;
+  const peopleResults = search ? contacts.filter(c => (c.name || '').toLowerCase().includes(search) && !conversations.some(item => item.user.id === c.id)).slice(0, 20) : [];
 
-  return <section style={{height: `${chatHeight}px`}} className="relative mx-auto flex min-h-0 w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-    <header className="flex items-center gap-3 border-b border-slate-200 px-4 py-3"><div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-blue-700"><MessageSquare size={20}/></div><div><h1 className="text-lg font-bold text-slate-900">Messages</h1><p className="text-xs text-slate-500">Private conversations</p></div></header>
+  return <section style={{height: `${chatHeight}px`}} className={isMessenger ? 'relative flex min-h-0 w-full flex-col overflow-hidden bg-white' : 'relative mx-auto flex min-h-0 w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm'}>
+    {!isMessenger && <header className="flex items-center gap-3 border-b border-slate-200 px-4 py-3"><div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-blue-700"><MessageSquare size={20}/></div><div><h1 className="text-lg font-bold text-slate-900">Messages</h1><p className="text-xs text-slate-500">Private conversations</p></div></header>}
     <div className="grid min-h-0 flex-1 md:grid-cols-[300px_minmax(0,1fr)]">
       <aside className={`${selectedUserId && !showContacts ? 'hidden md:flex' : 'flex'} min-h-0 flex-col border-b border-slate-200 md:border-b-0 md:border-r`}>
+        {isMessenger && listHeader}
+        {isMessenger && !showContacts && <div className="px-3 pb-2 pt-1"><input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search friends and chats" aria-label="Search friends and chats" className="h-10 w-full rounded-full bg-slate-100 px-4 text-sm text-slate-900 outline-none placeholder:text-slate-500 focus:ring-2 focus:ring-blue-300"/></div>}
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><div className="text-sm font-bold text-slate-800">{showContacts ? 'New chat' : 'Your conversations'}</div>{showContacts ? <button type="button" onClick={()=>setShowContacts(false)} className="rounded-lg px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50">Back</button> : <button type="button" onClick={()=>setShowContacts(true)} className="rounded-lg px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50">New Chat</button>}</div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">{showContacts ? <>{loadingContacts && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading contacts…</p>}{!loadingContacts && contacts.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">No contacts available.</p>}{contacts.map(c=><button key={c.id} type="button" onClick={()=>selectContact(c)} className="flex min-h-[64px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-slate-50"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</> : <>{loadingList && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading conversations…</p>}{!loadingList && conversations.length===0 && <div className="px-4 py-10 text-center"><p className="font-semibold text-slate-800">No conversations yet</p><p className="mt-1 text-sm text-slate-500">Say hi to start chatting.</p></div>}{conversations.map(item=><button key={item.user.id} type="button" onClick={()=>selectConversation(item)} className={`flex min-h-[72px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-slate-50 ${selectedUserId===item.user.id?'bg-blue-50':''}`}><PresenceAvatar user={item.user} size={44} online={onlineSet.has(item.user.id)} /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900">{item.user.name}</span><span className="block truncate text-xs text-slate-500">{conversationPreview(item.lastMessage)}</span></span><span className="flex shrink-0 flex-col items-end gap-1"><span className="text-[10px] text-slate-400">{timeLabel(item.lastMessage.createdAt)}</span>{item.unreadCount>0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-bold text-white">{item.unreadCount}</span>}</span></button>)}</>}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-2">{showContacts ? <>{loadingContacts && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading contacts…</p>}{!loadingContacts && contacts.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">No contacts available.</p>}{contacts.map(c=><button key={c.id} type="button" onClick={()=>selectContact(c)} className="flex min-h-[64px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-slate-50"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</> : <>{loadingList && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading conversations…</p>}{!loadingList && conversations.length===0 && !search && <div className="px-4 py-10 text-center"><p className="font-semibold text-slate-800">No conversations yet</p><p className="mt-1 text-sm text-slate-500">Say hi to start chatting.</p></div>}{search && shownConversations.length===0 && peopleResults.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">{loadingContacts ? 'Searching…' : 'No friends or chats match.'}</p>}{shownConversations.map(item=><button key={item.user.id} type="button" onClick={()=>selectConversation(item)} className={`flex min-h-[72px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-slate-50 ${selectedUserId===item.user.id?'bg-blue-50':''}`}><PresenceAvatar user={item.user} size={44} online={onlineSet.has(item.user.id)} /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900">{item.user.name}</span><span className="block truncate text-xs text-slate-500">{conversationPreview(item.lastMessage)}</span></span><span className="flex shrink-0 flex-col items-end gap-1"><span className="text-[10px] text-slate-400">{timeLabel(item.lastMessage.createdAt)}</span>{item.unreadCount>0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-bold text-white">{item.unreadCount}</span>}</span></button>)}{peopleResults.length>0 && <p className="px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-slate-500">People</p>}{peopleResults.map(c=><button key={c.id} type="button" onClick={()=>{setQuery('');selectContact(c);}} className="flex min-h-[64px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-slate-50"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</>}</div>
       </aside>
       <section className={`${selectedUserId && !showContacts ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-col`}>
         {selectedUser ? <>

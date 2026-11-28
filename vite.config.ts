@@ -28,6 +28,11 @@ export default defineConfig({
     sourcemap: false,
     chunkSizeWarningLimit: 900,
     rollupOptions: {
+      // Two apps from one build: eChat (index.html) and eChat Messenger (messenger.html → /messenger).
+      input: {
+        main: path.resolve(import.meta.dirname, 'index.html'),
+        messenger: path.resolve(import.meta.dirname, 'messenger.html'),
+      },
       output: {
         manualChunks(id: string) {
           if (!id.includes('node_modules')) return undefined;

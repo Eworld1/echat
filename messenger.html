@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>eChat Messenger</title>
+    <meta name="description" content="Fast, low-data chats and calls with your eChat friends." />
+    <link rel="icon" type="image/svg+xml" href="/messenger/icon.svg" />
+    <link rel="manifest" href="/messenger/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/messenger/apple-touch-icon.png" />
+    <meta name="theme-color" content="#1D4ED8" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Messenger" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <style>
+      /* Splash shown while the app loads (no web fonts: low data). */
+      #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #fff; font: 600 15px system-ui, sans-serif; color: #1e293b; }
+      #boot img { width: 84px; height: 84px; border-radius: 22px; }
+      #boot small { color: #64748b; font-weight: 500; }
+    </style>
+  </head>
+  <body class="bg-white text-slate-900 antialiased" style="font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+    <div id="root"><div id="boot"><img src="/messenger/icon-192.png" alt="" /><span>eChat Messenger</span><small>from eChat</small></div></div>
+    <script type="module" src="/src/messenger/main.tsx"></script>
+  </body>
+</html>

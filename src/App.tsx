@@ -14,6 +14,7 @@ import { RightSidebar } from './components/RightSidebar';
 import { ChatDrawer } from './components/ChatDrawer';
 import { CallScreen } from './components/CallScreen.tsx';
 import { InstallAppBanner } from './components/InstallAppBanner';
+import { OpenMessengerPrompt, shouldAskOpenMessenger } from './components/OpenMessengerPrompt';
 import { SplashScreen } from './components/SplashScreen';
 // TEMP DISABLED FOR V2 ROLLBACK: import { UpgradePrompt } from './components/UpgradePrompt';
 import type { AppView } from './components/Navbar';
@@ -72,6 +73,7 @@ export function MainApp() {
   // Signed-out screens: login form, sign-up form, or the read-only guest preview.
   const [guestScreen, setGuestScreen] = useState<'login' | 'register' | 'explore'>('login');
   const [isMessengerDrawerOpen, setIsMessengerDrawerOpen] = useState(false);
+  const [messengerPromptOpen, setMessengerPromptOpen] = useState(false);
   const [showBackToast, setShowBackToast] = useState(false);
   const currentViewRef = useRef(currentView);
   const previousViewRef = useRef<AppView>('feed');
@@ -330,6 +332,11 @@ export function MainApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
+  // Messages tab: offer eChat Messenger first (until "Stay Here" is chosen in this session).
+  const openMessagesTab = () => {
+    if (currentView !== 'messages' && shouldAskOpenMessenger()) { setMessengerPromptOpen(true); return; }
+    handleNavigate('messages');
+  };
   const handleOpenDm = (partner: User) => {
     setActiveDmUserId(partner.id);
     handleNavigate('messages');
@@ -374,14 +381,14 @@ export function MainApp() {
       <Navbar
         currentView={currentView}
         onNavigate={handleNavigate}
-        onOpenMessenger={() => handleNavigate('messages')}
+        onOpenMessenger={openMessagesTab}
         onOpenMenu={() => setMobileMenuOpen(true)}
         onProfileMenuChange={handleProfileMenuChange}
       />
 
       {mobileMenuOpen && <>
         <button type="button" aria-label="Close navigation menu" onClick={() => setMobileMenuOpen(false)} className="fixed inset-0 z-[80] bg-black/55 min-[1025px]:hidden" />
-        <LeftSidebar currentView={currentView} onNavigate={handleMobileSidebarNavigate} onOpenMessenger={() => { setMobileMenuOpen(false); handleNavigate('messages'); }} onGoLive={() => { setMobileMenuOpen(false); setIsGoLiveOpen(true); }} mobileDrawer onClose={() => setMobileMenuOpen(false)} />
+        <LeftSidebar currentView={currentView} onNavigate={handleMobileSidebarNavigate} onOpenMessenger={() => { setMobileMenuOpen(false); openMessagesTab(); }} onGoLive={() => { setMobileMenuOpen(false); setIsGoLiveOpen(true); }} mobileDrawer onClose={() => setMobileMenuOpen(false)} />
       </>}
 
       {activePage && <div className="mx-auto w-full max-w-7xl px-4 pt-2"><div className="flex items-center justify-between rounded-xl bg-blue-700 px-4 py-2 text-xs font-semibold text-white">You are posting as {activePage.name}<button onClick={() => switchIdentity(null)} className="underline">Switch back to Personal</button></div></div>}
@@ -392,7 +399,7 @@ export function MainApp() {
         <LeftSidebar
           currentView={currentView}
           onNavigate={handleNavigate}
-          onOpenMessenger={() => handleNavigate('messages')}
+          onOpenMessenger={openMessagesTab}
           onGoLive={() => setIsGoLiveOpen(true)}
         />
 
@@ -503,7 +510,7 @@ export function MainApp() {
         <button type="button" onClick={() => handleNavigate('feed')} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${currentView === 'feed' ? 'text-blue-700' : 'text-slate-600'}`}><Home size={21}/><span>Home</span></button>
         <button type="button" onClick={() => handleNavigate('reels')} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${currentView === 'reels' ? 'text-blue-700' : 'text-slate-600'}`}><Film size={21}/><span>Reels</span></button>
         <button type="button" onClick={() => navigateMarket('/marketplace')} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${currentView === 'marketplace' ? 'text-blue-700' : 'text-slate-600'}`}><ShoppingBag size={21}/><span>Marketplace</span></button>
-        <button type="button" onClick={() => handleNavigate('messages')} aria-label={unread.messages ? `Messages, ${unread.messages} unread` : 'Messages'} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${currentView === 'messages' ? 'text-blue-700' : 'text-slate-600'}`}><span className="relative"><MessageSquare size={21}/>{unread.messages > 0 && <span className="absolute -right-2.5 -top-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{badgeLabel(unread.messages)}</span>}</span><span>Messages</span></button>
+        <button type="button" onClick={openMessagesTab} aria-label={unread.messages ? `Messages, ${unread.messages} unread` : 'Messages'} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${currentView === 'messages' ? 'text-blue-700' : 'text-slate-600'}`}><span className="relative"><MessageSquare size={21}/>{unread.messages > 0 && <span className="absolute -right-2.5 -top-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{badgeLabel(unread.messages)}</span>}</span><span>Messages</span></button>
         <button type="button" onClick={() => setMobileMenuOpen(true)} aria-expanded={mobileMenuOpen} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${mobileMenuOpen ? 'text-blue-700' : 'text-slate-600'}`}><Menu size={21}/><span>Menu</span></button>
       </nav>
 
@@ -532,6 +539,8 @@ export function MainApp() {
         onViewProfile={uid => handleNavigate('profile', uid)}
         onSendMessage={target => handleOpenDm({ id: target.userId, name: target.name, avatar: target.avatar || '' } as User)}
       />
+
+      {messengerPromptOpen && <OpenMessengerPrompt onClose={() => setMessengerPromptOpen(false)} onStay={() => { setMessengerPromptOpen(false); handleNavigate('messages'); }} />}
 
       {/* Shared WebRTC Video / Audio Call Screen */}
       <CallScreen />

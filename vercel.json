@@ -42,6 +42,14 @@
       "destination": "/api/preview?kind=post&id=:pid"
     },
     {
+      "source": "/messenger",
+      "destination": "/messenger.html"
+    },
+    {
+      "source": "/messenger/((?!.*\\..*).*)",
+      "destination": "/messenger.html"
+    },
+    {
       "source": "/((?!api/|uploads/|assets/|.*\\..*).*)",
       "destination": "/index.html"
     }
@@ -95,6 +103,37 @@
         {
           "key": "Content-Type",
           "value": "application/manifest+json"
+        }
+      ]
+    },
+    {
+      "source": "/messenger-sw.js",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/javascript; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/messenger/manifest.webmanifest",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/manifest+json"
+        }
+      ]
+    },
+    {
+      "source": "/messenger.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
         }
       ]
     }
