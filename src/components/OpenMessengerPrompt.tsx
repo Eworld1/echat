@@ -28,9 +28,33 @@ export const OpenMessengerPrompt: React.FC<{ onStay: () => void; onClose: () => 
         <div className="mt-5 space-y-2">
           <button type="button" onClick={() => { window.location.href = '/messenger?from=echat'; }} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-[15px] font-bold text-white hover:bg-blue-700"><MessageSquare size={18} /> Open Messenger</button>
           <button type="button" onClick={stay} className="h-12 w-full rounded-xl bg-slate-100 text-[15px] font-semibold text-slate-800 hover:bg-slate-200">Stay Here</button>
-          <button type="button" onClick={() => { window.location.href = '/messenger?install=1'; }} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-300 text-[15px] font-semibold text-slate-800 hover:bg-slate-50"><Download size={18} /> Install Messenger</button>
+          <button type="button" onClick={openOrInstallMessenger} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-300 text-[15px] font-semibold text-slate-800 hover:bg-slate-50"><Download size={18} /> Install Messenger</button>
         </div>
       </div>
+    </div>
+  );
+};
+
+/** Messenger marks itself installed (same site, same storage) when it runs as an installed app. */
+export const MESSENGER_INSTALLED_KEY = 'echat_messenger_installed';
+export const isMessengerInstalled = () => {
+  try { return localStorage.getItem(MESSENGER_INSTALLED_KEY) === '1'; } catch { return false; }
+};
+/** Installed → open it; not installed → Messenger with the install sheet open. */
+export const openOrInstallMessenger = () => {
+  window.location.href = isMessengerInstalled() ? '/messenger?from=echat' : '/messenger?install=1';
+};
+
+/** Permanent banner on Home and Messages: "Chat faster on eChat Messenger". */
+export const MessengerBanner: React.FC<{ className?: string }> = ({ className = '' }) => {
+  const installed = isMessengerInstalled();
+  return (
+    <div className={`flex items-center gap-3 border border-blue-100 bg-blue-50 px-3 py-2 ${className}`}>
+      <img src="/messenger/icon-192.png" alt="" className="h-9 w-9 shrink-0 rounded-xl" />
+      <p className="min-w-0 flex-1 text-sm font-semibold leading-tight text-slate-800">Chat faster on eChat Messenger</p>
+      <button type="button" onClick={openOrInstallMessenger} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-blue-600 px-3.5 text-xs font-bold text-white hover:bg-blue-700">
+        {installed ? <><MessageSquare size={15} /> Open Messenger</> : <><Download size={15} /> Download Messenger</>}
+      </button>
     </div>
   );
 };

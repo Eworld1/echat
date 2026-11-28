@@ -24,6 +24,8 @@ interface MessagesPageProps {
   variant?: 'page' | 'messenger';
   /** Shown above the chat list (Messenger: top bar + stories). */
   listHeader?: React.ReactNode;
+  /** eChat Messages tab: "Chat faster on eChat Messenger" banner (inside the fixed-height box). */
+  topBanner?: React.ReactNode;
 }
 /** "Active now" / "Active 5m ago" / "Last seen 12 Mar" — '' when we don't know. */
 const lastSeenLabel = (online: boolean, lastSeen?: number) => {
@@ -330,7 +332,7 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
   );
 };
 
-export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onViewProfile, variant = 'page', listHeader }) => {
+export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onViewProfile, variant = 'page', listHeader, topBanner }) => {
   const isMessenger = variant === 'messenger';
   const { user: currentUser } = useAuth();
   const { startCall, isConnected, onDirectMessage, onDirectMessagesRead, onlineUserIds } = useSocket();
@@ -752,6 +754,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const peopleResults = search ? contacts.filter(c => (c.name || '').toLowerCase().includes(search) && !conversations.some(item => item.user.id === c.id)).slice(0, 20) : [];
 
   return <section style={{height: `${chatHeight}px`}} className={isMessenger ? 'relative flex min-h-0 w-full flex-col overflow-hidden bg-white' : 'relative mx-auto flex min-h-0 w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm'}>
+    {!isMessenger && topBanner}
     {!isMessenger && <header className="flex items-center gap-3 border-b border-slate-200 px-4 py-3"><div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-blue-700"><MessageSquare size={20}/></div><div><h1 className="text-lg font-bold text-slate-900">Messages</h1><p className="text-xs text-slate-500">Private conversations</p></div></header>}
     <div className="grid min-h-0 flex-1 md:grid-cols-[300px_minmax(0,1fr)]">
       <aside className={`${selectedUserId && !showContacts ? 'hidden md:flex' : 'flex'} min-h-0 flex-col border-b border-slate-200 md:border-b-0 md:border-r`}>

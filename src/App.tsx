@@ -14,7 +14,7 @@ import { RightSidebar } from './components/RightSidebar';
 import { ChatDrawer } from './components/ChatDrawer';
 import { CallScreen } from './components/CallScreen.tsx';
 import { InstallAppBanner } from './components/InstallAppBanner';
-import { OpenMessengerPrompt, shouldAskOpenMessenger } from './components/OpenMessengerPrompt';
+import { MessengerBanner, OpenMessengerPrompt, shouldAskOpenMessenger } from './components/OpenMessengerPrompt';
 import { SplashScreen } from './components/SplashScreen';
 // TEMP DISABLED FOR V2 ROLLBACK: import { UpgradePrompt } from './components/UpgradePrompt';
 import type { AppView } from './components/Navbar';
@@ -406,6 +406,7 @@ export function MainApp() {
         {/* Central Stage */}
         <main className={`box-border w-full min-w-0 flex-1 px-1 sm:px-0 ${currentView === 'live' ? 'max-w-6xl' : currentView === 'dashboard' || currentView === 'search' ? 'max-w-5xl' : currentView === 'feed' ? 'max-w-[680px]' : 'max-w-3xl'}`}>
           {/* TEMP DISABLED FOR V2 ROLLBACK: V2 route renderer remains in EchatV2App.tsx for reactivation. */}
+          {currentView === 'feed' && <MessengerBanner className="mb-2 rounded-2xl" />}
           {currentView === 'feed' && (
             <Feed
               onOpenChat={handleOpenChat}
@@ -418,7 +419,7 @@ export function MainApp() {
 
           {currentView === 'search' && <SearchPage onViewProfile={uid => handleNavigate('profile', uid)} onOpenListing={id => navigateMarket(`/marketplace/listing/${id}`)} onNavigate={view => handleNavigate(view)} />}
 
-          {currentView === 'messages' && <MessagesPage initialUserId={activeDmUserId} onViewProfile={uid => handleNavigate('profile', uid)} />}
+          {currentView === 'messages' && <MessagesPage initialUserId={activeDmUserId} onViewProfile={uid => handleNavigate('profile', uid)} topBanner={<MessengerBanner className="border-x-0 border-t-0" />} />}
 
           {currentView === 'live' && <LiveDiscoveryFeed onBack={() => handleNavigate('feed')} onOpenGoLive={() => setIsGoLiveOpen(true)} onWatchLive={stream => setActiveViewerStream(stream)} />}
 

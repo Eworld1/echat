@@ -3,6 +3,7 @@ import { LANGUAGES, type LanguageName } from '../i18n/translations';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
+import { isMessengerInstalled, openOrInstallMessenger } from '../components/OpenMessengerPrompt';
 import { setChatSoundVolume } from '../utils/sounds';
 import { listenBlockIds, unblockLiveUser } from '../services/liveDiscovery';
 import { LowDataSettingsCard } from '../components/LowData';
@@ -327,6 +328,16 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
             Edit Profile
           </button>
         </div>
+      </div>
+
+      {/* Get eChat Messenger (separate chat app, same account) */}
+      <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <img src="/messenger/icon-192.png" alt="" className="h-12 w-12 shrink-0 rounded-2xl" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold text-slate-900">Get eChat Messenger</p>
+          <p className="text-xs text-slate-500">Faster, low-data chats and calls. Same account, same chats.</p>
+        </div>
+        <button type="button" onClick={openOrInstallMessenger} className="shrink-0 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700">{isMessengerInstalled() ? 'Open Messenger' : 'Get Messenger'}</button>
       </div>
 
       {/* TAB 1: PRIVACY */}
