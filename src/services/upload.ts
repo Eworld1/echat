@@ -71,6 +71,14 @@ function explainCloudinaryError(status: number, message: string): string {
 
 type UploadBlob = Blob & { name?: string };
 
+/** The phone could not talk to api.cloudinary.com at all (blocked / unstable network): worth retrying via the eChat server. */
+export class UploadNetworkError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UploadNetworkError';
+  }
+}
+
 /** Low Data Mode: photos → max 800px, 70% JPEG; videos → 480p. Small PNGs (stickers), GIFs and SVGs are left alone. */
 function needsLowDataShrink(file: UploadBlob): boolean {
   const type = file.type || '';
@@ -139,7 +147,7 @@ function startCloudinaryUpload(file: UploadBlob, options: UploadOptions = {}): C
       stallTimer = window.setTimeout(() => {
         console.error('[EChat upload] no progress for 60s, aborting', { name: file.name, size: file.size });
         xhr.abort();
-        finish(new Error(typeof navigator !== 'undefined' && !navigator.onLine ? 'You are offline. Check your connection and retry.' : 'Upload is not moving. Check your connection and retry.'));
+        finish(new UploadNetworkError(typeof navigator !== 'undefined' && !navigator.onLine ? 'You are offline. Check your connection and retry.' : 'Upload is not moving. Check your connection and retry.'));
       }, STALL_TIMEOUT_MS);
     };
     function onAbort() {
@@ -176,7 +184,7 @@ function startCloudinaryUpload(file: UploadBlob, options: UploadOptions = {}): C
     };
     xhr.onerror = () => {
       console.error('[EChat upload] network error talking to Cloudinary', { name: file.name, size: file.size });
-      finish(new Error(typeof navigator !== 'undefined' && !navigator.onLine ? 'You are offline. Check your connection and retry.' : 'Upload failed: could not reach Cloudinary. Check your connection and retry.'));
+      finish(new UploadNetworkError(typeof navigator !== 'undefined' && !navigator.onLine ? 'You are offline. Check your connection and retry.' : 'Upload failed: could not reach Cloudinary. Check your connection and retry.'));
     };
     xhr.onabort = () => { if (cancelled) finish(new UploadCancelledError()); };
 

@@ -1,5 +1,6 @@
 import { LEGACY_API_URL, apiUrl } from './apiBase';
-import { MAX_VIDEO_UPLOAD_BYTES, UploadCancelledError, uploadToCloudinary } from './upload';
+import { MAX_VIDEO_UPLOAD_BYTES, UploadCancelledError, UploadNetworkError, uploadToCloudinary } from './upload';
+import { compressImage } from '../utils/image';
 
 const cloudinaryFolderFor = (file: File) => file.type.startsWith('video/') ? 'echat/videos' : file.type.startsWith('image/') ? 'echat/images' : file.type.startsWith('audio/') ? 'echat/audio' : 'echat/files';
 import type { AdminAnalytics, AdminSystemInfo, AuditEntry } from '../types/admin';
@@ -201,6 +202,22 @@ async function privateHeaders(customHeaders: Record<string, string> = {}) {
 }
 
 /** Same auth headers, but without Content-Type so the browser sets the multipart boundary. */
+/**
+ * Plan B for photos when the phone cannot reach api.cloudinary.com (Orange SL blocks it, like TURN):
+ * send the image to the eChat server, which forwards it to Cloudinary (or keeps it itself).
+ */
+async function uploadImageViaServer(file: File, folder: string, signal?: AbortSignal): Promise<string> {
+  const { 'Content-Type': _json, ...headers } = await privateHeaders();
+  void _json;
+  const res = await fetch(apiUrl(`/api/upload-relay?folder=${encodeURIComponent(folder)}`), {
+    method: 'POST', body: file, signal,
+    headers: { ...headers, 'Content-Type': file.type || 'image/jpeg' }
+  });
+  const data = await readResponse<{ url: string; via: string }>(res, 'Upload failed through the eChat server');
+  console.info('[EChat upload] sent via eChat server →', data.via);
+  return data.url;
+}
+
 function getMultipartHeaders() {
   const { 'Content-Type': _json, ...rest } = getHeaders();
   void _json;
@@ -289,6 +306,11 @@ export const api = {
       return await uploadToCloudinary(file, { folder: cloudinaryFolderFor(file), signal }).promise;
     } catch (error) {
       if (error instanceof UploadCancelledError) throw reelUploadAbortError();
+      if (error instanceof UploadNetworkError && file.type.startsWith('image/') && navigator.onLine !== false) {
+        console.warn('[EChat upload] Cloudinary unreachable from this network, retrying via the eChat server');
+        const small = await compressImage(file, 1600, 0.82).catch(() => file);
+        return uploadImageViaServer(small, cloudinaryFolderFor(file), signal);
+      }
       throw error;
     }
   },

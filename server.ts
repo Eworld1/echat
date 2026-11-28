@@ -186,14 +186,16 @@ async function pruneReelUploads() {
 void pruneReelUploads();
 setInterval(() => void pruneReelUploads(), 60 * 60 * 1000).unref();
 
-app.get('/api/health', (_req: Request, res: Response) => {
+app.get('/api/health', async (_req: Request, res: Response) => {
   const storage = db.healthStatus;
+  const cloudinary = await checkCloudinaryHealth().catch(() => 'unknown');
   res.status(storage.state === 'degraded' ? 503 : 200).json({
     status: storage.state === 'degraded' ? 'degraded' : 'ok',
     ...(storage.state === 'degraded' ? { message: 'Database unavailable; using local storage. Data may not persist across restarts.' } : {}),
     uptime: process.uptime(),
     storage: db.persistenceStats ?? storage.state,
-    turn: configuredTurnProvider()
+    turn: configuredTurnProvider(),
+    cloudinary
   });
 });
 
@@ -794,7 +796,7 @@ async function tokenOwnsUser(userId: string, token: string): Promise<boolean> {
 }
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/upload-relay'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -803,6 +805,69 @@ app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.Next
   return res.status(401).json({ error: 'Your session expired. Please log in again.', code: 'session-expired' });
 });
 socketManager.authVerifier = tokenOwnsUser;
+
+// ----------------- UPLOAD RELAY (networks that block api.cloudinary.com) -----------------
+// Some mobile networks (Orange SL) cannot reach api.cloudinary.com from the phone, but they reach this
+// server. The app sends the image here (raw bytes, max 10 MB) and the server forwards it to Cloudinary
+// with the same unsigned preset. If Cloudinary fails from here too, the file is kept on this server
+// (disk + MongoDB) so the user never loses a payment screenshot.
+const RELAY_CLOUD = (process.env.CLOUDINARY_CLOUD_NAME || process.env.VITE_CLOUDINARY_CLOUD_NAME || 'gcsxnba1').trim();
+const RELAY_PRESET = (process.env.CLOUDINARY_UPLOAD_PRESET || process.env.VITE_CLOUDINARY_UPLOAD_PRESET || 'echat_upload').trim();
+const RELAY_MAX_BYTES = 10 * 1024 * 1024;
+const RELAY_IMAGE_EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic', 'image/heif': 'heif' };
+app.post('/api/upload-relay', express.raw({ type: () => true, limit: RELAY_MAX_BYTES }), async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req)!;
+  const mime = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  const ext = RELAY_IMAGE_EXT[mime];
+  const body = req.body as Buffer;
+  if (!ext) return res.status(415).json({ error: 'Only images can be sent this way.' });
+  if (!Buffer.isBuffer(body) || body.length === 0) return res.status(400).json({ error: 'The image was empty. Please choose it again.' });
+  const folder = /^echat\/[a-z0-9/_-]{1,60}$/i.test(String(req.query.folder || '')) ? String(req.query.folder) : 'echat/images';
+  try {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(body)], { type: mime }), `upload.${ext}`);
+    form.append('upload_preset', RELAY_PRESET);
+    form.append('folder', folder);
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(RELAY_CLOUD)}/image/upload`, { method: 'POST', body: form, signal: AbortSignal.timeout(45_000) });
+    const data = await response.json().catch(() => ({})) as { secure_url?: string; error?: { message?: string } };
+    if (response.ok && data.secure_url) {
+      console.log('[Echat upload-relay] Cloudinary OK for', authUser.id, body.length, 'bytes');
+      return res.status(201).json({ url: data.secure_url, via: 'cloudinary' });
+    }
+    console.error('[Echat upload-relay] Cloudinary rejected the upload:', response.status, data.error?.message || '(no message)');
+  } catch (err) {
+    console.error('[Echat upload-relay] Could not reach Cloudinary from the server:', err instanceof Error ? err.message : err);
+  }
+  // Fallback: keep it here so nothing is lost.
+  try {
+    const fileName = `${crypto.randomUUID()}.${ext}`;
+    fs.writeFileSync(path.join(UPLOADS_DIR, fileName), body);
+    await db.putFile(fileName, mime, body).catch(err => console.error('[Echat upload-relay] durable copy failed:', err));
+    const proto = String(req.get('x-forwarded-proto') || req.protocol).split(',')[0];
+    return res.status(201).json({ url: `${proto === 'http' && !/localhost|127\.0\.0\.1/.test(req.get('host') || '') ? 'https' : proto}://${req.get('host')}/uploads/${fileName}`, via: 'server' });
+  } catch (err) {
+    console.error('[Echat upload-relay] local fallback failed:', err);
+    return res.status(500).json({ error: 'Upload failed on the server. Please retry.' });
+  }
+});
+
+// Health: can the server reach Cloudinary? (checked at most every 10 minutes)
+let cloudinaryHealth: { state: string; at: number } = { state: 'unknown', at: 0 };
+async function checkCloudinaryHealth(): Promise<string> {
+  if (Date.now() - cloudinaryHealth.at < 10 * 60_000) return cloudinaryHealth.state;
+  let state = 'unreachable';
+  try {
+    // An empty upload with the preset answers 400 "Missing required parameter - file" when the cloud + preset exist.
+    const form = new FormData(); form.append('upload_preset', RELAY_PRESET);
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(RELAY_CLOUD)}/image/upload`, { method: 'POST', body: form, signal: AbortSignal.timeout(8000) });
+    const data = await response.json().catch(() => ({})) as { error?: { message?: string } };
+    const msg = (data.error?.message || '').toLowerCase();
+    state = msg.includes('file') ? 'ok' : `error: ${data.error?.message || response.status}`;
+    if (state !== 'ok') console.error('[Echat] Cloudinary health check:', response.status, data.error?.message);
+  } catch (err) { console.error('[Echat] Cloudinary health check failed:', err instanceof Error ? err.message : err); }
+  cloudinaryHealth = { state, at: Date.now() };
+  return state;
+}
 
 // ----------------- UNREAD COUNTS (live badges) -----------------
 // Kept on the user's own Firestore profile (users/{uid}.unread) so the app's Firestore listener updates
