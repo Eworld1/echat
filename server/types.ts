@@ -15,6 +15,8 @@ export interface User {
   /** Firebase UID of the sign-in linked to this account, when it differs from `id` (older accounts). */
   firebaseUid?: string;
   isVerified?: boolean; isOfficialDeveloper?: boolean;
+  /** Paid blue tick (Le 150 / month): end of the paid period (ms). Admin-given ticks have no end. */
+  verifiedUntil?: number; verificationSource?: 'paid' | 'admin';
   boostsCount?: number; boostedBy?: string[];
   isBlocked: boolean; isOnline: boolean; lastSeen: number; createdAt: number; lastLogin?: number;
   friends: string[]; friendRequestsSent: string[]; friendRequestsReceived: string[];
@@ -31,6 +33,16 @@ export interface AdminStats { totalUsers: number; onlineUsers: number; blockedUs
 export interface GlobalSearchResults { users: User[]; posts: Post[]; }
 export interface LiveComment { id: string; userId: string; userName: string; userAvatar: string; text: string; createdAt: number; }
 export interface LiveStream { id: string; hostId: string; hostName: string; hostAvatar: string; hostEmail: string; isHostVerified?: boolean; title: string; viewersCount: number; reactionsCount: number; startedAt: number; isActive: boolean; comments: LiveComment[]; }
+/** "Get Verified" payment proof (Orange Money screenshot + transaction ID), reviewed by an admin. */
+export interface VerificationRequest {
+  id: string; userId: string; name: string; avatar: string;
+  screenshotUrl: string; transactionId: string; amount: number;
+  method: 'orange_money_manual' | 'flutterwave';
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: number; reviewedAt?: number; reviewedBy?: string;
+  /** Approved: the tick lasts until this time. */
+  expiresAt?: number;
+}
 export interface LiveAccessRequest { id: string; userId: string; name: string; avatar: string; reason: string; status: 'pending' | 'approved' | 'rejected' | 'blocked' | 'cancelled'; createdAt: number; reviewedBy?: string; }
 export type LiveAccessMode = 'everyone' | 'approved_only' | 'sixty_days_plus' | 'admins_creators_only';
 export interface PagePost {

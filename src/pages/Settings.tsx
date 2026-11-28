@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { isMessengerInstalled, openOrInstallMessenger } from '../components/OpenMessengerPrompt';
+import { openMyVerification } from '../utils/verificationNav';
 import { setChatSoundVolume } from '../utils/sounds';
 import { listenBlockIds, unblockLiveUser } from '../services/liveDiscovery';
 import { LowDataSettingsCard } from '../components/LowData';
@@ -25,8 +26,7 @@ import {
   UserX,
   PhoneCall,
   Eye,
-  Smartphone
-} from 'lucide-react';
+  Smartphone, BadgeCheck } from 'lucide-react';
 
 interface SettingsProps {
   onNavigateHome?: () => void;
@@ -329,6 +329,13 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           </button>
         </div>
       </div>
+
+      {/* Paid blue tick */}
+      <button type="button" onClick={openMyVerification} className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm hover:bg-slate-50">
+        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-blue-50 text-blue-600"><BadgeCheck size={24} /></span>
+        <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-slate-900">My Verification</span><span className="block text-xs text-slate-500">Blue tick status, expiry date and renew (Le 150/month)</span></span>
+        <span className="shrink-0 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white">Open</span>
+      </button>
 
       {/* Get eChat Messenger (separate chat app, same account) */}
       <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">

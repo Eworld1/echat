@@ -11,6 +11,7 @@ import { db, hashPassword } from './server/db.js';
 import { SocketManager } from './server/socket.js';
 import { firebaseProjectId, firestore, getFirebaseAdminAuth } from './server/firebase-admin.js';
 import { cloudinaryDeleteConfigured, destroyCloudinaryImage, removeDuplicateProfilePhotoPosts } from './server/photoCleanup.js';
+import { createCheckout, flutterwaveEnabled, isFlutterwaveWebhook, verifyFlutterwavePayment } from './server/flutterwave.js';
 import { verifyFirebaseIdToken } from './server/firebase-token.js';
 import { cleanNotificationText, messagePreview } from './server/messagePreview.js';
 import type { DirectMessageRecord } from './server/persistence.js';
@@ -791,7 +792,9 @@ async function tokenOwnsUser(userId: string, token: string): Promise<boolean> {
   }
   return false;
 }
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread'];
+// '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
+// account (Firebase token), not just an x-user-id header.
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -2668,6 +2671,122 @@ app.post('/api/live/request/cancel', (req: Request, res: Response) => {
   res.json({ success: true, liveAccess: 'none' });
 });
 
+// ----------------- PAID VERIFICATION (blue tick, Le 150 / month) -----------------
+// Manual today: the user sends Orange Money, uploads the receipt screenshot + transaction ID, an admin
+// approves. Flutterwave (server/flutterwave.ts) is a placeholder for automatic payment later.
+const VERIFY_PRICE = Number(process.env.VERIFICATION_PRICE_LE) || 150;
+const VERIFY_DAYS = Number(process.env.VERIFICATION_DAYS) || 30;
+const VERIFY_PAY_NUMBER = (process.env.VERIFICATION_ORANGE_NUMBER || '+23279278957').trim();
+const VERIFY_PAY_NAME = (process.env.VERIFICATION_ORANGE_NAME || 'Moses Mansaray').trim();
+
+/** Push a tick change everywhere: live profiles/posts/comments/search (socket) + Firestore copy. */
+function publishVerification(user: any) {
+  const sanitized = db.sanitizeUser(user);
+  socketManager.broadcast({ type: isDeveloperUser(user) ? 'developer_profile_updated' : 'user_updated', user: sanitized });
+  if (firestore) {
+    void firestore.collection('users').doc(user.firebaseUid || user.id)
+      .set({ isVerified: Boolean(user.isVerified), verifiedUntil: user.verifiedUntil || null }, { merge: true })
+      .catch(() => {});
+  }
+}
+function notifyUser(userId: string, actorId: string, message: string, targetId: string) {
+  const notification = db.addNotification({ userId, actorId, type: 'announcement', message, targetId, read: false });
+  socketManager.sendToUser(userId, { type: 'new_notification', notification: populateNotification(notification) });
+}
+function paidTickStatus(user: any) {
+  const requests = db.getVerificationRequests().filter(item => item.userId === user.id);
+  const pending = requests.find(item => item.status === 'pending') || null;
+  const paidActive = user.verificationSource === 'paid' && user.isVerified && (user.verifiedUntil || 0) > Date.now();
+  const adminTick = Boolean(user.isVerified) && user.verificationSource !== 'paid';
+  const status = adminTick || paidActive ? 'active' : pending ? 'pending' : user.verificationSource === 'paid' ? 'expired' : requests[0]?.status === 'rejected' ? 'rejected' : 'none';
+  return {
+    status, permanent: adminTick, verifiedUntil: paidActive ? user.verifiedUntil : user.verifiedUntil || null,
+    pending, latest: requests[0] || null,
+    price: VERIFY_PRICE, days: VERIFY_DAYS,
+    payment: { method: 'Orange Money', number: VERIFY_PAY_NUMBER, name: VERIFY_PAY_NAME },
+    flutterwave: flutterwaveEnabled()
+  };
+}
+
+app.get('/api/verification/me', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+  res.json(paidTickStatus(db.getUserById(authUser.id) || authUser));
+});
+
+app.post('/api/verification/request', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+  const screenshotUrl = typeof req.body?.screenshotUrl === 'string' ? req.body.screenshotUrl.trim() : '';
+  const transactionId = typeof req.body?.transactionId === 'string' ? req.body.transactionId.trim() : '';
+  if (!/^https:\/\/\S{8,2000}$/i.test(screenshotUrl)) return res.status(400).json({ error: 'Please upload the Orange Money receipt screenshot.' });
+  if (!/^[A-Za-z0-9.\-_/]{4,40}$/.test(transactionId)) return res.status(400).json({ error: 'Please enter the Transaction ID from the Orange Money message (letters and numbers).' });
+  const result = db.createVerificationRequest(authUser.id, { screenshotUrl, transactionId, amount: VERIFY_PRICE, method: 'orange_money_manual' });
+  if ('error' in result) return res.status(409).json({ error: result.error });
+  // Tell the admins a request is waiting.
+  db.getUsers(true).filter(user => isDeveloperUser(user) || user.role === 'super_admin').forEach(admin =>
+    notifyUser(admin.id, authUser.id, `${authUser.name} sent a blue tick payment (Le ${VERIFY_PRICE}). Review it in Admin → Verification.`, result.id));
+  res.status(201).json({ success: true, ...paidTickStatus(db.getUserById(authUser.id)) });
+});
+
+app.get('/api/admin/verification-requests', (req: Request, res: Response) => {
+  if (!requireDeveloper(req, res)) return;
+  const all = db.getVerificationRequests();
+  const withUser = (item: any) => { const user = db.getUserById(item.userId); return { ...item, name: user?.name || item.name, avatar: user?.avatar || item.avatar, email: user?.email || '' }; };
+  res.json({ pending: all.filter(item => item.status === 'pending').map(withUser), recent: all.filter(item => item.status !== 'pending').slice(0, 50).map(withUser) });
+});
+
+app.post('/api/admin/verification-requests/:id/review', (req: Request, res: Response) => {
+  const admin = requireDeveloper(req, res);
+  if (!admin) return;
+  const decision = req.body?.decision;
+  if (decision !== 'approved' && decision !== 'rejected') return res.status(400).json({ error: 'Invalid decision.' });
+  const result = db.reviewVerificationRequest(req.params.id, decision, admin.id, VERIFY_DAYS);
+  if (!result) return res.status(404).json({ error: 'Pending request not found.' });
+  const { request, user } = result;
+  if (decision === 'approved' && user) {
+    publishVerification(user);
+    const until = new Date(request.expiresAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    notifyUser(user.id, admin.id, `You are verified! ✅ Your blue tick is active until ${until}.`, request.id);
+  } else {
+    notifyUser(request.userId, admin.id, 'Payment not confirmed, please try again.', request.id);
+  }
+  audit(admin, `verification.${decision}`, { type: 'user', id: request.userId, name: request.name }, `Txn ${request.transactionId}`);
+  res.json({ success: true, request });
+});
+
+/** Paid ticks end after 30 days: remove them and tell the user (runs at start and every hour). */
+function expirePaidTicks() {
+  for (const user of db.expirePaidVerifications()) {
+    publishVerification(user);
+    notifyUser(user.id, user.id, `Your blue tick has expired. Renew for Le ${VERIFY_PRICE} to keep it.`, 'verification');
+  }
+}
+
+// Flutterwave (automatic Orange Money / Mastercard): placeholder, inactive until FLUTTERWAVE_SECRET_KEY is set.
+app.post('/api/verification/flutterwave/checkout', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+  if (!flutterwaveEnabled()) return res.status(501).json({ error: 'Card / automatic payment is coming soon. Please use Orange Money for now.' });
+  try {
+    res.json(await createCheckout({ userId: authUser.id, email: authUser.email, name: authUser.name, amount: VERIFY_PRICE, redirectUrl: `${(process.env.APP_URL || 'https://echat-ivory.vercel.app').replace(/\/+$/, '')}/verification` }));
+  } catch (error) {
+    res.status(501).json({ error: error instanceof Error ? error.message : 'Not available yet.' });
+  }
+});
+app.post('/api/payments/flutterwave/webhook', async (req: Request, res: Response) => {
+  if (!isFlutterwaveWebhook(req.get('verif-hash'))) return res.status(401).end();
+  const paid = await verifyFlutterwavePayment(req.body);
+  if (paid) {
+    const created = db.createVerificationRequest(paid.userId, { screenshotUrl: 'https://flutterwave.com', transactionId: paid.transactionId, amount: paid.amount, method: 'flutterwave' });
+    if (!('error' in created)) {
+      const result = db.reviewVerificationRequest(created.id, 'approved', 'flutterwave', VERIFY_DAYS);
+      if (result?.user) publishVerification(result.user);
+    }
+  }
+  res.status(200).end();
+});
+
 app.get('/api/admin/live-access', (req: Request, res: Response) => {
   const admin = getLiveAuthUser(req);
   if (!isSuperAdminLiveUser(admin)) return res.status(403).json({ error: 'Super-admin access required' });
@@ -3778,6 +3897,10 @@ async function startServer() {
   server.listen(PORT, '0.0.0.0', () => {
     console.info(`[Echat] Listening on ${PORT}`);
   });
+  // Paid blue ticks: remove the ones past 30 days, now and every hour.
+  expirePaidTicks();
+  setInterval(expirePaidTicks, 60 * 60 * 1000).unref?.();
+
   // Once after start: old "updated their profile picture" posts → keep only each person's newest.
   setTimeout(() => {
     removeDuplicateProfilePhotoPosts(firestore)

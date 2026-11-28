@@ -13,6 +13,7 @@ export interface User {
   liveAccess?: 'none' | 'pending' | 'approved' | 'blocked';
   isAdmin?: boolean;
   isVerified?: boolean; isOfficialDeveloper?: boolean;
+  verifiedUntil?: number; verificationSource?: 'paid' | 'admin';
   /** Sign-in verification (not the blue badge): true once the Firebase verification link is clicked, or after Google / phone sign-in. */
   emailVerified?: boolean; phoneVerified?: boolean; phoneNumber?: string;
   boostsCount?: number; boostedBy?: string[];

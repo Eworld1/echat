@@ -1,5 +1,7 @@
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from './UserAvatar';
+import { openMyVerification } from '../utils/verificationNav';
+import { VerifiedBadge } from './VerifiedBadge';
 import { assetUrl } from '../services/apiBase';
 import React, { useState, useEffect } from 'react';
 import { User, Post } from '../types';
@@ -14,7 +16,6 @@ import { CreatePostModal } from './CreatePostModal';
 import { LiveUserActions } from './LiveUserActions';
 import { ConnectionsModal, type ConnectionsTab } from './ConnectionsModal';
 import { listenFollowerCount } from '../services/liveDiscovery';
-import { VerifiedBadge } from './VerifiedBadge';
 import { useProfilePhotoUpload } from './ProfilePhotoEditor';
 import { isGeneratedImage } from '../utils/avatar';
 import {
@@ -35,8 +36,7 @@ import {
   Users,
   Rocket,
   Sparkles
-  , Film, Share2
-} from 'lucide-react';
+  , Film, Share2, BadgeCheck } from 'lucide-react';
 
 interface ProfileViewProps {
   userId: string;
@@ -393,6 +393,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </button>
 
                     {isOwnProfile ? (
+                      <>
                       <button
                         onClick={() => setIsEditModalOpen(true)}
                         className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold rounded-xl flex items-center gap-2 transition"
@@ -400,6 +401,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         <Edit3 size={16} />
                         Edit profile
                       </button>
+                      {/* Paid blue tick: buy, or see status / renew */}
+                      {currentUser?.isVerified && currentUser.verificationSource !== 'paid' ? null : (
+                        <button type="button" onClick={openMyVerification}
+                          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold rounded-xl flex items-center gap-2 transition">
+                          <BadgeCheck size={16} />
+                          {currentUser?.isVerified ? 'My Verification' : 'Get Verified - Buy Blue Tick - Le 150/month'}
+                        </button>
+                      )}
+                      </>
                     ) : (
                       <>
                         {isFriend ? (

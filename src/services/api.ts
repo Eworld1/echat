@@ -79,6 +79,23 @@ export interface DirectMessage {
   replyTo?: { id: string; senderId: string; senderName: string; preview: string };
 }
 
+export interface VerificationRequestItem {
+  id: string; userId: string; name: string; avatar: string; email?: string;
+  screenshotUrl: string; transactionId: string; amount: number; method: string;
+  status: 'pending' | 'approved' | 'rejected'; createdAt: number; reviewedAt?: number; expiresAt?: number;
+}
+export interface VerificationStatus {
+  status: 'active' | 'expired' | 'pending' | 'rejected' | 'none';
+  /** Admin-given tick (never expires). */
+  permanent: boolean;
+  verifiedUntil: number | null;
+  pending: VerificationRequestItem | null;
+  latest: VerificationRequestItem | null;
+  price: number; days: number;
+  payment: { method: string; number: string; name: string };
+  flutterwave: boolean;
+}
+
 export interface DirectConversation {
   user: User;
   lastMessage: DirectMessage;
@@ -898,6 +915,28 @@ export const api = {
   async getAdminLiveAccess(): Promise<{ requests: LiveAccessRequest[]; mode: LiveAccessMode; users: User[] }> {
     const res = await fetch(LEGACY_API_URL + '/api/admin/live-access', { headers: await getLegacyLiveHeaders() });
     return readResponse(res, 'Could not load Go Live access requests');
+  },
+
+  // ----- Paid verification (blue tick) -----
+  async getMyVerification(): Promise<VerificationStatus> {
+    const res = await fetch(apiUrl('/api/verification/me'), { headers: await privateHeaders(), cache: 'no-store' });
+    return readResponse<VerificationStatus>(res, 'Could not load your verification');
+  },
+  async submitVerificationRequest(screenshotUrl: string, transactionId: string): Promise<VerificationStatus> {
+    const res = await fetch(apiUrl('/api/verification/request'), { method: 'POST', headers: await privateHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ screenshotUrl, transactionId }) });
+    return readResponse<VerificationStatus>(res, 'Could not send your request');
+  },
+  async startFlutterwaveCheckout(): Promise<{ link: string }> {
+    const res = await fetch(apiUrl('/api/verification/flutterwave/checkout'), { method: 'POST', headers: await privateHeaders({ 'Content-Type': 'application/json' }) });
+    return readResponse<{ link: string }>(res, 'Card payment is not available yet');
+  },
+  async getVerificationRequests(): Promise<{ pending: VerificationRequestItem[]; recent: VerificationRequestItem[] }> {
+    const res = await fetch(apiUrl('/api/admin/verification-requests'), { headers: await privateHeaders(), cache: 'no-store' });
+    return readResponse(res, 'Could not load verification requests');
+  },
+  async reviewVerificationRequest(id: string, decision: 'approved' | 'rejected'): Promise<void> {
+    const res = await fetch(apiUrl(`/api/admin/verification-requests/${encodeURIComponent(id)}/review`), { method: 'POST', headers: await privateHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ decision }) });
+    await readResponse(res, 'Could not save the decision');
   },
 
   async reviewLiveAccessRequest(requestId: string, decision: 'approved' | 'rejected' | 'blocked'): Promise<void> {

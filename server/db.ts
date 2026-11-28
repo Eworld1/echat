@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { WriteThroughSync, type DirectMessageRecord, type DirectMessageUpdate, type PersistenceDriver, type Snapshot } from './persistence.js';
-import { AuditLog, User, Post, Story, Message, Notification, Comment, ReactionType, AdminStats, Page, PagePost, Group, GroupPost, EventItem, JobItem, SiteConfig, LiveAccessRequest, LiveAccessMode } from './types.js';
+import { AuditLog, User, Post, Story, Message, Notification, Comment, ReactionType, AdminStats, Page, PagePost, Group, GroupPost, EventItem, JobItem, SiteConfig, LiveAccessRequest, LiveAccessMode, VerificationRequest } from './types.js';
 
 // FIX: Try multiple locations because AI Studio wipes process.cwd()/data on Republish
 const POSSIBLE_DATA_DIRS = [
@@ -28,6 +28,7 @@ export interface DatabaseSchema {
   siteConfig: (SiteConfig & { id: string })[];
   auditLogs: AuditLog[];
   liveRequests: LiveAccessRequest[];
+  verificationRequests: VerificationRequest[];
   directMessages: DirectMessageRecord[];
 }
 
@@ -122,6 +123,7 @@ class Database {
               passwordResetTokens: parsed.passwordResetTokens || [],
               auditLogs: parsed.auditLogs || [],
               liveRequests: Array.isArray(parsed.liveRequests) ? parsed.liveRequests : [],
+              verificationRequests: Array.isArray(parsed.verificationRequests) ? parsed.verificationRequests : [],
               directMessages: Array.isArray(parsed.directMessages) ? parsed.directMessages : [],
               pages: (Array.isArray(parsed.pages) && parsed.pages.length > 0) ? parsed.pages : SEED_PAGES,
               groups: (Array.isArray(parsed.groups) && parsed.groups.length > 0) ? parsed.groups : SEED_GROUPS,
@@ -153,6 +155,7 @@ class Database {
       passwordResetTokens: [],
       auditLogs: [],
       liveRequests: [],
+      verificationRequests: [],
       directMessages: [],
       pages: SEED_PAGES,
       groups: SEED_GROUPS,
@@ -342,6 +345,7 @@ class Database {
       passwordResetTokens: parsed.passwordResetTokens || [],
       auditLogs: parsed.auditLogs || [],
       liveRequests: Array.isArray(parsed.liveRequests) ? parsed.liveRequests : [],
+      verificationRequests: Array.isArray(parsed.verificationRequests) ? parsed.verificationRequests : [],
       directMessages: Array.isArray(parsed.directMessages) ? parsed.directMessages : [],
       pages: Array.isArray(parsed.pages) && parsed.pages.length > 0 ? parsed.pages : SEED_PAGES,
       groups: Array.isArray(parsed.groups) && parsed.groups.length > 0 ? parsed.groups : SEED_GROUPS,
@@ -419,6 +423,58 @@ class Database {
     if (user) user.liveAccess = decision === 'approved' ? 'approved' : decision === 'blocked' ? 'blocked' : 'none';
     this.save();
     return request;
+  }
+
+  // ----- Paid verification (blue tick) -----
+  getVerificationRequests(): VerificationRequest[] {
+    this.data.verificationRequests ||= [];
+    return [...this.data.verificationRequests].sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  createVerificationRequest(userId: string, proof: { screenshotUrl: string; transactionId: string; amount: number; method: VerificationRequest['method'] }): VerificationRequest | { error: string } {
+    this.data.verificationRequests ||= [];
+    const user = this.getUserById(userId);
+    if (!user) return { error: 'Account not found.' };
+    if (this.data.verificationRequests.some(item => item.userId === userId && item.status === 'pending')) return { error: 'You already have a request waiting for review.' };
+    const txn = proof.transactionId.toUpperCase();
+    if (this.data.verificationRequests.some(item => item.transactionId.toUpperCase() === txn && item.status !== 'rejected')) return { error: 'This transaction ID was already used.' };
+    const request: VerificationRequest = {
+      id: `verify_${crypto.randomBytes(8).toString('hex')}`,
+      userId, name: user.name, avatar: user.avatar,
+      screenshotUrl: proof.screenshotUrl, transactionId: proof.transactionId, amount: proof.amount, method: proof.method,
+      status: 'pending', createdAt: Date.now()
+    };
+    this.data.verificationRequests.unshift(request);
+    this.save();
+    return request;
+  }
+
+  /** Approve → blue tick for `days` (added on top of time still left); reject → no tick. */
+  reviewVerificationRequest(requestId: string, decision: 'approved' | 'rejected', reviewerId: string, days = 30): { request: VerificationRequest; user: User | null } | null {
+    this.data.verificationRequests ||= [];
+    const request = this.data.verificationRequests.find(item => item.id === requestId);
+    if (!request || request.status !== 'pending') return null;
+    request.status = decision;
+    request.reviewedAt = Date.now();
+    request.reviewedBy = reviewerId;
+    const user = this.getUserById(request.userId) || null;
+    if (decision === 'approved' && user) {
+      const adminTick = user.isVerified && user.verificationSource !== 'paid';
+      const from = Math.max(Date.now(), user.verificationSource === 'paid' && user.verifiedUntil ? user.verifiedUntil : 0);
+      request.expiresAt = from + days * 24 * 60 * 60 * 1000;
+      user.isVerified = true;
+      if (!adminTick) { user.verificationSource = 'paid'; user.verifiedUntil = request.expiresAt; }
+    }
+    this.save();
+    return { request, user };
+  }
+
+  /** Paid ticks past their end date are removed (admin-given ticks never expire). Returns those users. */
+  expirePaidVerifications(now = Date.now()): User[] {
+    const expired = this.data.users.filter(user => user.isVerified && user.verificationSource === 'paid' && (user.verifiedUntil || 0) <= now);
+    expired.forEach(user => { user.isVerified = false; });
+    if (expired.length) this.save();
+    return expired;
   }
 
   /**

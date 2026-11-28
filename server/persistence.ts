@@ -7,11 +7,11 @@
  */
 export type CollectionName =
   | 'users' | 'posts' | 'stories' | 'messages' | 'notifications'
-  | 'pages' | 'groups' | 'events' | 'jobs' | 'passwordResetTokens' | 'auditLogs' | 'siteConfig' | 'liveRequests';
+  | 'pages' | 'groups' | 'events' | 'jobs' | 'passwordResetTokens' | 'auditLogs' | 'siteConfig' | 'liveRequests' | 'verificationRequests';
 
 export const COLLECTIONS: CollectionName[] = [
   'users', 'posts', 'stories', 'messages', 'notifications',
-  'pages', 'groups', 'events', 'jobs', 'passwordResetTokens', 'auditLogs', 'siteConfig', 'liveRequests'
+  'pages', 'groups', 'events', 'jobs', 'passwordResetTokens', 'auditLogs', 'siteConfig', 'liveRequests', 'verificationRequests'
 ];
 
 export type Snapshot = Partial<Record<CollectionName, Record<string, unknown>[]>>;

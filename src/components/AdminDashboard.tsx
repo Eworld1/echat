@@ -1,4 +1,5 @@
 import { AdminOverview } from './admin/AdminOverview';
+import { VerificationRequestsAdmin } from './admin/VerificationRequestsAdmin';
 import { readAdminCache, writeAdminCache } from './admin/adminCache';
 import { AdminUsers } from './admin/AdminUsers';
 import { AdminAnnouncements } from './admin/AdminAnnouncements';
@@ -53,7 +54,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
   const [usersList, setUsersList] = useState<User[]>([]);
   const [reportedPosts, setReportedPosts] = useState<Post[]>([]);
   const [liveReports, setLiveReports] = useState<Array<{ id: string; reporterId: string; targetUserId: string; streamId?: string; reason: string; createdAt: number; status: string }>>([]);
-  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'reports' | 'announce' | 'activity' | 'profile' | 'welcome' | 'liveAccess' | 'ai'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'reports' | 'announce' | 'activity' | 'profile' | 'welcome' | 'liveAccess' | 'verification' | 'ai'>('overview');
   const [pendingLiveRequests, setPendingLiveRequests] = useState(0);
   const [userSearch, setUserSearch] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -346,8 +347,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
             ['profile', 'My controls', <Shield key="p" size={14} />],
             ['welcome', 'Welcome page', <Edit3 key="w" size={14} />],
             ['liveAccess', 'Live Access', <Radio key="live" size={14} />],
+            ['verification', 'Verification Requests', <BadgeCheck key="vr" size={14} />],
             ['ai', 'eChat AI', <Bot key="ai" size={14} />]
-          ] as const).filter(([id]) => (id !== 'liveAccess' && id !== 'ai') || (id === 'ai' ? canSuperAdmin : isDeveloper)).map(([id, label, icon]) => (
+          ] as const).filter(([id]) => (id !== 'liveAccess' && id !== 'ai' && id !== 'verification') || (id === 'ai' ? canSuperAdmin : isDeveloper)).map(([id, label, icon]) => (
             <button
               key={id}
               onClick={() => setActiveTab(id)}
@@ -657,6 +659,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
 
       {activeTab === 'activity' && <AdminActivity />}
       {activeTab === 'liveAccess' && isDeveloper && <LiveAccessAdmin onPendingCount={setPendingLiveRequests} />}
+      {activeTab === 'verification' && isDeveloper && <VerificationRequestsAdmin />}
       {activeTab === 'ai' && canSuperAdmin && <EchatAISettings />}
     </div>
   );
