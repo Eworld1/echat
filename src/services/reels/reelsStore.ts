@@ -133,6 +133,12 @@ export interface Story extends MediaEdit {
   savesCount?: number;
   sharesCount?: number;
   isActive?: boolean;
+  /** Voice story (WhatsApp-style voice status): audioUrl + duration (s) on a coloured background. */
+  type?: 'voice' | 'media';
+  audioUrl?: string;
+  duration?: number;
+  backgroundColor?: string;
+  waveform?: number[];
 }
 
 export interface StoryComment { id: string; storyId: string; authorId: string; authorName: string; authorAvatar: string; text: string; createdAt: number }
@@ -235,7 +241,14 @@ function toStory(id: string, data: DocumentData): Story {
     expiresAt: num(data.expiresAt),
     views: num(data.views),
     createdAt: num(data.createdAt),
-    fromReelId: str(data.fromReelId)
+    fromReelId: str(data.fromReelId),
+    ...(data.type === 'voice' && str(data.audioUrl) ? {
+      type: 'voice' as const,
+      audioUrl: str(data.audioUrl),
+      duration: Math.min(60, Math.max(0, num(data.duration))),
+      backgroundColor: /^#[0-9a-f]{6}$/i.test(str(data.backgroundColor)) ? str(data.backgroundColor) : '#0B5C3F',
+      waveform: arr<number>(data.waveform).filter(value => typeof value === 'number').slice(0, 64)
+    } : {})
   };
 }
 
@@ -613,6 +626,42 @@ export async function createCarouselStory(input: NewCarouselStory): Promise<stri
     isActive: true
   });
 }
+/**
+ * Voice story: the recording is uploaded to Cloudinary (echat/stories/audio) and saved like any story
+ * (type "voice"), so it expires after 24 hours and its views use the same Story Viewers list.
+ * mediaType stays "video" (Cloudinary keeps audio as video) so the existing story rules accept it.
+ */
+export interface NewVoiceStory { userId: string; userName: string; userAvatar: string; audioUrl: string; duration: number; backgroundColor: string; waveform: number[]; allowedViewers: string[] }
+export async function createVoiceStory(input: NewVoiceStory): Promise<string> {
+  const duration = Math.round(Math.min(60, Math.max(1, input.duration)) * 10) / 10;
+  return createStory({
+    ...DEFAULT_EDIT,
+    trimStart: 0,
+    trimEnd: duration,
+    userId: input.userId,
+    userName: input.userName,
+    userAvatar: input.userAvatar,
+    mediaUrl: input.audioUrl,
+    mediaType: 'video',
+    coverUrl: '',
+    stickers: [],
+    allowedViewers: input.allowedViewers,
+    fromReelId: '',
+    caption: '',
+    hashtags: [],
+    likesCount: 0,
+    commentsCount: 0,
+    savesCount: 0,
+    sharesCount: 0,
+    isActive: true,
+    type: 'voice',
+    audioUrl: input.audioUrl,
+    duration,
+    backgroundColor: input.backgroundColor,
+    waveform: input.waveform.slice(0, 64)
+  });
+}
+
 export async function deleteStory(id: string, ownerId = auth.currentUser?.uid || ''): Promise<void> {
   if (ownerId) await deleteStoryViews(id, ownerId).catch(error => console.warn('[Stories] Could not delete story views:', error));
   await deleteDoc(doc(db, 'stories', id));

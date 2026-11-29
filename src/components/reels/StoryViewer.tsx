@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { auth } from '../../services/firebase';
 import { api } from '../../services/api';
 import { MediaPlayer } from './MediaPlayer';
+import { VoiceStoryPlayer } from './VoiceStoryPlayer';
 import { isLowDataMode, lightImageUrl } from '../../services/lowData';
 import { listenFollowingIds } from '../../services/liveDiscovery';
 import { StickerPreview } from './CreateStudio';
@@ -31,7 +32,7 @@ export interface ViewerStory {
   authorName: string;
   authorAvatar: string;
   createdAt: number;
-  kind: 'image' | 'video' | 'text';
+  kind: 'image' | 'video' | 'text' | 'voice';
   mediaUrl: string;
   coverUrl: string;
   text?: string;
@@ -52,6 +53,8 @@ export interface ViewerStory {
   commentsCount?: number;
   savesCount?: number;
   sharesCount?: number;
+  /** Voice story: recording on a coloured background (kind 'voice'). */
+  voice?: { url: string; duration: number; color: string; waveform: number[] };
 }
 
 export interface StoryGroup { authorId: string; authorName: string; authorAvatar: string; stories: ViewerStory[] }
@@ -73,7 +76,7 @@ interface StoryViewerProps {
 
 type Tab = 'community' | 'following' | 'foryou';
 type Pos = { g: number; s: number };
-interface FlatSlide { key: string; story: ViewerStory; index: number; count: number; url: string; kind: 'image' | 'text' | 'media' }
+interface FlatSlide { key: string; story: ViewerStory; index: number; count: number; url: string; kind: 'image' | 'text' | 'media' | 'voice' }
 
 const PHOTO_MS = 5000;
 const TEXT_MS = IMAGE_SECONDS * 1000;
@@ -110,7 +113,7 @@ export function slidesOf(group: StoryGroup | undefined): FlatSlide[] {
   if (!group) return [];
   return group.stories.flatMap<FlatSlide>(story => story.carousel && story.slides?.length
     ? story.slides.map((slide, index) => ({ key: `${story.key}#${index}`, story, index, count: story.slides!.length, url: slide.url, kind: 'image' as const }))
-    : [{ key: story.key, story, index: 0, count: 1, url: story.mediaUrl, kind: story.kind === 'text' ? 'text' as const : 'media' as const }]);
+    : [{ key: story.key, story, index: 0, count: 1, url: story.mediaUrl, kind: story.kind === 'text' ? 'text' as const : story.kind === 'voice' && story.voice ? 'voice' as const : 'media' as const }]);
 }
 
 export const storyShareLink = (story: Pick<ViewerStory, 'id'>) => `${window.location.origin}/home?story=${encodeURIComponent(story.id)}`;
@@ -222,7 +225,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slide?.key]);
   useEffect(() => {
-    if (!slide || slide.kind === 'media' || paused || !ready) return;
+    if (!slide || slide.kind === 'media' || slide.kind === 'voice' || paused || !ready) return;
     const duration = slide.kind === 'text' ? TEXT_MS : PHOTO_MS;
     let last = performance.now();
     let frame = 0;
@@ -432,6 +435,13 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
           {isCurrent && !loaded.has(item.key) && <Loader2 size={34} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 animate-spin text-white/70" />}
         </>
       );
+    } else if (item.kind === 'voice' && item.story.voice) {
+      const voice = item.story.voice;
+      body = (
+        <VoiceStoryPlayer key={item.key} storyKey={item.key} url={voice.url} duration={voice.duration} color={voice.color} waveform={voice.waveform}
+          authorName={item.story.authorName} authorAvatar={item.story.authorAvatar}
+          active={isCurrent && !anim} paused={paused} muted={muted} onProgress={setBar} onEnded={() => go('next')} />
+      );
     } else if (isCurrent && !anim) {
       body = (
         <MediaPlayer
@@ -462,7 +472,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
   const trackTransition = anim || settling ? `transform ${ANIM_MS}ms cubic-bezier(.2,.8,.2,1)` : 'none';
   const music = story.carousel ? story.music : (story.edit.soundUrl ? { id: story.edit.soundId, url: story.edit.soundUrl, title: story.edit.soundName, artist: story.edit.soundArtist } : null);
   const counter = slides.length > 1 ? `${pos.s + 1} / ${slides.length}` : '';
-  const hasSound = Boolean(musicUrl) || slide.kind === 'media';
+  const hasSound = Boolean(musicUrl) || slide.kind === 'media' || slide.kind === 'voice';
   const legacyReactions = story.source === 'legacy' && !isOwn && !preview;
 
   return (

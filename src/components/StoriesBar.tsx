@@ -5,11 +5,11 @@ import { api } from '../services/api';
 import { auth } from '../services/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
-import { Images, Plus, Sparkles, Type, X } from 'lucide-react';
+import { Images, Mic, Plus, Sparkles, Type, X } from 'lucide-react';
 import { CreateStoryModal } from './CreateStoryModal';
 import { CreateStudio } from './reels/CreateStudio';
 import { StoryViewer, type StoryGroup, type StoryMusic, type ViewerStory } from './reels/StoryViewer';
-import { StoryComposer } from './reels/StoryComposer';
+import { StoryComposer, type StoryComposerMode } from './reels/StoryComposer';
 import { DEFAULT_EDIT, listenStories, type Story as FireStory } from '../services/reels/reelsStore';
 import { useLiveProfiles } from '../services/liveProfiles';
 
@@ -27,6 +27,15 @@ function writeSeen(seen: Set<string>) {
 }
 
 function fromFirestore(story: FireStory): ViewerStory {
+  if (story.type === 'voice' && story.audioUrl) {
+    return {
+      key: `fs_${story.id}`, source: 'firestore', id: story.id, authorId: story.userId, authorName: story.userName, authorAvatar: story.userAvatar,
+      createdAt: story.createdAt, kind: 'voice', mediaUrl: story.audioUrl, coverUrl: '', edit: story, stickers: [], views: story.views,
+      voice: { url: story.audioUrl, duration: story.duration || 0, color: story.backgroundColor || '#0B5C3F', waveform: story.waveform || [] },
+      caption: '', hashtags: [], music: null,
+      likesCount: story.likesCount || 0, commentsCount: story.commentsCount || 0, savesCount: story.savesCount || 0, sharesCount: story.sharesCount || 0
+    };
+  }
   // New TikTok-style photo stories (mediaUrls) play as a carousel with background music.
   const photos = story.mediaType === 'image' && story.mediaUrls?.length ? story.mediaUrls : [];
   const carousel = photos.length > 0 && story.mediaTypes?.length === photos.length;
@@ -78,6 +87,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ onOpenChatWithUser }) =>
   const [viewerStoryId, setViewerStoryId] = useState('');
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerSound, setComposerSound] = useState<StoryMusic | null>(null);
+  const [composerMode, setComposerMode] = useState<StoryComposerMode>('photo');
   const [linkedStory] = useState(takeStoryParam);
   const [menuOpen, setMenuOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
@@ -210,7 +220,8 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ onOpenChatWithUser }) =>
         <div className="fixed inset-0 z-[215] flex items-end justify-center bg-black/50 sm:items-center" role="dialog" aria-modal="true" aria-label="Add to story" onClick={() => setMenuOpen(false)}>
           <div className="w-full max-w-sm space-y-2 rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-2xl" onClick={event => event.stopPropagation()}>
             <div className="flex items-center justify-between"><h2 className="font-extrabold text-slate-900">Add to Story</h2><button type="button" onClick={() => setMenuOpen(false)} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button></div>
-            <button type="button" onClick={() => { setMenuOpen(false); setComposerSound(null); setComposerOpen(true); }} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-[#e2c06e] bg-[#fffbeb] px-4 text-left font-bold text-slate-900"><Images className="text-[#b68428]" />Photos &amp; video<span className="ml-auto text-xs font-normal text-slate-500">up to 10 photos + music</span></button>
+            <button type="button" onClick={() => { setMenuOpen(false); setComposerSound(null); setComposerMode('photo'); setComposerOpen(true); }} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-[#e2c06e] bg-[#fffbeb] px-4 text-left font-bold text-slate-900"><Images className="text-[#b68428]" />Photos &amp; video<span className="ml-auto text-xs font-normal text-slate-500">up to 10 photos + music</span></button>
+            <button type="button" onClick={() => { setMenuOpen(false); setComposerSound(null); setComposerMode('voice'); setComposerOpen(true); }} className="flex min-h-14 w-full items-center gap-3 rounded-xl bg-[#E8F3EE] px-4 text-left font-bold text-slate-900"><Mic className="text-[#0B5C3F]" />Voice story<span className="ml-auto text-xs font-normal text-slate-500">up to 60 seconds</span></button>
             <button type="button" onClick={() => { setMenuOpen(false); setStudioOpen(true); }} className="flex min-h-14 w-full items-center gap-3 rounded-xl bg-[#F2F4F7] px-4 text-left font-bold text-slate-900"><Sparkles className="text-[#1877F2]" />Story studio<span className="ml-auto text-xs font-normal text-slate-500">stickers, polls, effects</span></button>
             <button type="button" onClick={() => { setMenuOpen(false); setTextOpen(true); }} className="flex min-h-14 w-full items-center gap-3 rounded-xl bg-[#F2F4F7] px-4 text-left font-bold text-slate-900"><Type className="text-fuchsia-600" />Text story</button>
           </div>
@@ -230,7 +241,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ onOpenChatWithUser }) =>
         />
       )}
 
-      {composerOpen && <StoryComposer presetSound={composerSound} onClose={() => setComposerOpen(false)} onCreated={message => { setComposerOpen(false); setStoryToast(message); }} />}
+      {composerOpen && <StoryComposer presetSound={composerSound} initialMode={composerMode} onClose={() => setComposerOpen(false)} onCreated={message => { setComposerOpen(false); setStoryToast(message); }} />}
       {studioOpen && <CreateStudio mode="story" onClose={() => setStudioOpen(false)} onCreated={message => { setStudioOpen(false); setStoryToast(message); }} />}
 
       <CreateStoryModal

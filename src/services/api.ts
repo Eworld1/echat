@@ -211,7 +211,7 @@ async function uploadImageViaServer(file: File, folder: string, signal?: AbortSi
   void _json;
   const res = await fetch(apiUrl(`/api/upload-relay?folder=${encodeURIComponent(folder)}`), {
     method: 'POST', body: file, signal,
-    headers: { ...headers, 'Content-Type': file.type || 'image/jpeg' }
+    headers: { ...headers, 'Content-Type': (file.type || 'image/jpeg').split(';')[0] }
   });
   const data = await readResponse<{ url: string; via: string }>(res, 'Upload failed through the eChat server');
   console.info('[EChat upload] sent via eChat server →', data.via);
@@ -301,15 +301,16 @@ export const api = {
   },
   // File upload (profile photos, cover photos, media). Returns a loadable URL.
   /** Uploads any file (photo, video, attachment) to Cloudinary and returns its https URL. */
-  async uploadFile(file: File, signal?: AbortSignal): Promise<string> {
+  async uploadFile(file: File, signal?: AbortSignal, folder = cloudinaryFolderFor(file)): Promise<string> {
     try {
-      return await uploadToCloudinary(file, { folder: cloudinaryFolderFor(file), signal }).promise;
+      return await uploadToCloudinary(file, { folder, signal }).promise;
     } catch (error) {
       if (error instanceof UploadCancelledError) throw reelUploadAbortError();
-      if (error instanceof UploadNetworkError && file.type.startsWith('image/') && navigator.onLine !== false) {
+      const relayable = file.type.startsWith('image/') || (file.type.startsWith('audio/') && file.size <= 10 * 1024 * 1024);
+      if (error instanceof UploadNetworkError && relayable && navigator.onLine !== false) {
         console.warn('[EChat upload] Cloudinary unreachable from this network, retrying via the eChat server');
-        const small = await compressImage(file, 1600, 0.82).catch(() => file);
-        return uploadImageViaServer(small, cloudinaryFolderFor(file), signal);
+        const small = file.type.startsWith('image/') ? await compressImage(file, 1600, 0.82).catch(() => file) : file;
+        return uploadImageViaServer(small, folder, signal);
       }
       throw error;
     }

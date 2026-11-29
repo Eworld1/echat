@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, Eye, ImagePlus, Loader2, Music2, Pause, Play, Plus, Search, Upload, X } from 'lucide-react';
+import { ArrowLeft, Check, Eye, ImagePlus, Loader2, Mic, Music2, Video, Pause, Play, Plus, Search, Upload, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { auth } from '../../services/firebase';
 import { cloudinaryVideoPoster } from '../../services/upload';
@@ -7,9 +7,11 @@ import { compressImage } from '../../utils/image';
 import { TRENDING_SOUNDS } from '../../services/reels/soundCatalog';
 import {
   DEFAULT_EDIT, IMAGE_SECONDS, MAX_STORY_SECONDS, createCarouselStory, ensureSoundsSeeded, extractHashtags, listenSavedSounds, listenSoundUseCounts,
-  storyViewers, uploadMedia, validateMediaFile, type MediaEdit, type SavedSound
+  createVoiceStory, storyViewers, uploadMedia, validateMediaFile, type MediaEdit, type SavedSound
 } from '../../services/reels/reelsStore';
 import { StoryViewer, type StoryGroup, type StoryMusic } from './StoryViewer';
+import { VoiceStoryRecorder, type VoiceRecording } from './VoiceStoryRecorder';
+import { api } from '../../services/api';
 
 /**
  * TikTok-style story composer: up to 10 photos (drag to reorder) or 1 video (max 60 s),
@@ -39,9 +41,12 @@ function videoDuration(url: string): Promise<number> {
   });
 }
 
-export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message: string) => void; presetSound?: StoryMusic | null }> = ({ onClose, onCreated, presetSound }) => {
+export type StoryComposerMode = 'photo' | 'video' | 'voice';
+
+export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message: string) => void; presetSound?: StoryMusic | null; initialMode?: StoryComposerMode }> = ({ onClose, onCreated, presetSound, initialMode = 'photo' }) => {
   const { user } = useAuth();
   const uid = auth.currentUser?.uid || '';
+  const [mode, setMode] = useState<StoryComposerMode>(presetSound ? 'photo' : initialMode);
   const [items, setItems] = useState<Item[]>([]);
   const [selected, setSelected] = useState('');
   const [preparing, setPreparing] = useState(false);
@@ -228,6 +233,23 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
     }
   };
 
+  /** Voice story: upload the recording (stories/audio), then save it as a 24-hour story. */
+  const publishVoice = async (recording: VoiceRecording) => {
+    if (!user || !uid) throw new Error('Please sign in again.');
+    const audioUrl = await api.uploadFile(recording.file, undefined, 'echat/stories/audio');
+    const friends = Array.isArray(user.friends) ? user.friends : [];
+    try {
+      await createVoiceStory({
+        userId: uid, userName: user.name, userAvatar: user.avatar || '', audioUrl,
+        duration: recording.duration, backgroundColor: recording.backgroundColor, waveform: recording.waveform,
+        allowedViewers: storyViewers({ id: uid, friends })
+      });
+    } catch (err) {
+      throw new Error(/permission/i.test(String((err as Error)?.message)) ? 'Could not post. Verify your account, then try again.' : 'Could not save your voice story. Please try again.');
+    }
+    onCreated('Voice story shared');
+  };
+
   const cancel = () => { cancelled.current = true; cancelUpload.current(); setProgress(null); };
   const busy = progress !== null;
 
@@ -249,16 +271,30 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
       {error && <p role="alert" className="mx-4 mt-3 rounded-xl bg-rose-500/15 p-3 text-sm font-semibold text-rose-200">{error}</p>}
       {notice && <p role="status" className="mx-4 mt-3 rounded-xl bg-white/10 p-3 text-sm text-white/90">{notice}</p>}
 
-      <input ref={fileInput} type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm" className="hidden"
+      <input ref={fileInput} type="file" multiple={mode !== 'video'} accept={mode === 'video' ? 'video/mp4,video/quicktime,video/webm' : 'image/jpeg,image/png,image/webp'} className="hidden"
         onChange={event => { void addFiles(event.target.files); event.target.value = ''; }} />
 
-      {!items.length ? (
+      {!items.length && !busy && (
+        <div className="flex justify-center gap-2 border-b border-white/10 px-4 py-2.5" role="tablist" aria-label="Story type">
+          {([['photo', 'Photo', ImagePlus], ['video', 'Video', Video], ['voice', 'Voice', Mic]] as const).map(([id, label, Icon]) => (
+            <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => { setMode(id); setError(''); }}
+              className={`flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-bold transition ${mode === id ? 'text-white' : 'bg-white/10 text-white/75 hover:bg-white/15'}`}
+              style={mode === id ? { background: '#0B5C3F' } : undefined}>
+              <Icon size={16} />{label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {mode === 'voice' && !items.length ? (
+        <VoiceStoryRecorder onCancel={onClose} onSend={publishVoice} />
+      ) : !items.length ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
           <button type="button" onClick={() => fileInput.current?.click()} disabled={preparing}
             className="flex w-full max-w-sm flex-col items-center gap-3 rounded-3xl border-2 border-dashed p-8 transition hover:bg-white/5" style={{ borderColor: `${GOLD}99` }}>
             <span className="grid h-16 w-16 place-items-center rounded-full text-black" style={{ background: GOLD }}>{preparing ? <Loader2 size={28} className="animate-spin" /> : <ImagePlus size={30} />}</span>
-            <span className="text-lg font-extrabold">{preparing ? 'Preparing photos…' : 'Select photos or a video'}</span>
-            <span className="text-sm text-white/70">Up to 10 photos (they play like a slideshow), or 1 video up to 60 seconds</span>
+            <span className="text-lg font-extrabold">{preparing ? 'Preparing…' : mode === 'video' ? 'Select a video' : 'Select photos'}</span>
+            <span className="text-sm text-white/70">{mode === 'video' ? '1 video up to 60 seconds' : 'Up to 10 photos (they play like a slideshow)'}</span>
           </button>
           {music && <p className="flex items-center gap-2 text-sm text-white/80"><Music2 size={16} style={{ color: GOLD }} />Using sound: <b>{music.title}</b></p>}
         </div>

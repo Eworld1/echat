@@ -816,12 +816,15 @@ const RELAY_CLOUD = (process.env.CLOUDINARY_CLOUD_NAME || process.env.VITE_CLOUD
 const RELAY_PRESET = (process.env.CLOUDINARY_UPLOAD_PRESET || process.env.VITE_CLOUDINARY_UPLOAD_PRESET || 'echat_upload').trim();
 const RELAY_MAX_BYTES = 10 * 1024 * 1024;
 const RELAY_IMAGE_EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic', 'image/heif': 'heif' };
+// Voice notes / voice stories (Cloudinary keeps audio under the "video" resource type).
+const RELAY_AUDIO_EXT: Record<string, string> = { 'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/wav': 'wav' };
 app.post('/api/upload-relay', express.raw({ type: () => true, limit: RELAY_MAX_BYTES }), async (req: Request, res: Response) => {
   const authUser = getAuthUser(req)!;
   const mime = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
-  const ext = RELAY_IMAGE_EXT[mime];
+  const isAudio = Boolean(RELAY_AUDIO_EXT[mime]);
+  const ext = RELAY_IMAGE_EXT[mime] || RELAY_AUDIO_EXT[mime];
   const body = req.body as Buffer;
-  if (!ext) return res.status(415).json({ error: 'Only images can be sent this way.' });
+  if (!ext) return res.status(415).json({ error: 'Only images and voice recordings can be sent this way.' });
   if (!Buffer.isBuffer(body) || body.length === 0) return res.status(400).json({ error: 'The image was empty. Please choose it again.' });
   const folder = /^echat\/[a-z0-9/_-]{1,60}$/i.test(String(req.query.folder || '')) ? String(req.query.folder) : 'echat/images';
   try {
@@ -829,7 +832,7 @@ app.post('/api/upload-relay', express.raw({ type: () => true, limit: RELAY_MAX_B
     form.append('file', new Blob([new Uint8Array(body)], { type: mime }), `upload.${ext}`);
     form.append('upload_preset', RELAY_PRESET);
     form.append('folder', folder);
-    const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(RELAY_CLOUD)}/image/upload`, { method: 'POST', body: form, signal: AbortSignal.timeout(45_000) });
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(RELAY_CLOUD)}/${isAudio ? 'video' : 'image'}/upload`, { method: 'POST', body: form, signal: AbortSignal.timeout(45_000) });
     const data = await response.json().catch(() => ({})) as { secure_url?: string; error?: { message?: string } };
     if (response.ok && data.secure_url) {
       console.log('[Echat upload-relay] Cloudinary OK for', authUser.id, body.length, 'bytes');
