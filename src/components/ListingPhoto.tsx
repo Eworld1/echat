@@ -16,7 +16,7 @@ export function canManageListing(user: User | null | undefined, ownerId: string)
   return isAdmin || user.id === ownerId;
 }
 
-const LETTER_COLORS = ['bg-blue-500', 'bg-green-500', 'bg-purple-500', 'bg-orange-500', 'bg-red-500', 'bg-teal-500', 'bg-rose-500', 'bg-indigo-500'];
+const LETTER_COLORS = ['bg-[#0B5C3F]', 'bg-[#094A33]', 'bg-[#3E7B62]', 'bg-[#65676B]', 'bg-[#4B4F56]'];
 function letterColor(name: string): string {
   let hash = 0;
   for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;

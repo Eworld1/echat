@@ -121,8 +121,8 @@ function hrefFor(method: ApplyMethod, value: string, kind: ApplyKind, title: str
 }
 
 const LABELS: Record<ApplyKind, Record<ApplyMethod, string>> = {
-  job: { website: 'Apply on Official Website', whatsapp: 'Apply on WhatsApp', email: 'Apply via Email', phone: 'Call to Apply' },
-  event: { website: 'Register / Get Tickets', whatsapp: 'Contact Organizer on WhatsApp', email: 'Email Organizer', phone: 'Call Organizer' }
+  job: { website: 'Apply on the website', whatsapp: 'Apply on WhatsApp', email: 'Apply by email', phone: 'Call to apply' },
+  event: { website: 'Register or get tickets', whatsapp: 'Message organiser on WhatsApp', email: 'Email organiser', phone: 'Call organiser' }
 };
 
 const NOTES: Record<ApplyKind, Record<ApplyMethod, string>> = {
@@ -133,20 +133,20 @@ const NOTES: Record<ApplyKind, Record<ApplyMethod, string>> = {
     phone: 'Calls the employer directly. eChat does not charge to apply.'
   },
   event: {
-    website: 'You will be taken to the organizer’s website. eChat does not charge to register there.',
-    whatsapp: 'Opens a WhatsApp chat with the organizer.',
+    website: 'You will be taken to the organiser’s website. eChat does not charge to register there.',
+    whatsapp: 'Opens a WhatsApp chat with the organiser.',
     email: 'Opens your email app with the subject filled in.',
-    phone: 'Calls the organizer directly.'
+    phone: 'Calls the organiser directly.'
   }
 };
 
 const ICONS: Record<ApplyMethod, React.ElementType> = { website: Globe, whatsapp: MessageCircle, email: Mail, phone: Phone };
 
-const GOLD_BUTTON = 'bg-[linear-gradient(180deg,#ffe066_0%,#f5c518_55%,#d9a514_100%)] text-[#111111] shadow-[0_6px_18px_rgba(217,165,20,0.35)] hover:brightness-105';
-const GREEN_BUTTON = 'bg-[#25D366] text-[#ffffff] shadow-[0_6px_18px_rgba(37,211,102,0.3)] hover:bg-[#1ebe5b]';
-const PRIMARY = 'flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl px-4 text-base font-extrabold transition active:scale-[0.99]';
+const GOLD_BUTTON = 'bg-[#0B5C3F] text-[#ffffff] hover:bg-[#094A33]';
+const GREEN_BUTTON = 'bg-[#25D366] text-[#ffffff] hover:bg-[#1ebe5b]';
+const PRIMARY = 'flex min-h-11 w-full items-center justify-center gap-2 rounded-md px-4 text-[15px] font-semibold transition';
 /** Secondary button: white with gold border (Save Job / Share Job). */
-export const APPLY_SECONDARY = 'flex min-h-11 flex-1 items-center justify-center gap-2 rounded-2xl border-2 border-[#e2c06e] bg-[#ffffff] px-3 text-sm font-bold text-[#3b2f0b] transition hover:bg-[#fff8e1]';
+export const APPLY_SECONDARY = 'flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md border border-[#DADDE1] bg-[#ffffff] px-3 text-sm font-semibold text-[#1A1A1A] transition hover:bg-[#F0F2F5]';
 
 export const ApplyActionsCard: React.FC<{
   kind: ApplyKind;
@@ -158,7 +158,7 @@ export const ApplyActionsCard: React.FC<{
 }> = ({ kind, contact, title, secondary, className = '' }) => {
   const [copied, setCopied] = useState(false);
   const parsed = parseApply(contact, kind);
-  const heading = kind === 'job' ? 'How to Apply' : 'How to Register';
+  const heading = kind === 'job' ? 'How to apply' : 'How to register';
   const href = parsed.method ? hrefFor(parsed.method, parsed.value, kind, title) : '';
   const method = href ? parsed.method : null;
   const shown = method === 'website' ? href.replace(/^https?:\/\//, '').replace(/\/$/, '') : parsed.value;
@@ -184,8 +184,8 @@ export const ApplyActionsCard: React.FC<{
   const alsoWhatsapp = method === 'phone' && parsed.alsoWhatsapp && whatsappDigits(parsed.value).length >= 8;
 
   return (
-    <section aria-label={heading} style={{ colorScheme: 'light' }} className={`rounded-[20px] border-2 border-[#e2c06e] bg-[#ffffff] p-4 shadow-[0_8px_24px_rgba(217,178,90,0.18)] sm:p-5 ${className}`}>
-      <h3 className="mb-3 text-xs font-extrabold uppercase tracking-[0.14em] text-[#8a6d1f]">{heading}</h3>
+    <section aria-label={heading} style={{ colorScheme: 'light' }} className={`rounded-lg border border-[#DADDE1] bg-[#ffffff] p-4 ${className}`}>
+      <h3 className="mb-2 text-[17px] font-bold text-[#1A1A1A]">{heading}</h3>
 
       {method && Icon ? (
         <a href={href} target={external ? '_blank' : undefined} rel={external ? 'noopener noreferrer' : undefined}
@@ -195,9 +195,9 @@ export const ApplyActionsCard: React.FC<{
           {method === 'website' && <span aria-hidden="true" className="text-lg leading-none">→</span>}
         </a>
       ) : contact?.trim() ? (
-        <p className="whitespace-pre-wrap break-words rounded-2xl bg-[#fffbeb] p-3 text-sm text-[#1f2937]">{parsed.value}</p>
+        <p className="whitespace-pre-wrap break-words rounded-md bg-[#F0F2F5] p-3 text-sm text-[#1A1A1A]">{parsed.value}</p>
       ) : (
-        <p className="rounded-2xl bg-[#f8fafc] p-3 text-sm text-[#64748b]">{kind === 'job' ? 'No application details provided.' : 'No registration details provided.'}</p>
+        <p className="rounded-md bg-[#F0F2F5] p-3 text-sm text-[#65676B]">{kind === 'job' ? 'No application details provided.' : 'No registration details provided.'}</p>
       )}
 
       {alsoWhatsapp && (
@@ -240,7 +240,7 @@ export const ApplyMethodField: React.FC<{
   error?: string;
   labelClassName?: string;
   inputClassName?: string;
-}> = ({ kind, idPrefix, method, value, onMethod, onValue, error, labelClassName = 'mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600', inputClassName = 'w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-sm' }) => {
+}> = ({ kind, idPrefix, method, value, onMethod, onValue, error, labelClassName = 'mb-1 block text-sm font-semibold text-[#1A1A1A]', inputClassName = 'w-full rounded-md border border-slate-300 bg-white px-3 py-3 text-sm' }) => {
   const placeholders: Record<ApplyMethod, string> = {
     website: kind === 'job' ? 'e.g. jobs.unicef.org/apply' : 'e.g. tickets.myevent.com',
     whatsapp: '+232 76 123456',
@@ -249,7 +249,7 @@ export const ApplyMethodField: React.FC<{
   };
   return (
     <div>
-      <label htmlFor={`${idPrefix}-method`} className={labelClassName}>{kind === 'job' ? 'How to Apply' : 'How to Register / Contact'}</label>
+      <label htmlFor={`${idPrefix}-method`} className={labelClassName}>{kind === 'job' ? 'How to apply' : 'How to register or contact'}</label>
       <div className="flex gap-2">
         <select id={`${idPrefix}-method`} aria-label={kind === 'job' ? 'Apply method' : 'Registration method'} value={method} onChange={e => onMethod(e.target.value as ApplyMethod)}
           className={`${inputClassName} w-[42%]! shrink-0`}>

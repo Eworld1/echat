@@ -29,7 +29,7 @@ export const EventCheckinPage: React.FC<{ eventId: string }> = ({ eventId }) => 
     if (busyRef.current || (lastScanRef.current.text === text && now - lastScanRef.current.at < 3000)) return;
     lastScanRef.current = { text, at: now };
     const parsed = parseTicketQr(text);
-    if (!parsed) { setResult({ ok: false, reason: 'Not an EChat ticket QR code.' }); return; }
+    if (!parsed) { setResult({ ok: false, reason: 'This is not an eChat ticket QR code.' }); return; }
     busyRef.current = true;
     setBusy(true);
     try {
@@ -61,30 +61,30 @@ export const EventCheckinPage: React.FC<{ eventId: string }> = ({ eventId }) => 
     };
   }, [allowed]);
 
-  if (event === undefined) return <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Loading…</div>;
+  if (event === undefined) return <div className="rounded-lg border border-[#DADDE1] bg-white p-10 text-center text-sm text-[#65676B]">Loading…</div>;
   if (!event || !allowed) return (
-    <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-      <h1 className="text-lg font-extrabold text-slate-900">{event ? 'Only the event creator can check people in' : 'Event not found'}</h1>
-      <button type="button" onClick={() => navigateTo(event ? `/events/${eventId}` : '/events')} className="mt-4 rounded-xl bg-[#1877F2] px-4 py-2.5 text-sm font-bold text-white">Back</button>
+    <div className="mx-auto max-w-xl rounded-lg border border-[#DADDE1] bg-white p-8 text-center">
+      <h1 className="text-lg font-bold text-[#1A1A1A]">{event ? 'Only the event creator can check people in' : 'Event not found'}</h1>
+      <button type="button" onClick={() => navigateTo(event ? `/events/${eventId}` : '/events')} className="mt-4 rounded-md bg-[#0B5C3F] px-4 py-2.5 text-sm font-bold text-white">Back</button>
     </div>
   );
 
   return (
-    <div className="mx-auto max-w-xl space-y-4 pb-16">
-      <button type="button" onClick={() => navigateTo(`/events/${eventId}`)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm"><ArrowLeft size={16} />Back to event</button>
-      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="ec-human mx-auto max-w-xl space-y-3 pb-16">
+      <button type="button" onClick={() => navigateTo(`/events/${eventId}`)} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-[#DADDE1] bg-white px-3 text-sm font-semibold text-slate-700"><ArrowLeft size={16} />Back to event</button>
+      <section className="space-y-3 rounded-lg border border-[#DADDE1] bg-white p-4">
         <div>
-          <h1 className="text-xl font-extrabold text-slate-900">Check-in</h1>
-          <p className="text-sm text-slate-500">{event.title} · {formatEventDate(event.dateTime)}</p>
+          <h1 className="text-xl font-bold text-[#1A1A1A]">Check people in</h1>
+          <p className="text-sm text-[#65676B]">{event.title} · {formatEventDate(event.dateTime)}</p>
         </div>
-        <div id={SCANNER_ID} className="overflow-hidden rounded-xl bg-black [&_video]:w-full" style={{ minHeight: 260 }} />
-        {cameraError && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{cameraError}</p>}
-        {busy && <p role="status" className="text-center text-sm text-slate-500">Checking ticket…</p>}
+        <div id={SCANNER_ID} className="overflow-hidden rounded-md bg-black [&_video]:w-full" style={{ minHeight: 260 }} />
+        {cameraError && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-800">{cameraError}</p>}
+        {busy && <p role="status" className="text-center text-sm text-[#65676B]">Checking ticket…</p>}
         {result && (
-          <div role="status" className={`flex items-start gap-3 rounded-xl p-4 ${result.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'}`}>
-            {result.ok ? <CheckCircle2 className="shrink-0 text-emerald-600" size={28} /> : <XCircle className="shrink-0 text-rose-600" size={28} />}
+          <div role="status" className={`flex items-start gap-3 rounded-md p-4 ${result.ok ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-rose-50 text-rose-900'}`}>
+            {result.ok ? <CheckCircle2 className="shrink-0 text-[#0B5C3F]" size={28} /> : <XCircle className="shrink-0 text-rose-600" size={28} />}
             <div>
-              <p className="text-base font-extrabold">{result.ok ? `Checked in · Admit ${result.ticket.qty}` : 'Not admitted'}</p>
+              <p className="text-base font-bold">{result.ok ? `Checked in · Admit ${result.ticket.qty}` : 'Not admitted'}</p>
               {'reason' in result && <p className="text-sm">{result.reason}</p>}
               {result.ticket && <p className="mt-1 text-sm">{result.ticket.buyerName} · <span className="font-mono">{result.ticket.ticketId}</span> · {result.ticket.qty} ticket{result.ticket.qty === 1 ? '' : 's'}</p>}
             </div>
@@ -92,8 +92,8 @@ export const EventCheckinPage: React.FC<{ eventId: string }> = ({ eventId }) => 
         )}
         <form onSubmit={e => { e.preventDefault(); lastScanRef.current = { text: '', at: 0 }; void handleCode(manualId.trim().toUpperCase()); }} className="flex gap-2">
           <label htmlFor="manual-ticket" className="sr-only">Ticket ID</label>
-          <input id="manual-ticket" value={manualId} onChange={e => setManualId(e.target.value)} placeholder="Or type Ticket ID (ECH-XXXXXX)" className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-3 font-mono text-sm uppercase" />
-          <button type="submit" disabled={!manualId.trim() || busy} className="flex min-h-11 items-center gap-1.5 rounded-xl bg-[#1877F2] px-4 text-sm font-bold text-white disabled:opacity-50"><Keyboard size={16} />Check</button>
+          <input id="manual-ticket" value={manualId} onChange={e => setManualId(e.target.value)} placeholder="Or type ticket ID, e.g. ECH-7KQ2MD" className="min-w-0 flex-1 rounded-md border border-slate-300 px-3 py-3 font-mono text-sm uppercase placeholder:normal-case placeholder:font-sans" />
+          <button type="submit" disabled={!manualId.trim() || busy} className="flex min-h-11 items-center gap-1.5 rounded-md bg-[#0B5C3F] px-4 text-sm font-bold text-white disabled:opacity-50"><Keyboard size={16} />Check</button>
         </form>
       </section>
     </div>

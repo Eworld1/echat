@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CalendarPlus, Camera, Trash2 } from 'lucide-react';
+import { ArrowLeft, Camera, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { auth } from '../../services/firebase';
 import { api } from '../../services/api';
@@ -10,7 +10,7 @@ import { ApplyMethodField, encodeApply, validateApply, type ApplyMethod } from '
 
 type Errors = Partial<Record<'title' | 'date' | 'time' | 'location' | 'description' | 'price' | 'totalTickets' | 'whatsapp' | 'cover', string>>;
 
-const inputClass = (invalid?: string) => `w-full rounded-xl border bg-white px-3 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1877F2]/30 ${invalid ? 'border-rose-400' : 'border-slate-300 focus:border-[#1877F2]'}`;
+const inputClass = (invalid?: string) => `w-full rounded-md border bg-white px-3 py-3 text-sm focus:outline-none ${invalid ? 'border-rose-400' : 'border-slate-300 focus:border-[#0B5C3F]'}`;
 
 export const CreateEventPage: React.FC = () => {
   const { user } = useAuth();
@@ -39,10 +39,10 @@ export const CreateEventPage: React.FC = () => {
 
   if (!user || !auth.currentUser) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-        <h1 className="text-lg font-extrabold text-slate-900">Sign in to create an event</h1>
-        <p className="mt-1 text-sm text-slate-500">Only signed-in members can publish events.</p>
-        <button type="button" onClick={() => navigateTo('/events')} className="mt-4 rounded-xl bg-[#1877F2] px-4 py-2.5 text-sm font-bold text-white">Back to Events</button>
+      <div className="mx-auto max-w-xl rounded-lg border border-[#DADDE1] bg-white p-8 text-center">
+        <h1 className="text-lg font-bold text-[#1A1A1A]">Sign in to create an event</h1>
+        <p className="mt-1 text-sm text-[#65676B]">Only signed-in members can publish events.</p>
+        <button type="button" onClick={() => navigateTo('/events')} className="mt-4 rounded-md bg-[#0B5C3F] px-4 py-2.5 text-sm font-bold text-white">Back to events</button>
       </div>
     );
   }
@@ -106,7 +106,7 @@ export const CreateEventPage: React.FC = () => {
         price: isPaid ? Number(price) : 0,
         totalTickets: Number(totalTickets),
         whatsapp: encodeApply(contactMethod, whatsapp)
-      }, { id: creatorId, name: user.name || 'EChat member' });
+      }, { id: creatorId, name: user.name || 'eChat member' });
       navigateTo(`/events/${id}`);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Could not publish your event.';
@@ -119,27 +119,27 @@ export const CreateEventPage: React.FC = () => {
   const fieldError = (key: keyof Errors) => errors[key] ? <p role="alert" className="mt-1 text-xs text-rose-600">{errors[key]}</p> : null;
 
   return (
-    <div className="mx-auto max-w-xl space-y-4 pb-16">
-      <button type="button" onClick={() => navigateTo('/events')} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm"><ArrowLeft size={16} />Back to Events</button>
-      <form onSubmit={submit} noValidate className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-        <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900"><CalendarPlus className="text-[#1877F2]" />Create Event</h1>
+    <div className="ec-human mx-auto max-w-xl space-y-3 pb-16">
+      <button type="button" onClick={() => navigateTo('/events')} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-[#DADDE1] bg-white px-3 text-sm font-semibold text-slate-700"><ArrowLeft size={16} />Back to events</button>
+      <form onSubmit={submit} noValidate className="space-y-4 rounded-lg border border-[#DADDE1] bg-white p-4 sm:p-6">
+        <h1 className="text-xl font-bold text-[#1A1A1A]">Create event</h1>
 
         <div>
-          <label htmlFor="ev-title" className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Title *</label>
+          <label htmlFor="ev-title" className="mb-1 block text-sm font-semibold text-[#1A1A1A]">Title *</label>
           <input id="ev-title" value={title} onChange={e => setTitle(e.target.value)} maxLength={120} placeholder="e.g. Freetown Music Night" className={inputClass(errors.title)} />
           {fieldError('title')}
         </div>
 
         <div>
-          <span className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Cover Image</span>
+          <span className="mb-1 block text-sm font-semibold text-[#1A1A1A]">Cover photo</span>
           {coverPreview ? (
-            <div className="relative overflow-hidden rounded-xl border border-slate-200">
+            <div className="relative overflow-hidden rounded-md border border-[#DADDE1]">
               <img src={coverPreview} alt="Cover preview" className="h-44 w-full object-cover" />
-              <button type="button" onClick={() => setCoverFile(null)} className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-rose-600 shadow"><Trash2 size={14} />Remove</button>
+              <button type="button" onClick={() => setCoverFile(null)} className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-rose-600"><Trash2 size={14} />Remove</button>
             </div>
           ) : (
-            <label className="flex h-32 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 text-slate-500 hover:bg-slate-50">
-              <Camera size={24} /><span className="text-sm font-bold">Upload cover image</span><span className="text-[11px]">JPG, PNG or WEBP</span>
+            <label className="flex h-32 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed border-slate-300 text-[#65676B] hover:bg-slate-50">
+              <Camera size={24} /><span className="text-sm font-bold">Add a cover photo</span><span className="text-[11px]">JPG, PNG or WEBP</span>
               <input type="file" accept="image/*" className="hidden" onChange={e => void pickCover(e)} />
             </label>
           )}
@@ -148,42 +148,42 @@ export const CreateEventPage: React.FC = () => {
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label htmlFor="ev-date" className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Date *</label>
+            <label htmlFor="ev-date" className="mb-1 block text-sm font-semibold text-[#1A1A1A]">Date *</label>
             <input id="ev-date" type="date" value={date} onChange={e => setDate(e.target.value)} className={inputClass(errors.date)} />
             {fieldError('date')}
           </div>
           <div>
-            <label htmlFor="ev-time" className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Time *</label>
+            <label htmlFor="ev-time" className="mb-1 block text-sm font-semibold text-[#1A1A1A]">Time *</label>
             <input id="ev-time" type="time" value={time} onChange={e => setTime(e.target.value)} className={inputClass(errors.time)} />
             {fieldError('time')}
           </div>
         </div>
 
         <div>
-          <label htmlFor="ev-location" className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Location *</label>
+          <label htmlFor="ev-location" className="mb-1 block text-sm font-semibold text-[#1A1A1A]">Location *</label>
           <input id="ev-location" value={location} onChange={e => setLocation(e.target.value)} maxLength={150} list="ev-locations" placeholder="e.g. National Stadium, Freetown" className={inputClass(errors.location)} />
           <datalist id="ev-locations">{['Freetown', 'Bo', 'Kenema', 'Makeni', 'Koidu', 'Online'].map(item => <option key={item} value={item} />)}</datalist>
           {fieldError('location')}
         </div>
 
         <div>
-          <label htmlFor="ev-description" className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Description</label>
-          <textarea id="ev-description" value={description} onChange={e => setDescription(e.target.value)} rows={4} maxLength={5000} placeholder="Tell people what to expect…" className={inputClass(errors.description)} />
+          <label htmlFor="ev-description" className="mb-1 block text-sm font-semibold text-[#1A1A1A]">Description</label>
+          <textarea id="ev-description" value={description} onChange={e => setDescription(e.target.value)} rows={4} maxLength={5000} placeholder="What will happen, who is performing, what to bring…" className={inputClass(errors.description)} />
           {fieldError('description')}
         </div>
 
         <div>
-          <span className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Ticket Price *</span>
-          <div className="flex rounded-xl bg-[#F2F4F7] p-1">
-            <button type="button" onClick={() => setIsPaid(false)} aria-pressed={!isPaid} className={`min-h-10 flex-1 rounded-lg text-sm font-bold ${!isPaid ? 'bg-white text-[#1877F2] shadow-sm' : 'text-slate-600'}`}>Free</button>
-            <button type="button" onClick={() => setIsPaid(true)} aria-pressed={isPaid} className={`min-h-10 flex-1 rounded-lg text-sm font-bold ${isPaid ? 'bg-white text-[#1877F2] shadow-sm' : 'text-slate-600'}`}>Paid (Le)</button>
+          <span className="mb-1 block text-sm font-semibold text-[#1A1A1A]">Ticket price *</span>
+          <div className="flex rounded-md bg-[#F0F2F5] p-1">
+            <button type="button" onClick={() => setIsPaid(false)} aria-pressed={!isPaid} className={`min-h-10 flex-1 rounded-lg text-sm font-bold ${!isPaid ? 'bg-white text-[#0B5C3F] border border-[#CFE3D8]' : 'text-slate-600'}`}>Free</button>
+            <button type="button" onClick={() => setIsPaid(true)} aria-pressed={isPaid} className={`min-h-10 flex-1 rounded-lg text-sm font-bold ${isPaid ? 'bg-white text-[#0B5C3F] border border-[#CFE3D8]' : 'text-slate-600'}`}>Paid (Le)</button>
           </div>
           {isPaid && <div className="mt-2 flex items-center gap-2"><span className="text-sm font-bold text-slate-600">Le</span><input type="number" inputMode="numeric" min={1} step={1} value={price} onChange={e => setPrice(e.target.value)} placeholder="e.g. 50000" aria-label="Ticket price in Leones" className={inputClass(errors.price)} /></div>}
           {fieldError('price')}
         </div>
 
         <div>
-          <label htmlFor="ev-total" className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Total Tickets Available *</label>
+          <label htmlFor="ev-total" className="mb-1 block text-sm font-semibold text-[#1A1A1A]">Number of tickets *</label>
           <input id="ev-total" type="number" inputMode="numeric" min={1} max={100000} step={1} value={totalTickets} onChange={e => setTotalTickets(e.target.value)} className={inputClass(errors.totalTickets)} />
           {fieldError('totalTickets')}
         </div>
@@ -194,8 +194,8 @@ export const CreateEventPage: React.FC = () => {
             onValue={setWhatsapp} error={errors.whatsapp} inputClassName={inputClass(errors.whatsapp)} />
         </div>
 
-        {submitError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{submitError}</p>}
-        <button type="submit" disabled={busy} className="min-h-12 w-full rounded-xl bg-[#1877F2] text-base font-extrabold text-white hover:bg-[#166FE5] disabled:opacity-60">{busy ? 'Publishing…' : 'Publish Event'}</button>
+        {submitError && <p role="alert" className="rounded-md bg-rose-50 p-3 text-sm text-rose-700">{submitError}</p>}
+        <button type="submit" disabled={busy} className="min-h-12 w-full rounded-md bg-[#0B5C3F] text-base font-bold text-white hover:bg-[#094A33] disabled:opacity-60">{busy ? 'Publishing…' : 'Publish event'}</button>
       </form>
     </div>
   );
