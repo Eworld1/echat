@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { ArrowLeft, Camera, Music2, RefreshCw, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Camera, Music2, Film, RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import { api } from '../services/api';
 import { auth } from '../services/firebase';
 import type { Post } from '../types';
@@ -26,9 +26,9 @@ interface ReelsProps {
 
 type FeedTab = 'foryou' | 'following' | 'trending' | 'nearby' | 'saved';
 const TABS: { id: FeedTab; label: string }[] = [
-  { id: 'foryou', label: 'For You' },
+  { id: 'foryou', label: 'For you' },
   { id: 'following', label: 'Following' },
-  { id: 'trending', label: 'Trending' },
+  { id: 'trending', label: 'Popular' },
   { id: 'nearby', label: 'Nearby' },
   { id: 'saved', label: 'Saved' }
 ];
@@ -248,9 +248,9 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
   const openStudio = (preset: StudioPreset = {}) => { if (!requireViewer()) return; setSheet(null); setStudio(preset); };
 
   const emptyMessage: Record<FeedTab, string> = {
-    foryou: 'No Reels yet. Create the first one!',
+    foryou: 'No Reels yet. Make the first one.',
     following: 'No Reels from people you follow yet.',
-    trending: 'Nothing trending this week yet.',
+    trending: 'No popular Reels this week yet.',
     nearby: user?.location ? `No Reels from ${user.location.split(',')[0]} yet.` : 'Add your city to your profile to see Reels near you.',
     saved: 'Tap the bookmark on any Reel to save it here.'
   };
@@ -260,30 +260,30 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
 
   // Phones: a full-height black Reels screen between the top of the screen and the bottom navigation
   // (it never goes under the bottom nav). Desktop: the same layout in a centred phone-shaped column.
-  return <div className="fixed inset-x-0 top-0 bottom-[calc(60px+env(safe-area-inset-bottom))] z-[45] flex flex-col bg-black text-white min-[769px]:relative min-[769px]:inset-auto min-[769px]:bottom-auto min-[769px]:z-auto min-[769px]:mx-auto min-[769px]:h-[calc(100dvh-140px)] min-[769px]:min-h-[520px] min-[769px]:w-full min-[769px]:max-w-[460px] min-[769px]:overflow-hidden min-[769px]:rounded-2xl min-[769px]:shadow-xl min-[1025px]:h-[calc(100dvh-100px)]">
-    {successToast && <div role="status" aria-live="polite" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[95] -translate-x-1/2 rounded-full bg-slate-900 px-5 py-3 text-sm font-semibold text-white shadow-xl">{successToast}</div>}
+  return <div className="fixed inset-x-0 top-0 bottom-[calc(60px+env(safe-area-inset-bottom))] z-[45] flex flex-col bg-black text-white min-[769px]:relative min-[769px]:inset-auto min-[769px]:bottom-auto min-[769px]:z-auto min-[769px]:mx-auto min-[769px]:h-[calc(100dvh-140px)] min-[769px]:min-h-[520px] min-[769px]:w-full min-[769px]:max-w-[460px] min-[769px]:overflow-hidden min-[769px]:rounded-lg min-[1025px]:h-[calc(100dvh-100px)]">
+    {successToast && <div role="status" aria-live="polite" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[95] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-semibold text-white">{successToast}</div>}
 
     {/* Top bar: back, title, sound, camera */}
     <header className="flex shrink-0 items-center gap-1 px-1.5 pb-1 pt-[max(0.25rem,env(safe-area-inset-top))]">
       <button type="button" onClick={goBack} aria-label="Back" className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10"><ArrowLeft size={22} /></button>
-      <h1 className="flex-1 text-lg font-extrabold tracking-tight">Reels</h1>
+      <h1 className="flex-1 text-lg font-bold">Reels</h1>
       <button type="button" onClick={() => void load()} disabled={refreshing || loading} aria-label="Refresh Reels" title="Refresh Reels" className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10 disabled:opacity-50"><RefreshCw size={19} className={refreshing ? 'animate-spin' : ''} /></button>
       <button type="button" onClick={toggleMuted} aria-pressed={!muted} aria-label={muted ? 'Sound is off — tap to turn on' : 'Sound is on — tap to mute'} title={muted ? 'Sound off' : 'Sound on'}
-        className={`flex h-11 items-center gap-1 rounded-full px-3 text-sm font-bold ${muted ? 'bg-white/15' : 'bg-[#1877F2]'}`}>
-        {muted ? <VolumeX size={19} /> : <Volume2 size={19} />}<span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
+        className={`flex h-11 items-center gap-1 rounded-full px-3 text-sm font-bold ${muted ? 'bg-white/15' : 'bg-[#0B5C3F]'}`}>
+        {muted ? <VolumeX size={19} /> : <Volume2 size={19} />}<span className="text-xs">{muted ? 'Off' : 'On'}</span>
       </button>
       <button type="button" onClick={() => openStudio()} aria-label="Create a reel" title="Create a reel" className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10"><Camera size={22} /></button>
     </header>
 
     <div className="flex shrink-0 gap-1.5 overflow-x-auto px-2 pb-2 [scrollbar-width:none]" role="tablist" aria-label="Reels feeds">
       {TABS.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)} className={`min-h-9 shrink-0 rounded-full px-3.5 text-sm font-bold ${tab === item.id ? 'bg-white text-slate-900' : 'bg-white/12 text-white/85 hover:bg-white/20'}`}>{item.label}</button>)}
-      <button type="button" onClick={toggleAutoplay} aria-pressed={autoplay} title={`Autoplay ${autoplay ? 'on' : 'off'}`} className={`ml-auto flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-bold ${autoplay ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/12 text-white/70'}`}><span className={`h-2 w-2 rounded-full ${autoplay ? 'bg-emerald-400' : 'bg-white/50'}`} />Auto</button>
+      <button type="button" onClick={toggleAutoplay} aria-pressed={autoplay} title={`Autoplay ${autoplay ? 'on' : 'off'}`} className={`ml-auto flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-bold ${autoplay ? 'bg-[#0B5C3F] text-white' : 'bg-white/12 text-white/70'}`}><span className={`h-2 w-2 rounded-full ${autoplay ? 'bg-white' : 'bg-white/50'}`} />Auto</button>
     </div>
 
-    {loadError && items.length === 0 && <div role="alert" className="mx-2 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-rose-500/15 px-3 py-2 text-sm text-rose-100"><span>{loadError}</span><button type="button" onClick={() => void load()} className="min-h-10 rounded-lg bg-rose-600 px-3 font-bold text-white">Retry</button></div>}
+    {loadError && items.length === 0 && <div role="alert" className="mx-2 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-rose-500/15 px-3 py-2 text-sm text-rose-100"><span>{loadError}</span><button type="button" onClick={() => void load()} className="min-h-10 rounded-md bg-[#E41E3F] px-3 font-semibold text-white">Try again</button></div>}
 
     {isLoading ? <div className="grid flex-1 place-items-center text-sm text-white/70"><span className="flex flex-col items-center gap-3"><span className="h-10 w-10 animate-spin rounded-full border-4 border-white/25 border-t-white" />Loading Reels…</span></div>
-      : items.length === 0 ? <div className="grid flex-1 place-items-center p-8 text-center"><div><Sparkles size={34} className="mx-auto mb-2 text-[#4B9BFF]" /><p className="font-bold text-white">{emptyMessage[tab]}</p>{tab !== 'saved' && <button onClick={() => openStudio()} className="mt-4 rounded-xl bg-[#1877F2] px-4 py-2.5 text-sm font-bold text-white">Create a Reel</button>}</div></div>
+      : items.length === 0 ? <div className="grid flex-1 place-items-center p-8 text-center"><div><Film size={34} className="mx-auto mb-2 text-white/60" /><p className="font-bold text-white">{emptyMessage[tab]}</p>{tab !== 'saved' && <button onClick={() => openStudio()} className="mt-4 rounded-md bg-[#0B5C3F] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#094A33]">Create reel</button>}</div></div>
       : <div ref={feedRef} tabIndex={0} aria-label="Reels feed" onScroll={event => { const feed = event.currentTarget; if (tab === 'foryou' && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 500) void loadMore(); }} onKeyDown={event => {
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
         event.preventDefault();
@@ -317,13 +317,13 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
                   // The browser refused sound on autoplay: show muted (truthfully) for this session.
                   setMuted(true);
                   setReelsMuted(true, false);
-                  if (!soundHintShown.current) { soundHintShown.current = true; setSuccessToast('Tap the video or 🔇 to turn sound on'); }
+                  if (!soundHintShown.current) { soundHintShown.current = true; setSuccessToast('Tap the video or the speaker to turn sound on'); }
                 }}
               />
             ) : (
               <div className="relative h-full w-full">
                 {near && <PostCard post={item.post} onPostUpdated={handleLegacyUpdated} onPostDeleted={handleLegacyDeleted} onViewProfile={onViewProfile} reelMode detailMode reelActive={index === activeIndex} reelPreload={Math.abs(index - activeIndex) <= 1 ? 'auto' : 'metadata'} />}
-                <span className="pointer-events-none absolute left-3 top-[68px] z-30 flex max-w-[70%] items-center gap-1 truncate rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-semibold text-white"><Music2 size={12} />Original Audio - {item.post.author?.name || 'EChat user'}</span>
+                <span className="pointer-events-none absolute left-3 top-[68px] z-30 flex max-w-[70%] items-center gap-1 truncate rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-semibold text-white"><Music2 size={12} />Original audio · {item.post.author?.name || 'eChat user'}</span>
               </div>
             )}
           </Slide>
@@ -367,10 +367,10 @@ const Slide: React.FC<SlideProps> = ({ index, activeIndex, onActive, root, thumb
     return () => { proximityObserver.disconnect(); activeObserver.disconnect(); };
   }, [index, onActive, root]);
 
-  return <section ref={slideRef} data-reel-slide className="relative flex h-full min-h-0 w-full shrink-0 snap-start snap-always items-center justify-center bg-black touch-pan-y min-[769px]:rounded-2xl">
+  return <section ref={slideRef} data-reel-slide className="relative flex h-full min-h-0 w-full shrink-0 snap-start snap-always items-center justify-center bg-black touch-pan-y min-[769px]:rounded-lg">
     <div className="h-full w-full min-[769px]:max-w-[420px]">
       {nearViewport ? children(true) : <div className="h-full w-full bg-black" aria-hidden="true">{thumbnail && <img src={thumbnail} alt="" loading="lazy" className="h-full w-full object-cover opacity-80" />}</div>}
     </div>
-    {index === 0 && activeIndex === 0 && <span className="pointer-events-none absolute left-1/2 top-20 z-30 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1.5 text-xs font-semibold text-white min-[769px]:hidden">Swipe up for next ↑</span>}
+    {index === 0 && activeIndex === 0 && <span className="pointer-events-none absolute left-1/2 top-20 z-30 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1.5 text-xs font-semibold text-white min-[769px]:hidden">Swipe up for the next reel</span>}
   </section>;
 };

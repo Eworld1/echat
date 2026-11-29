@@ -131,8 +131,8 @@ export const ReelView: React.FC<ReelViewProps> = ({ reel, active, autoplay: auto
 
   const captionParts = reel.caption.split(/(#[\p{L}\p{N}_]+)/u);
   const actionButton = (label: string, icon: React.ReactNode, onClick: () => void, count?: number | string, pressed?: boolean) => (
-    <button type="button" onClick={onClick} aria-label={label} aria-pressed={pressed} className="flex min-w-12 flex-col items-center gap-1 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,.8)] active:scale-95">
-      <span className="grid h-12 w-12 place-items-center rounded-full bg-black/35 ring-1 ring-white/15 backdrop-blur-sm transition hover:bg-black/50">{icon}</span>
+    <button type="button" onClick={onClick} aria-label={label} aria-pressed={pressed} className="flex min-w-12 flex-col items-center gap-1 text-white [text-shadow:0_1px_2px_rgba(0,0,0,.6)]">
+      <span className="grid h-12 w-12 place-items-center rounded-full bg-black/40 transition hover:bg-black/55">{icon}</span>
       {count !== undefined && <span className="text-xs font-bold leading-none">{count}</span>}
     </button>
   );
@@ -163,25 +163,25 @@ export const ReelView: React.FC<ReelViewProps> = ({ reel, active, autoplay: auto
       {held && active && <div className="pointer-events-none absolute left-1/2 top-1/2 z-20 grid h-16 w-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white"><Pause size={28} /></div>}
       {flash && <div key={flash.id} className="pointer-events-none absolute left-1/2 top-1/2 z-20 grid h-20 w-20 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-black/55 text-white" style={{ animation: 'echatSoundFlash .7s ease-out forwards' }} role="status" aria-label={flash.muted ? 'Sound off' : 'Sound on'}>{flash.muted ? <VolumeX size={36} /> : <Volume2 size={36} />}</div>}
 
-      {hearts.map(heart => <Heart key={heart.id} size={96} className="pointer-events-none absolute z-30 fill-rose-500 text-rose-500 drop-shadow-lg" style={{ left: `${heart.x}%`, top: `${heart.y}%`, animation: 'echatHeartPop 1s ease-out forwards' }} />)}
+      {hearts.map(heart => <Heart key={heart.id} size={96} className="pointer-events-none absolute z-30 fill-[#E41E3F] text-[#E41E3F]" style={{ left: `${heart.x}%`, top: `${heart.y}%`, animation: 'echatHeartPop 1s ease-out forwards' }} />)}
 
       {/* right action bar */}
       <div className="absolute bottom-4 right-2 z-30 flex flex-col items-center gap-3.5">
-        {actionButton(liked ? 'Unlike' : 'Like', <Heart size={26} className={liked ? 'fill-rose-500 text-rose-500' : ''} />, () => onLike(!liked), compact(reel.likesCount), liked)}
+        {actionButton(liked ? 'Unlike' : 'Like', <Heart size={26} className={liked ? 'fill-[#E41E3F] text-[#E41E3F]' : ''} />, () => onLike(!liked), compact(reel.likesCount), liked)}
         {actionButton('Comments', <MessageCircle size={26} />, onComments, compact(reel.commentsCount))}
         {actionButton('Share', <Share2 size={26} />, onShare, 'Share')}
-        {actionButton(saved ? 'Remove from Saved Reels' : 'Save to Saved Reels', <Bookmark size={26} className={saved ? 'fill-amber-400 text-amber-400' : ''} />, () => onSave(!saved), saved ? 'Saved' : 'Save', saved)}
+        {actionButton(saved ? 'Remove from Saved Reels' : 'Save to Saved Reels', <Bookmark size={26} className={saved ? 'fill-white text-white' : ''} />, () => onSave(!saved), saved ? 'Saved' : 'Save', saved)}
         {actionButton('More', <MoreHorizontal size={26} />, onMore)}
       </div>
 
       {/* bottom info */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-3 pb-4 pr-[76px] pt-24 text-white [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_p]:pointer-events-auto">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/70 to-transparent px-3 pb-4 pr-[76px] pt-24 text-white [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_p]:pointer-events-auto">
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => onViewProfile?.(reel.creatorId)} className="flex min-w-0 items-center gap-2">
-            <UserAvatar src={creator.avatar} name={creator.name || 'EChat user'} size={36} className="ring-2 ring-white" />
-            <span className="truncate text-sm font-extrabold">{creator.name}</span>
+            <UserAvatar src={creator.avatar} name={creator.name || 'eChat user'} size={36} className="ring-2 ring-white" />
+            <span className="truncate text-sm font-bold">{creator.name}</span>
           </button>
-          {viewer && !isOwn && <button type="button" disabled={followBusy} onClick={() => void toggleFollow()} className={`min-h-8 shrink-0 rounded-lg px-3 text-xs font-bold ${following ? 'border border-white/70 text-white' : 'bg-[#1877F2] text-white'}`}>{following ? 'Following' : 'Follow'}</button>}
+          {viewer && !isOwn && <button type="button" disabled={followBusy} onClick={() => void toggleFollow()} className={`min-h-8 shrink-0 rounded-md px-3 text-xs font-semibold ${following ? 'border border-white/70 text-white' : 'bg-[#0B5C3F] text-white'}`}>{following ? 'Following' : 'Follow'}</button>}
         </div>
         {(reel.caption || reel.hashtags.length > 0) && (
           <p className="mt-2 line-clamp-3 whitespace-pre-wrap break-words text-sm">
