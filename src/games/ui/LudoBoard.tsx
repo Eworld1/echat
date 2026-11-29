@@ -72,7 +72,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({ state, mySeat, canAct, onA
 
   return (
     <div className="mx-auto w-full max-w-[560px]">
-      <svg viewBox="-0.2 -0.2 15.4 15.4" className="aspect-square w-full rounded-2xl bg-white shadow-[0_18px_40px_rgba(0,0,0,0.25)]" role="img" aria-label="Ludo board">
+      <svg viewBox="-0.2 -0.2 15.4 15.4" className="aspect-square w-full rounded-lg bg-white shadow-[0_18px_40px_rgba(0,0,0,0.25)]" role="img" aria-label="Ludo board">
         <rect x="-0.2" y="-0.2" width="15.4" height="15.4" rx="0.5" fill="#FFFFFF" />
         {/* yards */}
         {YARD_ORIGIN.map(([r, c], color) => {

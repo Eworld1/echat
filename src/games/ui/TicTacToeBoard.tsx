@@ -8,7 +8,7 @@ export const TicTacToeBoard: React.FC<{ state: TttState; canAct: boolean; onActi
   const [x1, y1] = line ? CELL_CENTER(line[0]) : [0, 0];
   const [x2, y2] = line ? CELL_CENTER(line[2]) : [0, 0];
   return (
-    <div className="relative mx-auto aspect-square w-full max-w-[420px] rounded-[28px] bg-gradient-to-br from-[#1877F2] to-[#7C3AED] p-3 shadow-[0_18px_40px_rgba(24,119,242,0.35)]">
+    <div className="relative mx-auto aspect-square w-full max-w-[420px] rounded-lg bg-[#0B5C3F] p-3">
       <div className="grid h-full w-full grid-cols-3 grid-rows-3 gap-2.5">
         {[...state.board].map((mark, cell) => {
           const playable = canAct && mark === '-';
@@ -16,10 +16,10 @@ export const TicTacToeBoard: React.FC<{ state: TttState; canAct: boolean; onActi
           return (
             <button key={cell} type="button" disabled={!playable} onClick={() => onAction({ type: 'place', cell })}
               aria-label={`Square ${cell + 1}${mark === '-' ? '' : `, ${mark}`}`}
-              className={`grid place-items-center rounded-2xl transition ${winning ? 'bg-amber-50' : 'bg-white/95'} ${playable ? 'hover:bg-white hover:shadow-inner active:scale-95' : ''} shadow-[inset_0_-4px_0_rgba(0,0,0,0.06)]`}>
+              className={`grid place-items-center rounded-lg transition ${winning ? 'bg-amber-50' : 'bg-white/95'} ${playable ? 'hover:bg-white hover:shadow-inner active:scale-95' : ''} shadow-[inset_0_-4px_0_rgba(0,0,0,0.06)]`}>
               {mark === 'X' && (
                 <svg viewBox="0 0 100 100" className="h-[62%] w-[62%]" aria-hidden="true">
-                  <path d="M22 22 L78 78 M78 22 L22 78" stroke="#1877F2" strokeWidth="15" strokeLinecap="round" fill="none" style={{ strokeDasharray: 160, strokeDashoffset: 0, animation: 'echatDraw .3s ease-out' }} />
+                  <path d="M22 22 L78 78 M78 22 L22 78" stroke="#0B5C3F" strokeWidth="15" strokeLinecap="round" fill="none" style={{ strokeDasharray: 160, strokeDashoffset: 0, animation: 'echatDraw .3s ease-out' }} />
                 </svg>
               )}
               {mark === 'O' && (

@@ -41,7 +41,7 @@ export const RoomChat: React.FC<{ room: GameRoom; me: Me; messages: RoomMessage[
   };
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section className="rounded-lg border border-slate-200 bg-white">
       <div className="flex gap-1 overflow-x-auto p-2" role="toolbar" aria-label="Send a reaction">
         {REACTIONS.map(emoji => (
           <button key={emoji} type="button" disabled={!canSend} onClick={() => void send(emoji, 'emoji')} aria-label={`React ${emoji}`}
@@ -50,13 +50,13 @@ export const RoomChat: React.FC<{ room: GameRoom; me: Me; messages: RoomMessage[
       </div>
       <button type="button" onClick={() => setOpen(value => !value)} className="flex w-full items-center justify-between border-t border-slate-100 px-3 py-2 text-sm font-bold text-slate-700">
         <span className="flex items-center gap-2"><MessageCircle size={16} />Game chat{texts.length ? ` (${texts.length})` : ''}</span>
-        <span className="text-xs text-[#1877F2]">{open ? 'Hide' : 'Show'}</span>
+        <span className="text-xs text-[#0B5C3F]">{open ? 'Hide' : 'Show'}</span>
       </button>
       {open && (
         <div className="border-t border-slate-100">
           <div ref={list} className="max-h-56 space-y-1.5 overflow-y-auto p-3">
             {texts.length === 0 ? <p className="text-center text-xs text-slate-400">Say hi 👋</p> : texts.map(message => (
-              <p key={message.id} className={`max-w-[85%] rounded-2xl px-3 py-1.5 text-sm ${message.senderId === me.uid ? 'ml-auto bg-[#1877F2] text-white' : 'bg-slate-100 text-slate-800'}`}>
+              <p key={message.id} className={`max-w-[85%] rounded-lg px-3 py-1.5 text-sm ${message.senderId === me.uid ? 'ml-auto bg-[#0B5C3F] text-white' : 'bg-slate-100 text-slate-800'}`}>
                 {message.senderId !== me.uid && <span className="block text-[10px] font-bold opacity-70">{message.name}</span>}
                 {message.text}
               </p>
@@ -64,8 +64,8 @@ export const RoomChat: React.FC<{ room: GameRoom; me: Me; messages: RoomMessage[
           </div>
           <form onSubmit={event => { event.preventDefault(); void send(text, 'text'); }} className="flex gap-2 border-t border-slate-100 p-2">
             <input value={text} onChange={event => setText(event.target.value)} maxLength={200} disabled={!canSend} placeholder={canSend ? 'Message players…' : 'Only players can chat'}
-              className="min-h-10 min-w-0 flex-1 rounded-full border border-slate-300 px-4 text-sm outline-none focus:border-[#1877F2]" />
-            <button type="submit" disabled={!canSend || !text.trim()} aria-label="Send" className="grid h-10 w-10 place-items-center rounded-full bg-[#1877F2] text-white disabled:opacity-40"><Send size={16} /></button>
+              className="min-h-10 min-w-0 flex-1 rounded-full border border-slate-300 px-4 text-sm outline-none focus:border-[#0B5C3F]" />
+            <button type="submit" disabled={!canSend || !text.trim()} aria-label="Send" className="grid h-10 w-10 place-items-center rounded-full bg-[#0B5C3F] text-white disabled:opacity-40"><Send size={16} /></button>
           </form>
           {error && <p className="px-3 pb-2 text-xs text-rose-600">{error}</p>}
         </div>
@@ -130,9 +130,9 @@ export const InviteSheet: React.FC<{ room: GameRoom; me: Me; friendIds: string[]
 
   return (
     <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Invite friends">
-      <div className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white sm:rounded-3xl">
+      <div className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white sm:rounded-lg">
         <header className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-          <h2 className="text-base font-extrabold text-slate-900">Invite friends</h2>
+          <h2 className="text-base font-bold text-slate-900">Invite friends</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={20} /></button>
         </header>
         <div className="border-b border-slate-100 p-3">
@@ -150,13 +150,13 @@ export const InviteSheet: React.FC<{ room: GameRoom; me: Me; friendIds: string[]
                 return (
                   <li key={friend.id}>
                     <button type="button" onClick={() => setPicked(current => { const next = new Set(current); if (next.has(friend.id)) next.delete(friend.id); else next.add(friend.id); return next; })}
-                      className={`flex min-h-14 w-full items-center gap-3 rounded-xl px-2 text-left ${on ? 'bg-blue-50' : 'hover:bg-slate-50'}`} aria-pressed={on}>
+                      className={`flex min-h-14 w-full items-center gap-3 rounded-xl px-2 text-left ${on ? 'bg-[#E7F1EC]' : 'hover:bg-slate-50'}`} aria-pressed={on}>
                       <Avatar name={friend.name} src={friend.avatar || ''} size={40} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-bold text-slate-900">{friend.name}</span>
                         {invited && <span className="text-[11px] font-semibold text-emerald-600">Invited</span>}
                       </span>
-                      <span className={`grid h-6 w-6 place-items-center rounded-full border-2 ${on ? 'border-[#1877F2] bg-[#1877F2] text-white' : 'border-slate-300'}`}>{on && <Check size={14} />}</span>
+                      <span className={`grid h-6 w-6 place-items-center rounded-full border-2 ${on ? 'border-[#0B5C3F] bg-[#0B5C3F] text-white' : 'border-slate-300'}`}>{on && <Check size={14} />}</span>
                     </button>
                   </li>
                 );
@@ -164,7 +164,7 @@ export const InviteSheet: React.FC<{ room: GameRoom; me: Me; friendIds: string[]
         </ul>
         <footer className="space-y-2 border-t border-slate-100 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
           {message && <p className="text-center text-sm font-semibold text-emerald-700">{message}</p>}
-          <button type="button" disabled={busy || picked.size === 0} onClick={() => void send()} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#1877F2] text-sm font-bold text-white disabled:opacity-50">
+          <button type="button" disabled={busy || picked.size === 0} onClick={() => void send()} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0B5C3F] text-sm font-bold text-white disabled:opacity-50">
             <UserPlus size={17} />{busy ? 'Sending…' : `Invite${picked.size ? ` ${picked.size}` : ''}`}
           </button>
         </footer>

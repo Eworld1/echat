@@ -13,7 +13,7 @@ import { Dice } from './common';
 
 /** Piece colour + label for a seat. */
 export function seatDecor(game: GameId, state: unknown, seat: number): { color: string; label: string } {
-  if (game === 'tictactoe') return seat === 0 ? { color: '#1877F2', label: 'X' } : { color: '#F43F5E', label: 'O' };
+  if (game === 'tictactoe') return seat === 0 ? { color: '#0B5C3F', label: 'X' } : { color: '#F43F5E', label: 'O' };
   if (game === 'chess') return seat === 0 ? { color: '#94A3B8', label: 'White' } : { color: '#111827', label: 'Black' };
   if (game === 'checkers') return seat === 0 ? { color: '#E0322A', label: 'Red' } : { color: '#1F2937', label: 'Black' };
   const color = (state as LudoState | null)?.colors?.[seat] ?? [0, 2, 1, 3][seat] ?? 0;
@@ -81,10 +81,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({ game, state, mySeat, canAc
   return (
     <div className="space-y-3">
       <LudoBoard state={ludo} mySeat={mySeat} canAct={canAct} onAction={onAction} names={names} />
-      <div className="flex items-center justify-center gap-5 rounded-2xl bg-white p-3 pb-7 shadow-sm">
+      <div className="flex items-center justify-center gap-5 rounded-lg border border-[#DADDE1] bg-white p-3 pb-7">
         <Dice value={ludo.dice} rollId={ludo.rollId} color={canRoll ? turnColor : diceColor} canRoll={canRoll} onRoll={() => onAction({ type: 'roll', value: 1 + Math.floor(Math.random() * 6) })} />
         <div className="min-w-0 max-w-[55%] text-sm">
-          <p className="font-extrabold" style={{ color: turnColor }}>{names[ludo.turn] || LUDO_COLORS[ludo.colors[ludo.turn]]}</p>
+          <p className="font-bold" style={{ color: turnColor }}>{names[ludo.turn] || LUDO_COLORS[ludo.colors[ludo.turn]]}</p>
           <p className="text-xs text-slate-600">{ludo.log || (ludo.phase === 'roll' ? 'Waiting for roll' : 'Choose a token')}</p>
         </div>
       </div>

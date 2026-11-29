@@ -93,8 +93,8 @@ export const ChessBoard: React.FC<{ state: ChessState; mySeat: number; canAct: b
       </div>
       {promotion && (
         <div className="absolute inset-0 z-10 grid place-items-center rounded-xl bg-black/50" role="dialog" aria-label="Choose promotion piece">
-          <div className="rounded-2xl bg-white p-3 shadow-xl">
-            <p className="mb-2 text-center text-sm font-extrabold text-slate-900">Promote pawn to</p>
+          <div className="rounded-lg bg-white p-3">
+            <p className="mb-2 text-center text-sm font-bold text-slate-900">Promote pawn to</p>
             <div className="flex w-[min(70vw,280px)] gap-2">
               {PROMOTIONS.map(type => (
                 <button key={type} type="button" onClick={() => { onAction({ type: 'move', from: promotion.from, to: promotion.to, promotion: type }); setPromotion(null); setSelected(null); }}

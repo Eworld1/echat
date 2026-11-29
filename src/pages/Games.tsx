@@ -53,9 +53,8 @@ const RULES: Record<string, string[]> = {
 };
 
 const GameArt: React.FC<{ game: GameMeta; size?: 'lg' | 'md' }> = ({ game, size = 'md' }) => (
-  <div className={`relative grid place-items-center overflow-hidden bg-gradient-to-br ${game.gradient} ${size === 'lg' ? 'h-40 sm:h-48' : 'h-28'}`}>
-    <span className="absolute inset-0 opacity-20" style={{ backgroundImage: 'radial-gradient(circle at 20% 20%, #fff 0 2px, transparent 3px), radial-gradient(circle at 70% 60%, #fff 0 2px, transparent 3px)', backgroundSize: '28px 28px' }} />
-    <span className={`relative drop-shadow-[0_6px_10px_rgba(0,0,0,0.35)] ${size === 'lg' ? 'text-7xl' : 'text-5xl'}`} style={{ color: '#fff' }}>{game.emoji}</span>
+  <div className={`relative grid place-items-center overflow-hidden ${game.gradient} ${size === 'lg' ? 'h-40 sm:h-48' : 'h-28'}`}>
+    <span className={`relative ${size === 'lg' ? 'text-7xl' : 'text-5xl'}`} style={{ color: '#fff' }}>{game.emoji}</span>
   </div>
 );
 
@@ -78,12 +77,12 @@ const Leaderboard: React.FC<{ me: string }> = ({ me }) => {
   const [rows, setRows] = useState<GameStats[] | null>(null);
   useEffect(() => { setRows(null); return listenLeaderboard(tab, setRows); }, [tab]);
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <section className="rounded-lg border border-slate-200 bg-white p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900"><Trophy size={18} className="text-amber-500" />Top players in EChat</h2>
+        <h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><Trophy size={18} className="text-amber-500" />Top players in EChat</h2>
         <div className="flex rounded-full bg-slate-100 p-0.5 text-xs font-bold">
           {(['wins', 'snakeHigh'] as const).map(id => (
-            <button key={id} type="button" onClick={() => setTab(id)} aria-pressed={tab === id} className={`min-h-8 rounded-full px-3 ${tab === id ? 'bg-white text-[#1877F2] shadow-sm' : 'text-slate-600'}`}>{id === 'wins' ? 'Wins' : 'Snake'}</button>
+            <button key={id} type="button" onClick={() => setTab(id)} aria-pressed={tab === id} className={`min-h-8 rounded-full px-3 ${tab === id ? 'bg-white text-[#0B5C3F] shadow-sm' : 'text-slate-600'}`}>{id === 'wins' ? 'Wins' : 'Snake'}</button>
           ))}
         </div>
       </div>
@@ -92,8 +91,8 @@ const Leaderboard: React.FC<{ me: string }> = ({ me }) => {
           : (
             <ol className="space-y-1.5">
               {rows.map((row, index) => (
-                <li key={row.uid} className={`flex items-center gap-3 rounded-xl px-2 py-1.5 ${row.uid === me ? 'bg-blue-50' : ''}`}>
-                  <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-black ${index === 0 ? 'bg-amber-400 text-white' : index === 1 ? 'bg-slate-300 text-slate-800' : index === 2 ? 'bg-orange-300 text-white' : 'bg-slate-100 text-slate-600'}`}>{index + 1}</span>
+                <li key={row.uid} className={`flex items-center gap-3 rounded-xl px-2 py-1.5 ${row.uid === me ? 'bg-[#E7F1EC]' : ''}`}>
+                  <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${index === 0 ? 'bg-amber-400 text-white' : index === 1 ? 'bg-slate-300 text-slate-800' : index === 2 ? 'bg-orange-300 text-white' : 'bg-slate-100 text-slate-600'}`}>{index + 1}</span>
                   <Avatar name={row.name} src={row.avatar} size={34} />
                   <span className="min-w-0 flex-1 truncate text-sm font-bold text-slate-900">{row.name || 'Player'}</span>
                   <span className="shrink-0 text-right text-xs text-slate-600">
@@ -123,12 +122,12 @@ const JoinByCode: React.FC = () => {
     } catch (err) { setError(gameErrorMessage(err)); } finally { setBusy(false); }
   };
   return (
-    <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <label htmlFor="room-code" className="text-sm font-extrabold text-slate-900">Join a friend's game</label>
+    <form onSubmit={submit} className="rounded-lg border border-slate-200 bg-white p-4">
+      <label htmlFor="room-code" className="text-sm font-bold text-slate-900">Join a friend's game</label>
       <div className="mt-2 flex gap-2">
         <input id="room-code" value={code} onChange={event => setCode(normalizeCode(event.target.value))} placeholder="ROOM CODE" autoComplete="off" autoCapitalize="characters"
-          className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 font-mono text-lg font-bold tracking-[0.25em] outline-none focus:border-[#1877F2]" />
-        <button type="submit" disabled={busy} className="flex min-h-11 items-center gap-1.5 rounded-xl bg-[#1877F2] px-4 text-sm font-bold text-white disabled:opacity-60"><LogIn size={16} />Join</button>
+          className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 font-mono text-lg font-bold tracking-[0.25em] outline-none focus:border-[#0B5C3F]" />
+        <button type="submit" disabled={busy} className="flex min-h-11 items-center gap-1.5 rounded-xl bg-[#0B5C3F] px-4 text-sm font-bold text-white disabled:opacity-60"><LogIn size={16} />Join</button>
       </div>
       {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
     </form>
@@ -140,12 +139,12 @@ const RoomRow: React.FC<{ room: GameRoom; uid: string; label: string }> = ({ roo
   const host = room.players.find(player => player.uid === room.hostId);
   return (
     <button type="button" onClick={() => navigateGames(`/games/room/${room.id}`)} className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-2.5 text-left hover:bg-slate-50">
-      <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-2xl text-white ${meta?.gradient}`}>{meta?.emoji}</span>
+      <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg text-2xl text-white ${meta?.gradient}`}>{meta?.emoji}</span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-bold text-slate-900">{meta?.name} · {room.status === 'waiting' ? `${room.players.length}/${room.maxPlayers} players` : room.status === 'playing' ? 'In progress' : room.draw ? 'Draw' : room.winnerIds.includes(uid) ? 'You won' : 'Finished'}</span>
         <span className="block truncate text-xs text-slate-500">{host && host.uid !== uid ? `From ${host.name} · ` : ''}Code {room.id}</span>
       </span>
-      <span className="shrink-0 rounded-lg bg-[#1877F2] px-3 py-1.5 text-xs font-bold text-white">{label}</span>
+      <span className="shrink-0 rounded-lg bg-[#0B5C3F] px-3 py-1.5 text-xs font-bold text-white">{label}</span>
     </button>
   );
 };
@@ -175,9 +174,9 @@ const GamesHome: React.FC<{ uid: string; me: Me }> = ({ uid, me }) => {
 
   return (
     <div className="space-y-4">
-      <header className="flex items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-sm">
+      <header className="flex items-center justify-between gap-3 rounded-lg border border-[#DADDE1] bg-white p-4">
         <div>
-          <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900"><Gamepad2 className="text-[#1877F2]" />Games</h1>
+          <h1 className="flex items-center gap-2 text-xl font-bold text-slate-900"><Gamepad2 className="text-[#0B5C3F]" />Games</h1>
           <p className="text-sm text-slate-600">Play with friends or the computer</p>
         </div>
         {stats && (
@@ -189,37 +188,37 @@ const GamesHome: React.FC<{ uid: string; me: Me }> = ({ uid, me }) => {
       </header>
 
       {invites.length > 0 && (
-        <section className="space-y-2 rounded-2xl border-2 border-[#1877F2] bg-[#E7F0FD] p-3">
-          <h2 className="text-sm font-extrabold text-[#1877F2]">🎮 Game invites</h2>
+        <section className="space-y-2 rounded-lg border-2 border-[#0B5C3F] bg-[#E7F1EC] p-3">
+          <h2 className="text-sm font-bold text-[#0B5C3F]">🎮 Game invites</h2>
           {invites.map(room => <RoomRow key={room.id} room={room} uid={uid} label="Join" />)}
         </section>
       )}
 
       {active.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-sm font-extrabold text-slate-900">Your games</h2>
+          <h2 className="text-sm font-bold text-slate-900">Your games</h2>
           {active.map(room => <RoomRow key={room.id} room={room} uid={uid} label={room.status === 'waiting' ? 'Open' : 'Resume'} />)}
         </section>
       )}
 
-      <button type="button" onClick={() => navigateGames(`/games/${featured.id}`)} className="block w-full overflow-hidden rounded-3xl bg-white text-left shadow-md transition hover:shadow-lg">
+      <button type="button" onClick={() => navigateGames(`/games/${featured.id}`)} className="block w-full overflow-hidden rounded-lg border border-[#DADDE1] bg-white text-left">
         <GameArt game={featured} size="lg" />
         <div className="flex items-center justify-between gap-3 p-4">
           <div className="min-w-0">
-            <p className="flex items-center gap-2 text-lg font-black text-slate-900">{featured.name}<span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold uppercase text-amber-700">Most popular</span></p>
+            <p className="flex items-center gap-2 text-lg font-bold text-slate-900">{featured.name}<span className="rounded bg-[#E4E6EB] px-1.5 py-0.5 text-[11px] font-semibold text-[#1A1A1A]">Most popular</span></p>
             <p className="text-sm text-slate-600">{featured.tagline}</p>
             <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-emerald-600"><Users size={13} />{countText(featured.id) || featured.players}</p>
           </div>
-          <span className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-[#1877F2] px-4 text-sm font-bold text-white"><Play size={16} />Play</span>
+          <span className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-[#0B5C3F] px-4 text-sm font-bold text-white"><Play size={16} />Play</span>
         </div>
       </button>
 
       <section className="grid grid-cols-2 gap-3">
         {rest.map(game => (
-          <button key={game.id} type="button" onClick={() => navigateGames(`/games/${game.id}`)} className="overflow-hidden rounded-2xl bg-white text-left shadow-sm transition hover:shadow-md">
+          <button key={game.id} type="button" onClick={() => navigateGames(`/games/${game.id}`)} className="overflow-hidden rounded-lg border border-[#DADDE1] bg-white text-left transition-colors hover:bg-[#F0F2F5]">
             <GameArt game={game} />
             <div className="p-3">
-              <p className="text-sm font-extrabold text-slate-900">{game.name}</p>
+              <p className="text-sm font-bold text-slate-900">{game.name}</p>
               <p className="line-clamp-1 text-xs text-slate-600">{game.tagline}</p>
               <p className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-emerald-600"><Users size={12} />{countText(game.id) || game.players}</p>
             </div>
@@ -261,38 +260,38 @@ const GameLobby: React.FC<{ game: GameMeta; me: Me }> = ({ game, me }) => {
 
   return (
     <div className="space-y-4">
-      <div className="overflow-hidden rounded-3xl bg-white shadow-md">
+      <div className="overflow-hidden rounded-lg border border-[#DADDE1] bg-white">
         <GameArt game={game} size="lg" />
         <div className="p-4">
-          <h1 className="text-2xl font-black text-slate-900">{game.name}</h1>
+          <h1 className="text-2xl font-bold text-slate-900">{game.name}</h1>
           <p className="text-sm text-slate-600">{game.tagline}</p>
           <ul className="mt-3 space-y-1 text-sm text-slate-700">
-            {(RULES[game.id] || []).map(rule => <li key={rule} className="flex gap-2"><span className="text-[#1877F2]">•</span>{rule}</li>)}
+            {(RULES[game.id] || []).map(rule => <li key={rule} className="flex gap-2"><span className="text-[#0B5C3F]">•</span>{rule}</li>)}
           </ul>
         </div>
       </div>
 
-      <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
-        <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900"><Globe2 size={18} className="text-[#1877F2]" />Play online with friends</h2>
+      <section className="space-y-3 rounded-lg border border-[#DADDE1] bg-white p-4">
+        <h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><Globe2 size={18} className="text-[#0B5C3F]" />Play online with friends</h2>
         {isLudo && (
           <div>
             <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">Players</p>
             <div className="grid grid-cols-3 gap-2">
               {[2, 3, 4].map(count => (
-                <button key={count} type="button" onClick={() => setSeats(count)} aria-pressed={seats === count} className={`min-h-11 rounded-xl border text-sm font-bold ${seats === count ? 'border-[#1877F2] bg-[#E7F0FD] text-[#1877F2]' : 'border-slate-200 text-slate-700'}`}>{count} players</button>
+                <button key={count} type="button" onClick={() => setSeats(count)} aria-pressed={seats === count} className={`min-h-11 rounded-xl border text-sm font-bold ${seats === count ? 'border-[#0B5C3F] bg-[#E7F1EC] text-[#0B5C3F]' : 'border-slate-200 text-slate-700'}`}>{count} players</button>
               ))}
             </div>
           </div>
         )}
-        <button type="button" disabled={busy} onClick={() => void create()} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#1877F2] text-sm font-bold text-white disabled:opacity-60"><Users size={17} />{busy ? 'Creating…' : 'Create Game Room'}</button>
+        <button type="button" disabled={busy} onClick={() => void create()} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0B5C3F] text-sm font-bold text-white disabled:opacity-60"><Users size={17} />{busy ? 'Creating…' : 'Create Game Room'}</button>
         <p className="text-xs text-slate-500">You'll get a room code and can invite friends from your EChat friends list.</p>
         {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
       </section>
 
       <JoinByCode />
 
-      <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
-        <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900"><Bot size={18} className="text-slate-700" />Play vs Computer</h2>
+      <section className="space-y-3 rounded-lg border border-[#DADDE1] bg-white p-4">
+        <h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><Bot size={18} className="text-slate-700" />Play vs Computer</h2>
         {isLudo && (
           <div>
             <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">Opponents</p>
@@ -308,7 +307,7 @@ const GameLobby: React.FC<{ game: GameMeta; me: Me }> = ({ game, me }) => {
           <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Difficulty">
             {BOT_LEVELS.map(item => (
               <button key={item.id} type="button" role="radio" aria-checked={level === item.id} onClick={() => chooseLevel(item.id)}
-                className={`min-h-11 rounded-xl border text-sm font-bold ${level === item.id ? (item.id === 'easy' ? 'border-emerald-600 bg-emerald-600 text-white' : item.id === 'medium' ? 'border-amber-500 bg-amber-500 text-white' : 'border-rose-600 bg-rose-600 text-white') : 'border-slate-200 text-slate-700'}`}>{item.label}</button>
+                className={`min-h-11 rounded-md border text-sm font-semibold ${level === item.id ? 'border-[#0B5C3F] bg-[#0B5C3F] text-white' : 'border-[#DADDE1] text-[#1A1A1A]'}`}>{item.label}</button>
             ))}
           </div>
         </div>
@@ -317,7 +316,7 @@ const GameLobby: React.FC<{ game: GameMeta; me: Me }> = ({ game, me }) => {
           <div className={`grid gap-2 ${sides.length > 2 ? 'grid-cols-4' : 'grid-cols-2'}`} role="radiogroup" aria-label="Play as">
             {sides.map((side, index) => (
               <button key={side.label} type="button" role="radio" aria-checked={seat === index} onClick={() => setSeat(index)}
-                className={`flex min-h-11 flex-col items-center justify-center rounded-xl border px-1 text-sm font-bold ${seat === index ? 'border-[#1877F2] bg-[#E7F0FD] text-[#1877F2]' : 'border-slate-200 text-slate-700'}`}>
+                className={`flex min-h-11 flex-col items-center justify-center rounded-xl border px-1 text-sm font-bold ${seat === index ? 'border-[#0B5C3F] bg-[#E7F1EC] text-[#0B5C3F]' : 'border-slate-200 text-slate-700'}`}>
                 <span className="flex items-center gap-1.5">{side.color && <span className="h-3 w-3 rounded-full" style={{ background: side.color }} />}{side.label}</span>
                 {side.hint && <span className="text-[10px] font-semibold text-slate-500">{side.hint}</span>}
               </button>
@@ -355,8 +354,8 @@ export const Games: React.FC = () => {
     void joinRoom(roomId, me).catch(() => { /* full / started / not found — the room view explains */ });
   }, [roomId, uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!user) return <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600 shadow-sm">Sign in to play games.</div>;
-  if (!uid) return <div className="mx-auto max-w-xl rounded-2xl bg-white p-8 text-center text-sm text-slate-500">Connecting…</div>;
+  if (!user) return <div className="mx-auto max-w-xl rounded-lg border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">Sign in to play games.</div>;
+  if (!uid) return <div className="mx-auto max-w-xl rounded-lg bg-white p-8 text-center text-sm text-slate-500">Connecting…</div>;
 
   const gameId = parts[1] && parts[1] !== 'room' ? parts[1] : '';
   const meta = gameId ? gameMeta(gameId) : undefined;
@@ -391,8 +390,8 @@ export const Games: React.FC = () => {
     <div className="mx-auto max-w-2xl space-y-3 pb-24">
       {title && (
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => navigateGames(back)} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full bg-white shadow-sm hover:bg-slate-50"><ArrowLeft size={20} /></button>
-          <h1 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">{title}{roomId && <span className="flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-xs font-bold text-slate-500 shadow-sm"><Medal size={12} />{roomId}</span>}</h1>
+          <button type="button" onClick={() => navigateGames(back)} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full border border-[#DADDE1] bg-white hover:bg-slate-50"><ArrowLeft size={20} /></button>
+          <h1 className="flex items-center gap-2 text-lg font-bold text-slate-900">{title}{roomId && <span className="flex items-center gap-1 rounded-full border border-[#DADDE1] bg-white px-2 py-0.5 text-xs font-bold text-slate-500"><Medal size={12} />{roomId}</span>}</h1>
         </div>
       )}
       {body}

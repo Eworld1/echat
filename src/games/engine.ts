@@ -42,18 +42,18 @@ export interface GameMeta {
   tagline: string;
   players: string;
   emoji: string;
-  /** Tailwind gradient classes for the card art. */
+  /** Flat Tailwind background class for the card art. */
   gradient: string;
   online: boolean;
   computer: boolean;
 }
 
 export const GAME_LIST: GameMeta[] = [
-  { id: 'ludo', name: 'Ludo', tagline: 'Roll, race and capture. 2–4 players.', players: '2–4 players', emoji: '🎲', gradient: 'from-[#E53935] via-[#FDD835] to-[#1E88E5]', online: true, computer: true },
-  { id: 'chess', name: 'Chess', tagline: 'Full rules: castling, check, mate.', players: '2 players', emoji: '♞', gradient: 'from-[#3B4A2F] to-[#769656]', online: true, computer: true },
-  { id: 'checkers', name: 'Checkers', tagline: 'Forced jumps and king promotion.', players: '2 players', emoji: '⛀', gradient: 'from-[#7B2D26] to-[#C0392B]', online: true, computer: true },
-  { id: 'tictactoe', name: 'Tic-Tac-Toe', tagline: 'Three in a row wins.', players: '2 players', emoji: '❌', gradient: 'from-[#1877F2] to-[#7C3AED]', online: true, computer: true },
-  { id: 'snake', name: 'Snake', tagline: 'Eat, grow, beat your high score.', players: '1 player', emoji: '🐍', gradient: 'from-[#065F46] to-[#22C55E]', online: false, computer: false }
+  { id: 'ludo', name: 'Ludo', tagline: 'Roll, race and capture. 2–4 players.', players: '2–4 players', emoji: '🎲', gradient: 'bg-[#C62828]', online: true, computer: true },
+  { id: 'chess', name: 'Chess', tagline: 'Full rules: castling, check, mate.', players: '2 players', emoji: '♞', gradient: 'bg-[#4E6B3A]', online: true, computer: true },
+  { id: 'checkers', name: 'Checkers', tagline: 'Forced jumps and king promotion.', players: '2 players', emoji: '⛀', gradient: 'bg-[#7B2D26]', online: true, computer: true },
+  { id: 'tictactoe', name: 'Tic-Tac-Toe', tagline: 'Three in a row wins.', players: '2 players', emoji: '❌', gradient: 'bg-[#0B5C3F]', online: true, computer: true },
+  { id: 'snake', name: 'Snake', tagline: 'Eat, grow, beat your high score.', players: '1 player', emoji: '🐍', gradient: 'bg-[#1F6F4A]', online: false, computer: false }
 ];
 
 export const gameMeta = (id: string) => GAME_LIST.find(game => game.id === id);

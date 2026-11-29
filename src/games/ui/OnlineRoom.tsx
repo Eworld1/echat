@@ -137,13 +137,13 @@ export const OnlineRoom: React.FC<{ roomId: string; me: Me; friendIds: string[];
     ...seatDecor(room.game, room.state, seat)
   })) : []), [room, me.uid, now]);
 
-  if (room === undefined) return <div className="grid place-items-center rounded-2xl bg-white p-10 text-sm text-slate-500"><Loader2 className="mb-2 animate-spin" />Loading room…</div>;
+  if (room === undefined) return <div className="grid place-items-center rounded-lg bg-white p-10 text-sm text-slate-500"><Loader2 className="mb-2 animate-spin" />Loading room…</div>;
   if (room === null) {
     return (
-      <div className="rounded-2xl bg-white p-8 text-center shadow-sm">
-        <p className="text-lg font-extrabold text-slate-900">Room not found</p>
+      <div className="rounded-lg border border-[#DADDE1] bg-white p-8 text-center">
+        <p className="text-lg font-bold text-slate-900">Room not found</p>
         <p className="mt-1 text-sm text-slate-600">It may have been closed. Check the code and try again.</p>
-        <button type="button" onClick={onExit} className="mt-4 min-h-11 rounded-xl bg-[#1877F2] px-5 text-sm font-bold text-white">Back to Games</button>
+        <button type="button" onClick={onExit} className="mt-4 min-h-11 rounded-xl bg-[#0B5C3F] px-5 text-sm font-bold text-white">Back to Games</button>
       </div>
     );
   }
@@ -159,10 +159,10 @@ export const OnlineRoom: React.FC<{ roomId: string; me: Me; friendIds: string[];
     const slots = Array.from({ length: room.maxPlayers }, (_, index) => room.players[index]);
     return (
       <div className="space-y-3">
-        <section className="rounded-2xl bg-white p-4 shadow-sm">
+        <section className="rounded-lg border border-[#DADDE1] bg-white p-4">
           <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{gameName} room</p>
           <div className="mt-1 flex items-end justify-between gap-3">
-            <p className="font-mono text-4xl font-black tracking-[0.2em] text-[#1877F2]">{room.id}</p>
+            <p className="font-mono text-4xl font-bold tracking-[0.2em] text-[#0B5C3F]">{room.id}</p>
             <p className="flex items-center gap-1 text-sm font-bold text-slate-600"><Users size={16} />{room.players.length}/{room.maxPlayers}</p>
           </div>
           <p className="mt-1 text-sm text-slate-600">{room.players.length < minPlayers ? 'Waiting for opponent…' : room.players.length < room.maxPlayers ? `${room.players.length} players here — the host can start now or wait for more.` : 'Room full — ready to start!'}</p>
@@ -173,7 +173,7 @@ export const OnlineRoom: React.FC<{ roomId: string; me: Me; friendIds: string[];
           {slots.map((player, index) => {
             const decor = seatDecor(room.game, room.game === 'ludo' ? { colors: colorsForPlayers(Math.max(2, room.players.length)) } : null, index);
             return (
-              <div key={index} className={`flex items-center gap-3 rounded-2xl border p-3 ${player ? 'border-slate-200 bg-white' : 'border-dashed border-slate-300 bg-white/60'}`}>
+              <div key={index} className={`flex items-center gap-3 rounded-lg border p-3 ${player ? 'border-slate-200 bg-white' : 'border-dashed border-slate-300 bg-white/60'}`}>
                 {player ? <Avatar name={player.name} src={player.avatar} size={44} ring={decor.color} /> : <span className="grid h-11 w-11 place-items-center rounded-full bg-slate-100"><Loader2 size={18} className="animate-spin text-slate-400" /></span>}
                 <div className="min-w-0">
                   <p className="truncate text-sm font-bold text-slate-900">{player ? (player.uid === me.uid ? 'You' : player.name) : 'Waiting…'}</p>
@@ -185,8 +185,8 @@ export const OnlineRoom: React.FC<{ roomId: string; me: Me; friendIds: string[];
         </section>
 
         {isMember && (
-          <section className="space-y-2 rounded-2xl bg-white p-3 shadow-sm">
-            <button type="button" onClick={() => setInviteOpen(true)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#E7F0FD] text-sm font-bold text-[#1877F2]"><UserPlus size={17} />Invite EChat friends</button>
+          <section className="space-y-2 rounded-lg border border-[#DADDE1] bg-white p-3">
+            <button type="button" onClick={() => setInviteOpen(true)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#E7F1EC] text-sm font-bold text-[#0B5C3F]"><UserPlus size={17} />Invite EChat friends</button>
             <ShareRoom room={room} gameName={gameName} />
           </section>
         )}
@@ -197,11 +197,11 @@ export const OnlineRoom: React.FC<{ roomId: string; me: Me; friendIds: string[];
           <div className="grid grid-cols-2 gap-2">
             <button type="button" disabled={busy} onClick={() => void run(async () => { await leaveRoom(roomId, me); onExit(); })} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-700"><LogOut size={16} />Leave</button>
             {isHost ? (
-              <button type="button" disabled={busy || room.players.length < minPlayers} onClick={() => void run(() => startGame(roomId, me))} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#1877F2] text-sm font-bold text-white disabled:opacity-50"><Play size={16} />Start game</button>
+              <button type="button" disabled={busy || room.players.length < minPlayers} onClick={() => void run(() => startGame(roomId, me))} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#0B5C3F] text-sm font-bold text-white disabled:opacity-50"><Play size={16} />Start game</button>
             ) : <p className="grid min-h-12 place-items-center rounded-xl bg-slate-100 px-2 text-center text-xs font-bold text-slate-600">Waiting for host to start…</p>}
           </div>
         ) : (
-          <button type="button" disabled={busy || room.players.length >= room.maxPlayers} onClick={() => void run(() => joinRoom(roomId, me))} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#1877F2] text-sm font-bold text-white disabled:opacity-50">
+          <button type="button" disabled={busy || room.players.length >= room.maxPlayers} onClick={() => void run(() => joinRoom(roomId, me))} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0B5C3F] text-sm font-bold text-white disabled:opacity-50">
             {room.players.length >= room.maxPlayers ? 'Room is full' : `Join ${gameName}`}
           </button>
         )}
@@ -227,7 +227,7 @@ export const OnlineRoom: React.FC<{ roomId: string; me: Me; friendIds: string[];
       <PlayerStrip seats={seats} turn={current} secondsLeft={secondsLeft} totalSeconds={engine?.turnSeconds} winners={finished ? winnerSeats : []} />
 
       {!finished && (
-        <p className={`rounded-xl py-2 text-center text-sm font-extrabold ${canAct ? 'bg-[#1877F2] text-white' : 'bg-white text-slate-700'}`}>
+        <p className={`rounded-xl py-2 text-center text-sm font-bold ${canAct ? 'bg-[#0B5C3F] text-white' : 'bg-white text-slate-700'}`}>
           {statusLine(room.game, room.state, current, names, mySeat)}{secondsLeft <= 10 && current >= 0 ? ` · ${secondsLeft}s` : ''}
         </p>
       )}
@@ -245,7 +245,7 @@ export const OnlineRoom: React.FC<{ roomId: string; me: Me; friendIds: string[];
           {isMember && !canRematch && <span className="text-xs text-white/85">Not enough players left for a rematch.</span>}
         </ResultBanner>
       )}
-      {finished && rematchAsked.length > 0 && !votedRematch && <p className="rounded-xl bg-amber-50 p-2 text-center text-sm font-bold text-amber-800">{rematchAsked.join(', ')} want{rematchAsked.length === 1 ? 's' : ''} a rematch!</p>}
+      {finished && rematchAsked.length > 0 && !votedRematch && <p className="rounded-md bg-[#F0F2F5] p-2 text-center text-sm font-semibold text-[#1A1A1A]">{rematchAsked.join(', ')} want{rematchAsked.length === 1 ? 's' : ''} a rematch!</p>}
 
       <div className="relative">
         <GameBoard game={room.game} state={room.state} mySeat={mySeat} canAct={canAct} onAction={action => void act(action)} names={names} />

@@ -127,21 +127,21 @@ export const SnakeGame: React.FC<{ highScore: number; onGameOver: (score: number
 
   const best = Math.max(highScore, status === 'over' || status === 'won' ? score : 0);
   const pad = (label: string, icon: React.ReactNode, next: Dir) => (
-    <button type="button" aria-label={label} onClick={() => status !== 'over' && status !== 'won' && turn(next)} className="grid h-14 w-14 place-items-center rounded-2xl bg-white text-slate-800 shadow-[0_4px_0_#CBD5E1] active:translate-y-0.5 active:shadow-none">{icon}</button>
+    <button type="button" aria-label={label} onClick={() => status !== 'over' && status !== 'won' && turn(next)} className="grid h-14 w-14 place-items-center rounded-lg bg-white text-slate-800 shadow-[0_4px_0_#CBD5E1] active:translate-y-0.5 active:shadow-none">{icon}</button>
   );
 
   return (
     <div className="mx-auto w-full max-w-[480px] space-y-3">
-      <div className="flex items-center justify-between rounded-2xl bg-white px-4 py-2.5 shadow-sm">
-        <p className="text-sm font-bold text-slate-700">Score <span className="ml-1 text-xl font-black text-emerald-600">{score}</span></p>
-        <p className="flex items-center gap-1 text-sm font-bold text-slate-700"><Trophy size={16} className="text-amber-500" />Best <span className="ml-1 text-xl font-black text-amber-600">{best}</span></p>
+      <div className="flex items-center justify-between rounded-lg border border-[#DADDE1] bg-white px-4 py-2.5">
+        <p className="text-sm font-bold text-slate-700">Score <span className="ml-1 text-xl font-bold text-emerald-600">{score}</span></p>
+        <p className="flex items-center gap-1 text-sm font-bold text-slate-700"><Trophy size={16} className="text-amber-500" />Best <span className="ml-1 text-xl font-bold text-amber-600">{best}</span></p>
         <button type="button" onClick={() => setStatus(current => (current === 'playing' ? 'paused' : current === 'paused' ? 'playing' : current))} disabled={status === 'ready' || status === 'over' || status === 'won'}
           aria-label={status === 'playing' ? 'Pause' : 'Resume'} className="grid h-9 w-9 place-items-center rounded-full bg-slate-100 disabled:opacity-40">
           {status === 'playing' ? <Pause size={18} /> : <Play size={18} />}
         </button>
       </div>
       <div className="relative">
-        <canvas ref={canvas} width={480} height={480} className="aspect-square w-full touch-none rounded-2xl shadow-[0_18px_40px_rgba(0,0,0,0.3)]"
+        <canvas ref={canvas} width={480} height={480} className="aspect-square w-full touch-none rounded-lg shadow-[0_18px_40px_rgba(0,0,0,0.3)]"
           onTouchStart={event => { const touch = event.touches[0]; touchStart.current = { x: touch.clientX, y: touch.clientY }; }}
           onTouchEnd={event => {
             const start = touchStart.current; const touch = event.changedTouches[0];
@@ -151,17 +151,17 @@ export const SnakeGame: React.FC<{ highScore: number; onGameOver: (score: number
             turn(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
           }} />
         {status !== 'playing' && (
-          <div className="absolute inset-0 grid place-items-center rounded-2xl bg-black/45 text-center text-white">
+          <div className="absolute inset-0 grid place-items-center rounded-lg bg-black/45 text-center text-white">
             <div>
               {status === 'won' ? (
                 <>
-                  <p className="text-3xl font-black">You Win! 🏆</p>
+                  <p className="text-3xl font-bold">You Win! 🏆</p>
                   <p className="mt-1 text-sm">You filled the whole board — {score} points!</p>
                   <button type="button" onClick={() => { reset(); setStatus('ready'); }} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-500 px-5 text-sm font-bold"><RotateCcw size={16} />Play again</button>
                 </>
               ) : status === 'over' ? (
                 <>
-                  <p className="text-3xl font-black">Game Over</p>
+                  <p className="text-3xl font-bold">Game Over</p>
                   <p className="mt-1 text-sm">You scored {score}{score > 0 && score >= highScore ? ' — new high score! 🏆' : ''}</p>
                   <button type="button" onClick={() => { reset(); setStatus('ready'); }} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-500 px-5 text-sm font-bold"><RotateCcw size={16} />Play again</button>
                 </>
@@ -169,7 +169,7 @@ export const SnakeGame: React.FC<{ highScore: number; onGameOver: (score: number
                 <button type="button" onClick={() => setStatus('playing')} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-500 px-5 text-sm font-bold"><Play size={16} />Resume</button>
               ) : (
                 <>
-                  <p className="text-2xl font-black">🐍 Snake</p>
+                  <p className="text-2xl font-bold">🐍 Snake</p>
                   <p className="mt-1 px-6 text-sm text-white/85">Swipe, use the arrows below, or your keyboard</p>
                   <button type="button" onClick={() => setStatus('playing')} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-500 px-5 text-sm font-bold"><Play size={16} />Start</button>
                 </>
