@@ -11,6 +11,7 @@ import { db, hashPassword } from './server/db.js';
 import { SocketManager } from './server/socket.js';
 import { firebaseProjectId, firestore, getFirebaseAdminAuth } from './server/firebase-admin.js';
 import { cloudinaryDeleteConfigured, destroyCloudinaryImage, removeDuplicateProfilePhotoPosts } from './server/photoCleanup.js';
+import { deleteExpiredStoryViews } from './server/storyViewCleanup.js';
 import { createCheckout, flutterwaveEnabled, isFlutterwaveWebhook, verifyFlutterwavePayment } from './server/flutterwave.js';
 import { verifyFirebaseIdToken } from './server/firebase-token.js';
 import { cleanNotificationText, messagePreview } from './server/messagePreview.js';
@@ -3965,6 +3966,13 @@ async function startServer() {
   // Paid blue ticks: remove the ones past 30 days, now and every hour.
   expirePaidTicks();
   setInterval(expirePaidTicks, 60 * 60 * 1000).unref?.();
+
+  // Story viewers: deleted together with the story after 24 hours (checked every 30 minutes).
+  const cleanStoryViews = () => deleteExpiredStoryViews(firestore)
+    .then(count => { if (count) console.info(`[Stories] Deleted ${count} expired story views.`); })
+    .catch(error => console.warn('[Stories] Expired story view cleanup failed:', error instanceof Error ? error.message : error));
+  setTimeout(cleanStoryViews, 30_000);
+  setInterval(cleanStoryViews, 30 * 60 * 1000).unref?.();
 
   // Once after start: old "updated their profile picture" posts → keep only each person's newest.
   setTimeout(() => {

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, Check, ChevronDown, Copy, Eye, Heart, Loader2, MessageCircle, Send, Share2, SlidersHorizontal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Bookmark, Check, ChevronDown, ChevronUp, Copy, Eye, Heart, Loader2, MessageCircle, Send, Share2, SlidersHorizontal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { auth } from '../../services/firebase';
 import { api } from '../../services/api';
@@ -79,12 +79,22 @@ const PHOTO_MS = 5000;
 const TEXT_MS = IMAGE_SECONDS * 1000;
 const ANIM_MS = 280;
 const GOLD = '#f5c518';
+const ECHAT_GREEN = '#0B5C3F';
 const VOLUME_KEY = 'echat_story_volume';
 const MUTED_KEY = 'echat_story_muted';
 
 const readNumber = (key: string, fallback: number) => { try { const value = Number(localStorage.getItem(key)); return Number.isFinite(value) && localStorage.getItem(key) !== null ? value : fallback; } catch { return fallback; } };
 const store = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } };
 const compact = (count: number) => count >= 1_000_000 ? `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M` : count >= 1000 ? `${(count / 1000).toFixed(1).replace(/\.0$/, '')}K` : String(Math.max(0, count));
+/** WhatsApp-style: "Today, 14:32" / "Yesterday, 09:05". */
+const viewedTime = (at: number) => {
+  const date = new Date(at);
+  const clock = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  if (at >= today.getTime()) return `Today, ${clock}`;
+  if (at >= today.getTime() - 86_400_000) return `Yesterday, ${clock}`;
+  return `${date.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${clock}`;
+};
 const timeAgo = (at: number) => {
   const minutes = Math.max(1, Math.round((Date.now() - at) / 60000));
   return minutes < 60 ? `${minutes}m` : `${Math.round(minutes / 60)}h`;
@@ -232,7 +242,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
   useEffect(() => {
     if (!story || preview) return;
     onSeen(story);
-    if (story.source === 'firestore' && !isOwn) recordStoryView(story.id, uid, story.authorId);
+    if (story.source === 'firestore' && !isOwn) recordStoryView(story.id, { id: uid, name: user?.name || '', photo: user?.avatar || '' }, story.authorId, story.createdAt);
     if (story.source === 'legacy') onLegacyView?.(story);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [story?.key]);
@@ -588,7 +598,12 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
                 )}
               </div>
             )}
-            {isOwn && !preview && <button type="button" onClick={() => setSheet('viewers')} aria-label={`${story.views} views. See who viewed`} className="flex min-h-9 items-center gap-1.5 rounded-full bg-black/40 px-3 text-xs font-semibold text-white"><Eye size={14} />{story.views} {story.views === 1 ? 'view' : 'views'} · See who viewed</button>}
+            {isOwn && !preview && (
+              <button type="button" onClick={() => setSheet('viewers')} aria-label={`Seen by ${story.views} ${story.views === 1 ? 'person' : 'people'}. Show viewers`}
+                className="mx-auto flex min-h-11 items-center gap-2 rounded-full px-5 text-sm font-bold text-white shadow-lg transition active:scale-95" style={{ background: ECHAT_GREEN }}>
+                <ChevronUp size={18} /><Eye size={18} /><span>Seen by</span><span className="tabular-nums">{compact(story.views)} {story.views === 1 ? 'view' : 'views'}</span>
+              </button>
+            )}
           </div>
 
           {!isOwn && !preview && (
@@ -618,9 +633,7 @@ const RailButton: React.FC<{ label: string; count?: number; onClick: () => void;
   </button>
 );
 
-/* ------------------------------------------------------------------ comments */
-
-/** Owner-only list of who viewed this story: photo, name, time. */
+/** Owner-only "Seen by" list (WhatsApp Status style): photo, name, time viewed. Tap → their profile. */
 const ViewersSheet: React.FC<{ story: ViewerStory; ownerId: string; onClose: () => void; onOpenProfile: (id: string) => void }> = ({ story, ownerId, onClose, onOpenProfile }) => {
   const [firestoreViews, setFirestoreViews] = useState<StoryViewRecord[] | null>(story.source === 'firestore' ? null : []);
   const [error, setError] = useState('');
@@ -630,32 +643,41 @@ const ViewersSheet: React.FC<{ story: ViewerStory; ownerId: string; onClose: () 
   }, [story.id, story.source, ownerId]);
   const saved = useMemo(() => story.source === 'legacy'
     ? [...(story.legacyViewers || [])].filter(view => view.userId !== ownerId).sort((a, b) => b.viewedAt - a.viewedAt).map(view => ({ userId: view.userId, viewedAt: view.viewedAt, name: view.name || '', avatar: view.avatar || '' }))
-    : (firestoreViews || []).map(view => ({ ...view, name: '', avatar: '' })), [story, firestoreViews, ownerId]);
+    : firestoreViews || [], [story, firestoreViews, ownerId]);
   const viewers = useLiveList(saved, 'userId', 'name', 'avatar');
+  const count = firestoreViews === null ? story.views : viewers.length;
   return (
     <div className="absolute inset-0 z-40 flex items-end bg-black/50" onClick={onClose}>
-      <section role="dialog" aria-modal="true" aria-label="Story viewers" onClick={event => event.stopPropagation()} className="max-h-[70%] w-full overflow-y-auto rounded-t-2xl bg-white p-4 text-slate-900">
-        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-slate-300" />
-        <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-base font-bold"><Eye size={18} />Viewers ({firestoreViews === null ? story.views : viewers.length})</h2>
-          <button type="button" onClick={onClose} aria-label="Close viewers" className="grid h-10 w-10 place-items-center rounded-full hover:bg-slate-100"><X size={20} /></button>
+      <section role="dialog" aria-modal="true" aria-label="Seen by" onClick={event => event.stopPropagation()} className="flex max-h-[70%] w-full flex-col overflow-hidden rounded-t-2xl bg-white text-slate-900">
+        <header className="shrink-0 px-4 pb-3 pt-2 text-white" style={{ background: ECHAT_GREEN }}>
+          <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-white/50" />
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-base font-bold"><Eye size={18} />Seen by {count}</h2>
+            <button type="button" onClick={onClose} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/15"><X size={20} /></button>
+          </div>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {error && <p role="alert" className="px-4 pt-3 text-xs font-semibold text-rose-600">{error}</p>}
+          {firestoreViews === null ? <p className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500"><Loader2 size={16} className="animate-spin" />Loading…</p>
+            : viewers.length === 0 ? <p className="py-10 text-center text-sm text-slate-500">No views yet</p>
+            : <ul>{viewers.map(view => (
+              <li key={view.userId}>
+                <button type="button" onClick={() => onOpenProfile(view.userId)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-slate-50 active:bg-slate-100">
+                  <UserAvatar src={view.avatar} name={view.name || 'Echat user'} size={46} />
+                  <span className="min-w-0 flex-1 border-b border-slate-100 py-2">
+                    <span className="block truncate text-[15px] font-semibold text-slate-900">{view.name || 'Echat user'}</span>
+                    <time dateTime={new Date(view.viewedAt).toISOString()} className="block text-xs text-slate-500">{viewedTime(view.viewedAt)}</time>
+                  </span>
+                </button>
+              </li>
+            ))}</ul>}
         </div>
-        {error && <p role="alert" className="mt-2 text-xs font-semibold text-rose-600">{error}</p>}
-        {firestoreViews === null ? <p className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500"><Loader2 size={16} className="animate-spin" />Loading viewers…</p>
-          : viewers.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">No views yet.</p>
-          : <ul className="mt-2 divide-y divide-slate-100">{viewers.map(view => (
-            <li key={view.userId}>
-              <button type="button" onClick={() => onOpenProfile(view.userId)} className="flex w-full items-center gap-3 py-2.5 text-left">
-                <UserAvatar src={view.avatar} name={view.name || 'Echat user'} size={40} />
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold">{view.name || 'Echat user'}</span>
-                <time className="shrink-0 text-xs text-slate-500">{timeAgo(view.viewedAt)}</time>
-              </button>
-            </li>
-          ))}</ul>}
       </section>
     </div>
   );
 };
+
+/* ------------------------------------------------------------------ comments */
 
 const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boolean; onClose: () => void; onTyping: (typing: boolean) => void }> = ({ story, uid, isOwnStory, onClose, onTyping }) => {
   const { user } = useAuth();

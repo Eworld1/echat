@@ -569,12 +569,24 @@ service cloud.firestore {
     match /storyViews/{viewId} {
       allow get: if signedIn() && viewId.split('_').size() == 2 && viewId.split('_')[1] == request.auth.uid;
       allow list: if signedIn() && (resource.data.userId == request.auth.uid || resource.data.ownerId == request.auth.uid);
+      // One view per viewer per story ({storyId}_{viewerId}), created together with the story's views + 1.
       allow create: if signedIn() && request.resource.data.userId == request.auth.uid &&
         viewId == request.resource.data.storyId + '_' + request.auth.uid &&
-        request.resource.data.keys().hasOnly(['storyId', 'userId', 'ownerId', 'viewedAt']) &&
+        request.resource.data.keys().hasOnly(['storyId', 'userId', 'viewerId', 'ownerId', 'viewedAt', 'expiresAt', 'viewerName', 'viewerPhoto']) &&
+        request.resource.data.get('viewerId', request.auth.uid) == request.auth.uid &&
+        request.resource.data.ownerId == get(storyPath(request.resource.data.storyId)).data.get('userId', '') &&
+        request.resource.data.get('viewerName', '') is string && request.resource.data.get('viewerName', '').size() <= 120 &&
+        request.resource.data.get('viewerPhoto', '') is string && request.resource.data.get('viewerPhoto', '').size() <= 1500 &&
         getAfter(storyPath(request.resource.data.storyId)).data.get('views', 0) ==
           get(storyPath(request.resource.data.storyId)).data.get('views', 0) + 1;
-      allow update, delete: if false;
+      // Viewing again: the viewer only moves viewedAt (and refreshes their name / photo). No new count.
+      allow update: if signedIn() && resource.data.userId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewedAt', 'viewerName', 'viewerPhoto']) &&
+        request.resource.data.viewedAt is int &&
+        request.resource.data.get('viewerName', '') is string && request.resource.data.get('viewerName', '').size() <= 120 &&
+        request.resource.data.get('viewerPhoto', '') is string && request.resource.data.get('viewerPhoto', '').size() <= 1500;
+      // The story owner deletes the views with their story (expired ones are removed by the server).
+      allow delete: if signedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
     }
 
     match /storyLikes/{likeId} {

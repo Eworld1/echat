@@ -18,7 +18,7 @@ import {
   type Unsubscribe
 } from 'firebase/firestore';
 import { uploadToCloudinary } from '../upload';
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
 import { ALL_CATALOG_SOUNDS, type SoundInfo } from './soundCatalog';
 
 /**
@@ -489,31 +489,56 @@ export function listenStories(uid: string, onStories: (stories: Story[]) => void
 /**
  * One view per person: storyViews/{storyId}_{uid} is created together with views + 1
  * (firestore.rules refuse a second one), so reloading never inflates the count.
+ * Viewing again only moves viewedAt (and refreshes the viewer's name / photo); the count stays.
+ * Each view carries the story's expiresAt so the server deletes it with the story after 24 hours.
  */
+export interface StoryViewer { id: string; name: string; photo: string }
 const storyViewedThisSession = new Set<string>();
-export function recordStoryView(id: string, uid = '', ownerId = ''): void {
+export function recordStoryView(id: string, viewer: StoryViewer, ownerId = '', storyCreatedAt = Date.now()): void {
+  const uid = viewer.id;
   const key = `${id}_${uid}`;
-  if (!uid || storyViewedThisSession.has(key)) return;
+  if (!uid || !id || uid === ownerId || storyViewedThisSession.has(key)) return;
   storyViewedThisSession.add(key);
   const viewRef = doc(db, 'storyViews', key);
+  const now = Date.now();
+  const who = { viewerName: (viewer.name || 'Echat user').slice(0, 120), viewerPhoto: /^https:\/\//i.test(viewer.photo || '') ? viewer.photo.slice(0, 1500) : '' };
   void getDoc(viewRef).then(snapshot => {
-    if (snapshot.exists()) return;
-    const batch = writeBatch(db);
-    batch.set(viewRef, { storyId: id, userId: uid, ownerId, viewedAt: Date.now() });
-    batch.update(doc(db, 'stories', id), { views: increment(1) });
-    return batch.commit();
-  }).catch(() => { /* already viewed, or offline */ });
+    if (snapshot.exists()) return updateDoc(viewRef, { viewedAt: now, ...who });
+    const create = (fields: Record<string, unknown>) => {
+      const batch = writeBatch(db);
+      batch.set(viewRef, fields);
+      batch.update(doc(db, 'stories', id), { views: increment(1) });
+      return batch.commit();
+    };
+    const base = { storyId: id, userId: uid, ownerId, viewedAt: now };
+    // Older Firestore rules only accept the 4 base fields: still count the view if they are live.
+    return create({ ...base, viewerId: uid, expiresAt: (storyCreatedAt || now) + STORY_TTL_MS, ...who })
+      .catch(error => (/permission/i.test(String((error as Error)?.message)) ? create(base) : Promise.reject(error)));
+  }).catch(() => { storyViewedThisSession.delete(key); /* offline: try again next time */ });
 }
 
-/** Who viewed my story (owner only — firestore.rules let the owner list views by ownerId). Newest first. */
-export interface StoryViewRecord { userId: string; viewedAt: number }
+/** Who viewed my story (owner only — firestore.rules let only the owner list views by ownerId). Newest first. */
+export interface StoryViewRecord { userId: string; viewedAt: number; name: string; avatar: string }
 export function listenStoryViewers(storyId: string, ownerId: string, onViews: (views: StoryViewRecord[]) => void, onError?: (error: Error) => void): Unsubscribe {
   if (!storyId || !ownerId) { onViews([]); return () => {}; }
   return onSnapshot(
     query(collection(db, 'storyViews'), where('ownerId', '==', ownerId), where('storyId', '==', storyId)),
-    snapshot => onViews(snapshot.docs.map(item => ({ userId: str(item.data().userId), viewedAt: num(item.data().viewedAt) })).filter(view => view.userId && view.userId !== ownerId).sort((a, b) => b.viewedAt - a.viewedAt)),
+    snapshot => onViews(snapshot.docs.map(item => {
+      const data = item.data();
+      return { userId: str(data.viewerId) || str(data.userId), viewedAt: num(data.viewedAt), name: str(data.viewerName), avatar: str(data.viewerPhoto) };
+    }).filter(view => view.userId && view.userId !== ownerId).sort((a, b) => b.viewedAt - a.viewedAt)),
     error => onError?.(error)
   );
+}
+
+/** Deleting my story also deletes who viewed it. */
+async function deleteStoryViews(storyId: string, ownerId: string): Promise<void> {
+  const snapshot = await getDocs(query(collection(db, 'storyViews'), where('ownerId', '==', ownerId), where('storyId', '==', storyId)));
+  for (let i = 0; i < snapshot.docs.length; i += 400) {
+    const batch = writeBatch(db);
+    snapshot.docs.slice(i, i + 400).forEach(item => batch.delete(item.ref));
+    await batch.commit();
+  }
 }
 
 // ---- story likes / saves / comments / shares (TikTok-style rail) ----
@@ -588,7 +613,8 @@ export async function createCarouselStory(input: NewCarouselStory): Promise<stri
     isActive: true
   });
 }
-export async function deleteStory(id: string): Promise<void> {
+export async function deleteStory(id: string, ownerId = auth.currentUser?.uid || ''): Promise<void> {
+  if (ownerId) await deleteStoryViews(id, ownerId).catch(error => console.warn('[Stories] Could not delete story views:', error));
   await deleteDoc(doc(db, 'stories', id));
 }
 
