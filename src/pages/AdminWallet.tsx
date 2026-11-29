@@ -38,58 +38,58 @@ const PendingCard: React.FC<{ tx: WalletTransaction; adminId: string; duplicates
   };
 
   return (
-    <li className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <li className="rounded-lg border border-[#DADDE1] bg-white p-4">
       <div className="flex gap-3">
         {proofUrl ? (
-          <a href={proofUrl} target="_blank" rel="noopener noreferrer" className="block h-20 w-16 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100" aria-label={`Open payment proof from ${tx.userName}`}>
+          <a href={proofUrl} target="_blank" rel="noopener noreferrer" className="block h-20 w-16 shrink-0 overflow-hidden rounded-lg border border-[#DADDE1] bg-slate-100" aria-label={`Open payment proof from ${tx.userName}`}>
             <img src={proofUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
           </a>
         ) : <div className="grid h-20 w-16 shrink-0 place-items-center rounded-lg bg-slate-100 text-[10px] text-slate-500">No proof</div>}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-extrabold text-slate-900">{tx.userName || 'Unknown user'}</p>
-          <p className="text-xl font-extrabold text-[#1877F2]">{formatLe(tx.amount)}</p>
+          <p className="truncate text-sm font-bold text-slate-900">{tx.userName || 'Unknown user'}</p>
+          <p className="text-xl font-bold text-[#0B5C3F]">{formatLe(tx.amount)}</p>
           <p className="break-all text-xs text-slate-600">Transaction ID: <span className="font-mono font-bold text-slate-800">{tx.transactionId}</span></p>
           <p className="text-xs text-slate-500">{formatTxDate(tx.createdAt)}</p>
-          {proofUrl && <a href={proofUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[#1877F2]">View proof<ExternalLink size={12} /></a>}
+          {proofUrl && <a href={proofUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[#0B5C3F]">View proof<ExternalLink size={12} /></a>}
         </div>
       </div>
 
       {duplicates.length > 0 && (
-        <p className="mt-3 flex items-start gap-2 rounded-xl bg-amber-50 p-2.5 text-xs text-amber-900">
+        <p className="mt-3 flex items-start gap-2 rounded-md bg-[#F0F2F5] p-2.5 text-xs text-[#1A1A1A]">
           <AlertTriangle size={15} className="mt-px shrink-0" />
           This Transaction ID was also used in {duplicates.length} other top-up{duplicates.length === 1 ? '' : 's'} ({duplicates.map(item => `${item.userName || 'user'} · ${item.status}`).join(', ')}). Check before approving.
         </p>
       )}
 
-      {error && <p role="alert" className="mt-3 rounded-xl bg-rose-50 p-2.5 text-xs text-rose-700">{error}</p>}
+      {error && <p role="alert" className="mt-3 rounded-md bg-rose-50 p-2.5 text-xs text-rose-700">{error}</p>}
 
       {mode === 'idle' && (
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => setMode('approve')} className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-sm font-bold text-white"><Check size={17} />Approve</button>
-          <button type="button" onClick={() => setMode('reject')} className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-rose-300 text-sm font-bold text-rose-700"><X size={17} />Reject</button>
+          <button type="button" onClick={() => setMode('approve')} className="flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-[#0B5C3F] text-sm font-bold text-white"><Check size={17} />Approve</button>
+          <button type="button" onClick={() => setMode('reject')} className="flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-rose-300 text-sm font-bold text-rose-700"><X size={17} />Reject</button>
         </div>
       )}
 
       {mode === 'approve' && (
-        <div className="mt-3 rounded-xl bg-emerald-50 p-3">
-          <p className="text-sm text-emerald-900">Add <strong>{formatLe(tx.amount)}</strong> to {tx.userName || 'this user'}'s wallet? Only approve if the money arrived.</p>
+        <div className="mt-3 rounded-md bg-[#E7F1EC] p-3">
+          <p className="text-sm text-[#1A1A1A]">Add <strong>{formatLe(tx.amount)}</strong> to {tx.userName || 'this user'}'s wallet? Only approve if the money arrived.</p>
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <button type="button" disabled={busy} onClick={() => void run('Approved')} className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-sm font-bold text-white disabled:opacity-60">{busy && <Loader2 size={16} className="animate-spin" />}Confirm Approve</button>
-            <button type="button" disabled={busy} onClick={() => setMode('idle')} className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-700">Cancel</button>
+            <button type="button" disabled={busy} onClick={() => void run('Approved')} className="flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-[#0B5C3F] text-sm font-bold text-white disabled:opacity-60">{busy && <Loader2 size={16} className="animate-spin" />}Confirm Approve</button>
+            <button type="button" disabled={busy} onClick={() => setMode('idle')} className="min-h-11 rounded-md border border-slate-300 bg-white text-sm font-bold text-slate-700">Cancel</button>
           </div>
         </div>
       )}
 
       {mode === 'reject' && (
-        <div className="mt-3 rounded-xl bg-rose-50 p-3">
+        <div className="mt-3 rounded-md bg-rose-50 p-3">
           <label className="block">
             <span className="mb-1 block text-xs font-bold text-rose-900">Reason (optional, shown to the user)</span>
             <input value={reason} onChange={event => setReason(event.target.value)} maxLength={MAX_REASON_LENGTH} placeholder="e.g. Payment not received"
-              className="min-h-11 w-full rounded-xl border border-rose-200 bg-white px-3 text-sm outline-none focus:border-rose-400" />
+              className="min-h-11 w-full rounded-md border border-rose-200 bg-white px-3 text-sm outline-none focus:border-rose-400" />
           </label>
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <button type="button" disabled={busy} onClick={() => void run('Rejected')} className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-rose-600 text-sm font-bold text-white disabled:opacity-60">{busy && <Loader2 size={16} className="animate-spin" />}Confirm Reject</button>
-            <button type="button" disabled={busy} onClick={() => setMode('idle')} className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-700">Cancel</button>
+            <button type="button" disabled={busy} onClick={() => void run('Rejected')} className="flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-rose-600 text-sm font-bold text-white disabled:opacity-60">{busy && <Loader2 size={16} className="animate-spin" />}Confirm Reject</button>
+            <button type="button" disabled={busy} onClick={() => setMode('idle')} className="min-h-11 rounded-md border border-slate-300 bg-white text-sm font-bold text-slate-700">Cancel</button>
           </div>
         </div>
       )}
@@ -131,11 +131,11 @@ export const AdminWallet: React.FC = () => {
 
   if (!user || !uid || denied) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+      <div className="mx-auto max-w-xl rounded-lg border border-[#DADDE1] bg-white p-8 text-center">
         <ShieldAlert size={44} className="mx-auto mb-2 text-rose-500" />
-        <h1 className="text-xl font-extrabold text-slate-900">Access Denied</h1>
+        <h1 className="text-xl font-bold text-slate-900">Access Denied</h1>
         <p className="mt-1 text-sm text-slate-600">Only EChat admins can review wallet top-ups.</p>
-        <button type="button" onClick={() => navigateWallet('/wallet')} className="mt-4 min-h-11 rounded-xl bg-[#1877F2] px-5 text-sm font-bold text-white">Go to my Wallet</button>
+        <button type="button" onClick={() => navigateWallet('/wallet')} className="mt-4 min-h-11 rounded-md bg-[#0B5C3F] px-5 text-sm font-bold text-white">Go to my Wallet</button>
       </div>
     );
   }
@@ -145,17 +145,17 @@ export const AdminWallet: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 pb-16">
-      <header className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <h1 className="flex items-center gap-2 text-xl font-extrabold text-slate-900"><ShieldCheck className="text-[#1877F2]" />Admin · Wallet Top-ups</h1>
+      <header className="rounded-lg border border-[#DADDE1] bg-white p-4">
+        <h1 className="flex items-center gap-2 text-xl font-bold text-slate-900"><ShieldCheck className="text-[#0B5C3F]" />Admin · Wallet Top-ups</h1>
         {pending && <p className="mt-1 text-sm text-slate-600">{pending.length} pending · {formatLe(pendingTotal)} waiting for approval</p>}
       </header>
 
-      {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+      {error && <p role="alert" className="rounded-md bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
 
       {pending === null ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Checking access…</div>
+        <div className="rounded-lg border border-[#DADDE1] bg-white p-10 text-center text-sm text-slate-500">Checking access…</div>
       ) : pending.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">No pending top-ups. 🎉</div>
+        <div className="rounded-lg border border-[#DADDE1] bg-white p-10 text-center text-sm text-slate-500">No pending top-ups. 🎉</div>
       ) : (
         <ul className="space-y-3">
           {pending.map(tx => <PendingCard key={tx.id} tx={tx} adminId={uid} duplicates={duplicatesFor(tx)} />)}
@@ -163,8 +163,8 @@ export const AdminWallet: React.FC = () => {
       )}
 
       {reviewed.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="mb-3 text-base font-extrabold text-slate-900">Recently reviewed</h2>
+        <section className="rounded-lg border border-[#DADDE1] bg-white p-4">
+          <h2 className="mb-3 text-base font-bold text-slate-900">Recently reviewed</h2>
           <ul className="divide-y divide-slate-100">
             {reviewed.map(tx => (
               <li key={tx.id} className="flex items-center gap-3 py-2.5 text-sm">

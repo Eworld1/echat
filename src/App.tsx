@@ -453,11 +453,11 @@ export function MainApp() {
 
           {currentView === 'myTickets' && <MyTickets />}
 
-          {currentView === 'wallet' && <Wallet />}
+          {currentView === 'wallet' && <div className="ec-human"><Wallet /></div>}
 
           {currentView === 'games' && <Games />}
 
-          {currentView === 'adminWallet' && <AdminWallet />}
+          {currentView === 'adminWallet' && <div className="ec-human"><AdminWallet /></div>}
 
           {currentView === 'dashboard' && <Dashboard />}
 
