@@ -19,7 +19,7 @@ export const en = {
   groups: 'Groups',
   events: 'Events',
   settings_privacy: 'Settings & Privacy',
-  saved_posts: 'Saved Posts',
+  saved_posts: 'Saved',
   your_shortcuts: 'Your Shortcuts',
   like: 'Like',
   comment: 'Comment',

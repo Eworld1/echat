@@ -30,35 +30,36 @@ export const SavedPosts: React.FC<SavedPostsProps> = ({ onViewProfile }) => {
   useEffect(() => { void load(); }, [load]);
 
   return (
-    <div className="space-y-4">
-      <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-5 flex items-center gap-3">
-        <div className="w-11 h-11 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center">
-          <Bookmark size={22} />
-        </div>
-        <div>
-          <h1 className="text-lg font-extrabold text-slate-900">{t('saved_posts')}</h1>
-          <p className="text-xs text-slate-500">Posts you bookmarked to read later. Only you can see this list.</p>
-        </div>
+    <div className="ec-human space-y-3">
+      <div className="bg-white dark:bg-[#242526] rounded-lg border border-[#DADDE1] dark:border-[#3A3B3C] px-4 py-3">
+        <h1 className="text-2xl font-bold text-[#1A1A1A] dark:text-[#E4E6EB]">Saved</h1>
+        <p className="text-[13px] text-[#65676B] dark:text-[#B0B3B8] mt-0.5">
+          {!isLoading && !error && posts.length > 0
+            ? `${posts.length} ${posts.length === 1 ? 'post' : 'posts'} · Only you can see this.`
+            : 'Posts you save show here. Only you can see this.'}
+        </p>
       </div>
 
       {isLoading && (
-        <div className="flex justify-center py-10 text-slate-400">
-          <Loader2 className="animate-spin" size={26} />
+        <div className="flex justify-center py-10 text-[#65676B]">
+          <Loader2 className="animate-spin" size={24} />
         </div>
       )}
 
       {error && !isLoading && (
-        <div className="bg-red-50 border border-red-200 text-red-700 text-sm font-semibold rounded-2xl p-4 flex items-center justify-between">
-          <span>{error}</span>
-          <button onClick={load} className="underline">{t('try_again')}</button>
+        <div className="bg-white dark:bg-[#242526] rounded-lg border border-[#DADDE1] dark:border-[#3A3B3C] p-4 text-center">
+          <p className="text-sm text-[#1A1A1A] dark:text-[#E4E6EB]">Could not load your saved posts. Check your connection and try again.</p>
+          <button onClick={load} className="mt-3 px-4 py-2 bg-[#E4E6EB] hover:bg-[#D8DADF] text-[#1A1A1A] rounded-md text-sm font-semibold transition">{t('try_again')}</button>
         </div>
       )}
 
       {!isLoading && !error && posts.length === 0 && (
-        <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center">
-          <Bookmark className="mx-auto text-slate-300 mb-3" size={36} />
-          <p className="font-bold text-slate-700">{t('saved_nothing')}</p>
-          <p className="text-sm text-slate-500 mt-1">Tap the ••• menu on any post and choose "Save post".</p>
+        <div className="bg-white dark:bg-[#242526] rounded-lg border border-[#DADDE1] dark:border-[#3A3B3C] px-6 py-10 text-center">
+          <div className="mx-auto mb-3 h-14 w-14 rounded-full bg-[#E7F1EC] text-[#0B5C3F] flex items-center justify-center">
+            <Bookmark size={26} />
+          </div>
+          <p className="font-semibold text-[#1A1A1A] dark:text-[#E4E6EB]">{t('saved_nothing')}</p>
+          <p className="text-sm text-[#65676B] dark:text-[#B0B3B8] mt-1">Tap the bookmark on any post to keep it here for later.</p>
         </div>
       )}
 

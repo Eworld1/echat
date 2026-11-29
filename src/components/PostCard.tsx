@@ -576,7 +576,7 @@ export const PostCard: React.FC<PostCardProps> = ({
                   disabled={isSaving}
                   className="w-full text-left px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 disabled:opacity-60"
                 >
-                  <Bookmark size={14} className={isSaved ? 'fill-amber-400 text-amber-500' : ''} />
+                  <Bookmark size={14} className={isSaved ? 'fill-[#0B5C3F] text-[#0B5C3F]' : ''} />
                   {isSaved ? t('unsave_post') : t('save_post')}
                 </button>
               )}
@@ -890,9 +890,9 @@ export const PostCard: React.FC<PostCardProps> = ({
             aria-pressed={isSaved}
             aria-label={isSaved ? 'Unsave post' : 'Save post'}
             title={isSaved ? 'Saved — tap to remove from Saved' : 'Save post'}
-            className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl transition hover:bg-slate-50 disabled:opacity-50 ${isSaved ? 'text-amber-500' : 'text-slate-600'}`}
+            className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl transition hover:bg-slate-50 disabled:opacity-50 ${isSaved ? 'text-[#0B5C3F]' : 'text-slate-600'}`}
           >
-            <Bookmark size={18} className={isSaved ? 'fill-amber-400' : ''} />
+            <Bookmark size={18} className={isSaved ? 'fill-[#0B5C3F]' : ''} />
           </button>
         )}
 
