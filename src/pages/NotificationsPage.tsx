@@ -18,23 +18,23 @@ import { cleanNotificationText } from '../../server/messagePreview';
 type Filter = 'all' | 'unread' | 'messages' | 'friends' | 'activity';
 
 const ICONS: Partial<Record<Notification['type'], { icon: React.ReactNode; bg: string }>> = {
-  message: { icon: <MessageSquare size={12} />, bg: 'bg-blue-600' },
-  friend_request: { icon: <UserPlus size={12} />, bg: 'bg-blue-600' },
-  friend_accept: { icon: <UserCheck size={12} />, bg: 'bg-emerald-600' },
-  post_reaction: { icon: <Heart size={12} fill="currentColor" />, bg: 'bg-rose-500' },
-  post_comment: { icon: <MessageCircle size={12} />, bg: 'bg-emerald-600' },
-  post_tag: { icon: <AtSign size={12} />, bg: 'bg-violet-600' },
-  post_share: { icon: <Share2 size={12} />, bg: 'bg-sky-600' },
-  post_new: { icon: <FileText size={12} />, bg: 'bg-slate-600' },
-  market_like: { icon: <ShoppingBag size={12} />, bg: 'bg-amber-500' },
-  live_stream: { icon: <Radio size={12} />, bg: 'bg-red-600' },
-  missed_call: { icon: <PhoneMissed size={12} />, bg: 'bg-red-600' },
-  call: { icon: <PhoneMissed size={12} />, bg: 'bg-red-600' },
-  birthday: { icon: <Cake size={12} />, bg: 'bg-pink-500' },
-  birthday_today: { icon: <Cake size={12} />, bg: 'bg-pink-500' },
-  birthday_reminder: { icon: <Cake size={12} />, bg: 'bg-pink-500' },
-  announcement: { icon: <Megaphone size={12} />, bg: 'bg-violet-600' },
-  page_follow: { icon: <UserPlus size={12} />, bg: 'bg-blue-600' }
+  message: { icon: <MessageSquare size={12} />, bg: 'bg-[#0B5C3F]' },
+  friend_request: { icon: <UserPlus size={12} />, bg: 'bg-[#0B5C3F]' },
+  friend_accept: { icon: <UserCheck size={12} />, bg: 'bg-[#0B5C3F]' },
+  post_reaction: { icon: <Heart size={12} fill="currentColor" />, bg: 'bg-[#E41E3F]' },
+  post_comment: { icon: <MessageCircle size={12} />, bg: 'bg-[#0B5C3F]' },
+  post_tag: { icon: <AtSign size={12} />, bg: 'bg-[#65676B]' },
+  post_share: { icon: <Share2 size={12} />, bg: 'bg-[#65676B]' },
+  post_new: { icon: <FileText size={12} />, bg: 'bg-[#65676B]' },
+  market_like: { icon: <ShoppingBag size={12} />, bg: 'bg-[#E8A317]' },
+  live_stream: { icon: <Radio size={12} />, bg: 'bg-[#E41E3F]' },
+  missed_call: { icon: <PhoneMissed size={12} />, bg: 'bg-[#E41E3F]' },
+  call: { icon: <PhoneMissed size={12} />, bg: 'bg-[#E41E3F]' },
+  birthday: { icon: <Cake size={12} />, bg: 'bg-[#E8A317]' },
+  birthday_today: { icon: <Cake size={12} />, bg: 'bg-[#E8A317]' },
+  birthday_reminder: { icon: <Cake size={12} />, bg: 'bg-[#E8A317]' },
+  announcement: { icon: <Megaphone size={12} />, bg: 'bg-[#0B5C3F]' },
+  page_follow: { icon: <UserPlus size={12} />, bg: 'bg-[#0B5C3F]' }
 };
 
 const FRIEND_TYPES = new Set(['friend_request', 'friend_accept', 'page_follow']);
@@ -70,7 +70,7 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
   const load = useCallback(async () => {
     invalidateApiReadCache('notifications');
     try { setItems(await api.getNotifications()); setError(''); }
-    catch { setError('Could not load notifications. Pull down or try again.'); setItems(current => current ?? []); }
+    catch { setError('Could not load notifications. Check your connection and try again.'); setItems(current => current ?? []); }
   }, []);
 
   // First load, then clear the bell badge (Facebook-style: seeing the list = read). Messages stay unread
@@ -111,57 +111,57 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
   };
 
   const chips: { id: Filter; label: string }[] = [
-    { id: 'all', label: 'All' }, { id: 'unread', label: 'Unread' }, { id: 'messages', label: `Messages${unread.messages ? ` (${unread.messages})` : ''}` },
+    { id: 'all', label: 'All' }, { id: 'unread', label: 'Unread' }, { id: 'messages', label: `Messages${unread.messages ? ` · ${unread.messages}` : ''}` },
     { id: 'friends', label: 'Friends' }, { id: 'activity', label: 'Likes & comments' }
   ];
 
   return (
-    <div className="mx-auto w-full max-w-[640px] pb-16">
-      <div className="ec-card bg-white p-4 dark:bg-[#161033]">
+    <div className="ec-human mx-auto w-full max-w-[640px] pb-16">
+      <div className="rounded-lg border border-[#DADDE1] bg-white p-3 sm:p-4 dark:border-white/10 dark:bg-[#242526]">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="flex items-center gap-2 text-2xl font-black text-slate-900 dark:text-white"><Bell size={22} className="text-blue-600" />Notifications</h1>
-          <button type="button" onClick={() => void markAll()} className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-white/10"><CheckCheck size={16} />Mark all as read</button>
+          <h1 className="text-2xl font-bold text-[#1A1A1A] dark:text-white">Notifications</h1>
+          <button type="button" onClick={() => void markAll()} className="flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5] dark:text-[#6fcf9f] dark:hover:bg-white/10"><CheckCheck size={16} />Mark all as read</button>
         </div>
-        <div className="mt-3 flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+        <div className="mt-2 flex gap-1 overflow-x-auto [scrollbar-width:none]">
           {chips.map(chip => (
-            <button key={chip.id} type="button" onClick={() => setFilter(chip.id)} className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-semibold transition ${filter === chip.id ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/10 dark:text-slate-200'}`}>{chip.label}</button>
+            <button key={chip.id} type="button" onClick={() => setFilter(chip.id)} className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold transition ${filter === chip.id ? 'bg-[#E7F1EC] text-[#0B5C3F] dark:bg-[#0B5C3F]/30 dark:text-[#8CC7AA]' : 'text-[#65676B] hover:bg-[#F0F2F5] dark:text-slate-300 dark:hover:bg-white/10'}`}>{chip.label}</button>
           ))}
         </div>
       </div>
 
-      <div className="ec-card mt-3 overflow-hidden bg-white dark:bg-[#161033]">
+      <div className="mt-3 overflow-hidden rounded-lg border border-[#DADDE1] bg-white dark:border-white/10 dark:bg-[#242526]">
         {items === null ? (
-          <div className="flex items-center justify-center gap-2 p-10 text-sm text-slate-500"><Loader2 size={18} className="animate-spin" />Loading notifications…</div>
+          <div className="flex items-center justify-center gap-2 p-10 text-sm text-[#65676B]"><Loader2 size={18} className="animate-spin" />Loading…</div>
         ) : shown.length === 0 ? (
           <div className="p-10 text-center">
-            <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-slate-100 text-slate-400 dark:bg-white/10"><Bell size={26} /></span>
-            <p className="font-bold text-slate-800 dark:text-white">{filter === 'unread' ? 'You\'re all caught up' : 'No notifications yet'}</p>
-            <p className="mt-1 text-sm text-slate-500">Messages, friend requests, likes and comments will show up here.</p>
+            <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-[#F0F2F5] text-[#65676B] dark:bg-white/10"><Bell size={26} /></span>
+            <p className="font-semibold text-[#1A1A1A] dark:text-white">{filter === 'unread' ? 'You\'re all caught up' : 'No notifications yet'}</p>
+            <p className="mt-1 text-sm text-[#65676B]">Messages, friend requests, likes and comments will show here.</p>
           </div>
         ) : (
           <ul role="list">
             {shown.map(n => {
-              const look = ICONS[n.type] || { icon: <Bell size={12} />, bg: 'bg-slate-600' };
-              const name = n.actor?.name || 'EChat';
+              const look = ICONS[n.type] || { icon: <Bell size={12} />, bg: 'bg-[#65676B]' };
+              const name = n.actor?.name || 'eChat';
               return (
                 <li key={n.id}>
-                  <button type="button" onClick={() => open(n)} className={`flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-slate-50 dark:hover:bg-white/5 ${n.read ? '' : 'bg-blue-50/70 dark:bg-blue-500/10'}`}>
+                  <button type="button" onClick={() => open(n)} className={`flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-[#F0F2F5] dark:hover:bg-white/5 ${n.read ? '' : 'bg-[#E7F1EC]/60 dark:bg-[#0B5C3F]/15'}`}>
                     <span className="relative shrink-0">
-                      <img src={n.actor?.avatar || initialsAvatar(name)} alt="" className="h-12 w-12 rounded-full object-cover" />
-                      <span className={`absolute -bottom-0.5 -right-0.5 grid h-6 w-6 place-items-center rounded-full text-white ring-2 ring-white dark:ring-[#161033] ${look.bg}`}>{look.icon}</span>
+                      <img src={n.actor?.avatar || initialsAvatar(name)} alt="" className="h-14 w-14 rounded-full object-cover" />
+                      <span className={`absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full text-white ring-2 ring-white dark:ring-[#242526] ${look.bg}`}>{look.icon}</span>
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className={`block text-[14px] leading-snug ${n.read ? 'text-slate-700 dark:text-slate-300' : 'font-semibold text-slate-900 dark:text-white'}`}>{cleanNotificationText(n.message)}</span>
-                      <span className={`mt-0.5 block text-xs ${n.read ? 'text-slate-500' : 'font-semibold text-blue-600 dark:text-blue-300'}`}>{timeAgo(n.createdAt)}</span>
+                      <span className={`block text-[14px] leading-snug ${n.read ? 'text-[#65676B] dark:text-slate-300' : 'font-semibold text-[#1A1A1A] dark:text-white'}`}>{cleanNotificationText(n.message)}</span>
+                      <span className={`mt-0.5 block text-xs ${n.read ? 'text-[#65676B]' : 'font-semibold text-[#0B5C3F] dark:text-[#6fcf9f]'}`}>{timeAgo(n.createdAt)}</span>
                     </span>
-                    {!n.read && <span className="mt-2 h-3 w-3 shrink-0 rounded-full bg-blue-600" aria-label="Unread" />}
+                    {!n.read && <span className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full bg-[#0B5C3F]" aria-label="Unread" />}
                   </button>
                 </li>
               );
             })}
           </ul>
         )}
-        {error && <p role="alert" className="border-t border-slate-100 p-3 text-center text-sm font-semibold text-red-600">{error}</p>}
+        {error && <p role="alert" className="border-t border-[#E4E6EB] p-3 text-center text-sm font-semibold text-red-600">{error} <button type="button" onClick={() => void load()} className="ml-1 underline">Try again</button></p>}
       </div>
     </div>
   );
