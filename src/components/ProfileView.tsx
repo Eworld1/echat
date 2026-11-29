@@ -254,7 +254,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <div className="bg-white rounded-b-lg border border-t-0 border-[#DADDE1] overflow-hidden dark:border-white/10">
         {/* Cover Photo */}
         <div className="relative h-48 sm:h-72 bg-[#DADDE1] dark:bg-white/10">
-          {user.coverPhoto && <img
+          {user.coverPhoto && !isGeneratedImage(user.coverPhoto) && <img
             key={user.coverPhoto}
             src={user.coverPhoto}
             alt=""

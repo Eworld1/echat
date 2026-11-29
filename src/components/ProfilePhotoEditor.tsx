@@ -151,13 +151,13 @@ export const PhotoCropper: React.FC<CropperProps> = ({ file, kind, onCancel, onD
   return createPortal(
     <div className="fixed inset-0 z-[120] flex items-stretch justify-center bg-[#000000]/75 sm:items-center sm:p-6" role="presentation" onClick={onCancel}>
       <div role="dialog" aria-modal="true" aria-label={kind === 'avatar' ? 'Crop profile picture' : 'Crop cover photo'} onClick={e => e.stopPropagation()} style={{ colorScheme: 'light' }}
-        className="flex h-dvh w-full flex-col bg-[#ffffff] text-[#111111] sm:h-auto sm:max-w-[620px] sm:rounded-2xl sm:shadow-2xl">
+        className="flex h-dvh w-full flex-col bg-[#ffffff] text-[#111111] sm:h-auto sm:max-w-[620px] sm:rounded-lg sm:shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#eceef1] px-4 pb-3 pt-[calc(env(safe-area-inset-top)+12px)] sm:pt-3">
-          <h3 className="text-[18px] font-extrabold">{kind === 'avatar' ? 'Choose profile picture' : 'Choose cover photo'}</h3>
+          <h3 className="text-[18px] font-bold">{kind === 'avatar' ? 'Choose profile picture' : 'Choose cover photo'}</h3>
           <button type="button" onClick={onCancel} aria-label="Cancel" className="grid h-10 w-10 place-items-center rounded-full text-[#4b5563] hover:bg-[#f1f2f4]"><X size={20} /></button>
         </div>
         <div className="flex min-h-0 flex-1 flex-col justify-center gap-4 overflow-y-auto px-4 py-5">
-          <div ref={frameRef} className="relative mx-auto w-full max-w-[560px] touch-none select-none overflow-hidden rounded-xl bg-[#111111]"
+          <div ref={frameRef} className="relative mx-auto w-full max-w-[560px] touch-none select-none overflow-hidden rounded-md bg-[#111111]"
             style={{ aspectRatio: String(aspect), cursor: 'grab' }}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
             onWheel={e => applyZoom(zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08))}>
@@ -172,13 +172,13 @@ export const PhotoCropper: React.FC<CropperProps> = ({ file, kind, onCancel, onD
             : <p className="text-center text-[13px] text-[#6b7280]">Drag to reposition · pinch or use the slider to zoom</p>}
           <div className="mx-auto flex w-full max-w-[420px] items-center gap-3">
             <button type="button" onClick={() => applyZoom(zoom - 0.2)} aria-label="Zoom out" className="grid h-9 w-9 place-items-center rounded-full hover:bg-[#f1f2f4]"><ZoomOut size={18} /></button>
-            <input type="range" min={1} max={4} step={0.01} value={zoom} onChange={e => applyZoom(Number(e.target.value))} aria-label="Zoom" className="flex-1 accent-[#2563eb]" />
+            <input type="range" min={1} max={4} step={0.01} value={zoom} onChange={e => applyZoom(Number(e.target.value))} aria-label="Zoom" className="flex-1 accent-[#0B5C3F]" />
             <button type="button" onClick={() => applyZoom(zoom + 0.2)} aria-label="Zoom in" className="grid h-9 w-9 place-items-center rounded-full hover:bg-[#f1f2f4]"><ZoomIn size={18} /></button>
           </div>
         </div>
         <div className="flex justify-end gap-2 border-t border-[#eceef1] px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+12px)]">
-          <button type="button" onClick={onCancel} className="h-11 rounded-xl px-5 text-[15px] font-bold text-[#1f2937] hover:bg-[#f1f2f4]">Cancel</button>
-          <button type="button" onClick={() => void save()} disabled={!img || busy || Boolean(loadError)} className="h-11 rounded-xl bg-[#2563eb] px-6 text-[15px] font-bold text-[#ffffff] hover:bg-[#1d4ed8] disabled:opacity-50">
+          <button type="button" onClick={onCancel} className="h-11 rounded-md px-5 text-[15px] font-bold text-[#1f2937] hover:bg-[#f1f2f4]">Cancel</button>
+          <button type="button" onClick={() => void save()} disabled={!img || busy || Boolean(loadError)} className="h-11 rounded-md bg-[#0B5C3F] px-6 text-[15px] font-bold text-[#ffffff] hover:bg-[#094A33] disabled:opacity-50">
             {busy ? 'Saving…' : 'Save'}
           </button>
         </div>
@@ -273,9 +273,9 @@ const PhotoMenu: React.FC<{ align?: "center" | "right"; kind: PhotoKind; canRemo
   }, [onClose]);
   const item = 'flex w-full items-center gap-3 px-4 py-3 text-left text-[14px] font-semibold hover:bg-[#f1f2f4]';
   return (
-    <div ref={ref} role="menu" style={{ colorScheme: 'light' }} className={`absolute top-full z-30 mt-2 w-60 ${align === "right" ? "right-0" : "left-1/2 -translate-x-1/2"} overflow-hidden rounded-xl border border-[#e5e7eb] bg-[#ffffff] py-1 text-[#111111] shadow-xl`}>
+    <div ref={ref} role="menu" style={{ colorScheme: 'light' }} className={`absolute top-full z-30 mt-2 w-60 ${align === "right" ? "right-0" : "left-1/2 -translate-x-1/2"} overflow-hidden rounded-md border border-[#e5e7eb] bg-[#ffffff] py-1 text-[#111111]`}>
       <button type="button" role="menuitem" className={item} onClick={() => { onClose(); onUpload(); }}>
-        <ImagePlus size={18} className="text-[#2563eb]" />{kind === 'avatar' ? 'Upload profile picture' : 'Upload cover photo'}
+        <ImagePlus size={18} className="text-[#0B5C3F]" />{kind === 'avatar' ? 'Upload profile picture' : 'Upload cover photo'}
       </button>
       {canRemove && (
         <button type="button" role="menuitem" className={`${item} text-[#b91c1c]`} onClick={() => { onClose(); onRemove(); }}>
@@ -303,7 +303,7 @@ export const ProfilePhotoEditor: React.FC<{ onSaved?: (kind: PhotoKind, url: str
     <div className="space-y-2">
       <div className="relative">
         {/* Cover photo */}
-        <div className="relative aspect-[16/9] w-full overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-blue-600 to-indigo-700 sm:aspect-[16/6]">
+        <div className="relative aspect-[16/9] w-full overflow-hidden rounded-lg border border-[#DADDE1] bg-[#DADDE1] sm:aspect-[16/6]">
           <img key={cover} src={cover} alt="Cover photo" onError={e => { e.currentTarget.style.display = 'none'; }} className="h-full w-full object-cover" />
           {photos.uploading === 'cover' && (
             <div className="absolute inset-0 grid place-items-center bg-[#000000]/45 text-[#ffffff]"><span className="flex items-center gap-2 text-sm font-bold"><Loader2 size={22} className="animate-spin" />Uploading…</span></div>
@@ -311,7 +311,7 @@ export const ProfilePhotoEditor: React.FC<{ onSaved?: (kind: PhotoKind, url: str
         </div>
         <div className="absolute bottom-3 right-3">
           <button type="button" onClick={() => open('cover')} disabled={busy} aria-haspopup="menu" aria-expanded={menu === 'cover'}
-            className="flex items-center gap-1.5 rounded-lg bg-[#ffffff]/95 px-3 py-2 text-[13px] font-bold text-[#111111] shadow-md hover:bg-[#ffffff] disabled:opacity-60">
+            className="flex items-center gap-1.5 rounded-lg bg-[#ffffff]/95 px-3 py-2 text-[13px] font-bold text-[#111111] hover:bg-[#ffffff] disabled:opacity-60">
             <Camera size={16} />Edit Cover Photo
           </button>
           {menu === 'cover' && <PhotoMenu align="right" kind="cover" canRemove={!isGeneratedImage(user.coverPhoto)} onUpload={() => photos.choose('cover')} onRemove={() => void photos.remove('cover')} onClose={() => setMenu(null)} />}
@@ -321,7 +321,7 @@ export const ProfilePhotoEditor: React.FC<{ onSaved?: (kind: PhotoKind, url: str
         <div className="absolute -bottom-14 left-4 sm:left-6">
           <div className="relative h-28 w-28 sm:h-32 sm:w-32">
             <button type="button" onClick={() => open('avatar')} disabled={busy} aria-label="Change profile picture" aria-haspopup="menu" aria-expanded={menu === 'avatar'}
-              className="block h-full w-full overflow-hidden rounded-full border-4 border-white bg-slate-200 shadow-lg">
+              className="block h-full w-full overflow-hidden rounded-full border-4 border-white bg-slate-200">
               <img key={avatar} src={avatar} alt="Profile picture" className="h-full w-full object-cover" onError={e => { e.currentTarget.src = initialsAvatar(user.name || '?'); }} />
               {photos.uploading === 'avatar' && <span className="absolute inset-0 grid place-items-center rounded-full bg-[#000000]/45 text-[#ffffff]"><Loader2 size={26} className="animate-spin" /></span>}
             </button>
@@ -335,7 +335,7 @@ export const ProfilePhotoEditor: React.FC<{ onSaved?: (kind: PhotoKind, url: str
       </div>
       <div className="h-14" />
       <div aria-live="polite" className="min-h-5 text-xs font-bold">
-        {photos.error ? <span role="alert" className="text-red-600">{photos.error}</span> : photos.notice ? <span className="text-emerald-600">✓ {photos.notice}</span> : <span className="font-medium text-slate-500">Tap your picture or the cover to change it.</span>}
+        {photos.error ? <span role="alert" className="text-red-600">{photos.error}</span> : photos.notice ? <span className="text-[#0B5C3F]">✓ {photos.notice}</span> : <span className="font-medium text-slate-500">Tap your picture or the cover to change it.</span>}
       </div>
       {photos.elements}
     </div>

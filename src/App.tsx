@@ -461,10 +461,10 @@ export function MainApp() {
 
           {currentView === 'dashboard' && <Dashboard />}
 
-          {currentView === 'verification' && <MyVerification />}
+          {currentView === 'verification' && <div className="ec-human"><MyVerification /></div>}
 
           {currentView === 'settings' && (
-            <Settings onNavigateHome={() => handleNavigate('feed')} />
+            <div className="ec-human"><Settings onNavigateHome={() => handleNavigate('feed')} /></div>
           )}
 
           {currentView === 'notifications' && (

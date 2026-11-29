@@ -17,22 +17,22 @@ export const LowDataSettingsCard: React.FC = () => {
   const [on, setOn] = useLowDataMode();
   const saved = useDataSavedThisWeek();
   return (
-    <div className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-white/10">
+    <div className="space-y-3 rounded-md border border-[#DADDE1] p-4 dark:border-white/10">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white"><Leaf size={16} className="text-emerald-600" />Low Data Mode</div>
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white"><Leaf size={16} className="text-[#0B5C3F]" />Low Data Mode</div>
           <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Use less mobile data. Stays on until you turn it off.</div>
         </div>
         <LowDataSwitch checked={on} onChange={setOn} label="Low Data Mode" />
       </div>
-      <div className={`rounded-xl px-3 py-2.5 text-sm font-semibold ${on ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200' : 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300'}`}>
+      <div className={`rounded-md px-3 py-2.5 text-sm font-semibold ${on ? 'bg-[#E7F1EC] text-[#0B5C3F] dark:bg-emerald-500/10 dark:text-emerald-200' : 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300'}`}>
         {saved > 0 ? <>You saved <b>{formatBytes(saved)}</b> this week with Low Data Mode</> : on ? 'You saved 0 MB this week so far. Savings appear as you use EChat.' : 'Turn on Low Data Mode to start saving data.'}
       </div>
       <ul className="grid gap-1.5 text-xs text-slate-600 dark:text-slate-400 sm:grid-cols-2">
-        <li className="flex items-center gap-2"><Film size={14} className="shrink-0 text-violet-500" />No video or Reels autoplay</li>
-        <li className="flex items-center gap-2"><ImageIcon size={14} className="shrink-0 text-violet-500" />Blurred previews, tap for HD</li>
-        <li className="flex items-center gap-2"><Download size={14} className="shrink-0 text-violet-500" />Chat media: tap to download</li>
-        <li className="flex items-center gap-2"><Gauge size={14} className="shrink-0 text-violet-500" />Smaller uploads (800px photos, 480p video)</li>
+        <li className="flex items-center gap-2"><Film size={14} className="shrink-0 text-[#65676B]" />No video or Reels autoplay</li>
+        <li className="flex items-center gap-2"><ImageIcon size={14} className="shrink-0 text-[#65676B]" />Blurred previews, tap for HD</li>
+        <li className="flex items-center gap-2"><Download size={14} className="shrink-0 text-[#65676B]" />Chat media: tap to download</li>
+        <li className="flex items-center gap-2"><Gauge size={14} className="shrink-0 text-[#65676B]" />Smaller uploads (800px photos, 480p video)</li>
       </ul>
     </div>
   );
@@ -51,7 +51,7 @@ export const LowDataVideoCover: React.FC<{ url: string; poster?: string; onPlay:
       className={`relative flex w-full items-center justify-center overflow-hidden bg-slate-900 text-white ${className}`}>
       {posterUrl ? <img src={posterUrl} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-80" /> : <Film size={42} className="text-white/30" />}
       <span className="relative flex flex-col items-center gap-2">
-        <span className="grid h-16 w-16 place-items-center rounded-full bg-black/60 ring-2 ring-white/70 backdrop-blur-sm"><Play size={28} fill="currentColor" className="ml-1" /></span>
+        <span className="grid h-16 w-16 place-items-center rounded-full bg-black/60 ring-2 ring-white/70"><Play size={28} fill="currentColor" className="ml-1" /></span>
         <span className="rounded-full bg-black/65 px-3 py-1 text-xs font-bold">{size ? formatBytes(size) : 'Tap to play'} · Low Data</span>
       </span>
     </button>
@@ -68,7 +68,7 @@ export const ChatMediaGate: React.FC<{ url: string; kind: 'image' | 'video'; siz
   if (!gated) return <>{children}</>;
   return (
     <button type="button" onClick={event => { event.stopPropagation(); unlock(url); setOpen(true); }}
-      className="mt-1.5 flex min-h-[72px] w-56 max-w-full items-center gap-3 rounded-xl bg-black/10 px-3 py-2 text-left text-current transition hover:bg-black/15 dark:bg-white/10">
+      className="mt-1.5 flex min-h-[72px] w-56 max-w-full items-center gap-3 rounded-md bg-black/10 px-3 py-2 text-left text-current transition hover:bg-black/15 dark:bg-white/10">
       <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-black/15 dark:bg-white/15">{kind === 'image' ? <ImageIcon size={20} /> : <Film size={20} />}</span>
       <span className="min-w-0">
         <span className="block text-sm font-bold">{kind === 'image' ? 'Photo' : 'Video'}</span>

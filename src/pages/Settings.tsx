@@ -277,13 +277,13 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
   return (
     <div className="space-y-6 pb-16">
       {/* Settings Header */}
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-200">
+      <div className="bg-white rounded-lg p-6 border border-[#DADDE1]">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
+          <div className="w-10 h-10 rounded-md bg-[#E7F1EC] text-[#0B5C3F] flex items-center justify-center font-bold">
             <SettingsIcon size={22} />
           </div>
           <div>
-            <h1 className="text-xl font-black text-slate-900">Settings & Privacy</h1>
+            <h1 className="text-xl font-bold text-slate-900">Settings & Privacy</h1>
             <p className="text-xs text-slate-500 mt-0.5">
               Control your visibility, appearance, security, and account preferences
             </p>
@@ -294,9 +294,9 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
         <div className="flex gap-2 mt-6 border-b border-slate-100 pb-1">
           <button
             onClick={() => setActiveTab('privacy')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
+            className={`px-4 py-2 rounded-md text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
               activeTab === 'privacy'
-                ? 'bg-blue-600 text-white shadow-sm'
+                ? 'bg-[#0B5C3F] text-white'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
@@ -306,9 +306,9 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
           <button
             onClick={() => setActiveTab('settings')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
+            className={`px-4 py-2 rounded-md text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
               activeTab === 'settings'
-                ? 'bg-blue-600 text-white shadow-sm'
+                ? 'bg-[#0B5C3F] text-white'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
@@ -318,9 +318,9 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
           <button
             onClick={() => setActiveTab('profile')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
+            className={`px-4 py-2 rounded-md text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
               activeTab === 'profile'
-                ? 'bg-blue-600 text-white shadow-sm'
+                ? 'bg-[#0B5C3F] text-white'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
@@ -331,28 +331,28 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       </div>
 
       {/* Paid blue tick */}
-      <button type="button" onClick={openMyVerification} className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm hover:bg-slate-50">
-        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-blue-50 text-blue-600"><BadgeCheck size={24} /></span>
+      <button type="button" onClick={openMyVerification} className="flex w-full items-center gap-3 rounded-lg border border-[#DADDE1] bg-white p-4 text-left hover:bg-slate-50">
+        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-[#E7F1EC] text-[#0B5C3F]"><BadgeCheck size={24} /></span>
         <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-slate-900">My Verification</span><span className="block text-xs text-slate-500">Blue tick status, expiry date and renew (Le 150/month)</span></span>
-        <span className="shrink-0 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white">Open</span>
+        <span className="shrink-0 rounded-md bg-[#0B5C3F] px-3.5 py-2 text-xs font-bold text-white">Open</span>
       </button>
 
       {/* Get eChat Messenger (separate chat app, same account) */}
-      <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <img src="/messenger/icon-192.png" alt="" className="h-12 w-12 shrink-0 rounded-2xl" />
+      <div className="flex items-center gap-3 rounded-lg border border-[#DADDE1] bg-white p-4">
+        <img src="/messenger/icon-192.png" alt="" className="h-12 w-12 shrink-0 rounded-lg" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold text-slate-900">Get eChat Messenger</p>
           <p className="text-xs text-slate-500">Faster, low-data chats and calls. Same account, same chats.</p>
         </div>
-        <button type="button" onClick={openOrInstallMessenger} className="shrink-0 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700">{isMessengerInstalled() ? 'Open Messenger' : 'Get Messenger'}</button>
+        <button type="button" onClick={openOrInstallMessenger} className="shrink-0 rounded-md bg-[#0B5C3F] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#094A33]">{isMessengerInstalled() ? 'Open Messenger' : 'Get Messenger'}</button>
       </div>
 
       {/* TAB 1: PRIVACY */}
       {activeTab === 'privacy' && (
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 space-y-6">
+        <div className="bg-white rounded-lg p-6 border border-[#DADDE1] space-y-6">
           <div>
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Eye size={18} className="text-blue-600" />
+              <Eye size={18} className="text-[#0B5C3F]" />
               Audience & Visibility
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -369,7 +369,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
               <select
                 value={postVisibility}
                 onChange={(e: any) => setPostVisibility(e.target.value)}
-                className="w-full text-sm p-3 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
               >
                 <option value="public">Public (Everyone on Echat)</option>
                 <option value="friends">Friends Only</option>
@@ -385,7 +385,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
               <select
                 value={whoCanCallMe}
                 onChange={(e: any) => setWhoCanCallMe(e.target.value)}
-                className="w-full text-sm p-3 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
               >
                 <option value="everyone">Everyone on Echat</option>
                 <option value="friends">Friends Only (Recommended)</option>
@@ -397,7 +397,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
             <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
               <div>
                 <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Smartphone size={16} className="text-indigo-600" />
+                  <Smartphone size={16} className="text-[#65676B]" />
                   Two-Factor Authentication (2FA)
                 </h4>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -408,7 +408,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                 type="button"
                 onClick={() => setIs2FAEnabled(!is2FAEnabled)}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  is2FAEnabled ? 'bg-blue-600' : 'bg-slate-300'
+                  is2FAEnabled ? 'bg-[#0B5C3F]' : 'bg-slate-300'
                 }`}
               >
                 <span
@@ -430,13 +430,13 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
               </p>
 
               {blockedUsers.length === 0 ? (
-                <div className="p-4 bg-slate-50 rounded-xl text-center text-xs text-slate-400">
+                <div className="p-4 bg-slate-50 rounded-md text-center text-xs text-slate-400">
                   You haven't blocked anyone.
                 </div>
               ) : (
                 <div className="space-y-2">
                   {blockedUsers.map(id => (
-                    <div key={id} className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl text-xs">
+                    <div key={id} className="flex items-center justify-between p-2.5 bg-slate-50 rounded-md text-xs">
                       <span className="font-semibold text-slate-700">User ID: {id}</span>
                       <button
                         onClick={() => handleUnblockUser(id)}
@@ -453,18 +453,18 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
             <div className="pt-4 border-t border-slate-100">
               <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-2"><UserX size={16} className="text-rose-600"/>Live safety blocks ({liveBlockedUsers.length})</h4>
               <p className="mb-3 text-xs text-slate-500">People you block here cannot follow you, view your live broadcasts, or chat in them.</p>
-              {liveBlockedUsers.length ? <div className="space-y-2">{liveBlockedUsers.map(id => <div key={id} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 text-xs"><span className="truncate font-semibold text-slate-700">User ID: {id}</span><button type="button" onClick={() => user && void unblockLiveUser(user.id, id)} className="shrink-0 font-bold text-blue-700 hover:text-blue-900">Unblock</button></div>)}</div> : <p className="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-400">No live safety blocks.</p>}
+              {liveBlockedUsers.length ? <div className="space-y-2">{liveBlockedUsers.map(id => <div key={id} className="flex items-center justify-between gap-3 rounded-md bg-slate-50 p-3 text-xs"><span className="truncate font-semibold text-slate-700">User ID: {id}</span><button type="button" onClick={() => user && void unblockLiveUser(user.id, id)} className="shrink-0 font-bold text-[#0B5C3F] hover:text-[#1A1A1A]">Unblock</button></div>)}</div> : <p className="rounded-md bg-slate-50 p-4 text-center text-xs text-slate-400">No live safety blocks.</p>}
             </div>
 
             <div className="pt-4 flex items-center gap-3">
               <button
                 onClick={handleSavePrivacy}
-                className="px-5 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-bold hover:bg-blue-700 transition cursor-pointer shadow-sm"
+                className="px-5 py-2.5 bg-[#0B5C3F] text-white rounded-md text-sm font-bold hover:bg-[#094A33] transition cursor-pointer"
               >
                 Save Privacy Settings
               </button>
               {privacySaved && (
-                <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+                <span className="text-xs font-bold text-[#0B5C3F] flex items-center gap-1">
                   <Check size={14} /> Saved!
                 </span>
               )}
@@ -475,10 +475,10 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
       {/* TAB 2: GENERAL PREFERENCES & SETTINGS */}
       {activeTab === 'settings' && (
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 space-y-6">
+        <div className="bg-white rounded-lg p-6 border border-[#DADDE1] space-y-6">
           <div>
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <SettingsIcon size={18} className="text-blue-600" />
+              <SettingsIcon size={18} className="text-[#0B5C3F]" />
               {t('general_preferences')}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -487,7 +487,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           </div>
 
           <div className="space-y-6 max-w-xl">
-            <div className="rounded-xl bg-slate-50 p-3"><p className="text-sm font-bold text-slate-900">Professional Features</p><p className="text-xs text-slate-600">All features enabled</p></div>
+            <div className="rounded-md bg-slate-50 p-3"><p className="text-sm font-bold text-slate-900">Professional Features</p><p className="text-xs text-slate-600">All features enabled</p></div>
             {/* Dark / Light Mode */}
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
@@ -496,7 +496,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {([
                   ['light', t('light_theme'), t('light_theme_hint'), <Sun key="s" size={20} className="text-amber-500" />],
-                  ['dark', t('dark_theme'), t('dark_theme_hint'), <Moon key="m" size={20} className="text-indigo-400" />],
+                  ['dark', t('dark_theme'), t('dark_theme_hint'), <Moon key="m" size={20} className="text-[#65676B]" />],
                   ['system', t('system_theme'), t('system_theme_hint'), <SettingsIcon key="d" size={20} className="text-slate-500" />]
                 ] as const).map(([value, title, hint, icon]) => (
                   <button
@@ -504,10 +504,10 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                     type="button"
                     onClick={() => setTheme(value)}
                     aria-pressed={theme === value}
-                    className={`p-3.5 rounded-xl border flex items-center gap-3 cursor-pointer transition ${
+                    className={`p-3.5 rounded-md border flex items-center gap-3 cursor-pointer transition ${
                       theme === value
-                        ? 'border-blue-600 bg-blue-50/50 text-blue-900'
-                        : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                        ? 'border-[#0B5C3F] bg-[#E7F1EC] text-[#0B5C3F]'
+                        : 'border-[#DADDE1] hover:bg-slate-50 text-slate-700'
                     }`}
                   >
                     {icon}
@@ -523,13 +523,13 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
             {/* Language Selector */}
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-                <Globe size={14} className="text-emerald-600" />
+                <Globe size={14} className="text-[#0B5C3F]" />
                 {t('language')}
               </label>
               <select
                 value={language}
                 onChange={(e) => setLanguage(e.target.value as LanguageName)}
-                className="w-full text-sm p-3 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
               >
                 {(Object.keys(LANGUAGES) as LanguageName[]).map(name => (
                   <option key={name} value={name}>{LANGUAGES[name].label}</option>
@@ -551,21 +551,21 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
               <PushNotificationsCard />
 
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 p-3">
+              <div className="flex items-center justify-between gap-4 rounded-md border border-[#DADDE1] p-3">
                 <div><div className="text-sm font-bold text-slate-900">Birthday Reminders</div><div className="text-xs text-slate-500">Notify me about friends’ birthdays.</div></div>
-                <button type="button" role="switch" aria-checked={birthdayRemindersEnabled} aria-label="Notify me about friends’ birthdays" onClick={handleBirthdayReminders} className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${birthdayRemindersEnabled ? 'bg-blue-600' : 'bg-slate-300'}`}><span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${birthdayRemindersEnabled ? 'translate-x-5' : 'translate-x-0'}`} /></button>
+                <button type="button" role="switch" aria-checked={birthdayRemindersEnabled} aria-label="Notify me about friends’ birthdays" onClick={handleBirthdayReminders} className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${birthdayRemindersEnabled ? 'bg-[#0B5C3F]' : 'bg-slate-300'}`}><span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${birthdayRemindersEnabled ? 'translate-x-5' : 'translate-x-0'}`} /></button>
               </div>
 
-              <div className="space-y-3 rounded-xl border border-slate-200 p-4">
+              <div className="space-y-3 rounded-md border border-[#DADDE1] p-4">
                 <div><div className="text-sm font-bold text-slate-900">Reels</div><div className="text-xs text-slate-500">Control video autoplay and mobile data use.</div></div>
                 <PreferenceToggle label="Autoplay Reels" description="Play the visible Reel automatically." checked={reelsAutoplayEnabled} onChange={() => void handleReelPreference('autoplay')} />
                 <PreferenceToggle label="Data Saver: Wi-Fi only" description="Only autoplay when connected to Wi-Fi." checked={reelsWifiOnly} onChange={() => void handleReelPreference('wifi')} />
               </div>
 
-              <div className="rounded-xl border border-slate-200 p-4">
+              <div className="rounded-md border border-[#DADDE1] p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div><div className="text-sm font-bold text-slate-900">Message and typing sounds</div><div className="text-xs text-slate-500">Play quiet sounds for sent, received, and typing activity.</div></div>
-                  <button type="button" aria-label="Toggle chat sounds" onClick={() => setChatSoundEnabled(value => !value)} className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${chatSoundEnabled ? 'bg-blue-600' : 'bg-slate-300'}`}><span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${chatSoundEnabled ? 'translate-x-5' : 'translate-x-0'}`} /></button>
+                  <button type="button" aria-label="Toggle chat sounds" onClick={() => setChatSoundEnabled(value => !value)} className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${chatSoundEnabled ? 'bg-[#0B5C3F]' : 'bg-slate-300'}`}><span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${chatSoundEnabled ? 'translate-x-5' : 'translate-x-0'}`} /></button>
                 </div>
                 <label className="mt-3 flex items-center gap-3 text-xs font-semibold text-slate-600">Volume <input aria-label="Message sound volume" type="range" min="0" max="100" value={Math.round(chatSoundVolume * 100)} onChange={event => setChatSoundVolume(Number(event.target.value) / 100)} className="flex-1" /><span>{Math.round(chatSoundVolume * 100)}%</span></label>
               </div>
@@ -575,7 +575,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                   <div className="text-sm font-bold text-slate-900">Call ringtone</div>
                   <div className="text-xs text-slate-500">Choose the sound used for incoming calls.</div>
                 </div>
-                <select value={ringtone} onChange={e => setRingtone(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+                <select value={ringtone} onChange={e => setRingtone(e.target.value)} className="rounded-md border border-[#DADDE1] bg-white px-3 py-2 text-sm text-slate-700">
                   <option value="classic">Classic</option>
                   <option value="chime">Chime</option>
                   <option value="digital">Digital</option>
@@ -586,7 +586,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
               <div className="flex items-center justify-between py-1">
                 <div>
                   <div className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    <PhoneCall size={16} className="text-emerald-600" />
+                    <PhoneCall size={16} className="text-[#0B5C3F]" />
                     Incoming Call Ringing Sound
                   </div>
                   <div className="text-xs text-slate-500">Play ringing audio on incoming WebRTC video and voice calls.</div>
@@ -595,7 +595,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                   type="button"
                   onClick={() => setSoundEnabled(!soundEnabled)}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
-                    soundEnabled ? 'bg-blue-600' : 'bg-slate-300'
+                    soundEnabled ? 'bg-[#0B5C3F]' : 'bg-slate-300'
                   }`}
                 >
                   <span
@@ -610,12 +610,12 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
             <div className="pt-2 flex items-center gap-3">
               <button
                 onClick={handleSaveGeneralSettings}
-                className="px-5 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-bold hover:bg-blue-700 transition cursor-pointer shadow-sm"
+                className="px-5 py-2.5 bg-[#0B5C3F] text-white rounded-md text-sm font-bold hover:bg-[#094A33] transition cursor-pointer"
               >
                 Save Preferences
               </button>
               {settingsSaved && (
-                <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+                <span className="text-xs font-bold text-[#0B5C3F] flex items-center gap-1">
                   <Check size={14} /> Preferences Saved!
                 </span>
               )}
@@ -623,7 +623,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
             {/* Danger Zone: Delete Account */}
             <div className="pt-6 border-t border-red-100">
-              <div className="bg-red-50 rounded-2xl p-4 border border-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="bg-red-50 rounded-lg p-4 border border-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h4 className="text-sm font-bold text-red-900 flex items-center gap-2">
                     <AlertTriangle size={16} className="text-red-600" />
@@ -635,7 +635,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                 </div>
                 <button
                   onClick={() => setShowDeleteModal(true)}
-                  className="px-4 py-2 bg-red-600 text-white rounded-xl text-xs font-bold hover:bg-red-700 transition cursor-pointer shrink-0 shadow-sm"
+                  className="px-4 py-2 bg-red-600 text-white rounded-md text-xs font-bold hover:bg-red-700 transition cursor-pointer shrink-0"
                 >
                   Delete Account
                 </button>
@@ -647,10 +647,10 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
       {/* TAB 3: EDIT PROFILE */}
       {activeTab === 'profile' && (
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 space-y-6">
+        <div className="bg-white rounded-lg p-6 border border-[#DADDE1] space-y-6">
           <div>
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <UserIcon size={18} className="text-blue-600" />
+              <UserIcon size={18} className="text-[#0B5C3F]" />
               Edit Profile Information
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -673,7 +673,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full text-sm p-3 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
               />
             </div>
 
@@ -686,7 +686,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                 type="email"
                 disabled
                 value={email}
-                className="w-full text-sm p-3 bg-slate-100 text-slate-500 rounded-xl border border-slate-200 cursor-not-allowed"
+                className="w-full text-sm p-3 bg-slate-100 text-slate-500 rounded-md border border-[#DADDE1] cursor-not-allowed"
               />
             </div>
 
@@ -700,7 +700,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                 onChange={(e) => setBio(e.target.value)}
                 rows={3}
                 placeholder="Write a few words about yourself..."
-                className="w-full text-sm p-3 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+                className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30 resize-none"
               />
             </div>
 
@@ -715,7 +715,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
                   placeholder="e.g. Freetown, SL"
-                  className="w-full text-sm p-3 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
                 />
               </div>
               <div>
@@ -727,7 +727,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                   value={work}
                   onChange={(e) => setWork(e.target.value)}
                   placeholder="e.g. Full Stack Developer"
-                  className="w-full text-sm p-3 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
                 />
               </div>
             </div>
@@ -736,12 +736,12 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
               <button
                 type="submit"
                 disabled={isUpdatingProfile}
-                className="px-5 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-bold hover:bg-blue-700 transition cursor-pointer shadow-sm disabled:opacity-50"
+                className="px-5 py-2.5 bg-[#0B5C3F] text-white rounded-md text-sm font-bold hover:bg-[#094A33] transition cursor-pointer disabled:opacity-50"
               >
                 {isUpdatingProfile ? 'Saving...' : 'Save Profile Changes'}
               </button>
               {profileSuccessMsg && (
-                <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+                <span className="text-xs font-bold text-[#0B5C3F] flex items-center gap-1">
                   <Check size={14} /> {profileSuccessMsg}
                 </span>
               )}
@@ -751,7 +751,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           {/* CHANGE PASSWORD SECTION */}
           <div className="pt-6 border-t border-slate-100 max-w-xl">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-1">
-              <Lock size={16} className="text-blue-600" />
+              <Lock size={16} className="text-[#0B5C3F]" />
               Change Password
             </h3>
             <p className="text-xs text-slate-500 mb-4">
@@ -768,7 +768,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full text-sm p-3 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
                 />
               </div>
 
@@ -782,7 +782,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Min 6 characters"
-                    className="w-full text-sm p-3 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
                   />
                 </div>
                 <div>
@@ -794,19 +794,19 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Repeat new password"
-                    className="w-full text-sm p-3 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
                   />
                 </div>
               </div>
 
               {passwordError && (
-                <div className="p-3 bg-red-50 text-red-700 text-xs font-semibold rounded-xl border border-red-200">
+                <div className="p-3 bg-red-50 text-red-700 text-xs font-semibold rounded-md border border-red-200">
                   {passwordError}
                 </div>
               )}
 
               {passwordSuccess && (
-                <div className="p-3 bg-emerald-50 text-emerald-700 text-xs font-semibold rounded-xl border border-emerald-200 flex items-center gap-2">
+                <div className="p-3 bg-[#E7F1EC] text-[#0B5C3F] text-xs font-semibold rounded-md border border-[#DADDE1] flex items-center gap-2">
                   <Check size={16} />
                   {passwordSuccess}
                 </div>
@@ -816,7 +816,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                 <button
                   type="submit"
                   disabled={isChangingPassword || !newPassword}
-                  className="px-5 py-2.5 bg-slate-900 text-white rounded-xl text-sm font-bold hover:bg-slate-800 transition cursor-pointer shadow-sm disabled:opacity-50"
+                  className="px-5 py-2.5 bg-slate-900 text-white rounded-md text-sm font-bold hover:bg-slate-800 transition cursor-pointer disabled:opacity-50"
                 >
                   {isChangingPassword ? 'Updating Password...' : 'Update Password'}
                 </button>
@@ -828,13 +828,13 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
       {/* CONFIRM DELETE MODAL */}
       {showDeleteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-lg max-w-md w-full p-6 border border-[#DADDE1] space-y-4">
             <div className="flex items-center gap-3 text-red-600">
               <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
                 <AlertTriangle size={22} />
               </div>
-              <h3 className="text-lg font-black text-slate-900">Permanently Delete Account?</h3>
+              <h3 className="text-lg font-bold text-slate-900">Permanently Delete Account?</h3>
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed">
@@ -845,7 +845,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
               <button
                 type="button"
                 onClick={() => setShowDeleteModal(false)}
-                className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                className="px-4 py-2 rounded-md text-sm font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
               >
                 Cancel
               </button>
@@ -853,7 +853,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                 type="button"
                 disabled={isDeletingAccount}
                 onClick={handleDeleteAccount}
-                className="px-5 py-2 rounded-xl text-sm font-bold bg-red-600 text-white hover:bg-red-700 transition disabled:opacity-50 cursor-pointer shadow-sm"
+                className="px-5 py-2 rounded-md text-sm font-bold bg-red-600 text-white hover:bg-red-700 transition disabled:opacity-50 cursor-pointer"
               >
                 {isDeletingAccount ? 'Deleting...' : 'Yes, Delete My Account'}
               </button>
@@ -867,5 +867,5 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
 const PreferenceToggle: React.FC<{ label: string; description: string; checked: boolean; onChange: () => void }> = ({ label, description, checked, onChange }) => <div className="flex items-center justify-between gap-4">
   <div><div className="text-sm font-semibold text-slate-800">{label}</div><div className="text-xs text-slate-500">{description}</div></div>
-  <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={onChange} className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${checked ? 'bg-blue-600' : 'bg-slate-300'}`}><span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${checked ? 'translate-x-5' : 'translate-x-0'}`} /></button>
+  <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={onChange} className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors ${checked ? 'bg-[#0B5C3F]' : 'bg-slate-300'}`}><span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${checked ? 'translate-x-5' : 'translate-x-0'}`} /></button>
 </div>;
