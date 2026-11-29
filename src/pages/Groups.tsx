@@ -1,5 +1,5 @@
 import { ImagePicker } from '../components/ImagePicker';
-import { gradientCover, initialsAvatar } from '../utils/avatar';
+import { initialsAvatar, initialsOf } from '../utils/avatar';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -18,7 +18,7 @@ import {
   Search,
   ShieldCheck,
   Check,
-  Sparkles,
+  PenSquare,
   AlertCircle
 } from 'lucide-react';
 
@@ -27,6 +27,11 @@ interface GroupsProps {
   onNavigateBack?: () => void;
   onOpenChat?: (user: any) => void;
 }
+
+/** Group without a cover photo: flat green tile with its initials (no generated gradient). */
+const GroupCoverFallback: React.FC<{ name: string }> = ({ name }) => (
+  <div className="flex h-full w-full items-center justify-center bg-[#E7F1EC] text-4xl font-bold text-[#0B5C3F]" aria-hidden="true">{initialsOf(name || 'G')}</div>
+);
 
 export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
   const { user, isDeveloper } = useAuth();
@@ -198,25 +203,21 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
     const pendingPosts = (activeGroup.posts || []).filter(p => p.status === 'pending');
 
     return (
-      <div className="space-y-4 pb-12">
+      <div className="ec-human space-y-4 pb-12">
         {/* Back navigation */}
         <button
           onClick={() => setSelectedGroupId(null)}
-          className="inline-flex items-center gap-2 px-3 py-1.5 bg-white rounded-xl shadow-sm border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+          className="inline-flex items-center gap-2 px-3 py-1.5 bg-white rounded-md border border-[#DADDE1] text-sm font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
         >
           <ArrowLeft size={16} />
           Back to all Groups
         </button>
 
         {/* Group Banner & Header */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div className="bg-white rounded-lg border border-[#DADDE1] overflow-hidden">
           <div className="h-44 sm:h-56 w-full bg-slate-800 relative">
-            <img
-              src={activeGroup.cover || gradientCover(activeGroup.name)}
-              alt={activeGroup.name}
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+            {activeGroup.cover ? <img src={activeGroup.cover} alt={activeGroup.name} className="w-full h-full object-cover" /> : <GroupCoverFallback name={activeGroup.name} />}
+            {activeGroup.cover && <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />}
             {user && (user.id === activeGroup.ownerId || isDeveloper) && (
               <button
                 onClick={() => {
@@ -224,7 +225,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                   setEditCover(activeGroup.cover || '');
                   setIsEditingPhotos(v => !v);
                 }}
-                className="absolute top-3 right-3 px-3.5 py-2 rounded-xl bg-white/90 hover:bg-white text-slate-800 text-xs font-bold shadow cursor-pointer"
+                className="absolute top-3 right-3 px-3.5 py-2 rounded-md bg-white/90 hover:bg-white text-slate-800 text-xs font-bold shadow cursor-pointer"
               >
                 {isEditingPhotos ? 'Close' : 'Change photos'}
               </button>
@@ -239,7 +240,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                 <button
                   onClick={handleSavePhotos}
                   disabled={isSavingPhotos}
-                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
+                  className="px-5 py-2 rounded-md bg-[#0B5C3F] hover:bg-[#094A33] disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
                 >
                   {isSavingPhotos ? 'Saving...' : 'Save photos'}
                 </button>
@@ -253,20 +254,20 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                 <img
                   src={activeGroup.avatar || initialsAvatar(activeGroup.name)}
                   alt={activeGroup.name}
-                  className="w-16 h-16 rounded-2xl object-cover border border-slate-200 bg-slate-100 shrink-0"
+                  className="w-16 h-16 rounded-lg object-cover border border-[#DADDE1] bg-slate-100 shrink-0"
                 />
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-xl sm:text-2xl font-black text-slate-900">{activeGroup.name}</h1>
                   <span className={`text-xs font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${
-                    activeGroup.privacy === 'private' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
+                    activeGroup.privacy === 'private' ? 'bg-[#E4E6EB] text-[#1A1A1A]' : 'bg-[#E7F1EC] text-[#0B5C3F]'
                   }`}>
                     {activeGroup.privacy === 'private' ? <Lock size={12} /> : <Globe size={12} />}
                     {activeGroup.privacy === 'private' ? 'Private Group' : 'Public Group'}
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
-                  {activeGroup.members?.length || 0} members • Managed by <strong className="text-slate-700">{activeGroup.ownerName || 'Admin'}</strong>
+                  {activeGroup.members?.length || 0} {(activeGroup.members?.length || 0) === 1 ? 'member' : 'members'} • Managed by <strong className="text-slate-700">{activeGroup.ownerName || 'Admin'}</strong>
                 </p>
               </div>
               </div>
@@ -276,7 +277,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                 {isMember ? (
                   <button
                     onClick={() => handleLeaveGroup(activeGroup.id)}
-                    className="px-4 py-2 rounded-xl text-sm font-bold bg-slate-100 text-slate-700 hover:bg-red-50 hover:text-red-600 transition flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2 rounded-md text-sm font-bold bg-slate-100 text-slate-700 hover:bg-red-50 hover:text-red-600 transition flex items-center gap-1.5 cursor-pointer"
                   >
                     <LogOut size={16} />
                     Leave Group
@@ -284,7 +285,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                 ) : (
                   <button
                     onClick={() => handleJoinGroup(activeGroup.id)}
-                    className="px-5 py-2 rounded-xl text-sm font-bold bg-blue-600 text-white hover:bg-blue-700 transition flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    className="px-5 py-2 rounded-md text-sm font-bold bg-[#0B5C3F] text-white hover:bg-[#094A33] transition flex items-center gap-1.5 cursor-pointer"
                   >
                     <UserPlus size={16} />
                     Join Group
@@ -304,15 +305,15 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
 
         {/* Admin Post Approval Panel */}
         {isOwner && pendingPosts.length > 0 && (
-          <div className="bg-amber-50 rounded-2xl border border-amber-200 p-4 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-extrabold text-amber-800 uppercase tracking-wider">
+          <div className="bg-[#F0F2F5] rounded-lg border border-[#DADDE1] p-4 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#1A1A1A] uppercase tracking-wider">
               <ShieldCheck size={16} />
               Admin Moderation: Pending Post Approvals ({pendingPosts.length})
             </div>
 
             <div className="space-y-2">
               {pendingPosts.map(p => (
-                <div key={p.id} className="bg-white rounded-xl p-3 border border-amber-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div key={p.id} className="bg-white rounded-md p-3 border border-[#DADDE1] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-start gap-2.5">
                     <img
                       src={p.authorAvatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(p.authorName)}`}
@@ -326,7 +327,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                   </div>
                   <button
                     onClick={() => handleApprovePost(activeGroup.id, p.id)}
-                    className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 transition flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                    className="px-3 py-1.5 bg-[#0B5C3F] text-white rounded-lg text-xs font-bold hover:bg-[#094A33] transition flex items-center justify-center gap-1 cursor-pointer shrink-0"
                   >
                     <Check size={14} />
                     Approve Post
@@ -339,17 +340,17 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
 
         {/* Member Post Composer */}
         {isMember ? (
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+          <div className="bg-white rounded-lg border border-[#DADDE1] p-4">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-2">
-              <Sparkles size={14} className="text-blue-600" />
-              Write something to the group...
+              <PenSquare size={14} className="text-[#65676B]" />
+              Write something
             </div>
             <textarea
               value={groupPostContent}
               onChange={(e) => setGroupPostContent(e.target.value)}
-              placeholder="Share an update, idea, or ask a question to group members..."
+              placeholder="Write something to the group…"
               rows={3}
-              className="w-full text-sm p-3 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+              className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30 resize-none"
             />
             <div className="mt-2 flex flex-col sm:flex-row gap-2 items-center justify-between">
               <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -359,13 +360,13 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                   value={groupPostMedia}
                   onChange={(e) => setGroupPostMedia(e.target.value)}
                   placeholder="Optional image URL..."
-                  className="text-xs p-2 bg-slate-50 rounded-lg border border-slate-200 focus:outline-none flex-1 sm:w-64"
+                  className="text-xs p-2 bg-slate-50 rounded-lg border border-[#DADDE1] focus:outline-none flex-1 sm:w-64"
                 />
               </div>
               <button
                 onClick={() => handleCreateGroupPost(activeGroup.id)}
                 disabled={isPosting || (!groupPostContent.trim() && !groupPostMedia.trim())}
-                className="w-full sm:w-auto px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer shadow-sm"
+                className="w-full sm:w-auto px-4 py-2 bg-[#0B5C3F] text-white rounded-md text-xs font-bold hover:bg-[#094A33] transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 <Send size={14} />
                 {isPosting ? 'Posting...' : 'Post to Group'}
@@ -373,14 +374,14 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
             </div>
           </div>
         ) : (
-          <div className="bg-blue-50 rounded-2xl border border-blue-200 p-4 text-center">
-            <AlertCircle size={24} className="mx-auto text-blue-600 mb-1" />
-            <p className="text-xs font-bold text-blue-900">Join this group to post and participate in discussions</p>
+          <div className="bg-[#F0F2F5] rounded-lg border border-[#DADDE1] p-4 text-center">
+            <AlertCircle size={24} className="mx-auto text-[#0B5C3F] mb-1" />
+            <p className="text-xs font-bold text-[#1A1A1A]">Join this group to post and participate in discussions</p>
             <button
               onClick={() => handleJoinGroup(activeGroup.id)}
-              className="mt-2 px-4 py-1.5 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 cursor-pointer"
+              className="mt-2 px-4 py-1.5 bg-[#0B5C3F] text-white rounded-md text-xs font-bold hover:bg-[#094A33] cursor-pointer"
             >
-              Join Group Now
+              Join group
             </button>
           </div>
         )}
@@ -392,19 +393,19 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
           </h3>
 
           {approvedPosts.length === 0 ? (
-            <div className="bg-white rounded-2xl p-8 text-center border border-slate-200 text-slate-500">
+            <div className="bg-white rounded-lg p-8 text-center border border-[#DADDE1] text-slate-500">
               <Users2 size={32} className="mx-auto text-slate-300 mb-2" />
-              <p className="text-sm font-semibold">No approved posts yet in this group.</p>
-              {isMember && <p className="text-xs text-slate-400 mt-1">Start the conversation with your first post!</p>}
+              <p className="text-sm font-semibold">No posts yet.</p>
+              
             </div>
           ) : (
             approvedPosts.map(post => (
-              <div key={post.id} className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+              <div key={post.id} className="bg-white rounded-lg border border-[#DADDE1] p-4 space-y-3">
                 <div className="flex items-center gap-3">
                   <img
                     src={post.authorAvatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(post.authorName)}`}
                     alt={post.authorName}
-                    className="w-10 h-10 rounded-full object-cover border border-slate-200"
+                    className="w-10 h-10 rounded-full object-cover border border-[#DADDE1]"
                   />
                   <div>
                     <h4 className="text-sm font-bold text-slate-900">{post.authorName}</h4>
@@ -419,7 +420,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                 </p>
 
                 {post.mediaUrl && (
-                  <div className="rounded-xl overflow-hidden max-h-96 bg-black">
+                  <div className="rounded-md overflow-hidden max-h-96 bg-black">
                     <img src={post.mediaUrl} alt="Group post media" className="w-full h-full object-cover" />
                   </div>
                 )}
@@ -433,50 +434,50 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
 
   // ALL GROUPS LIST VIEW
   return (
-    <div className="space-y-4 pb-12">
+    <div className="ec-human space-y-4 pb-12">
       {/* Top Header */}
-      <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white rounded-lg p-5 border border-[#DADDE1] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-indigo-600 font-extrabold text-lg sm:text-xl">
+          <div className="flex items-center gap-2 text-[#0B5C3F] font-bold text-lg sm:text-xl">
             <Users2 size={24} />
-            <h2>Groups & Communities</h2>
+            <h2>Groups</h2>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Connect with people who share your passions, tech stack, and goals
+            Join groups for your school, church, area or business.
           </p>
         </div>
 
         <button
           onClick={() => setIsCreateModalOpen(true)}
-          className="px-4 py-2.5 bg-indigo-600 text-white rounded-xl text-sm font-bold hover:bg-indigo-700 transition flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+          className="px-4 py-2.5 bg-[#0B5C3F] text-white rounded-md text-sm font-bold hover:bg-[#094A33] transition flex items-center justify-center gap-2 cursor-pointer"
         >
           <Plus size={18} />
-          Create New Group
+          Create group
         </button>
       </div>
 
       {/* Tabs & Search */}
-      <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col sm:flex-row gap-3 items-center justify-between">
+      <div className="bg-white rounded-lg p-4 border border-[#DADDE1] flex flex-col sm:flex-row gap-3 items-center justify-between">
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <button
             onClick={() => setActiveTab('explore')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-md text-xs font-bold transition cursor-pointer ${
               activeTab === 'explore'
-                ? 'bg-indigo-600 text-white'
+                ? 'bg-[#0B5C3F] text-white'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
-            Explore Groups
+            Find groups
           </button>
           <button
             onClick={() => setActiveTab('joined')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-md text-xs font-bold transition cursor-pointer ${
               activeTab === 'joined'
-                ? 'bg-indigo-600 text-white'
+                ? 'bg-[#0B5C3F] text-white'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
-            Joined Groups ({groups.filter(g => user && g.members?.includes(user.id)).length})
+            Your groups ({groups.filter(g => user && g.members?.includes(user.id)).length})
           </button>
         </div>
 
@@ -487,7 +488,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search groups..."
-            className="w-full text-xs pl-9 pr-3 py-2 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full text-xs pl-9 pr-3 py-2 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
           />
         </div>
       </div>
@@ -495,11 +496,11 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
       {/* Groups Grid */}
       {isLoading ? (
         <div className="p-12 text-center text-slate-400">
-          <div className="w-8 h-8 rounded-full border-2 border-indigo-600 border-t-transparent animate-spin mx-auto mb-2" />
+          <div className="w-8 h-8 rounded-full border-2 border-[#0B5C3F] border-t-transparent animate-spin mx-auto mb-2" />
           <p className="text-xs">Loading groups...</p>
         </div>
       ) : filteredGroups.length === 0 ? (
-        <div className="bg-white rounded-2xl p-10 text-center border border-slate-200">
+        <div className="bg-white rounded-lg p-10 text-center border border-[#DADDE1]">
           <Users2 size={40} className="mx-auto text-slate-300 mb-3" />
           <h3 className="text-base font-bold text-slate-700">No groups found</h3>
           <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
@@ -509,7 +510,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
           </p>
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 cursor-pointer"
+            className="mt-4 px-4 py-2 bg-[#0B5C3F] text-white rounded-md text-xs font-bold hover:bg-[#094A33] cursor-pointer"
           >
             Create a Group Now
           </button>
@@ -522,20 +523,16 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
             return (
               <div
                 key={group.id}
-                className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md transition flex flex-col justify-between"
+                className="bg-white rounded-lg border border-[#DADDE1] overflow-hidden transition flex flex-col justify-between"
               >
                 <div>
                   <div
                     onClick={() => setSelectedGroupId(group.id)}
                     className="h-28 w-full bg-slate-800 relative cursor-pointer group"
                   >
-                    <img
-                      src={group.cover || gradientCover(group.name)}
-                      alt={group.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
-                    <span className="absolute top-2 right-2 text-[10px] font-bold bg-white/90 text-slate-800 backdrop-blur-sm px-2 py-0.5 rounded-full flex items-center gap-1">
+                    {group.cover ? <img src={group.cover} alt={group.name} className="w-full h-full object-cover" /> : <GroupCoverFallback name={group.name} />}
+                    {group.cover && <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />}
+                    <span className="absolute top-2 right-2 text-[10px] font-bold bg-white/90 text-slate-800 px-2 py-0.5 rounded-full flex items-center gap-1">
                       {group.privacy === 'private' ? <Lock size={10} /> : <Globe size={10} />}
                       {group.privacy === 'private' ? 'Private' : 'Public'}
                     </span>
@@ -544,12 +541,12 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                   <div className="p-4 pt-3">
                     <h3
                       onClick={() => setSelectedGroupId(group.id)}
-                      className="text-sm font-bold text-slate-900 truncate hover:text-indigo-600 cursor-pointer"
+                      className="text-sm font-bold text-slate-900 truncate hover:text-[#0B5C3F] cursor-pointer"
                     >
                       {group.name}
                     </h3>
                     <p className="text-[11px] text-slate-400 mt-0.5">
-                      {group.members?.length || 0} members
+                      {group.members?.length || 0} {(group.members?.length || 0) === 1 ? 'member' : 'members'}
                     </p>
 
                     <p className="text-xs text-slate-600 line-clamp-2 mt-2 leading-relaxed">
@@ -561,19 +558,19 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                 <div className="p-4 pt-2 border-t border-slate-100 flex items-center gap-2">
                   <button
                     onClick={() => isMember ? handleLeaveGroup(group.id) : handleJoinGroup(group.id)}
-                    className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                    className={`flex-1 py-1.5 rounded-md text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                       isMember
                         ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                        : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                        : 'bg-[#0B5C3F] text-white hover:bg-[#094A33]'
                     }`}
                   >
                     {isMember ? <UserCheck size={14} /> : <UserPlus size={14} />}
-                    {isMember ? 'Joined' : 'Join Group'}
+                    {isMember ? 'Joined' : 'Join'}
                   </button>
 
                   <button
                     onClick={() => setSelectedGroupId(group.id)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 transition cursor-pointer"
+                    className="px-3 py-1.5 rounded-md text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 transition cursor-pointer"
                   >
                     View
                   </button>
@@ -586,11 +583,11 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
 
       {/* CREATE GROUP MODAL */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-lg max-w-lg w-full p-6 border border-[#DADDE1] space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2 text-slate-900 font-black text-lg">
-                <Users2 size={20} className="text-indigo-600" />
+                <Users2 size={20} className="text-[#0B5C3F]" />
                 <h3>Create New Group</h3>
               </div>
               <button
@@ -612,7 +609,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="e.g. Freetown Developers & Builders"
-                  className="w-full text-sm p-2.5 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full text-sm p-2.5 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
                 />
               </div>
 
@@ -624,14 +621,14 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                   <button
                     type="button"
                     onClick={() => setNewPrivacy('public')}
-                    className={`p-3 rounded-xl border text-left cursor-pointer transition ${
+                    className={`p-3 rounded-md border text-left cursor-pointer transition ${
                       newPrivacy === 'public'
-                        ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900'
+                        ? 'border-[#0B5C3F] bg-[#E7F1EC] text-[#0B5C3F]'
                         : 'border-slate-200 hover:bg-slate-50 text-slate-700'
                     }`}
                   >
                     <div className="flex items-center gap-2 font-bold text-xs">
-                      <Globe size={14} className="text-indigo-600" />
+                      <Globe size={14} className="text-[#0B5C3F]" />
                       Public
                     </div>
                     <p className="text-[11px] text-slate-500 mt-1">Anyone can see who is in the group and what they post.</p>
@@ -640,14 +637,14 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                   <button
                     type="button"
                     onClick={() => setNewPrivacy('private')}
-                    className={`p-3 rounded-xl border text-left cursor-pointer transition ${
+                    className={`p-3 rounded-md border text-left cursor-pointer transition ${
                       newPrivacy === 'private'
-                        ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900'
+                        ? 'border-[#0B5C3F] bg-[#E7F1EC] text-[#0B5C3F]'
                         : 'border-slate-200 hover:bg-slate-50 text-slate-700'
                     }`}
                   >
                     <div className="flex items-center gap-2 font-bold text-xs">
-                      <Lock size={14} className="text-indigo-600" />
+                      <Lock size={14} className="text-[#0B5C3F]" />
                       Private
                     </div>
                     <p className="text-[11px] text-slate-500 mt-1">Only members can see who is in the group and what they post.</p>
@@ -664,7 +661,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                   onChange={(e) => setNewDescription(e.target.value)}
                   rows={2}
                   placeholder="What is the purpose of this group?"
-                  className="w-full text-sm p-2.5 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                  className="w-full text-sm p-2.5 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30 resize-none"
                 />
               </div>
 
@@ -675,14 +672,14 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                 <button
                   type="button"
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                  className="px-4 py-2 rounded-md text-sm font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isCreating || !newName.trim()}
-                  className="px-5 py-2 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition disabled:opacity-50 cursor-pointer shadow-sm"
+                  className="px-5 py-2 rounded-md text-sm font-bold bg-[#0B5C3F] text-white hover:bg-[#094A33] transition disabled:opacity-50 cursor-pointer"
                 >
                   {isCreating ? 'Creating Group...' : 'Create Group'}
                 </button>
