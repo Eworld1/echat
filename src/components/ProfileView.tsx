@@ -34,9 +34,7 @@ import {
   Grid,
   FileText,
   Users,
-  Rocket,
-  Sparkles
-  , Film, Share2, BadgeCheck } from 'lucide-react';
+  TrendingUp, Film, Share2, BadgeCheck } from 'lucide-react';
 
 interface ProfileViewProps {
   userId: string;
@@ -56,6 +54,11 @@ function getAge(dobString?: string): number | null {
   }
   return age;
 }
+
+/** Facebook-style profile buttons: flat, 6px corners, green for the main action, grey otherwise. */
+const BTN = 'flex min-h-9 items-center gap-1.5 rounded-md px-3 py-1.5 text-left text-[15px] font-semibold leading-tight transition-colors disabled:opacity-60';
+const BTN_GREEN = 'bg-[#0B5C3F] text-white hover:bg-[#094A33]';
+const BTN_GREY = 'bg-[#E4E6EB] text-[#1A1A1A] hover:bg-[#D8DADF] dark:bg-white/10 dark:text-white';
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   userId,
@@ -223,7 +226,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   if (isLoading || !profileData) {
     return (
       <div className="max-w-4xl mx-auto py-12 text-center text-slate-400">
-        <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+        <div className="w-8 h-8 border-4 border-[#0B5C3F] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
         <p className="text-sm">Loading profile...</p>
       </div>
     );
@@ -246,11 +249,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const videos = normalPosts.filter(p => p.mediaType === 'video');
 
   return (
-    <div className="max-w-4xl mx-auto pb-12">
+    <div className="ec-human max-w-4xl mx-auto pb-12">
       {/* Cover and Avatar Section */}
-      <div className="bg-white rounded-b-3xl shadow-xs border-x border-b border-slate-200 overflow-hidden">
+      <div className="bg-white rounded-b-lg border border-t-0 border-[#DADDE1] overflow-hidden dark:border-white/10">
         {/* Cover Photo */}
-        <div className="relative h-48 sm:h-72 bg-gradient-to-r from-blue-600 to-indigo-700">
+        <div className="relative h-48 sm:h-72 bg-[#DADDE1] dark:bg-white/10">
           {user.coverPhoto && <img
             key={user.coverPhoto}
             src={user.coverPhoto}
@@ -263,7 +266,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               type="button"
               onClick={() => photoUpload.choose('cover')}
               disabled={photoUpload.uploading !== null}
-              className="absolute bottom-4 right-4 bg-white/90 backdrop-blur-xs hover:bg-white text-slate-800 px-3.5 py-1.5 rounded-xl text-xs font-bold shadow-md flex items-center gap-1.5 transition disabled:opacity-70"
+              className="absolute bottom-3 right-3 bg-white hover:bg-[#F0F2F5] text-[#1A1A1A] px-3 py-1.5 rounded-md text-sm font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-70"
             >
               {photoUpload.uploading === 'cover' ? <span className="h-[15px] w-[15px] animate-spin rounded-full border-2 border-slate-400 border-t-slate-800" /> : <Camera size={15} />}
               {photoUpload.uploading === 'cover' ? 'Uploading…' : 'Edit Cover Photo'}
@@ -271,33 +274,33 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           )}
         </div>
 
-        {isBirthdayToday && <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-amber-50 to-orange-50 px-5 py-3 text-amber-950 dark:from-amber-950/50 dark:to-orange-950/40 dark:text-amber-100"><div className="font-semibold">🎂 {isOwnProfile ? `Happy Birthday, ${user.name}! Your friends can see it’s your birthday.` : `Today is ${user.name}’s Birthday!`}</div>{!isOwnProfile && <button type="button" onClick={() => onOpenChat(user)} className="min-h-10 rounded-full bg-amber-500 px-4 text-sm font-bold text-white hover:bg-amber-600">Wish them Happy Birthday</button>}</div>}
+        {isBirthdayToday && <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DADDE1] bg-[#F0F2F5] px-5 py-3 text-[#1A1A1A] dark:border-white/10 dark:bg-white/5 dark:text-slate-100"><div className="font-semibold">🎂 {isOwnProfile ? `Happy Birthday, ${user.name}! Your friends can see it’s your birthday.` : `Today is ${user.name}’s Birthday!`}</div>{!isOwnProfile && <button type="button" onClick={() => onOpenChat(user)} className="min-h-9 rounded-md bg-[#0B5C3F] px-4 text-sm font-semibold text-white hover:bg-[#094A33]">Wish them happy birthday</button>}</div>}
 
         {/* Profile Info Header */}
         <div className="px-6 pb-6 pt-0 relative">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between -mt-16 sm:-mt-20 gap-4 mb-4">
+          <div className="flex flex-col -mt-16 sm:-mt-20 gap-3 mb-3">
             {/* Avatar */}
-            <div className="flex items-end gap-4">
-              <div className="relative">
+            <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-end sm:gap-4">
+              <div className="relative shrink-0">
                 <div
                   role="button"
                   tabIndex={0}
                   title="View profile picture"
                   onClick={avatarClick({ userId: user.id, name: user.name, avatar: user.avatar })}
                   onKeyDown={event => { if (event.key === 'Enter') openAvatarViewer({ userId: user.id, name: user.name, avatar: user.avatar }); }}
-                  className="h-32 w-32 cursor-pointer overflow-hidden rounded-full border-4 border-white bg-white shadow-lg transition hover:brightness-95 sm:h-40 sm:w-40"
+                  className="h-32 w-32 cursor-pointer overflow-hidden rounded-full border-4 border-white bg-white transition hover:brightness-95 sm:h-40 sm:w-40 dark:border-[#242526]"
                 >
                   <UserAvatar src={user.avatar} name={user.name} fill />
                 </div>
                 {user.isOnline && (
-                  <span className="absolute bottom-3 right-3 w-5 h-5 bg-emerald-500 rounded-full ring-4 ring-white" />
+                  <span className="absolute bottom-3 right-3 w-5 h-5 bg-[#31A24C] rounded-full ring-4 ring-white dark:ring-[#242526]" />
                 )}
                 {isOwnProfile && (
                   <button
                     type="button"
                     onClick={() => photoUpload.choose('avatar')}
                     disabled={photoUpload.uploading !== null}
-                    className="absolute bottom-1 right-1 p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full border border-white shadow transition"
+                    className="absolute bottom-1 right-1 p-2 bg-[#E4E6EB] hover:bg-[#D8DADF] text-[#1A1A1A] rounded-full border-2 border-white transition-colors"
                     title="Change profile picture"
                     aria-label="Change profile picture"
                   >
@@ -316,33 +319,33 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
                 return (
                   <>
-                    <div className="mb-2">
+                    <div className="min-w-0 sm:mb-3">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 leading-tight flex items-center gap-2">
+                        <h1 className="text-2xl sm:text-[32px] font-bold text-[#1A1A1A] leading-tight flex items-center gap-2 dark:text-white">
                           <span>{user.name}</span>
                           {(user.isVerified || isDevProfile) && <VerifiedBadge size={22} />}
                         </h1>
                         {isDevProfile && (
-                          <span className="bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-[11px] font-extrabold px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1 shadow-xs">
-                            <Sparkles size={12} /> EChat Official Developer
+                          <span className="rounded bg-[#E7F1EC] px-2 py-0.5 text-xs font-semibold text-[#0B5C3F] dark:bg-white/10 dark:text-[#6fcf9f]">
+                            EChat Official Developer
                           </span>
                         )}
                         {!isDevProfile && user.role === 'admin' && (
-                          <span className="bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                          <span className="rounded bg-[#E4E6EB] px-2 py-0.5 text-xs font-semibold text-[#1A1A1A] dark:bg-white/10 dark:text-white">
                             Admin
                           </span>
                         )}
                       </div>
                       
-                      <div className="flex items-center gap-3 text-sm text-slate-500 font-medium mt-1 flex-wrap">
-                        <button type="button" onClick={() => setConnectionsTab('friends')} className="rounded-md font-semibold text-slate-600 hover:text-slate-900 hover:underline">{friends.length} {friends.length === 1 ? 'friend' : 'friends'}</button>
+                      <div className="flex items-center gap-2 text-[15px] text-[#65676B] mt-1 flex-wrap dark:text-slate-400">
+                        <button type="button" onClick={() => setConnectionsTab('friends')} className="rounded-md font-semibold text-[#65676B] hover:underline dark:text-slate-300">{friends.length} {friends.length === 1 ? 'friend' : 'friends'}</button>
                         <span>•</span>
-                        <button type="button" onClick={() => setConnectionsTab('followers')} className="rounded-md font-semibold text-slate-600 hover:text-slate-900 hover:underline">{followerCount.toLocaleString()} {followerCount === 1 ? 'follower' : 'followers'}</button>
+                        <button type="button" onClick={() => setConnectionsTab('followers')} className="rounded-md font-semibold text-[#65676B] hover:underline dark:text-slate-300">{followerCount.toLocaleString()} {followerCount === 1 ? 'follower' : 'followers'}</button>
                         {isDevProfile && (
                           <>
                             <span>•</span>
-                            <span className="text-amber-600 font-semibold flex items-center gap-1">
-                              <Rocket size={14} /> {user.boostsCount || 0} Boosts
+                            <span className="font-semibold">
+                              {user.boostsCount || 0} boosts
                             </span>
                           </>
                         )}
@@ -370,16 +373,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <button
                         onClick={handleBoost}
                         disabled={isBoosting}
-                        className={`px-4 py-2 text-xs sm:text-sm font-bold rounded-xl flex items-center gap-2 transition shadow-xs cursor-pointer ${
-                          hasBoosted
-                            ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                            : 'bg-gradient-to-r from-amber-500 via-orange-500 to-pink-500 text-white hover:from-amber-600 hover:to-pink-600'
-                        }`}
+                        className={`${BTN} ${hasBoosted ? BTN_GREY : BTN_GREEN}`}
                         title={hasBoosted ? 'You have boosted this developer account' : 'Boost this developer account'}
                       >
-                        <Rocket size={16} className={isBoosting ? 'animate-bounce' : ''} />
-                        <span>{hasBoosted ? 'Boosted 🚀' : 'Boost Account 🚀'}</span>
-                        <span className="bg-black/20 text-white px-2 py-0.5 rounded-full text-[11px] font-mono">
+                        <TrendingUp size={16} />
+                        <span>{isBoosting ? 'Boosting…' : hasBoosted ? 'Boosted' : 'Boost'}</span>
+                        <span className="rounded bg-black/10 px-1.5 text-xs tabular-nums">
                           {user.boostsCount || 0}
                         </span>
                       </button>
@@ -388,7 +387,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     {!isOwnProfile && <LiveUserActions targetUserId={user.id} targetName={user.name} />}
 
                     <button type="button" onClick={() => void shareProfile()} title="Share profile link"
-                      className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold rounded-xl flex items-center gap-1.5 transition">
+                      className={`${BTN} ${BTN_GREY}`}>
                       <Share2 size={16} />{profileLinkCopied ? 'Link copied' : 'Share'}
                     </button>
 
@@ -396,7 +395,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <>
                       <button
                         onClick={() => setIsEditModalOpen(true)}
-                        className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold rounded-xl flex items-center gap-2 transition"
+                        className={`${BTN} ${BTN_GREY}`}
                       >
                         <Edit3 size={16} />
                         Edit profile
@@ -404,7 +403,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       {/* Paid blue tick: buy, or see status / renew */}
                       {currentUser?.isVerified && currentUser.verificationSource !== 'paid' ? null : (
                         <button type="button" onClick={openMyVerification}
-                          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold rounded-xl flex items-center gap-2 transition">
+                          className={`${BTN} ${BTN_GREEN}`}>
                           <BadgeCheck size={16} />
                           {currentUser?.isVerified ? 'My Verification' : 'Get Verified - Buy Blue Tick - Le 150/month'}
                         </button>
@@ -415,7 +414,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         {isFriend ? (
                           <button
                             onClick={handleUnfriend}
-                            className="px-4 py-2 bg-slate-100 hover:bg-red-50 hover:text-red-600 text-slate-800 text-xs sm:text-sm font-bold rounded-xl flex items-center gap-1.5 transition"
+                            className={`${BTN} ${BTN_GREY}`}
                           >
                             <UserCheck size={16} />
                             Friends
@@ -423,21 +422,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         ) : hasReceivedRequest ? (
                           <button
                             onClick={handleAcceptFriendRequest}
-                            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl flex items-center gap-1.5 transition"
+                            className={`${BTN} ${BTN_GREEN}`}
                           >
                             Accept Request
                           </button>
                         ) : hasSentRequest ? (
                           <button
                             disabled
-                            className="px-4 py-2 bg-slate-100 text-slate-400 text-xs sm:text-sm font-bold rounded-xl flex items-center gap-1.5 cursor-not-allowed"
+                            className={`${BTN} ${BTN_GREY} cursor-not-allowed opacity-70`}
                           >
                             Request Sent
                           </button>
                         ) : (
                           <button
                             onClick={handleSendFriendRequest}
-                            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold rounded-xl flex items-center gap-1.5 transition shadow-xs"
+                            className={`${BTN} ${BTN_GREEN}`}
                           >
                             <UserPlus size={16} />
                             Add Friend
@@ -446,7 +445,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
                         <button
                           onClick={() => onOpenChat(user)}
-                          className="px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs sm:text-sm font-bold rounded-xl flex items-center gap-1.5 transition"
+                          className={`${BTN} ${BTN_GREY}`}
                         >
                           <MessageCircle size={16} />
                           Message
@@ -454,7 +453,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
                         <button
                           onClick={() => startCall(user.id, user.name, user.avatar, 'audio')}
-                          className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs sm:text-sm font-bold rounded-xl flex items-center gap-1.5 transition"
+                          className={`${BTN} ${BTN_GREY}`}
                           title="Voice call"
                         >
                           <Phone size={16} />
@@ -463,7 +462,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
                         <button
                           onClick={() => startCall(user.id, user.name, user.avatar, 'video')}
-                          className="px-3.5 py-2 bg-violet-50 hover:bg-violet-100 text-violet-700 text-xs sm:text-sm font-bold rounded-xl flex items-center gap-1.5 transition"
+                          className={`${BTN} ${BTN_GREY}`}
                           title="Video call"
                         >
                           <Video size={16} />
@@ -479,13 +478,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
           {/* Bio */}
           {user.bio && (
-            <p className="text-sm text-slate-700 max-w-2xl leading-relaxed mt-2">
+            <p className="text-[15px] text-[#1A1A1A] max-w-2xl leading-relaxed mt-2 dark:text-slate-200">
               {user.bio}
             </p>
           )}
 
           {/* Details Row */}
-          <div className="flex items-center gap-4 sm:gap-6 flex-wrap mt-4 text-xs text-slate-500 font-medium pt-3 border-t border-slate-100">
+          <div className="flex items-center gap-x-5 gap-y-2 flex-wrap mt-3 text-sm text-[#65676B] pt-3 border-t border-[#DADDE1] dark:border-white/10 dark:text-slate-400">
             {user.location && (
               <span className="flex items-center gap-1.5">
                 <MapPin size={15} className="text-slate-400" />
@@ -506,7 +505,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
             {dobLabel && (
               <span className="flex items-center gap-1.5">
-                <Calendar size={15} className="text-pink-500" />
+                <Calendar size={15} className="text-slate-400" />
                 <span>{dobLabel.startsWith('Born on ') ? dobLabel : <>Born <strong className="text-slate-700 font-semibold">{dobLabel}</strong></>}</span>
               </span>
             )}
@@ -517,43 +516,43 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
 
           {/* Tabs */}
-          <div className="flex items-center gap-2 mt-6 border-t border-slate-100 pt-1 overflow-x-auto">
+          <div className="flex items-center gap-1 mt-3 border-t border-[#DADDE1] overflow-x-auto dark:border-white/10">
             <button
               onClick={() => setActiveTab('posts')}
-              className={`px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition ${
-                activeTab === 'posts' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-600 hover:text-slate-900'
+              className={`px-3 py-3 text-[15px] font-semibold border-b-[3px] whitespace-nowrap transition-colors ${
+                activeTab === 'posts' ? 'border-[#0B5C3F] text-[#0B5C3F]' : 'border-transparent text-[#65676B] hover:bg-[#F0F2F5]'
               }`}
             >
               Posts ({normalPosts.length})
             </button>
-            <button onClick={() => setActiveTab('reels')} className={`px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition ${activeTab === 'reels' ? 'border-fuchsia-600 text-fuchsia-600' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
+            <button onClick={() => setActiveTab('reels')} className={`px-3 py-3 text-[15px] font-semibold border-b-[3px] whitespace-nowrap transition-colors ${activeTab === 'reels' ? 'border-[#0B5C3F] text-[#0B5C3F]' : 'border-transparent text-[#65676B] hover:bg-[#F0F2F5]'}`}>
               Reels ({reels.length})
             </button>
             <button
               onClick={() => setActiveTab('about')}
-              className={`px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition ${
-                activeTab === 'about' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-600 hover:text-slate-900'
+              className={`px-3 py-3 text-[15px] font-semibold border-b-[3px] whitespace-nowrap transition-colors ${
+                activeTab === 'about' ? 'border-[#0B5C3F] text-[#0B5C3F]' : 'border-transparent text-[#65676B] hover:bg-[#F0F2F5]'
               }`}
             >
               About
             </button>
             <button
               onClick={() => { setActiveTab('friends'); setConnectionsTab('friends'); }}
-              className={`px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition ${
-                activeTab === 'friends' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-600 hover:text-slate-900'
+              className={`px-3 py-3 text-[15px] font-semibold border-b-[3px] whitespace-nowrap transition-colors ${
+                activeTab === 'friends' ? 'border-[#0B5C3F] text-[#0B5C3F]' : 'border-transparent text-[#65676B] hover:bg-[#F0F2F5]'
               }`}
             >
               Friends ({friends.length})
             </button>
             <button
               onClick={() => setActiveTab('photos')}
-              className={`px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition ${
-                activeTab === 'photos' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-600 hover:text-slate-900'
+              className={`px-3 py-3 text-[15px] font-semibold border-b-[3px] whitespace-nowrap transition-colors ${
+                activeTab === 'photos' ? 'border-[#0B5C3F] text-[#0B5C3F]' : 'border-transparent text-[#65676B] hover:bg-[#F0F2F5]'
               }`}
             >
               Photos ({photos.length})
             </button>
-            <button onClick={() => setActiveTab('videos')} className={`px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition ${activeTab === 'videos' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
+            <button onClick={() => setActiveTab('videos')} className={`px-3 py-3 text-[15px] font-semibold border-b-[3px] whitespace-nowrap transition-colors ${activeTab === 'videos' ? 'border-[#0B5C3F] text-[#0B5C3F]' : 'border-transparent text-[#65676B] hover:bg-[#F0F2F5]'}`}>
               Videos ({videos.length})
             </button>
           </div>
@@ -561,14 +560,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       </div>
 
       {/* Tab Content */}
-      <div className="mt-6">
+      <div className="mt-3">
         {activeTab === 'posts' && (
-          <div className="space-y-4">
+          <div className="space-y-3">
             {normalPosts.length === 0 ? (
-              <div className="bg-white rounded-2xl p-8 text-center text-slate-400 border border-slate-200">
+              <div className="bg-white rounded-lg p-8 text-center text-[#65676B] border border-[#DADDE1] dark:border-white/10">
                 <FileText size={32} className="mx-auto mb-2 opacity-50" />
                 <p className="text-sm font-semibold">No posts yet</p>
-                {isOwnProfile && <button type="button" onClick={() => setIsCreatePostOpen(true)} className="mt-3 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white">Create Post</button>}
+                {isOwnProfile && <button type="button" onClick={() => setIsCreatePostOpen(true)} className="mt-3 rounded-md bg-[#0B5C3F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#094A33]">Create post</button>}
               </div>
             ) : (
               normalPosts.map(p => (
@@ -587,12 +586,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         {activeTab === 'reels' && (
           reels.length ? <div className="grid grid-cols-3 gap-2 sm:gap-3">
             {reels.map(reel => <ReelThumbnail key={reel.id} post={reel} onClick={() => setSelectedReel(reel)} />)}
-          </div> : <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-slate-500"><Film size={32} className="mx-auto mb-2 text-fuchsia-500" /><p className="font-bold">No Reels yet</p>{isOwnProfile && <><p className="mt-1 text-sm">Create a short video Reel to share it here.</p><button type="button" onClick={() => setIsCreateReelOpen(true)} className="mt-3 rounded-xl bg-fuchsia-600 px-4 py-2 text-sm font-bold text-white">Create Reel</button></>}</div>
+          </div> : <div className="rounded-lg border border-[#DADDE1] bg-white p-10 text-center text-[#65676B] dark:border-white/10"><Film size={32} className="mx-auto mb-2 text-[#65676B]" /><p className="font-semibold text-[#1A1A1A] dark:text-white">No reels yet</p>{isOwnProfile && <><p className="mt-1 text-sm">Create a short video Reel to share it here.</p><button type="button" onClick={() => setIsCreateReelOpen(true)} className="mt-3 rounded-md bg-[#0B5C3F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#094A33]">Create Reel</button></>}</div>
         )}
 
         {activeTab === 'about' && (
-          <div className="bg-white rounded-2xl p-6 shadow-xs border border-slate-200 space-y-4">
-            <h3 className="text-base font-bold text-slate-900">About {user.name}</h3>
+          <div className="bg-white rounded-lg p-4 border border-[#DADDE1] dark:border-white/10 space-y-4">
+            <h3 className="text-[17px] font-semibold text-[#1A1A1A] dark:text-white">About {user.name}</h3>
             <div className="space-y-3 text-sm text-slate-700">
               <p><strong>Bio:</strong> {user.bio || 'No bio provided'}</p>
               <p><strong>Email:</strong> {user.email}</p>
@@ -609,10 +608,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         )}
 
         {activeTab === 'friends' && (
-          <div className="bg-white rounded-2xl p-6 shadow-xs border border-slate-200">
+          <div className="bg-white rounded-lg p-4 border border-[#DADDE1] dark:border-white/10">
             <div className="mb-4 flex items-center justify-between gap-3">
-              <h3 className="text-base font-bold text-slate-900">Friends ({friends.length})</h3>
-              <button type="button" onClick={() => setConnectionsTab('friends')} className="rounded-lg px-3 py-1.5 text-sm font-bold text-blue-600 hover:bg-blue-50">See all · Followers</button>
+              <h3 className="text-[17px] font-semibold text-[#1A1A1A] dark:text-white">Friends ({friends.length})</h3>
+              <button type="button" onClick={() => setConnectionsTab('friends')} className="rounded-md px-3 py-1.5 text-[15px] font-medium text-[#0B5C3F] hover:bg-[#F0F2F5] dark:text-[#6fcf9f]">See all</button>
             </div>
             {friends.length === 0 ? (
               <p className="text-sm text-slate-400">No friends added yet.</p>
@@ -622,12 +621,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <div
                     key={f.id}
                     onClick={() => onViewProfile(f.id)}
-                    className="p-3 bg-slate-50 hover:bg-slate-100 rounded-2xl border border-slate-200/60 cursor-pointer flex items-center gap-3 transition"
+                    className="p-2 hover:bg-[#F0F2F5] rounded-lg border border-[#DADDE1] cursor-pointer flex items-center gap-3 transition-colors dark:border-white/10 dark:hover:bg-white/5"
                   >
                     <UserAvatar src={f.avatar} name={f.name} size={48} shape="rounded" />
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 truncate">{f.name}</p>
-                      <p className="text-[11px] text-slate-500 truncate">{f.location || f.email}</p>
+                      <p className="text-[15px] font-semibold text-[#1A1A1A] truncate dark:text-white">{f.name}</p>
+                      <p className="text-xs text-[#65676B] truncate">{f.location || f.email}</p>
                     </div>
                   </div>
                 ))}
@@ -637,8 +636,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         )}
 
         {activeTab === 'photos' && (
-          <div className="bg-white rounded-2xl p-6 shadow-xs border border-slate-200">
-            <h3 className="text-base font-bold text-slate-900 mb-4">Photos</h3>
+          <div className="bg-white rounded-lg p-4 border border-[#DADDE1] dark:border-white/10">
+            <h3 className="text-[17px] font-semibold text-[#1A1A1A] dark:text-white mb-4">Photos</h3>
             {photos.length === 0 ? (
               <p className="text-sm text-slate-400">No photos uploaded yet.</p>
             ) : (
@@ -648,7 +647,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     key={idx}
                     src={src}
                     alt={`photo-${idx}`}
-                    className="h-44 w-full object-cover rounded-xl shadow-xs cursor-pointer hover:opacity-90 transition"
+                    className="h-44 w-full object-cover rounded-md cursor-pointer hover:opacity-90 transition"
                   />
                 ))}
               </div>
@@ -656,26 +655,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
         )}
 
-        {activeTab === 'videos' && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{videos.length ? videos.map(post => <article key={post.id} className="overflow-hidden rounded-xl bg-black"><video src={post.mediaUrl} poster={post.thumbnailUrl} controls playsInline preload="metadata" className="aspect-video w-full object-cover" /><p className="bg-white p-2 text-xs text-slate-700 line-clamp-2">{post.content || 'Video post'}</p></article>) : <div className="col-span-full rounded-2xl border border-slate-200 bg-white p-10 text-center text-slate-500">No videos yet</div>}</div>}
+        {activeTab === 'videos' && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{videos.length ? videos.map(post => <article key={post.id} className="overflow-hidden rounded-lg border border-[#DADDE1] bg-black dark:border-white/10"><video src={post.mediaUrl} poster={post.thumbnailUrl} controls playsInline preload="metadata" className="aspect-video w-full object-cover" /><p className="bg-white p-2 text-xs text-slate-700 line-clamp-2">{post.content || 'Video post'}</p></article>) : <div className="col-span-full rounded-lg border border-[#DADDE1] bg-white p-10 text-center text-[#65676B] dark:border-white/10">No videos yet</div>}</div>}
       </div>
 
       <CreatePostModal isOpen={isCreatePostOpen} onClose={() => setIsCreatePostOpen(false)} onPostCreated={() => { setIsCreatePostOpen(false); void loadProfile(); }} />
       <CreatePostModal isOpen={isCreateReelOpen} onClose={() => setIsCreateReelOpen(false)} onPostCreated={() => { setIsCreateReelOpen(false); void loadProfile(); }} forcePublic videoOnly title="Create a public Reel" />
 
-      {profileNotice && <div role="status" className="fixed bottom-20 left-1/2 z-[70] -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-xl">{profileNotice}</div>}
+      {profileNotice && <div role="status" className="fixed bottom-20 left-1/2 z-[70] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2 text-sm font-medium text-white">{profileNotice}</div>}
 
       {selectedReel && <ReelsViewer posts={reels} initialPostId={selectedReel.id} onClose={() => setSelectedReel(null)} onPostUpdated={() => { void loadProfile(); }} onPostDeleted={() => { setSelectedReel(null); void loadProfile(); }} onViewProfile={onViewProfile} />}
 
       {isOwnProfile && photoUpload.elements}
-      {isOwnProfile && photoUpload.error && !isEditModalOpen && <div role="alert" className="fixed inset-x-4 bottom-24 z-50 mx-auto max-w-md rounded-xl bg-[#b91c1c] px-4 py-3 text-sm font-semibold text-[#ffffff] shadow-lg">{photoUpload.error}</div>}
+      {isOwnProfile && photoUpload.error && !isEditModalOpen && <div role="alert" className="fixed inset-x-4 bottom-24 z-50 mx-auto max-w-md rounded-md bg-[#b91c1c] px-4 py-3 text-sm font-semibold text-[#ffffff]">{photoUpload.error}</div>}
 
       {/* Edit Profile (Facebook-style: pictures with Upload buttons, no image links shown) */}
       {isEditModalOpen && (
         <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-[#000000]/60 sm:items-center sm:p-6" onClick={() => setIsEditModalOpen(false)} role="presentation">
           <div role="dialog" aria-modal="true" aria-labelledby="edit-profile-title" onClick={event => event.stopPropagation()} style={{ colorScheme: 'light' }}
-            className="flex h-dvh w-full flex-col bg-[#ffffff] text-[#111111] sm:h-auto sm:max-h-[90vh] sm:max-w-[560px] sm:rounded-[26px] sm:border sm:border-[#e2c06e] sm:shadow-[0_0_0_1px_rgba(255,226,150,0.35),0_0_28px_6px_rgba(240,196,92,0.40),0_20px_60px_rgba(0,0,0,0.35)]">
+            className="flex h-dvh w-full flex-col bg-[#ffffff] text-[#111111] sm:h-auto sm:max-h-[90vh] sm:max-w-[560px] sm:rounded-lg sm:border sm:border-[#DADDE1]">
             <div className="flex items-center justify-between border-b border-[#eceef1] px-5 pb-3 pt-[calc(env(safe-area-inset-top)+14px)] sm:pt-4">
-              <h3 id="edit-profile-title" className="text-[20px] font-extrabold">Edit profile</h3>
+              <h3 id="edit-profile-title" className="text-[20px] font-bold">Edit profile</h3>
               <button type="button" onClick={() => setIsEditModalOpen(false)} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full text-[#4b5563] hover:bg-[#f1f2f4]"><X size={20} /></button>
             </div>
 
@@ -684,20 +683,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 {/* Profile picture */}
                 <section>
                   <div className="mb-3 flex items-center justify-between gap-2">
-                    <h4 className="text-[16px] font-extrabold">Profile picture</h4>
+                    <h4 className="text-[17px] font-semibold">Profile picture</h4>
                     <div className="flex items-center gap-1">
-                      {!isGeneratedImage(editAvatar) && <button type="button" disabled={photoUpload.uploading !== null} onClick={() => void photoUpload.remove('avatar')} className="rounded-lg px-3 py-1.5 text-[14px] font-bold text-[#b91c1c] hover:bg-[#fdecec] disabled:opacity-60">Remove</button>}
-                      <button type="button" disabled={photoUpload.uploading !== null} onClick={() => photoUpload.choose('avatar')} className="rounded-lg px-3 py-1.5 text-[14px] font-bold text-[#1f4d1f] hover:bg-[#f6efd9] disabled:opacity-60">Upload photo</button>
+                      {!isGeneratedImage(editAvatar) && <button type="button" disabled={photoUpload.uploading !== null} onClick={() => void photoUpload.remove('avatar')} className="rounded-md px-3 py-1.5 text-[15px] font-medium text-[#b91c1c] hover:bg-[#fdecec] disabled:opacity-60">Remove</button>}
+                      <button type="button" disabled={photoUpload.uploading !== null} onClick={() => photoUpload.choose('avatar')} className="rounded-md px-3 py-1.5 text-[15px] font-medium text-[#0B5C3F] hover:bg-[#E7F1EC] disabled:opacity-60">Upload photo</button>
                     </div>
                   </div>
                   <div className="flex justify-center">
                     <button type="button" disabled={photoUpload.uploading !== null} onClick={() => photoUpload.choose('avatar')} className="group relative block h-40 w-40 rounded-full" aria-label="Upload profile picture">
-                      <span className="absolute inset-0 grid place-items-center rounded-full bg-gradient-to-br from-[#f3dc9b] to-[#b68428] text-5xl font-extrabold text-[#1f3d1a]">{(editName || user.name || '?').trim().charAt(0).toUpperCase()}</span>
+                      <span className="absolute inset-0 grid place-items-center rounded-full bg-[#0B5C3F] text-5xl font-semibold text-white">{(editName || user.name || '?').trim().charAt(0).toUpperCase()}</span>
                       {editAvatar && <img key={editAvatar} src={assetUrl(editAvatar)} alt="Profile picture" onError={event => { event.currentTarget.style.display = 'none'; }} className="absolute inset-0 h-full w-full rounded-full object-cover" />}
-                      <span className="absolute inset-0 rounded-full ring-4 ring-[#ffffff] shadow-[0_0_0_2px_#e2c06e]" />
+                      <span className="absolute inset-0 rounded-full ring-1 ring-[#DADDE1]" />
                       {photoUpload.uploading === 'avatar'
                         ? <span className="absolute inset-0 grid place-items-center rounded-full bg-[#000000]/45 text-[#ffffff]"><span className="h-9 w-9 animate-spin rounded-full border-4 border-[#ffffff]/40 border-t-[#ffffff]" /></span>
-                        : <span className="absolute bottom-1 right-1 grid h-10 w-10 place-items-center rounded-full border-2 border-[#ffffff] bg-[#eef0f2] text-[#111111] shadow transition group-hover:bg-[#e2e5e9]"><Camera size={19} /></span>}
+                        : <span className="absolute bottom-1 right-1 grid h-10 w-10 place-items-center rounded-full border-2 border-[#ffffff] bg-[#E4E6EB] text-[#1A1A1A] transition-colors group-hover:bg-[#D8DADF]"><Camera size={19} /></span>}
                     </button>
                   </div>
                 </section>
@@ -705,21 +704,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 {/* Cover photo */}
                 <section>
                   <div className="mb-3 flex items-center justify-between gap-2">
-                    <h4 className="text-[16px] font-extrabold">Cover photo</h4>
+                    <h4 className="text-[17px] font-semibold">Cover photo</h4>
                     <div className="flex items-center gap-1">
-                      {!isGeneratedImage(editCover) && <button type="button" disabled={photoUpload.uploading !== null} onClick={() => void photoUpload.remove('cover')} className="rounded-lg px-3 py-1.5 text-[14px] font-bold text-[#b91c1c] hover:bg-[#fdecec] disabled:opacity-60">Remove</button>}
-                      <button type="button" disabled={photoUpload.uploading !== null} onClick={() => photoUpload.choose('cover')} className="rounded-lg px-3 py-1.5 text-[14px] font-bold text-[#1f4d1f] hover:bg-[#f6efd9] disabled:opacity-60">Upload cover</button>
+                      {!isGeneratedImage(editCover) && <button type="button" disabled={photoUpload.uploading !== null} onClick={() => void photoUpload.remove('cover')} className="rounded-md px-3 py-1.5 text-[15px] font-medium text-[#b91c1c] hover:bg-[#fdecec] disabled:opacity-60">Remove</button>}
+                      <button type="button" disabled={photoUpload.uploading !== null} onClick={() => photoUpload.choose('cover')} className="rounded-md px-3 py-1.5 text-[15px] font-medium text-[#0B5C3F] hover:bg-[#E7F1EC] disabled:opacity-60">Upload cover</button>
                     </div>
                   </div>
-                  <button type="button" disabled={photoUpload.uploading !== null} onClick={() => photoUpload.choose('cover')} className="group relative block aspect-[16/9] w-full overflow-hidden rounded-2xl border border-[#e5e7eb]" aria-label="Upload cover photo">
-                    <span className="absolute inset-0 bg-gradient-to-br from-[#f6e7bd] via-[#e9d29a] to-[#cfa24a]" />
+                  <button type="button" disabled={photoUpload.uploading !== null} onClick={() => photoUpload.choose('cover')} className="group relative block aspect-[16/9] w-full overflow-hidden rounded-lg border border-[#DADDE1]" aria-label="Upload cover photo">
+                    <span className="absolute inset-0 bg-[#DADDE1]" />
                     {editCover && <img key={editCover} src={editCover} alt="Cover photo" onError={event => { event.currentTarget.style.display = 'none'; }} className="absolute inset-0 h-full w-full object-cover" />}
                     {photoUpload.uploading === 'cover'
                       ? <span className="absolute inset-0 grid place-items-center bg-[#000000]/40"><span className="h-9 w-9 animate-spin rounded-full border-4 border-[#ffffff]/40 border-t-[#ffffff]" /></span>
-                      : <span className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-lg bg-[#ffffff]/95 px-3 py-1.5 text-[13px] font-bold text-[#111111] shadow transition group-hover:bg-[#ffffff]"><Camera size={16} />Edit Cover Photo</span>}
+                      : <span className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-md bg-[#ffffff] px-3 py-1.5 text-[14px] font-semibold text-[#1A1A1A] transition-colors group-hover:bg-[#F0F2F5]"><Camera size={16} />Edit Cover Photo</span>}
                   </button>
                   {photoUpload.error && <p role="alert" className="mt-2 text-[13px] font-semibold text-[#b91c1c]">{photoUpload.error}</p>}
-                  {!photoUpload.error && photoUpload.notice && <p className="mt-2 text-[13px] font-semibold text-[#047857]">✓ {photoUpload.notice}</p>}
+                  {!photoUpload.error && photoUpload.notice && <p className="mt-2 text-[13px] font-semibold text-[#0B5C3F]">{photoUpload.notice}</p>}
                 </section>
 
                 {/* Name + bio */}
@@ -727,33 +726,33 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <label className="block">
                     <span className="mb-1.5 block text-[14px] font-bold">Full name</span>
                     <input type="text" value={editName} onChange={e => setEditName(e.target.value)} required maxLength={80} style={{ colorScheme: 'light' }}
-                      className="h-12 w-full rounded-xl border border-[#d4d7db] bg-[#f1f2f4] px-4 text-[15px] text-[#111827] outline-none focus:border-[#c9a24a] focus:bg-[#ffffff] focus:ring-4 focus:ring-[#e9c86a]/30" />
+                      className="h-12 w-full rounded-md border border-[#DADDE1] bg-[#F0F2F5] px-4 text-[15px] text-[#111827] outline-none focus:border-[#0B5C3F] focus:bg-[#ffffff]" />
                   </label>
                   <label className="block">
                     <span className="mb-1.5 block text-[14px] font-bold">Bio</span>
                     <textarea value={editBio} onChange={e => setEditBio(e.target.value)} rows={3} maxLength={300} placeholder="Describe who you are" style={{ colorScheme: 'light' }}
-                      className="w-full resize-none rounded-xl border border-[#d4d7db] bg-[#f1f2f4] px-4 py-3 text-[15px] text-[#111827] outline-none placeholder:text-[#7b818a]! focus:border-[#c9a24a] focus:bg-[#ffffff] focus:ring-4 focus:ring-[#e9c86a]/30" />
+                      className="w-full resize-none rounded-md border border-[#DADDE1] bg-[#F0F2F5] px-4 py-3 text-[15px] text-[#111827] outline-none placeholder:text-[#7b818a]! focus:border-[#0B5C3F] focus:bg-[#ffffff]" />
                     <span className="mt-1 block text-right text-[12px] text-[#9ca3af]">{editBio.length}/300</span>
                   </label>
                 </section>
 
                 {/* Other details, folded away so the form stays simple */}
-                <details className="group rounded-2xl border border-[#eceef1] px-4 py-3">
+                <details className="group rounded-lg border border-[#DADDE1] px-4 py-3">
                   <summary className="flex cursor-pointer list-none items-center justify-between text-[15px] font-bold">More about you <span className="text-[13px] font-semibold text-[#6b7280] group-open:hidden">Location, work, birthday</span></summary>
                   <div className="mt-3 space-y-3 text-[14px]">
                     {([['Location', editLocation, setEditLocation], ['Workplace', editWork, setEditWork], ['Education', editEducation, setEditEducation]] as const).map(([label, value, setValue]) => (
                       <label key={label} className="block">
                         <span className="mb-1 block font-semibold text-[#374151]">{label}</span>
-                        <input type="text" value={value} onChange={e => setValue(e.target.value)} style={{ colorScheme: 'light' }} className="h-11 w-full rounded-xl border border-[#d4d7db] bg-[#f1f2f4] px-3.5 text-[#111827] outline-none focus:border-[#c9a24a] focus:bg-[#ffffff]" />
+                        <input type="text" value={value} onChange={e => setValue(e.target.value)} style={{ colorScheme: 'light' }} className="h-11 w-full rounded-md border border-[#DADDE1] bg-[#F0F2F5] px-3.5 text-[#111827] outline-none focus:border-[#0B5C3F] focus:bg-[#ffffff]" />
                       </label>
                     ))}
                     <label className="block">
                       <span className="mb-1 block font-semibold text-[#374151]">Date of birth</span>
-                      <input type="date" value={editDob} max={new Date(new Date().setFullYear(new Date().getFullYear() - 18)).toISOString().split('T')[0]} onChange={e => setEditDob(e.target.value)} style={{ colorScheme: 'light' }} className="h-11 w-full rounded-xl border border-[#d4d7db] bg-[#f1f2f4] px-3.5 text-[#111827] outline-none focus:border-[#c9a24a] focus:bg-[#ffffff]" />
+                      <input type="date" value={editDob} max={new Date(new Date().setFullYear(new Date().getFullYear() - 18)).toISOString().split('T')[0]} onChange={e => setEditDob(e.target.value)} style={{ colorScheme: 'light' }} className="h-11 w-full rounded-md border border-[#DADDE1] bg-[#F0F2F5] px-3.5 text-[#111827] outline-none focus:border-[#0B5C3F] focus:bg-[#ffffff]" />
                     </label>
                     <label className="block">
                       <span className="mb-1 block font-semibold text-[#374151]">Birthday visibility</span>
-                      <select value={editDobVisibility || 'public'} onChange={event => setEditDobVisibility(event.target.value as User['dobVisibility'])} style={{ colorScheme: 'light' }} className="h-11 w-full rounded-xl border border-[#d4d7db] bg-[#f1f2f4] px-3 text-[#111827] outline-none focus:border-[#c9a24a]">
+                      <select value={editDobVisibility || 'public'} onChange={event => setEditDobVisibility(event.target.value as User['dobVisibility'])} style={{ colorScheme: 'light' }} className="h-11 w-full rounded-md border border-[#DADDE1] bg-[#F0F2F5] px-3 text-[#111827] outline-none focus:border-[#0B5C3F]">
                         <option value="public">Public — show full date</option>
                         <option value="friends">Friends only — show full date</option>
                         <option value="only_me">Only me</option>
@@ -766,9 +765,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
 
               <div className="flex gap-2 border-t border-[#eceef1] px-5 pb-[calc(env(safe-area-inset-bottom)+14px)] pt-3">
-                <button type="button" onClick={() => setIsEditModalOpen(false)} className="h-12 flex-1 rounded-xl border border-[#d4d7db] bg-[#ffffff] text-[15px] font-bold text-[#374151] hover:bg-[#f1f2f4] sm:flex-none sm:px-6">Cancel</button>
+                <button type="button" onClick={() => setIsEditModalOpen(false)} className="h-10 flex-1 rounded-md bg-[#E4E6EB] text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#D8DADF] sm:flex-none sm:px-6">Cancel</button>
                 <button type="submit" disabled={isSavingProfile || photoUpload.uploading !== null}
-                  className="flex h-12 flex-[2] items-center justify-center gap-2 rounded-xl border border-[#b8862b] bg-gradient-to-b from-[#f3dc9b] via-[#d9b25a] to-[#b68428] text-[16px] font-extrabold text-[#1f3d1a] shadow-[0_6px_16px_rgba(166,120,30,0.30),inset_0_1px_0_rgba(255,255,255,0.6)] hover:brightness-105 disabled:cursor-wait disabled:opacity-70 sm:ml-auto sm:flex-none sm:px-8">
+                  className="flex h-10 flex-[2] items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[15px] font-semibold text-white hover:bg-[#094A33] disabled:cursor-wait disabled:opacity-70 sm:ml-auto sm:flex-none sm:px-8">
                   {photoUpload.uploading ? 'Uploading…' : isSavingProfile ? 'Saving…' : 'Save'}
                 </button>
               </div>

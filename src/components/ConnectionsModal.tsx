@@ -160,8 +160,8 @@ export const ConnectionsModal: React.FC<ConnectionsModalProps> = ({ profileUser,
     return (
       <button type="button" disabled={busyId === person.id} onClick={() => void setFollow(person, !following)} aria-pressed={following}
         className={following
-          ? 'inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#d4d7db] bg-[#f1f2f4] px-3 text-[13px] font-bold text-[#1f2937] hover:bg-[#e6e8eb] disabled:opacity-60'
-          : 'inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#b8862b] bg-gradient-to-b from-[#f3dc9b] via-[#d9b25a] to-[#b68428] px-3 text-[13px] font-extrabold text-[#1f3d1a] shadow-sm hover:brightness-105 disabled:opacity-60'}>
+          ? 'inline-flex h-9 items-center gap-1.5 rounded-md border border-[#d4d7db] bg-[#f1f2f4] px-3 text-[13px] font-bold text-[#1f2937] hover:bg-[#e6e8eb] disabled:opacity-60'
+          : 'inline-flex h-9 items-center gap-1.5 rounded-md bg-[#0B5C3F] px-3 text-[14px] font-semibold text-white hover:bg-[#094A33] disabled:opacity-60'}>
         {busyId === person.id ? <Loader2 size={14} className="animate-spin" /> : following ? <UserCheck size={15} /> : <UserPlus size={15} />}
         {label}
       </button>
@@ -178,13 +178,13 @@ export const ConnectionsModal: React.FC<ConnectionsModalProps> = ({ profileUser,
   return (
     <div className="fixed inset-0 z-[120] flex items-stretch justify-center bg-[#000000]/55 sm:items-center sm:p-6" onClick={onClose} role="presentation">
       <section role="dialog" aria-modal="true" aria-label={`${profileUser.name}: ${TAB_LABEL[tab]}`} onClick={event => event.stopPropagation()}
-        className="flex h-dvh w-full flex-col bg-[#ffffff] text-[#111111] sm:h-auto sm:max-h-[min(720px,88vh)] sm:max-w-[520px] sm:rounded-[26px] sm:border sm:border-[#e2c06e] sm:shadow-[0_0_0_1px_rgba(255,226,150,0.35),0_0_28px_6px_rgba(240,196,92,0.45),0_20px_60px_rgba(0,0,0,0.35)]"
+        className="flex h-dvh w-full flex-col bg-[#ffffff] text-[#111111] sm:h-auto sm:max-h-[min(720px,88vh)] sm:max-w-[520px] sm:rounded-lg sm:border sm:border-[#DADDE1]"
         style={{ colorScheme: 'light' }}>
         {/* header */}
         <header className="flex items-center gap-2 border-b border-[#eceef1] px-3 pb-2 pt-[calc(env(safe-area-inset-top)+10px)] sm:px-5 sm:pt-4">
           <button type="button" onClick={onClose} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full hover:bg-[#f1f2f4] sm:hidden"><ArrowLeft size={21} /></button>
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-[19px] font-extrabold">{isOwn ? 'Your connections' : profileUser.name}</h2>
+            <h2 className="truncate text-[19px] font-bold">{isOwn ? 'Your connections' : profileUser.name}</h2>
             <p className="text-[12px] text-[#6b7280]">{counts.friends} friends · {counts.following} following · {counts.followers} followers</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="hidden h-10 w-10 place-items-center rounded-full hover:bg-[#f1f2f4] sm:grid"><X size={20} /></button>
@@ -194,9 +194,9 @@ export const ConnectionsModal: React.FC<ConnectionsModalProps> = ({ profileUser,
         <nav className="grid grid-cols-3 border-b border-[#eceef1] px-2 sm:px-4" role="tablist">
           {(['friends', 'following', 'followers'] as ConnectionsTab[]).map(item => (
             <button key={item} type="button" role="tab" aria-selected={tab === item} onClick={() => { setTab(item); setSearch(''); }}
-              className={`relative min-h-12 px-1 text-[14px] font-bold transition ${tab === item ? 'text-[#1f4d1f]' : 'text-[#6b7280] hover:text-[#111111]'}`}>
+              className={`relative min-h-12 px-1 text-[14px] font-bold transition ${tab === item ? 'text-[#0B5C3F]' : 'text-[#65676B] hover:text-[#1A1A1A]'}`}>
               {TAB_LABEL[item]} <span className="font-semibold text-[#9ca3af]">{counts[item]}</span>
-              {tab === item && <span className="absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-gradient-to-r from-[#e9c86a] to-[#b68428]" />}
+              {tab === item && <span className="absolute inset-x-1 bottom-0 h-[3px] bg-[#0B5C3F]" />}
             </button>
           ))}
         </nav>
@@ -207,7 +207,7 @@ export const ConnectionsModal: React.FC<ConnectionsModalProps> = ({ profileUser,
             <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6b7280]" />
             <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder={SEARCH_LABEL[tab]} aria-label={SEARCH_LABEL[tab]}
               style={{ colorScheme: 'light' }}
-              className="h-11 w-full rounded-xl border border-[#d4d7db] bg-[#f1f2f4] pl-10 pr-3 text-[15px] text-[#111827] outline-none placeholder:text-[#7b818a]! focus:border-[#c9a24a] focus:bg-[#ffffff] focus:ring-4 focus:ring-[#e9c86a]/30" />
+              className="h-11 w-full rounded-full border border-transparent bg-[#F0F2F5] pl-10 pr-3 text-[15px] text-[#1A1A1A] outline-none placeholder:text-[#65676B]! focus:border-[#0B5C3F] focus:bg-[#ffffff]" />
           </label>
         </div>
 
@@ -231,8 +231,8 @@ export const ConnectionsModal: React.FC<ConnectionsModalProps> = ({ profileUser,
                   <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                     {tab === 'friends' ? (
                       <>
-                        <button type="button" onClick={() => openProfile(person.id)} className="inline-flex h-9 items-center rounded-xl border border-[#d4d7db] bg-[#ffffff] px-2.5 text-[13px] font-bold text-[#1f2937] hover:bg-[#f1f2f4] sm:px-3">View Profile</button>
-                        {isOwn && <button type="button" disabled={busyId === person.id} onClick={() => void unfriend(person)} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#f3c4c4] bg-[#fff5f5] px-2.5 text-[13px] font-bold text-[#b91c1c] hover:bg-[#fee2e2] disabled:opacity-60 sm:px-3">{busyId === person.id ? <Loader2 size={14} className="animate-spin" /> : <UserMinus size={15} />}Unfriend</button>}
+                        <button type="button" onClick={() => openProfile(person.id)} className="inline-flex h-9 items-center rounded-md border border-[#d4d7db] bg-[#ffffff] px-2.5 text-[13px] font-bold text-[#1f2937] hover:bg-[#f1f2f4] sm:px-3">View Profile</button>
+                        {isOwn && <button type="button" disabled={busyId === person.id} onClick={() => void unfriend(person)} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#f3c4c4] bg-[#fff5f5] px-2.5 text-[13px] font-bold text-[#b91c1c] hover:bg-[#fee2e2] disabled:opacity-60 sm:px-3">{busyId === person.id ? <Loader2 size={14} className="animate-spin" /> : <UserMinus size={15} />}Unfriend</button>}
                       </>
                     ) : followButton(person)}
                   </div>
@@ -242,7 +242,7 @@ export const ConnectionsModal: React.FC<ConnectionsModalProps> = ({ profileUser,
           )}
         </div>
 
-        {notice && <p role="status" className="mx-3 mb-3 rounded-xl bg-[#111827] px-4 py-2.5 text-center text-[13px] font-semibold text-[#ffffff] sm:mx-5">{notice}</p>}
+        {notice && <p role="status" className="mx-3 mb-3 rounded-md bg-[#111827] px-4 py-2.5 text-center text-[13px] font-semibold text-[#ffffff] sm:mx-5">{notice}</p>}
       </section>
     </div>
   );
