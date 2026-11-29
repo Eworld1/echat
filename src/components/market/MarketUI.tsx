@@ -13,15 +13,15 @@ export const ListingImage: React.FC<{ src?: string; alt: string; className?: str
 };
 
 export const ListingCard: React.FC<{ item: Listing; saved?: boolean; onOpen: () => void; onToggleSave?: () => void; footer?: React.ReactNode }> = ({ item, saved, onOpen, onToggleSave, footer }) => (
-  <article className="group relative min-w-0 overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(0,0,0,0.06),0_2px_10px_rgba(15,23,42,0.05)] ring-1 ring-slate-200/70 transition hover:shadow-md">
+  <article className="group relative min-w-0 overflow-hidden rounded-lg bg-white shadow-[0_1px_2px_rgba(0,0,0,0.06),0_2px_10px_rgba(15,23,42,0.05)] ring-1 ring-slate-200/70 transition hover:shadow-md">
     <button type="button" onClick={onOpen} className="block w-full text-left" aria-label={`${item.title}, ${formatPrice(item.price)}`}>
       <div className="relative aspect-square overflow-hidden">
         <ListingImage src={item.photos?.[0]} alt={item.title} className="h-full w-full transition duration-300 group-hover:scale-[1.03]" />
-        {item.status === 'sold' && <span className="absolute left-2 top-2 rounded-md bg-slate-900/85 px-2 py-0.5 text-[11px] font-extrabold tracking-wide text-white">SOLD</span>}
+        {item.status === 'sold' && <span className="absolute left-2 top-2 rounded-md bg-slate-900/85 px-2 py-0.5 text-[11px] font-bold tracking-wide text-white">SOLD</span>}
         {(item.photos?.length || 0) > 1 && <span className="absolute bottom-2 right-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-bold text-white">1/{item.photos.length}</span>}
       </div>
       <div className="space-y-0.5 p-2.5">
-        <p className={`text-[15px] font-extrabold leading-tight ${item.price <= 0 ? 'text-emerald-600' : 'text-slate-900'}`}>{formatPrice(item.price)}</p>
+        <p className={`text-[15px] font-bold leading-tight ${item.price <= 0 ? 'text-[#0B5C3F]' : 'text-slate-900'}`}>{formatPrice(item.price)}</p>
         <p className="line-clamp-2 min-h-[2.5em] text-[13px] leading-snug text-slate-700">{item.title}</p>
         <p className="flex items-center gap-1 truncate text-[11px] text-slate-500"><MapPin size={11} className="shrink-0" /><span className="truncate">{item.location || 'Sierra Leone'}</span><span aria-hidden="true">·</span><span className="shrink-0">{timeAgo(item.createdAt)}</span></p>
         <p className="flex items-center gap-1.5 pt-1.5 text-[11px] font-semibold text-slate-600">
@@ -32,7 +32,7 @@ export const ListingCard: React.FC<{ item: Listing; saved?: boolean; onOpen: () 
     </button>
     {onToggleSave && (
       <button type="button" onClick={onToggleSave} aria-pressed={saved} aria-label={saved ? 'Remove from Saved' : 'Save'}
-        className="absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-slate-700 shadow-sm backdrop-blur transition hover:scale-105">
+        className="absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-slate-700 shadow-sm transition">
         <Heart size={17} className={saved ? 'fill-rose-500 text-rose-500' : ''} />
       </button>
     )}
@@ -41,16 +41,16 @@ export const ListingCard: React.FC<{ item: Listing; saved?: boolean; onOpen: () 
 );
 
 export const CardSkeleton: React.FC = () => (
-  <div className="animate-pulse overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200/70" aria-hidden="true">
+  <div className="animate-pulse overflow-hidden rounded-lg bg-white ring-1 ring-slate-200/70" aria-hidden="true">
     <div className="aspect-square bg-slate-200" />
     <div className="space-y-2 p-2.5"><div className="h-4 w-20 rounded bg-slate-200" /><div className="h-3 w-full rounded bg-slate-100" /><div className="h-3 w-2/3 rounded bg-slate-100" /></div>
   </div>
 );
 
 export const EmptyState: React.FC<{ title: string; text: string; action?: React.ReactNode; icon?: React.ReactNode }> = ({ title, text, action, icon }) => (
-  <div className="col-span-full rounded-2xl bg-white px-6 py-10 text-center shadow-sm ring-1 ring-slate-200/70">
-    <div className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-full bg-[#E7F0FD] text-[#1877F2]">{icon || <Store size={30} />}</div>
-    <p className="text-lg font-extrabold text-slate-900">{title}</p>
+  <div className="col-span-full rounded-lg bg-white px-6 py-10 text-center shadow-sm ring-1 ring-slate-200/70">
+    <div className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-full bg-[#E7F1EC] text-[#0B5C3F]">{icon || <Store size={30} />}</div>
+    <p className="text-lg font-bold text-slate-900">{title}</p>
     <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">{text}</p>
     {action && <div className="mt-5">{action}</div>}
   </div>
@@ -58,12 +58,12 @@ export const EmptyState: React.FC<{ title: string; text: string; action?: React.
 
 export const ConfirmDialog: React.FC<{ title: string; text: string; confirmLabel: string; danger?: boolean; busy?: boolean; onConfirm: () => void; onCancel: () => void }> = ({ title, text, confirmLabel, danger, busy, onConfirm, onCancel }) => (
   <div className="fixed inset-0 z-[95] grid place-items-center bg-black/55 p-4" role="alertdialog" aria-modal="true" aria-label={title}>
-    <div className="w-full max-w-sm rounded-2xl bg-white p-5 text-center shadow-2xl">
-      <h2 className="text-lg font-extrabold text-slate-900">{title}</h2>
+    <div className="w-full max-w-sm rounded-lg bg-white p-5 text-center">
+      <h2 className="text-lg font-bold text-slate-900">{title}</h2>
       <p className="mt-1 text-sm text-slate-600">{text}</p>
       <div className="mt-5 grid grid-cols-2 gap-2">
         <button type="button" disabled={busy} onClick={onCancel} className="min-h-11 rounded-xl border border-slate-300 text-sm font-bold text-slate-700">Cancel</button>
-        <button type="button" disabled={busy} onClick={onConfirm} className={`min-h-11 rounded-xl text-sm font-bold text-white disabled:opacity-60 ${danger ? 'bg-rose-600' : 'bg-[#1877F2]'}`}>{busy ? 'Please wait…' : confirmLabel}</button>
+        <button type="button" disabled={busy} onClick={onConfirm} className={`min-h-11 rounded-xl text-sm font-bold text-white disabled:opacity-60 ${danger ? 'bg-rose-600' : 'bg-[#0B5C3F]'}`}>{busy ? 'Please wait…' : confirmLabel}</button>
       </div>
     </div>
   </div>
@@ -84,7 +84,7 @@ export const MarketNav: React.FC<{ active: MarketSection; onNavigate: (route: st
     <nav className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]" aria-label="Marketplace">
       {items.map(item => (
         <button key={item.id} type="button" onClick={() => onNavigate(item.route)} aria-current={active === item.id ? 'page' : undefined}
-          className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold transition ${active === item.id ? 'bg-[#1877F2] text-white' : item.id === 'sell' ? 'bg-[#E7F0FD] text-[#1877F2]' : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
+          className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold transition ${active === item.id ? 'bg-[#0B5C3F] text-white' : item.id === 'sell' ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
           {item.icon}{item.label}
         </button>
       ))}

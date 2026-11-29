@@ -22,15 +22,15 @@ export const MyListings: React.FC<MineProps> = ({ listings, loading, uid, favori
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-3 pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-8">
-      <header className="space-y-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/70 sm:p-4">
+      <header className="space-y-3 rounded-lg bg-white p-3 shadow-sm ring-1 ring-slate-200/70 sm:p-4">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-black tracking-tight text-slate-900">My Listings</h1>
-          <button type="button" onClick={() => onNavigate('/marketplace/sell')} className="flex min-h-10 items-center gap-1.5 rounded-full bg-[#1877F2] px-4 text-sm font-bold text-white"><Plus size={17} />Sell</button>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">My Listings</h1>
+          <button type="button" onClick={() => onNavigate('/marketplace/sell')} className="flex min-h-10 items-center gap-1.5 rounded-full bg-[#0B5C3F] px-4 text-sm font-bold text-white"><Plus size={17} />Sell</button>
         </div>
         <MarketNav active="mine" onNavigate={onNavigate} savedCount={favorites.size} />
         <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#F0F2F5] p-1" role="tablist">
           {(['active', 'sold'] as const).map(id => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`min-h-10 rounded-lg text-sm font-bold ${tab === id ? 'bg-white text-[#1877F2] shadow-sm' : 'text-slate-600'}`}>
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`min-h-10 rounded-lg text-sm font-bold ${tab === id ? 'bg-white text-[#0B5C3F] shadow-sm' : 'text-slate-600'}`}>
               {id === 'active' ? 'Active' : 'Sold'} ({counts[id]})
             </button>
           ))}
@@ -41,7 +41,7 @@ export const MyListings: React.FC<MineProps> = ({ listings, loading, uid, favori
         {loading ? Array.from({ length: 4 }, (_, index) => <CardSkeleton key={index} />)
           : shown.length === 0 ? (
             tab === 'active'
-              ? <EmptyState title="No listings yet - Be the first to sell" text="Your items for sale will appear here." action={<button type="button" onClick={() => onNavigate('/marketplace/sell')} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#1877F2] px-5 text-sm font-bold text-white"><Plus size={17} />Sell something</button>} />
+              ? <EmptyState title="No listings yet - Be the first to sell" text="Your items for sale will appear here." action={<button type="button" onClick={() => onNavigate('/marketplace/sell')} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0B5C3F] px-5 text-sm font-bold text-white"><Plus size={17} />Sell something</button>} />
               : <EmptyState title="Nothing sold yet" text="When you mark an item as sold it moves here." icon={<CheckCircle2 size={30} />} />
           ) : shown.map(item => (
             <ListingCard key={item.id} item={item} onOpen={() => onNavigate(`/marketplace/listing/${encodeURIComponent(item.id)}`)}
@@ -49,7 +49,7 @@ export const MyListings: React.FC<MineProps> = ({ listings, loading, uid, favori
                 <div className="grid grid-cols-3 gap-1">
                   <button type="button" onClick={() => onNavigate(`/marketplace/edit/${encodeURIComponent(item.id)}`)} aria-label={`Edit ${item.title}`} className="flex min-h-9 items-center justify-center gap-1 rounded-lg bg-[#F0F2F5] text-xs font-bold text-slate-800"><Pencil size={13} />Edit</button>
                   <button type="button" disabled={busyId === item.id} onClick={() => void run(item.id, () => setListingSold(item.id, item.status !== 'sold'))} aria-label={item.status === 'sold' ? `Mark ${item.title} available` : `Mark ${item.title} sold`}
-                    className={`flex min-h-9 items-center justify-center gap-1 rounded-lg text-xs font-bold ${item.status === 'sold' ? 'bg-[#E7F0FD] text-[#1877F2]' : 'bg-emerald-50 text-emerald-700'}`}>
+                    className={`flex min-h-9 items-center justify-center gap-1 rounded-lg text-xs font-bold ${item.status === 'sold' ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#E7F1EC] text-[#0B5C3F]'}`}>
                     {item.status === 'sold' ? <><RotateCcw size={13} />Relist</> : <><CheckCircle2 size={13} />Sold</>}
                   </button>
                   <button type="button" onClick={() => setToDelete(item)} aria-label={`Delete ${item.title}`} className="flex min-h-9 items-center justify-center gap-1 rounded-lg bg-rose-50 text-xs font-bold text-rose-700"><Trash2 size={13} />Delete</button>
@@ -80,13 +80,13 @@ export const SavedListings: React.FC<SavedProps> = ({ listings, loading, favorit
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-3 pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-8">
-      <header className="space-y-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200/70 sm:p-4">
-        <h1 className="text-2xl font-black tracking-tight text-slate-900">Saved items</h1>
+      <header className="space-y-3 rounded-lg bg-white p-3 shadow-sm ring-1 ring-slate-200/70 sm:p-4">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Saved items</h1>
         <MarketNav active="saved" onNavigate={onNavigate} savedCount={favorites.size} />
       </header>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
         {loading ? Array.from({ length: 4 }, (_, index) => <CardSkeleton key={index} />)
-          : saved.length === 0 ? <EmptyState title="No saved items yet" text="Tap the ♥ on any listing to save it here." icon={<Heart size={30} />} action={<button type="button" onClick={() => onNavigate('/marketplace')} className="min-h-11 rounded-xl bg-[#1877F2] px-5 text-sm font-bold text-white">Browse Marketplace</button>} />
+          : saved.length === 0 ? <EmptyState title="No saved items yet" text="Tap the ♥ on any listing to save it here." icon={<Heart size={30} />} action={<button type="button" onClick={() => onNavigate('/marketplace')} className="min-h-11 rounded-xl bg-[#0B5C3F] px-5 text-sm font-bold text-white">Browse Marketplace</button>} />
             : saved.map(item => <ListingCard key={item.id} item={item} saved onToggleSave={() => onToggleFavorite(item)} onOpen={() => onNavigate(`/marketplace/listing/${encodeURIComponent(item.id)}`)} />)}
       </div>
       {gone.length > 0 && <p className="px-1 text-xs text-slate-500">{gone.length} saved item{gone.length === 1 ? ' was' : 's were'} removed by the seller.</p>}

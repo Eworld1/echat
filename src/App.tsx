@@ -496,8 +496,8 @@ export function MainApp() {
             <SavedPosts onViewProfile={(uid) => handleNavigate('profile', uid)} />
           )}
 
-          {currentView === 'marketplace' && <V2Market route={marketRoute} onNavigate={navigateMarket} onChat={(_listing: V2MarketListing, partner: User) => handleOpenChat(partner)} onViewProfile={uid => handleNavigate('profile', uid)} />}
-          {currentView === 'orders' && <V2MarketOrders onChat={(_listing: V2MarketListing, partner: User) => handleOpenChat(partner)} onShop={() => handleNavigate('marketplace')} />}
+          {currentView === 'marketplace' && <div className="ec-human"><V2Market route={marketRoute} onNavigate={navigateMarket} onChat={(_listing: V2MarketListing, partner: User) => handleOpenChat(partner)} onViewProfile={uid => handleNavigate('profile', uid)} /></div>}
+          {currentView === 'orders' && <div className="ec-human"><V2MarketOrders onChat={(_listing: V2MarketListing, partner: User) => handleOpenChat(partner)} onShop={() => handleNavigate('marketplace')} /></div>}
 
           {currentView === 'admin' && canAdmin && (
             <AdminDashboard

@@ -16,7 +16,7 @@ interface Props {
   onCancel: () => void;
 }
 
-const fieldClass = 'min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-[15px] text-slate-900 outline-none transition focus:border-[#1877F2] focus:ring-2 focus:ring-[#1877F2]/15';
+const fieldClass = 'min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-[15px] text-slate-900 outline-none transition focus:border-[#0B5C3F] focus:ring-2 focus:ring-[#0B5C3F]/15';
 const labelClass = 'mb-1 block text-sm font-bold text-slate-800';
 
 export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel }) => {
@@ -93,19 +93,19 @@ export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel
     <form onSubmit={submit} className="mx-auto max-w-2xl space-y-4 pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-8">
       <div className="flex items-center gap-2">
         <button type="button" onClick={onCancel} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full bg-white shadow-sm hover:bg-slate-50"><ArrowLeft size={20} /></button>
-        <h1 className="text-xl font-extrabold text-slate-900">{editing ? 'Edit listing' : 'Sell an item'}</h1>
+        <h1 className="text-xl font-bold text-slate-900">{editing ? 'Edit listing' : 'Sell an item'}</h1>
       </div>
 
-      <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
+      <section className="rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-base font-extrabold text-slate-900">Photos</h2>
+          <h2 className="text-base font-bold text-slate-900">Photos</h2>
           <span className="text-xs font-semibold text-slate-500">{photos.length}/{MAX_PHOTOS} · first photo is the cover</span>
         </div>
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
           {photos.map((photo, index) => (
             <div key={photo.key} className="relative aspect-square overflow-hidden rounded-xl bg-slate-100 ring-1 ring-slate-200">
               <img src={photo.preview} alt={`Photo ${index + 1}`} className="h-full w-full object-cover" />
-              {index === 0 && <span className="absolute bottom-1 left-1 rounded bg-[#1877F2] px-1.5 py-0.5 text-[10px] font-bold text-white">Cover</span>}
+              {index === 0 && <span className="absolute bottom-1 left-1 rounded bg-[#0B5C3F] px-1.5 py-0.5 text-[10px] font-bold text-white">Cover</span>}
               <button type="button" onClick={() => remove(index)} disabled={busy} aria-label={`Remove photo ${index + 1}`} className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-full bg-black/65 text-white"><X size={15} /></button>
               <div className="absolute bottom-1 right-1 flex gap-1">
                 {index > 0 && <button type="button" onClick={() => move(index, -1)} disabled={busy} aria-label="Move photo earlier" className="grid h-7 w-7 place-items-center rounded-full bg-black/65 text-white"><ChevronLeft size={15} /></button>}
@@ -114,7 +114,7 @@ export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel
             </div>
           ))}
           {photos.length < MAX_PHOTOS && (
-            <button type="button" onClick={() => fileInput.current?.click()} disabled={busy} className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 text-slate-600 hover:border-[#1877F2] hover:text-[#1877F2]">
+            <button type="button" onClick={() => fileInput.current?.click()} disabled={busy} className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 text-slate-600 hover:border-[#0B5C3F] hover:text-[#0B5C3F]">
               <ImagePlus size={26} /><span className="text-xs font-bold">Add photos</span>
             </button>
           )}
@@ -122,7 +122,7 @@ export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel
         <input ref={fileInput} type="file" accept="image/*" multiple className="hidden" onChange={event => { addFiles(event.target.files); event.target.value = ''; }} />
       </section>
 
-      <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
+      <section className="space-y-3 rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
         <label className="block"><span className={labelClass}>Title *</span>
           <input required maxLength={100} value={title} onChange={event => setTitle(event.target.value)} placeholder="e.g. iPhone 12, 128GB, clean" className={fieldClass} />
         </label>
@@ -148,9 +148,9 @@ export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel
       </section>
 
       {progress && (
-        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70" role="status" aria-live="polite">
+        <div className="rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200/70" role="status" aria-live="polite">
           <div className="flex items-center justify-between text-sm font-bold text-slate-800"><span>{progress.label}</span><span>{progress.percent}%</span></div>
-          <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#1877F2] transition-[width]" style={{ width: `${progress.percent}%` }} /></div>
+          <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#0B5C3F] transition-[width]" style={{ width: `${progress.percent}%` }} /></div>
           {busy && progress.percent < 100 && <button type="button" onClick={() => abort.current?.abort()} className="mt-2 text-xs font-bold text-rose-600">Cancel upload</button>}
         </div>
       )}
@@ -158,7 +158,7 @@ export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel
 
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={onCancel} disabled={busy} className="min-h-12 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-700">Cancel</button>
-        <button type="submit" disabled={busy} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#1877F2] text-sm font-extrabold text-white hover:bg-[#166FE5] disabled:opacity-60">
+        <button type="submit" disabled={busy} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#0B5C3F] text-sm font-bold text-white hover:bg-[#094A33] disabled:opacity-60">
           {busy && <Loader2 size={17} className="animate-spin" />}{editing ? 'Save changes' : 'Publish'}
         </button>
       </div>
