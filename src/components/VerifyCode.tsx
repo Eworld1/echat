@@ -2,11 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Loader2, MailCheck, Smartphone } from 'lucide-react';
 
 /** Shared look for the login / sign-up / reset screens (exact hex so the dark theme never repaints them). */
-export const AUTH_GREEN = 'text-[#1f4d1f]';
+export const AUTH_GREEN = 'text-[#0B5C3F]';
 export const AUTH_LIGHT = { colorScheme: 'light' } as const;
-export const authInputClass = 'peer h-12 w-full rounded-xl border border-[#d4d7db] bg-[#f1f2f4] pl-11 pr-4 text-[15px] text-[#111827] shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] outline-none transition placeholder:text-[#7b818a]! focus:border-[#c9a24a] focus:bg-[#ffffff] focus:ring-4 focus:ring-[#e9c86a]/30';
-export const authIconClass = 'pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#6b7280] transition peer-focus:text-[#a87b22]';
-export const authGoldButton = 'relative flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#b8862b] bg-gradient-to-b from-[#f3dc9b] via-[#d9b25a] to-[#b68428] text-[17px] font-extrabold text-[#1f3d1a] shadow-[0_6px_16px_rgba(166,120,30,0.35),inset_0_1px_0_rgba(255,255,255,0.6)] transition hover:brightness-105 active:translate-y-px focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#e9c86a]/50 disabled:cursor-wait disabled:opacity-75';
+export const authInputClass = 'peer h-12 w-full rounded-md border border-[#DADDE1] bg-[#ffffff] pl-11 pr-4 text-[16px] text-[#1A1A1A] outline-none transition placeholder:text-[#8A8D91]! focus:border-[#0B5C3F] focus:ring-1 focus:ring-[#0B5C3F]';
+export const authIconClass = 'pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#65676B] transition peer-focus:text-[#0B5C3F]';
+export const authGoldButton = 'relative flex h-12 w-full items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[17px] font-bold text-[#ffffff] transition hover:bg-[#094A33] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F] focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70';
 
 /** Six boxes, one digit each: auto-advance, backspace goes back, paste / SMS autofill fills all six. */
 export const CodeBoxes: React.FC<{ value: string; onChange: (code: string) => void; onComplete?: (code: string) => void; disabled?: boolean; invalid?: boolean }> = ({ value, onChange, onComplete, disabled, invalid }) => {
@@ -51,7 +51,7 @@ export const CodeBoxes: React.FC<{ value: string; onChange: (code: string) => vo
             else if (event.key === 'ArrowRight' && index < 5) refs.current[index + 1]?.focus();
           }}
           onPaste={event => { event.preventDefault(); setDigits(event.clipboardData.getData('text'), 6); }}
-          className={`h-14 w-11 rounded-xl border-2 bg-[#ffffff] text-center text-[24px] font-extrabold text-[#111111] outline-none transition sm:w-12 ${invalid ? 'border-[#dc2626]' : value[index] ? 'border-[#c9a24a]' : 'border-[#d4d7db]'} focus:border-[#b68428] focus:ring-4 focus:ring-[#e9c86a]/40 disabled:opacity-60`}
+          className={`h-14 w-11 rounded-md border bg-[#ffffff] text-center text-[24px] font-bold text-[#1A1A1A] outline-none transition sm:w-12 ${invalid ? 'border-[#dc2626]' : value[index] ? 'border-[#0B5C3F]' : 'border-[#DADDE1]'} focus:border-[#0B5C3F] focus:ring-1 focus:ring-[#0B5C3F] disabled:opacity-60`}
         />
       ))}
     </div>
@@ -125,20 +125,20 @@ export const SmsCodeStep: React.FC<{
   return (
     <form onSubmit={event => { event.preventDefault(); void submit(); }} className="space-y-4" noValidate>
       <div className="flex flex-col items-center gap-2 text-center">
-        <span className="grid h-14 w-14 place-items-center rounded-full bg-[#fdf6e3] text-[#a87b22] ring-2 ring-[#e9cf8a]"><Smartphone size={26} /></span>
-        <h1 className="text-[28px] font-extrabold leading-tight tracking-tight text-[#111111]">{title}</h1>
-        <p className="text-[14px] leading-snug text-[#4b5563]">Enter the SMS code we texted to<br /><b className="break-all text-[#111827]">{phoneNumber}</b></p>
+        <span className="grid h-14 w-14 place-items-center rounded-full bg-[#E7F1EC] text-[#0B5C3F]"><Smartphone size={26} /></span>
+        <h1 className="text-2xl font-bold leading-tight text-[#1A1A1A]">{title}</h1>
+        <p className="text-[14px] leading-snug text-[#65676B]">Enter the SMS code we texted to<br /><b className="break-all text-[#1A1A1A]">{phoneNumber}</b></p>
       </div>
       <CodeBoxes value={code} onChange={value => { setCode(value); setError(''); }} onComplete={value => void submit(value)} disabled={busy} invalid={Boolean(error)} />
-      {error && <p role="alert" className="text-center text-[13px] font-semibold text-[#dc2626]">{error}</p>}
-      {info && !error && <p role="status" className="text-center text-[13px] font-semibold text-[#15803d]">{info}</p>}
+      {error && <p role="alert" className="text-center text-[13px] font-semibold text-[#E41E3F]">{error}</p>}
+      {info && !error && <p role="status" className="text-center text-[13px] font-semibold text-[#0B5C3F]">{info}</p>}
       <button type="submit" disabled={busy || code.length !== 6} className={`${authGoldButton} disabled:cursor-not-allowed`}>{busy ? <><Loader2 size={19} className="animate-spin" />Checking…</> : 'Verify'}</button>
-      <div className="text-center text-[13px] text-[#4b5563]">
+      <div className="text-center text-[13px] text-[#65676B]">
         {left > 0
-          ? <span>Resend SMS in <b className="tabular-nums text-[#111827]">{mmss(left)}</b></span>
+          ? <span>Resend SMS in <b className="tabular-nums text-[#1A1A1A]">{mmss(left)}</b></span>
           : <button type="button" onClick={() => void resend()} disabled={resending} className={`font-bold ${AUTH_GREEN} hover:underline disabled:opacity-60`}>{resending ? 'Sending…' : 'Resend SMS'}</button>}
       </div>
-      {onBack && <button type="button" onClick={onBack} className="mx-auto flex items-center gap-1 text-[13px] font-semibold text-[#6b7280] hover:text-[#1f4d1f]"><ArrowLeft size={15} />{backLabel}</button>}
+      {onBack && <button type="button" onClick={onBack} className="mx-auto flex items-center gap-1 text-[13px] font-semibold text-[#65676B] hover:text-[#0B5C3F]"><ArrowLeft size={15} />{backLabel}</button>}
     </form>
   );
 };
@@ -198,24 +198,24 @@ export const CheckEmailStep: React.FC<{
   return (
     <div className="space-y-4 text-center">
       <div className="flex flex-col items-center gap-2">
-        <span className="grid h-14 w-14 place-items-center rounded-full bg-[#fdf6e3] text-[#a87b22] ring-2 ring-[#e9cf8a]"><MailCheck size={26} /></span>
-        <h1 className="text-[28px] font-extrabold leading-tight tracking-tight text-[#111111]">{title}</h1>
-        <p className="text-[14px] leading-snug text-[#4b5563]">{message}<br /><b className="break-all text-[#111827]">{email}</b></p>
+        <span className="grid h-14 w-14 place-items-center rounded-full bg-[#E7F1EC] text-[#0B5C3F]"><MailCheck size={26} /></span>
+        <h1 className="text-2xl font-bold leading-tight text-[#1A1A1A]">{title}</h1>
+        <p className="text-[14px] leading-snug text-[#65676B]">{message}<br /><b className="break-all text-[#1A1A1A]">{email}</b></p>
       </div>
-      <ol className="space-y-1.5 rounded-2xl bg-[#fdf6e3] p-3 text-left text-[13px] leading-snug text-[#4b5563]">
-        <li><b className="text-[#8a6d1f]">1.</b> Open the email from eChat (check <b>Inbox</b> and <b>Spam</b>).</li>
-        <li><b className="text-[#8a6d1f]">2.</b> Click the verification link.</li>
-        <li><b className="text-[#8a6d1f]">3.</b> Come back here. eChat opens by itself.</li>
+      <ol className="space-y-1.5 rounded-md bg-[#F0F2F5] p-3 text-left text-[13px] leading-snug text-[#65676B]">
+        <li><b className="text-[#0B5C3F]">1.</b> Open the email from eChat (check <b>Inbox</b> and <b>Spam</b>).</li>
+        <li><b className="text-[#0B5C3F]">2.</b> Click the verification link.</li>
+        <li><b className="text-[#0B5C3F]">3.</b> Come back here. eChat opens by itself.</li>
       </ol>
-      {error && <p role="alert" className="text-[13px] font-semibold text-[#dc2626]">{error}</p>}
-      {info && !error && <p role="status" className="text-[13px] font-semibold text-[#15803d]">{info}</p>}
+      {error && <p role="alert" className="text-[13px] font-semibold text-[#E41E3F]">{error}</p>}
+      {info && !error && <p role="status" className="text-[13px] font-semibold text-[#0B5C3F]">{info}</p>}
       <button type="button" onClick={() => void check(true)} disabled={checking} className={authGoldButton}>{checking ? <><Loader2 size={19} className="animate-spin" />Checking…</> : 'I\'ve verified my email'}</button>
-      <div className="text-[13px] text-[#4b5563]">
+      <div className="text-[13px] text-[#65676B]">
         {left > 0
-          ? <span>Resend Verification Email in <b className="tabular-nums text-[#111827]">{mmss(left)}</b></span>
-          : <button type="button" onClick={() => void resend()} disabled={resending} className={`font-bold ${AUTH_GREEN} hover:underline disabled:opacity-60`}>{resending ? 'Sending…' : 'Resend Verification Email'}</button>}
+          ? <span>Resend email in <b className="tabular-nums text-[#1A1A1A]">{mmss(left)}</b></span>
+          : <button type="button" onClick={() => void resend()} disabled={resending} className={`font-bold ${AUTH_GREEN} hover:underline disabled:opacity-60`}>{resending ? 'Sending…' : 'Resend email'}</button>}
       </div>
-      <button type="button" onClick={onBack} className="mx-auto flex items-center gap-1 text-[13px] font-semibold text-[#6b7280] hover:text-[#1f4d1f]"><ArrowLeft size={15} />{backLabel}</button>
+      <button type="button" onClick={onBack} className="mx-auto flex items-center gap-1 text-[13px] font-semibold text-[#65676B] hover:text-[#0B5C3F]"><ArrowLeft size={15} />{backLabel}</button>
     </div>
   );
 };

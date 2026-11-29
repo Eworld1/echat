@@ -77,56 +77,56 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({ isOpen
     content = (
       <form onSubmit={request} className="space-y-4" noValidate>
         <div className="flex flex-col items-center gap-2 text-center">
-          <span className="grid h-14 w-14 place-items-center rounded-full bg-[#fdf6e3] text-[#a87b22] ring-2 ring-[#e9cf8a]"><KeyRound size={26} /></span>
-          <h1 className="text-[28px] font-extrabold leading-tight tracking-tight text-[#111111]">Reset Password</h1>
-          <p className="text-[14px] leading-snug text-[#4b5563]">Enter your registered email and we'll send you a password reset link</p>
+          <span className="grid h-14 w-14 place-items-center rounded-full bg-[#E7F1EC] text-[#0B5C3F]"><KeyRound size={26} /></span>
+          <h1 className="text-2xl font-bold leading-tight text-[#1A1A1A]">Reset your password</h1>
+          <p className="text-[14px] leading-snug text-[#65676B]">Enter the email you signed up with. We'll send you a link to make a new password.</p>
         </div>
         <div className="relative">
           <input type="text" inputMode="email" value={identifier} onChange={event => { setIdentifier(event.target.value); setError(''); }} placeholder="Email or phone number" autoComplete="username" autoCapitalize="off" spellCheck={false} required className={authInputClass} style={AUTH_LIGHT} />
           {looksLikePhone(identifier) ? <Smartphone size={18} strokeWidth={1.8} className={authIconClass} /> : <Mail size={19} strokeWidth={1.8} className={authIconClass} />}
         </div>
-        {error && <p role="alert" className="text-center text-[13px] font-semibold text-[#dc2626]">{error}</p>}
-        <button type="submit" disabled={busy} className={authGoldButton}>{busy ? <><Loader2 size={19} className="animate-spin" />Sending…</> : 'Send Reset Link'}</button>
+        {error && <p role="alert" className="text-center text-[13px] font-semibold text-[#E41E3F]">{error}</p>}
+        <button type="submit" disabled={busy} className={authGoldButton}>{busy ? <><Loader2 size={19} className="animate-spin" />Sending…</> : 'Send link'}</button>
       </form>
     );
   } else if (step === 'sent') {
     content = (
       <div className="space-y-4 text-center">
-        <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[#fdf6e3] text-[#a87b22] ring-2 ring-[#e9cf8a]"><MailCheck size={26} /></span>
-        <h1 className="text-[26px] font-extrabold leading-tight text-[#111111]">Check your email</h1>
-        <p className="text-[14px] leading-snug text-[#4b5563]">{GENERIC_SENT}<br /><b className="break-all text-[#111827]">{email}</b></p>
-        <ol className="space-y-1.5 rounded-2xl bg-[#fdf6e3] p-3 text-left text-[13px] leading-snug text-[#4b5563]">
-          <li><b className="text-[#8a6d1f]">1.</b> Open the email from eChat (check <b>Inbox</b> and <b>Spam</b>).</li>
-          <li><b className="text-[#8a6d1f]">2.</b> Click the link and choose a new password.</li>
-          <li><b className="text-[#8a6d1f]">3.</b> Come back and log in with your new password.</li>
+        <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[#E7F1EC] text-[#0B5C3F]"><MailCheck size={26} /></span>
+        <h1 className="text-2xl font-bold leading-tight text-[#1A1A1A]">Check your email</h1>
+        <p className="text-[14px] leading-snug text-[#65676B]">{GENERIC_SENT}<br /><b className="break-all text-[#1A1A1A]">{email}</b></p>
+        <ol className="space-y-1.5 rounded-md bg-[#F0F2F5] p-3 text-left text-[13px] leading-snug text-[#65676B]">
+          <li><b className="text-[#0B5C3F]">1.</b> Open the email from eChat (check <b>Inbox</b> and <b>Spam</b>).</li>
+          <li><b className="text-[#0B5C3F]">2.</b> Click the link and choose a new password.</li>
+          <li><b className="text-[#0B5C3F]">3.</b> Come back and log in with your new password.</li>
         </ol>
-        {error && <p role="alert" className="text-[13px] font-semibold text-[#dc2626]">{error}</p>}
-        {info && !error && <p role="status" className="text-[13px] font-semibold text-[#15803d]">{info}</p>}
-        <button type="button" onClick={close} className={authGoldButton}>Back to Log In</button>
-        <div className="text-[13px] text-[#4b5563]">
+        {error && <p role="alert" className="text-[13px] font-semibold text-[#E41E3F]">{error}</p>}
+        {info && !error && <p role="status" className="text-[13px] font-semibold text-[#0B5C3F]">{info}</p>}
+        <button type="button" onClick={close} className={authGoldButton}>Back to log in</button>
+        <div className="text-[13px] text-[#65676B]">
           {left > 0
-            ? <span>Resend link in <b className="tabular-nums text-[#111827]">00:{String(left).padStart(2, '0')}</b></span>
+            ? <span>Resend link in <b className="tabular-nums text-[#1A1A1A]">00:{String(left).padStart(2, '0')}</b></span>
             : <button type="button" onClick={() => void resend()} disabled={busy} className={`font-bold ${AUTH_GREEN} hover:underline disabled:opacity-60`}>{busy ? 'Sending…' : 'Resend link'}</button>}
         </div>
-        <button type="button" onClick={() => { setStep('request'); setError(''); setInfo(''); }} className="mx-auto flex items-center gap-1 text-[13px] font-semibold text-[#6b7280] hover:text-[#1f4d1f]"><ArrowLeft size={15} />Use a different email</button>
+        <button type="button" onClick={() => { setStep('request'); setError(''); setInfo(''); }} className="mx-auto flex items-center gap-1 text-[13px] font-semibold text-[#65676B] hover:text-[#0B5C3F]"><ArrowLeft size={15} />Use a different email</button>
       </div>
     );
   } else {
     content = (
       <div className="space-y-4 text-center">
-        <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[#fdf6e3] text-[#a87b22] ring-2 ring-[#e9cf8a]"><Smartphone size={26} /></span>
-        <h1 className="text-[26px] font-extrabold leading-tight text-[#111111]">Use your phone</h1>
-        <p className="text-[14px] leading-snug text-[#4b5563]">Accounts made with a phone number don't use a password. Log in with a code sent by SMS instead.</p>
-        {onUsePhone && <button type="button" onClick={() => { onUsePhone(identifier.trim()); close(); }} className={authGoldButton}>Send SMS Code</button>}
+        <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[#E7F1EC] text-[#0B5C3F]"><Smartphone size={26} /></span>
+        <h1 className="text-2xl font-bold leading-tight text-[#1A1A1A]">Use your phone</h1>
+        <p className="text-[14px] leading-snug text-[#65676B]">Accounts made with a phone number don't use a password. Log in with a code sent by SMS instead.</p>
+        {onUsePhone && <button type="button" onClick={() => { onUsePhone(identifier.trim()); close(); }} className={authGoldButton}>Send SMS code</button>}
         <button type="button" onClick={() => setStep('request')} className={`text-[13px] font-semibold ${AUTH_GREEN} hover:underline`}>Use my email instead</button>
       </div>
     );
   }
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-[#000000]/55 p-4 backdrop-blur-[3px]" style={AUTH_LIGHT} role="dialog" aria-modal="true" aria-label="Reset Password">
-      <div className="relative my-auto w-full max-w-[400px] rounded-[26px] border border-[#e2c06e] bg-[#ffffff] px-6 pb-6 pt-8 shadow-[0_0_0_1px_rgba(255,226,150,0.35),0_0_28px_6px_rgba(240,196,92,0.45)] sm:px-8">
-        <button type="button" onClick={close} aria-label="Close" className="absolute right-3 top-3 grid h-10 w-10 place-items-center rounded-full text-[#6b7280] hover:bg-[#f3f4f6]"><X size={20} /></button>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-[#000000]/55 p-4" style={AUTH_LIGHT} role="dialog" aria-modal="true" aria-label="Reset Password">
+      <div className="relative my-auto w-full max-w-[400px] rounded-lg border border-[#DADDE1] bg-[#ffffff] px-5 pb-5 pt-7 sm:px-6">
+        <button type="button" onClick={close} aria-label="Close" className="absolute right-3 top-3 grid h-10 w-10 place-items-center rounded-full text-[#65676B] hover:bg-[#f3f4f6]"><X size={20} /></button>
         {content}
       </div>
     </div>

@@ -354,10 +354,10 @@ export function MainApp() {
   if (isLoading) {
     const checkingLiveLogin = ['/live', '/go-live'].includes(window.location.pathname);
     return (
-      <div className="min-h-screen bg-[#f6f4fd] flex flex-col items-center justify-center text-slate-500 dark:bg-[#0b0820]">
-        <div className="mb-4 h-12 w-12 animate-spin rounded-full border-4 border-violet-600 border-t-pink-400/20" />
-        <h2 className="text-xl font-bold text-slate-800">{checkingLiveLogin ? 'Checking login…' : 'Loading EchatSL...'}</h2>
-        <p className="text-xs text-slate-400 mt-1">{checkingLiveLogin ? 'Waiting for Firebase sign-in to finish' : 'Connecting to real-time socket engine'}</p>
+      <div className="min-h-screen bg-[#F0F2F5] flex flex-col items-center justify-center text-[#65676B] dark:bg-[#18191A]">
+        <div className="mb-3 h-8 w-8 animate-spin rounded-full border-[3px] border-[#0B5C3F] border-t-transparent" />
+        <h2 className="text-base font-semibold text-[#1A1A1A] dark:text-[#E4E6EB]">{checkingLiveLogin ? 'Checking your login…' : 'Opening eChat…'}</h2>
+        <p className="text-[13px] mt-0.5">{checkingLiveLogin ? 'This takes a few seconds.' : 'Getting your chats and posts ready.'}</p>
       </div>
     );
   }
