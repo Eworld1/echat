@@ -93,23 +93,23 @@ export const ListingPhotoPicker: React.FC<ListingPhotoPickerProps> = ({ currentI
 
   return (
     <div>
-      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Photo (optional)</label>
+      <label className="block text-sm font-semibold text-[#1A1A1A] mb-1">Photo (optional)</label>
       {shown ? (
-        <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+        <div className="relative rounded-md overflow-hidden border border-[#DADDE1] bg-[#F0F2F5]">
           <img src={shown} alt="Selected photo preview" className="w-full h-40 object-cover" />
           <div className="absolute bottom-2 right-2 flex gap-2">
-            <button type="button" disabled={disabled || busy} onClick={() => inputRef.current?.click()} className="px-3 py-1.5 rounded-full bg-white/95 text-slate-800 text-xs font-bold shadow flex items-center gap-1 cursor-pointer">
+            <button type="button" disabled={disabled || busy} onClick={() => inputRef.current?.click()} className="px-3 py-1.5 rounded-md bg-white text-[#1A1A1A] text-xs font-semibold flex items-center gap-1 cursor-pointer">
               <Camera size={14} /> Change
             </button>
-            <button type="button" disabled={disabled || busy} onClick={() => onChange({ file: null, removed: true })} className="px-3 py-1.5 rounded-full bg-white/95 text-red-600 text-xs font-bold shadow flex items-center gap-1 cursor-pointer">
+            <button type="button" disabled={disabled || busy} onClick={() => onChange({ file: null, removed: true })} className="px-3 py-1.5 rounded-md bg-white text-[#E41E3F] text-xs font-semibold flex items-center gap-1 cursor-pointer">
               <Trash2 size={14} /> Remove
             </button>
           </div>
         </div>
       ) : (
-        <button type="button" disabled={disabled || busy} onClick={() => inputRef.current?.click()} className="w-full border-2 border-dashed border-slate-300 rounded-xl py-6 flex flex-col items-center justify-center gap-1 text-slate-500 hover:bg-slate-50 cursor-pointer disabled:opacity-50">
+        <button type="button" disabled={disabled || busy} onClick={() => inputRef.current?.click()} className="w-full border-2 border-dashed border-[#DADDE1] rounded-md py-6 flex flex-col items-center justify-center gap-1 text-slate-500 hover:bg-slate-50 cursor-pointer disabled:opacity-50">
           <Camera size={24} />
-          <span className="text-sm font-bold">{busy ? 'Preparing photo...' : 'Choose Photo'}</span>
+          <span className="text-sm font-bold">{busy ? 'Preparing photo…' : 'Add a photo'}</span>
           <span className="text-[11px]">JPG, PNG or WEBP · max 5 MB</span>
         </button>
       )}

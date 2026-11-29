@@ -12,7 +12,7 @@ export type ApplyMethod = 'website' | 'whatsapp' | 'email' | 'phone';
 export type ApplyKind = 'job' | 'event';
 
 export const APPLY_METHODS: { value: ApplyMethod; label: string }[] = [
-  { value: 'website', label: 'Website Link' },
+  { value: 'website', label: 'Website link' },
   { value: 'whatsapp', label: 'WhatsApp' },
   { value: 'email', label: 'Email' },
   { value: 'phone', label: 'Phone' }
