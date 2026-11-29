@@ -4,9 +4,8 @@ import React, { useState, useEffect } from 'react';
 import { User } from '../types';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { UserCheck, UserPlus, MessageCircle, X, Search, Users, Rocket, Sparkles } from 'lucide-react';
+import { UserCheck, UserPlus, MessageCircle, X, Search, Users } from 'lucide-react';
 import { VerifiedBadge } from './VerifiedBadge';
-import confetti from 'canvas-confetti';
 
 interface FriendsViewProps {
   onOpenChat: (user: User) => void;
@@ -59,7 +58,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
   const handleAccept = async (fromUserId: string) => {
     await api.acceptFriendRequest(fromUserId);
-    confetti({ particleCount: 30, spread: 60 });
     loadData();
   };
 
@@ -95,43 +93,42 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
   };
 
   return (
-    <div className="max-w-4xl mx-auto pb-12">
+    <div className="ec-human max-w-4xl mx-auto pb-12">
       {/* Top Banner */}
-      <div className="bg-white rounded-2xl p-6 shadow-xs border border-slate-200 mb-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white rounded-lg border border-[#DADDE1] p-4 mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2">
-              <Users className="text-blue-600" />
+            <h1 className="text-2xl font-bold text-[#1A1A1A] flex items-center gap-2">
               {t('friends')}
             </h1>
-            <p className="text-xs text-slate-500 mt-1">
-              Connect with coworkers, friends, and creators around the world.
+            <p className="text-[13px] text-[#65676B] mt-0.5">
+              Friend requests, your friends, and people you may know.
             </p>
           </div>
 
           <div className="relative w-full sm:w-64">
-            <Search size={16} className="absolute left-3 top-3 text-slate-400" />
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#65676B]" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t('search_friends')}
-              className="w-full pl-9 pr-3 py-2 bg-slate-50 focus:bg-white text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-hidden focus:border-blue-500 transition"
+              className="w-full pl-9 pr-3 py-2 bg-[#F0F2F5] text-sm rounded-full border border-transparent focus:bg-white focus:outline-hidden focus:border-[#0B5C3F] transition"
             />
           </div>
         </div>
 
         {/* Tabs */}
-        <div className="flex items-center gap-2 mt-6 border-t border-slate-100 pt-3">
+        <div className="flex items-center gap-1 mt-3 border-t border-[#E4E6EB] pt-3 overflow-x-auto">
           <button
             onClick={() => setActiveTab('requests')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2 ${
-              activeTab === 'requests' ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            className={`shrink-0 whitespace-nowrap px-3 py-2 rounded-full text-sm font-semibold transition flex items-center gap-2 ${
+              activeTab === 'requests' ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'text-[#65676B] hover:bg-[#F0F2F5]'
             }`}
           >
-            Friend Requests
+            Requests
             {requestsReceived.length > 0 && (
-              <span className={`px-2 py-0.5 rounded-full text-[10px] ${activeTab === 'requests' ? 'bg-white text-blue-600 font-extrabold' : 'bg-red-500 text-white font-extrabold'}`}>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] ${'bg-[#E41E3F] text-white font-bold'}`}>
                 {requestsReceived.length}
               </span>
             )}
@@ -139,61 +136,61 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
           <button
             onClick={() => setActiveTab('friends')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition ${
-              activeTab === 'friends' ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            className={`shrink-0 whitespace-nowrap px-3 py-2 rounded-full text-sm font-semibold transition ${
+              activeTab === 'friends' ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'text-[#65676B] hover:bg-[#F0F2F5]'
             }`}
           >
-            All Friends ({friendsList.length})
+            Your friends
           </button>
 
           <button
             onClick={() => setActiveTab('suggestions')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition ${
-              activeTab === 'suggestions' ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            className={`shrink-0 whitespace-nowrap px-3 py-2 rounded-full text-sm font-semibold transition ${
+              activeTab === 'suggestions' ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'text-[#65676B] hover:bg-[#F0F2F5]'
             }`}
           >
-            Suggestions ({suggestions.length})
+            Suggestions
           </button>
         </div>
       </div>
 
       {/* Requests Tab */}
       {activeTab === 'requests' && (
-        <div className="space-y-4">
-          <h2 className="text-base font-bold text-slate-900">
-            Pending Friend Requests ({requestsReceived.length})
+        <div className="space-y-3">
+          <h2 className="text-[17px] font-bold text-[#1A1A1A]">
+            Friend requests{requestsReceived.length > 0 ? ` · ${requestsReceived.length}` : ''}
           </h2>
 
           {requestsReceived.length === 0 ? (
-            <div className="bg-white rounded-2xl p-8 text-center text-slate-400 border border-slate-200">
+            <div className="bg-white rounded-lg border border-[#DADDE1] p-8 text-center text-[#65676B]">
               <UserCheck size={36} className="mx-auto mb-2 opacity-50" />
               <p className="text-sm font-semibold">{t('no_pending_requests')}</p>
-              <p className="text-xs text-slate-400 mt-1">Check out suggestions to discover new friends!</p>
+              <p className="text-[13px] text-[#65676B] mt-1">Look at Suggestions to find people you know.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-2 sm:gap-3">
               {filteredUsers(requestsReceived).map(u => (
-                <div key={u.id} className="bg-white rounded-2xl overflow-hidden shadow-xs border border-slate-200 flex flex-col">
+                <div key={u.id} className="bg-white rounded-lg border border-[#DADDE1] overflow-hidden flex flex-col">
                   <div className="h-44 overflow-hidden relative cursor-pointer" onClick={() => onViewProfile(u.id)}>
-                    <UserAvatar src={u.avatar} name={u.name} fill shape="square" imgClassName="hover:scale-105 transition duration-300" />
+                    <UserAvatar src={u.avatar} name={u.name} fill shape="square" imgClassName="" />
                   </div>
-                  <div className="p-3.5 flex-1 flex flex-col justify-between">
+                  <div className="p-3 flex-1 flex flex-col justify-between">
                     <div>
-                      <h4 onClick={() => onViewProfile(u.id)} className="font-bold text-slate-900 text-sm hover:underline cursor-pointer">
+                      <h4 onClick={() => onViewProfile(u.id)} className="font-semibold text-[#1A1A1A] text-[15px] hover:underline cursor-pointer">
                         {u.name}
                       </h4>
-                      <p className="text-xs text-slate-500 truncate mt-0.5">{u.location || u.bio}</p>
+                      <p className="text-[13px] text-[#65676B] truncate mt-0.5">{u.location || u.bio}</p>
                     </div>
-                    <div className="mt-4 space-y-2">
+                    <div className="mt-3 space-y-1.5">
                       <button
                         onClick={() => handleAccept(u.id)}
-                        className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs transition"
+                        className="w-full py-2 bg-[#0B5C3F] hover:bg-[#094A33] text-white rounded-md text-[13px] font-semibold transition"
                       >
                         {t('confirm_request')}
                       </button>
                       <button
                         onClick={() => handleReject(u.id)}
-                        className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition"
+                        className="w-full py-2 bg-[#E4E6EB] hover:bg-[#D8DADF] text-[#1A1A1A] rounded-md text-[13px] font-semibold transition"
                       >
                         {t('delete_request')}
                       </button>
@@ -208,54 +205,50 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
       {/* Friends Tab */}
       {activeTab === 'friends' && (
-        <div className="space-y-4">
-          <h2 className="text-base font-bold text-slate-900">
-            All Friends ({friendsList.length})
+        <div className="space-y-3">
+          <h2 className="text-[17px] font-bold text-[#1A1A1A]">
+            {friendsList.length} {friendsList.length === 1 ? 'friend' : 'friends'}
           </h2>
 
           {friendsList.length === 0 ? (
-            <div className="bg-white rounded-2xl p-8 text-center text-slate-400 border border-slate-200">
+            <div className="bg-white rounded-lg border border-[#DADDE1] p-8 text-center text-[#65676B]">
               <Users size={36} className="mx-auto mb-2 opacity-50" />
               <p className="text-sm font-semibold">{t('no_friends_yet')}</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {filteredUsers(friendsList).map(u => {
                 const isDev = u.isOfficialDeveloper || u.email?.toLowerCase().trim() === 'eldermoses89@gmail.com';
-                const displayName = isDev ? 'EChat Official - Developer' : u.name;
+                const displayName = u.name;
 
                 return (
-                  <div key={u.id} className={`rounded-2xl p-4 shadow-xs border flex items-center justify-between gap-3 hover:shadow-md transition ${
-                    isDev ? 'bg-purple-50/70 border-purple-200' : 'bg-white border-slate-200'
-                  }`}>
+                  <div key={u.id} className="bg-white rounded-lg border border-[#DADDE1] p-3 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0 cursor-pointer" onClick={() => onViewProfile(u.id)}>
-                      <UserAvatar src={u.avatar} name={displayName} size={56} shape="rounded" className={`border ${
-                        isDev ? 'border-purple-300 ring-2 ring-purple-300' : 'border-slate-100'
-                      }`} />
+                      <UserAvatar src={u.avatar} name={displayName} size={56} shape="rounded" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <h4 className={`font-bold text-sm hover:underline truncate ${
-                            isDev ? 'text-purple-950 font-extrabold' : 'text-slate-900'
-                          }`}>
+                          <h4 className="font-semibold text-[15px] text-[#1A1A1A] hover:underline truncate">
                             {displayName}
                           </h4>
                           {(u.isVerified || isDev) && <VerifiedBadge size={14} />}
                         </div>
-                        <p className="text-xs text-slate-500 truncate">{isDev ? 'Official Developer Account' : (u.location || u.work || 'Friend')}</p>
+                        <p className="text-[13px] text-[#65676B] truncate">{isDev ? 'eChat developer' : (u.location || u.work || 'Friend')}</p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 flex-shrink-0">
                       <button
                         onClick={() => onOpenChat(u)}
-                        className="p-2 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
+                        aria-label="Send message"
+                        className="p-2 bg-[#E7F1EC] hover:bg-[#CFE3D8] text-[#0B5C3F] rounded-md transition"
                         title="Send message"
                       >
                         <MessageCircle size={16} />
                       </button>
                       <button
                         onClick={() => handleUnfriend(u.id)}
-                        className="p-2 bg-slate-100 hover:bg-red-50 hover:text-red-600 text-slate-600 rounded-xl transition"
+                        aria-label="Unfriend"
+                        className="p-2 bg-[#E4E6EB] hover:bg-red-50 hover:text-red-600 text-[#1A1A1A] rounded-md transition"
                         title="Unfriend"
                       >
                         <X size={16} />
@@ -271,58 +264,51 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
       {/* Suggestions Tab */}
       {activeTab === 'suggestions' && (
-        <div className="space-y-4">
-          <h2 className="text-base font-bold text-slate-900">
-            People You May Know ({suggestions.length})
+        <div className="space-y-3">
+          <h2 className="text-[17px] font-bold text-[#1A1A1A]">
+            People you may know
           </h2>
 
           {filteredUsers(suggestions).length === 0 ? (
-            <div className="bg-white rounded-2xl p-8 text-center text-slate-400 border border-slate-200">
+            <div className="bg-white rounded-lg border border-[#DADDE1] p-8 text-center text-[#65676B]">
               <Users size={36} className="mx-auto mb-2 opacity-50" />
               <p className="text-sm font-semibold">{t('no_suggestions')}</p>
-              <p className="text-xs text-slate-400 mt-1">When new users register on Echat, they'll appear here!</p>
+              <p className="text-[13px] text-[#65676B] mt-1">New people who join eChat will show here.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-2 sm:gap-3">
               {filteredUsers(suggestions).map(u => {
                 const isSent = user.friendRequestsSent.includes(u.id) || sentNow.has(u.id);
                 const isDev = u.isOfficialDeveloper || u.email?.toLowerCase().trim() === 'eldermoses89@gmail.com';
-                const displayName = isDev ? 'EChat Official - Developer' : u.name;
+                const displayName = u.name;
 
                 return (
-                  <div key={u.id} className={`rounded-2xl overflow-hidden shadow-xs border flex flex-col ${
-                    isDev ? 'bg-purple-50/60 border-purple-200' : 'bg-white border-slate-200'
-                  }`}>
+                  <div key={u.id} className="bg-white rounded-lg border border-[#DADDE1] overflow-hidden flex flex-col">
                     <div className="h-44 overflow-hidden relative cursor-pointer" onClick={() => onViewProfile(u.id)}>
-                      <UserAvatar src={u.avatar} name={displayName} fill shape="square" imgClassName="hover:scale-105 transition duration-300" />
-                      {isDev && (
-                        <div className="absolute top-2 left-2 bg-purple-700/90 backdrop-blur-xs text-white text-[10px] font-extrabold px-2.5 py-1 rounded-full flex items-center gap-1 shadow-md">
-                          <Sparkles size={11} /> Official Developer
-                        </div>
-                      )}
+                      <UserAvatar src={u.avatar} name={displayName} fill shape="square" imgClassName="" />
                     </div>
-                    <div className="p-3.5 flex-1 flex flex-col justify-between">
+                    <div className="p-3 flex-1 flex flex-col justify-between">
                       <div>
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <h4 onClick={() => onViewProfile(u.id)} className="font-bold text-slate-900 text-sm hover:underline cursor-pointer">
+                          <h4 onClick={() => onViewProfile(u.id)} className="font-semibold text-[#1A1A1A] text-[15px] hover:underline cursor-pointer">
                             {displayName}
                           </h4>
                           {(u.isVerified || isDev) && <VerifiedBadge size={14} />}
                         </div>
-                        <p className="text-xs text-slate-500 truncate mt-0.5">{isDev ? 'EChat Creator & Admin' : (u.location || u.work || u.email)}</p>
+                        <p className="text-[13px] text-[#65676B] truncate mt-0.5">{isDev ? 'eChat developer' : (u.location || u.work || 'eChat member')}</p>
                       </div>
-                      <div className="mt-4">
+                      <div className="mt-3">
                         {isSent ? (
                           <button
                             disabled
-                            className="w-full py-2 bg-slate-100 text-slate-400 rounded-xl text-xs font-bold cursor-not-allowed"
+                            className="w-full py-2 bg-[#E4E6EB] text-[#65676B] rounded-md text-[13px] font-semibold cursor-not-allowed"
                           >
                             {t('request_sent')}
                           </button>
                         ) : (
                           <button
                             onClick={() => handleSendRequest(u.id)}
-                            className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="w-full py-2 bg-[#E7F1EC] hover:bg-[#CFE3D8] text-[#0B5C3F] rounded-md text-[13px] font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <UserPlus size={15} />
                             {t('add_friend')}
