@@ -243,33 +243,33 @@ const CallScreenView: React.FC = () => {
   // 1. Incoming Call Ringing Screen
   if (incomingCall) {
     return (
-      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-blue-950/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
-        <div className="w-full max-w-sm rounded-3xl border border-blue-300/20 bg-gradient-to-br from-blue-950 via-blue-900 to-indigo-900 p-8 text-center text-white shadow-2xl animate-in zoom-in-95 duration-200">
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#0F1F18]/85 p-4 animate-in fade-in duration-200">
+        <div className="w-full max-w-sm rounded-lg border border-[#8CC7AA]/20 bg-[#0F1F18] p-8 text-center text-white animate-in zoom-in-95 duration-200">
           <div className="relative inline-block mb-5">
             <img
               src={incomingCall.callerAvatar || initialsAvatar(incomingCall.callerName || '')}
               alt={incomingCall.callerName}
-              className="mx-auto h-24 w-24 rounded-full border-4 border-blue-400 object-cover shadow-md ring-4 ring-blue-300/20"
+              className="mx-auto h-24 w-24 rounded-full border-4 border-[#2E8B63] object-cover"
             />
-            <span className="absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-blue-950 bg-blue-500">
+            <span className="absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#0F1F18] bg-[#1E7A55]">
               {incomingCall.callType === 'video' ? <Video size={12} className="text-white" /> : <Phone size={12} className="text-white" />}
             </span>
           </div>
           <h3 className="text-xl font-bold text-white">{incomingCall.callerName}</h3>
-          <p className="mt-1 animate-pulse text-sm font-medium text-blue-200">
+          <p className="mt-1 animate-pulse text-sm font-medium text-[#B9DCCB]">
             Incoming {incomingCall.callType === 'video' ? 'Video' : 'Audio'} Call...
           </p>
           <div className="flex items-center gap-8 mt-8 justify-center">
             <button
               onClick={rejectCall}
-              className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-lg transition hover:bg-red-700 active:scale-95"
+              className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white transition hover:bg-red-700 active:scale-95"
               title="Decline"
             >
               <PhoneOff size={24} />
             </button>
             <button
               onClick={acceptCall}
-              className="flex h-14 w-14 items-center justify-center rounded-full bg-blue-500 text-white shadow-lg animate-bounce transition hover:bg-blue-400 active:scale-95"
+              className="flex h-14 w-14 items-center justify-center rounded-full bg-[#1E7A55] text-white transition hover:bg-[#2E8B63] active:scale-95"
               title="Answer"
             >
               <Phone size={24} />
@@ -284,21 +284,21 @@ const CallScreenView: React.FC = () => {
   if (activeCall) {
     if (isMinimized) {
       return (
-        <div className="fixed bottom-6 right-6 z-[9999] flex items-center gap-3 rounded-2xl border border-blue-400/30 bg-blue-950 p-3 text-white shadow-2xl animate-in slide-in-from-bottom-4">
+        <div className="fixed bottom-6 right-6 z-[9999] flex items-center gap-3 rounded-lg border border-[#2E8B63]/30 bg-[#0F1F18] p-3 text-white animate-in slide-in-from-bottom-4">
           <img
             src={activeCall.partnerAvatar || initialsAvatar(activeCall.partnerName || '')}
-            className="h-10 w-10 rounded-full border border-blue-300/30 object-cover"
+            className="h-10 w-10 rounded-full border border-[#8CC7AA]/30 object-cover"
             alt={activeCall.partnerName}
           />
           <div>
             <p className="text-sm font-bold truncate max-w-[120px]">{activeCall.partnerName}</p>
-            <p className="text-xs text-emerald-400 font-mono">
+            <p className="text-xs text-[#8CC7AA] font-mono">
               {statusLabel()}
             </p>
           </div>
           <button
             onClick={() => setIsMinimized(false)}
-            className="rounded-full p-2 text-blue-100 transition hover:bg-blue-800 hover:text-white"
+            className="rounded-full p-2 text-[#E7F1EC] transition hover:bg-[#22473A] hover:text-white"
             title="Maximize"
           >
             <Maximize2 size={16} />
@@ -315,27 +315,27 @@ const CallScreenView: React.FC = () => {
     }
 
     return (
-      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-blue-950/90 p-3 backdrop-blur-md animate-in fade-in">
-        <div className="relative flex h-[84vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-blue-400/20 bg-gradient-to-br from-blue-950 via-blue-900 to-indigo-950 shadow-2xl">
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#0F1F18]/90 p-3 animate-in fade-in">
+        <div className="relative flex h-[84vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-[#2E8B63]/20 bg-[#0F1F18]">
 
           {/* Header Bar */}
           <div className="absolute top-4 left-4 right-4 z-30 flex items-center justify-between pointer-events-none">
-            <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-blue-300/20 bg-blue-950/80 px-4 py-2 text-white shadow-lg backdrop-blur-md">
+            <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-[#8CC7AA]/20 bg-[#0F1F18]/80 px-4 py-2 text-white">
               <img
                 src={activeCall.partnerAvatar || initialsAvatar(activeCall.partnerName || '')}
-                className="h-8 w-8 rounded-full border border-blue-200/30 object-cover"
+                className="h-8 w-8 rounded-full border border-[#B9DCCB]/30 object-cover"
                 alt={activeCall.partnerName}
               />
               <div>
                 <h4 className="text-sm font-semibold">{activeCall.partnerName}</h4>
-                <p className="text-xs text-emerald-400 font-mono">
+                <p className="text-xs text-[#8CC7AA] font-mono">
                   {statusLabel('Connected • ')}
                 </p>
               </div>
             </div>
             <button
               onClick={() => setIsMinimized(true)}
-              className="pointer-events-auto rounded-full border border-blue-300/20 bg-blue-950/80 p-2.5 text-white shadow-lg backdrop-blur-md transition hover:bg-blue-800"
+              className="pointer-events-auto rounded-full border border-[#8CC7AA]/20 bg-[#0F1F18]/80 p-2.5 text-white transition hover:bg-[#22473A]"
               title="Minimize"
             >
               <Minimize2 size={18} />
@@ -343,7 +343,7 @@ const CallScreenView: React.FC = () => {
           </div>
 
           {/* Main Video & Audio Area */}
-          <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-blue-900">
+          <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-[#183428]">
             {activeCall.callType === 'video' ? (
               <>
                 {/* Full Screen Remote Video */}
@@ -367,10 +367,10 @@ const CallScreenView: React.FC = () => {
                     <div className="relative">
                       <img
                         src={activeCall.partnerAvatar || initialsAvatar(activeCall.partnerName || '')}
-                        className="h-28 w-28 rounded-full border-4 border-blue-500 object-cover shadow-xl"
+                        className="h-28 w-28 rounded-full border-4 border-[#1E7A55] object-cover"
                         alt={activeCall.partnerName}
                       />
-                      <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-blue-950 bg-blue-500">
+                      <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#0F1F18] bg-[#1E7A55]">
                         <Video size={12} className="text-white" />
                       </span>
                     </div>
@@ -382,7 +382,7 @@ const CallScreenView: React.FC = () => {
                 )}
 
                 {/* Small Local Video PiP */}
-                <div className="absolute bottom-6 right-6 z-20 h-48 w-36 overflow-hidden rounded-2xl border-2 border-blue-200/40 bg-black shadow-2xl transition sm:h-56 sm:w-44">
+                <div className="absolute bottom-6 right-6 z-20 h-48 w-36 overflow-hidden rounded-lg border-2 border-[#B9DCCB]/40 bg-black transition sm:h-56 sm:w-44">
                   <video
                     ref={(el) => {
                       localVideoRef.current = el;
@@ -411,26 +411,26 @@ const CallScreenView: React.FC = () => {
                 <div className="relative">
                   <img
                     src={activeCall.partnerAvatar || initialsAvatar(activeCall.partnerName || '')}
-                    className="h-32 w-32 rounded-full border-4 border-blue-500 object-cover shadow-xl"
+                    className="h-32 w-32 rounded-full border-4 border-[#1E7A55] object-cover"
                     alt={activeCall.partnerName}
                   />
-                  <span className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-blue-950 bg-blue-500">
+                  <span className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#0F1F18] bg-[#1E7A55]">
                     <Phone size={16} className="text-white" />
                   </span>
                 </div>
                 <h3 className="text-2xl font-bold text-white mt-6">{activeCall.partnerName}</h3>
-                <p className="mt-1 font-mono text-sm font-semibold text-blue-200">
+                <p className="mt-1 font-mono text-sm font-semibold text-[#B9DCCB]">
                   {statusLabel()}
                 </p>
 
 
                 {activeCall.status === 'connected' && (
                   <div className="flex items-center gap-1.5 mt-8">
-                    <span className="h-6 w-2 rounded-full bg-blue-500 animate-bounce" />
-                    <span className="h-10 w-2 rounded-full bg-blue-300 animate-bounce [animation-delay:0.15s]" />
-                    <span className="h-8 w-2 rounded-full bg-blue-500 animate-bounce [animation-delay:0.3s]" />
-                    <span className="h-12 w-2 rounded-full bg-blue-300 animate-bounce [animation-delay:0.45s]" />
-                    <span className="h-5 w-2 rounded-full bg-blue-500 animate-bounce [animation-delay:0.6s]" />
+                    <span className="h-6 w-2 rounded-full bg-[#1E7A55] animate-bounce" />
+                    <span className="h-10 w-2 rounded-full bg-[#8CC7AA] animate-bounce [animation-delay:0.15s]" />
+                    <span className="h-8 w-2 rounded-full bg-[#1E7A55] animate-bounce [animation-delay:0.3s]" />
+                    <span className="h-12 w-2 rounded-full bg-[#8CC7AA] animate-bounce [animation-delay:0.45s]" />
+                    <span className="h-5 w-2 rounded-full bg-[#1E7A55] animate-bounce [animation-delay:0.6s]" />
                   </div>
                 )}
               </div>
@@ -438,26 +438,26 @@ const CallScreenView: React.FC = () => {
           </div>
 
           {/* Controls Bar: Mute, Video Off, Switch Camera, End Call */}
-          <div className="z-30 flex flex-wrap items-center justify-center gap-2 border-t border-blue-800 bg-blue-950/95 p-3 sm:gap-4 sm:p-5">
-            <div className="absolute left-4 right-4 -mt-20 flex items-center gap-2 rounded-full bg-blue-950/80 px-3 py-1 text-[10px] text-white"><Mic size={12} /><span>Test Mic</span><span className="h-1.5 flex-1 overflow-hidden rounded-full bg-blue-900"><span className="block h-full bg-blue-300 transition-all" style={{ width: `${micLevel}%` }} /></span></div>
+          <div className="z-30 flex flex-wrap items-center justify-center gap-2 border-t border-[#22473A] bg-[#0F1F18]/95 p-3 sm:gap-4 sm:p-5">
+            <div className="flex w-full basis-full items-center gap-2 rounded-full bg-[#0F1F18]/80 px-3 py-1 text-[10px] text-white"><Mic size={12} /><span>Test Mic</span><span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#183428]"><span className="block h-full bg-[#8CC7AA] transition-all" style={{ width: `${micLevel}%` }} /></span></div>
             <button
               onClick={toggleMic}
               className={`p-4 rounded-full transition shadow-md active:scale-95 ${
-                isMicMuted ? 'bg-red-500/20 text-red-300 border border-red-500/40' : 'bg-blue-900 text-white hover:bg-blue-800'
+                isMicMuted ? 'bg-red-500/20 text-red-300 border border-red-500/40' : 'bg-[#183428] text-white hover:bg-[#22473A]'
               }`}
               title={isMicMuted ? 'Unmute Mic' : 'Mute Mic'}
             >
               {isMicMuted ? <MicOff size={20} /> : <Mic size={20} />}
             </button>
 
-            <button type="button" onClick={()=>setSpeakerEnabled(!speakerEnabled)}             className={`p-4 rounded-full transition shadow-md active:scale-95 ${speakerEnabled?'bg-blue-900 text-white hover:bg-blue-800':'bg-amber-500/20 text-amber-300 border border-amber-500/40'}`} title={speakerEnabled?'Turn speaker off':'Turn speaker on'} aria-label={speakerEnabled?'Turn speaker off':'Turn speaker on'}>{speakerEnabled?<Volume2 size={20}/>:<VolumeX size={20}/>}</button>
+            <button type="button" onClick={()=>setSpeakerEnabled(!speakerEnabled)}             className={`p-4 rounded-full transition shadow-md active:scale-95 ${speakerEnabled?'bg-[#183428] text-white hover:bg-[#22473A]':'bg-amber-500/20 text-amber-300 border border-amber-500/40'}`} title={speakerEnabled?'Turn speaker off':'Turn speaker on'} aria-label={speakerEnabled?'Turn speaker off':'Turn speaker on'}>{speakerEnabled?<Volume2 size={20}/>:<VolumeX size={20}/>}</button>
 
             {activeCall.callType === 'video' && (
               <>
                 <button
                   onClick={() => { void toggleVideo().catch(error => { console.warn('Could not toggle call camera:', error); setCallControlError('Could not change camera. Check camera permissions and try again.'); }); }}
                   className={`p-4 rounded-full transition shadow-md active:scale-95 ${
-                    isVideoDisabled ? 'bg-red-500/20 text-red-300 border border-red-500/40' : 'bg-blue-900 text-white hover:bg-blue-800'
+                    isVideoDisabled ? 'bg-red-500/20 text-red-300 border border-red-500/40' : 'bg-[#183428] text-white hover:bg-[#22473A]'
                   }`}
                   title={isVideoDisabled ? 'Turn Camera On' : 'Turn Camera Off'}
                 >
@@ -466,14 +466,14 @@ const CallScreenView: React.FC = () => {
 
                 {!isVideoDisabled && <button
                   onClick={switchCamera}
-                  className="p-4 rounded-full bg-blue-900 text-white shadow-md transition hover:bg-blue-800 active:scale-95"
+                  className="p-4 rounded-full bg-[#183428] text-white shadow-md transition hover:bg-[#22473A] active:scale-95"
                   title="Switch Camera"
                 >
                   <SwitchCamera size={20} />
                 </button>}
               </>
             )}
-            <button onClick={() => { void changeCallMode().catch(error => { console.warn('Could not switch call mode:', error); setCallControlError('Could not switch call mode. Please retry.'); }); }} className="rounded-full bg-blue-900 px-3 py-3 text-xs font-bold text-white hover:bg-blue-800" title={activeCall.callType === 'video' ? 'Switch to audio' : 'Switch to video'}>
+            <button onClick={() => { void changeCallMode().catch(error => { console.warn('Could not switch call mode:', error); setCallControlError('Could not switch call mode. Please retry.'); }); }} className="rounded-full bg-[#183428] px-3 py-3 text-xs font-bold text-white hover:bg-[#22473A]" title={activeCall.callType === 'video' ? 'Switch to audio' : 'Switch to video'}>
               {activeCall.callType === 'video' ? 'Switch to Audio' : 'Switch to Video'}
             </button>
             {callControlError && <span role="status" className="max-w-40 text-center text-[10px] text-rose-300">{callControlError}</span>}
@@ -481,7 +481,7 @@ const CallScreenView: React.FC = () => {
 
             <button
               onClick={endCall}
-              className="px-6 py-4 rounded-full bg-red-600 hover:bg-red-700 text-white font-semibold flex items-center gap-2 shadow-lg transition active:scale-95"
+              className="px-6 py-4 rounded-full bg-red-600 hover:bg-red-700 text-white font-semibold flex items-center gap-2 transition active:scale-95"
               title="End Call"
             >
               <PhoneOff size={20} />
@@ -542,7 +542,7 @@ export const CallScreen: React.FC = () => {
       <CallDebugPanel active={Boolean(activeCall)} />
       {callNotice && (
         <div
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-[10000] max-w-sm w-[calc(100%-2rem)] bg-slate-900 text-white text-sm rounded-2xl shadow-2xl px-4 py-3 flex items-start gap-3"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[10000] max-w-sm w-[calc(100%-2rem)] bg-slate-900 text-white text-sm rounded-lg px-4 py-3 flex items-start gap-3"
           role="status"
         >
           <span className="flex-1 leading-snug">{callNotice}</span>
