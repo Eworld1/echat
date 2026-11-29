@@ -1,5 +1,5 @@
 import { ImagePicker } from '../components/ImagePicker';
-import { gradientCover, initialsAvatar } from '../utils/avatar';
+import { initialsAvatar, initialsOf } from '../utils/avatar';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -18,7 +18,7 @@ import {
   CheckCircle,
   Users,
   Compass,
-  Sparkles
+  PenSquare
 } from 'lucide-react';
 
 interface PagesProps {
@@ -37,6 +37,11 @@ const CATEGORIES = [
   'Art & Design',
   'Sports & Fitness'
 ];
+
+/** Page without a cover photo: flat green tile with its initials (no generated gradient). */
+const PageCoverFallback: React.FC<{ name: string }> = ({ name }) => (
+  <div className="flex h-full w-full items-center justify-center bg-[#E7F1EC] text-4xl font-bold text-[#0B5C3F]" aria-hidden="true">{initialsOf(name || 'P')}</div>
+);
 
 export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) => {
   const { user, isDeveloper } = useAuth();
@@ -193,25 +198,21 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
     const isLiked = user ? activePage.likes?.includes(user.id) : false;
 
     return (
-      <div className="space-y-4 pb-12">
+      <div className="ec-human space-y-4 pb-12">
         {/* Back navigation */}
         <button
           onClick={() => setSelectedPageId(null)}
-          className="inline-flex items-center gap-2 px-3 py-1.5 bg-white rounded-xl shadow-sm border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+          className="inline-flex items-center gap-2 px-3 py-1.5 bg-white rounded-md border border-[#DADDE1] text-sm font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
         >
           <ArrowLeft size={16} />
           Back to all Pages
         </button>
 
         {/* Page Banner & Header */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div className="bg-white rounded-lg border border-[#DADDE1] overflow-hidden">
           <div className="h-48 sm:h-64 w-full bg-slate-800 relative">
-            <img
-              src={activePage.cover || gradientCover(activePage.name)}
-              alt={activePage.name}
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+            {activePage.cover ? <img src={activePage.cover} alt={activePage.name} className="w-full h-full object-cover" /> : <PageCoverFallback name={activePage.name} />}
+            {activePage.cover && <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />}
             {user && (user.id === activePage.ownerId || isDeveloper) && (
               <button
                 onClick={() => {
@@ -219,7 +220,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                   setEditCover(activePage.cover || '');
                   setIsEditingPhotos(v => !v);
                 }}
-                className="absolute top-3 right-3 px-3.5 py-2 rounded-xl bg-white/90 hover:bg-white text-slate-800 text-xs font-bold shadow cursor-pointer"
+                className="absolute top-3 right-3 px-3.5 py-2 rounded-md bg-white/90 hover:bg-white text-slate-800 text-xs font-bold shadow cursor-pointer"
               >
                 {isEditingPhotos ? 'Close' : 'Change photos'}
               </button>
@@ -234,7 +235,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                 <button
                   onClick={handleSavePhotos}
                   disabled={isSavingPhotos}
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
+                  className="px-5 py-2 rounded-md bg-[#0B5C3F] hover:bg-[#094A33] disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
                 >
                   {isSavingPhotos ? 'Saving...' : 'Save photos'}
                 </button>
@@ -248,14 +249,14 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                 <img
                   src={activePage.avatar || initialsAvatar(activePage.name)}
                   alt={activePage.name}
-                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover border-4 border-white shadow-md bg-white"
+                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-lg object-cover border-4 border-white bg-white"
                 />
                 <div className="pb-1">
                   <div className="flex items-center gap-2">
-                    <h1 className="text-xl sm:text-2xl font-black text-slate-900">{activePage.name}</h1>
-                    <CheckCircle size={18} className="text-blue-600 fill-blue-50" />
+                    <h1 className="text-xl sm:text-2xl font-bold text-slate-900">{activePage.name}</h1>
+                    <CheckCircle size={18} className="text-[#1D9BF0] fill-white" />
                   </div>
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-[#E7F1EC] text-[#0B5C3F]">
                     {activePage.category}
                   </span>
                 </div>
@@ -265,9 +266,9 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   onClick={() => handleToggleLike(activePage.id)}
-                  className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
+                  className={`px-4 py-2 rounded-md text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
                     isLiked
-                      ? 'bg-blue-600 text-white shadow-sm'
+                      ? 'bg-[#0B5C3F] text-white'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                   }`}
                 >
@@ -277,10 +278,10 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
 
                 <button
                   onClick={() => handleToggleFollow(activePage.id)}
-                  className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
+                  className={`px-4 py-2 rounded-md text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
                     isFollowing
-                      ? 'bg-emerald-600 text-white shadow-sm'
-                      : 'bg-blue-600 text-white hover:bg-blue-700'
+                      ? 'bg-[#0B5C3F] text-white'
+                      : 'bg-[#0B5C3F] text-white hover:bg-[#094A33]'
                   }`}
                 >
                   {isFollowing ? <UserCheck size={16} /> : <UserPlus size={16} />}
@@ -315,9 +316,9 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
 
         {/* Post as Page (If owner or developer) */}
         {isOwner && (
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
-            <div className="flex items-center gap-2 text-xs font-bold text-blue-600 uppercase tracking-wider mb-2">
-              <Sparkles size={14} />
+          <div className="bg-white rounded-lg border border-[#DADDE1] p-4">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#65676B] mb-2">
+              <PenSquare size={14} />
               Post as {activePage.name}
             </div>
             <textarea
@@ -325,7 +326,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
               onChange={(e) => setPagePostContent(e.target.value)}
               placeholder={`Write something as ${activePage.name}...`}
               rows={3}
-              className="w-full text-sm p-3 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+              className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30 resize-none"
             />
             <div className="mt-2 flex flex-col sm:flex-row gap-2 items-center justify-between">
               <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -335,13 +336,13 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                   value={pagePostMedia}
                   onChange={(e) => setPagePostMedia(e.target.value)}
                   placeholder="Optional image URL..."
-                  className="text-xs p-2 bg-slate-50 rounded-lg border border-slate-200 focus:outline-none flex-1 sm:w-64"
+                  className="text-xs p-2 bg-slate-50 rounded-lg border border-[#DADDE1] focus:outline-none flex-1 sm:w-64"
                 />
               </div>
               <button
                 onClick={() => handleCreatePagePost(activePage.id)}
                 disabled={isPosting || (!pagePostContent.trim() && !pagePostMedia.trim())}
-                className="w-full sm:w-auto px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 bg-[#0B5C3F] text-white rounded-md text-xs font-bold hover:bg-[#094A33] transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 <Send size={14} />
                 {isPosting ? 'Publishing...' : 'Publish Post'}
@@ -357,24 +358,24 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
           </h3>
 
           {(!activePage.posts || activePage.posts.length === 0) ? (
-            <div className="bg-white rounded-2xl p-8 text-center border border-slate-200 text-slate-500">
+            <div className="bg-white rounded-lg p-8 text-center border border-[#DADDE1] text-slate-500">
               <Flag size={32} className="mx-auto text-slate-300 mb-2" />
               <p className="text-sm font-semibold">No posts on this page yet.</p>
               {isOwner && <p className="text-xs text-slate-400 mt-1">Use the publisher above to share your first announcement!</p>}
             </div>
           ) : (
             activePage.posts.map(post => (
-              <div key={post.id} className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+              <div key={post.id} className="bg-white rounded-lg border border-[#DADDE1] p-4 space-y-3">
                 <div className="flex items-center gap-3">
                   <img
                     src={activePage.avatar || initialsAvatar(activePage.name)}
                     alt={activePage.name}
-                    className="w-10 h-10 rounded-xl object-cover border border-slate-200"
+                    className="w-10 h-10 rounded-md object-cover border border-[#DADDE1]"
                   />
                   <div>
                     <h4 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                       {activePage.name}
-                      <CheckCircle size={14} className="text-blue-600 fill-blue-50" />
+                      <CheckCircle size={14} className="text-[#1D9BF0] fill-white" />
                     </h4>
                     <span className="text-[11px] text-slate-400">
                       {new Date(post.createdAt).toLocaleDateString()} at {new Date(post.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -387,7 +388,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                 </p>
 
                 {post.mediaUrl && (
-                  <div className="rounded-xl overflow-hidden max-h-96 bg-black">
+                  <div className="rounded-md overflow-hidden max-h-96 bg-black">
                     <img src={post.mediaUrl} alt="Post media" className="w-full h-full object-cover" />
                   </div>
                 )}
@@ -401,51 +402,51 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
 
   // ALL PAGES LIST VIEW
   return (
-    <div className="space-y-4 pb-12">
+    <div className="ec-human space-y-4 pb-12">
       {/* Top Header */}
-      <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white rounded-lg p-5 border border-[#DADDE1] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-blue-600 font-extrabold text-lg sm:text-xl">
+          <div className="flex items-center gap-2 text-[#0B5C3F] font-bold text-lg sm:text-xl">
             <Flag size={24} />
-            <h2>Pages & Communities</h2>
+            <h2>Pages</h2>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Discover brands, creators, tech organizations, and communities on Echat
+            Follow businesses, churches, schools and public figures in Sierra Leone.
           </p>
         </div>
 
         <button
           onClick={() => setIsCreateModalOpen(true)}
-          className="px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-bold hover:bg-blue-700 transition flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+          className="px-4 py-2.5 bg-[#0B5C3F] text-white rounded-md text-sm font-bold hover:bg-[#094A33] transition flex items-center justify-center gap-2 cursor-pointer"
         >
           <Plus size={18} />
-          Create New Page
+          Create page
         </button>
       </div>
 
       {/* Tabs & Search Filter */}
-      <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+      <div className="bg-white rounded-lg p-4 border border-[#DADDE1] space-y-3">
         <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
           <div className="flex items-center gap-2 w-full sm:w-auto">
             <button
               onClick={() => setActiveTab('explore')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-md text-xs font-bold transition cursor-pointer ${
                 activeTab === 'explore'
-                  ? 'bg-blue-600 text-white'
+                  ? 'bg-[#0B5C3F] text-white'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              Explore All Pages
+              All pages
             </button>
             <button
               onClick={() => setActiveTab('my_pages')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-md text-xs font-bold transition cursor-pointer ${
                 activeTab === 'my_pages'
-                  ? 'bg-blue-600 text-white'
+                  ? 'bg-[#0B5C3F] text-white'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              My Pages & Following
+              Your pages
             </button>
           </div>
 
@@ -456,7 +457,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search pages..."
-              className="w-full text-xs pl-9 pr-3 py-2 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full text-xs pl-9 pr-3 py-2 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
             />
           </div>
         </div>
@@ -469,7 +470,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
               onClick={() => setSelectedCategory(cat)}
               className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
                 selectedCategory === cat
-                  ? 'bg-slate-900 text-white'
+                  ? 'bg-[#0B5C3F] text-white'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
@@ -482,11 +483,11 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
       {/* Pages Grid */}
       {isLoading ? (
         <div className="p-12 text-center text-slate-400">
-          <div className="w-8 h-8 rounded-full border-2 border-blue-600 border-t-transparent animate-spin mx-auto mb-2" />
+          <div className="w-8 h-8 rounded-full border-2 border-[#0B5C3F] border-t-transparent animate-spin mx-auto mb-2" />
           <p className="text-xs">Loading pages...</p>
         </div>
       ) : filteredPages.length === 0 ? (
-        <div className="bg-white rounded-2xl p-10 text-center border border-slate-200">
+        <div className="bg-white rounded-lg p-10 text-center border border-[#DADDE1]">
           <Flag size={40} className="mx-auto text-slate-300 mb-3" />
           <h3 className="text-base font-bold text-slate-700">No pages found</h3>
           <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
@@ -496,7 +497,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
           </p>
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 cursor-pointer"
+            className="mt-4 px-4 py-2 bg-[#0B5C3F] text-white rounded-md text-xs font-bold hover:bg-[#094A33] cursor-pointer"
           >
             Create a Page Now
           </button>
@@ -510,20 +511,16 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
             return (
               <div
                 key={page.id}
-                className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md transition flex flex-col justify-between"
+                className="bg-white rounded-lg border border-[#DADDE1] overflow-hidden transition flex flex-col justify-between"
               >
                 <div>
                   <div
                     onClick={() => setSelectedPageId(page.id)}
                     className="h-28 w-full bg-slate-800 relative cursor-pointer group"
                   >
-                    <img
-                      src={page.cover || gradientCover(page.name)}
-                      alt={page.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
-                    <span className="absolute top-2 right-2 text-[10px] font-bold bg-white/90 text-slate-800 backdrop-blur-sm px-2 py-0.5 rounded-full">
+                    {page.cover ? <img src={page.cover} alt={page.name} className="w-full h-full object-cover" /> : <PageCoverFallback name={page.name} />}
+                    {page.cover && <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />}
+                    <span className="absolute top-2 right-2 text-[10px] font-bold bg-white/90 text-slate-800 px-2 py-0.5 rounded-full">
                       {page.category}
                     </span>
                   </div>
@@ -534,17 +531,17 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                         onClick={() => setSelectedPageId(page.id)}
                         src={page.avatar || initialsAvatar(page.name)}
                         alt={page.name}
-                        className="w-14 h-14 rounded-xl object-cover border-2 border-white shadow-md bg-white cursor-pointer"
+                        className="w-14 h-14 rounded-md object-cover border-2 border-white bg-white cursor-pointer"
                       />
                       <div className="flex-1 min-w-0">
                         <h3
                           onClick={() => setSelectedPageId(page.id)}
-                          className="text-sm font-bold text-slate-900 truncate hover:text-blue-600 cursor-pointer"
+                          className="text-sm font-bold text-slate-900 truncate hover:text-[#0B5C3F] cursor-pointer"
                         >
                           {page.name}
                         </h3>
                         <p className="text-[11px] text-slate-400">
-                          {page.followers?.length || 0} followers • {page.likes?.length || 0} likes
+                          {page.followers?.length || 0} {(page.followers?.length || 0) === 1 ? 'follower' : 'followers'} • {page.likes?.length || 0} {(page.likes?.length || 0) === 1 ? 'like' : 'likes'}
                         </p>
                       </div>
                     </div>
@@ -558,10 +555,10 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                 <div className="p-4 pt-2 border-t border-slate-100 flex items-center gap-2">
                   <button
                     onClick={() => handleToggleFollow(page.id)}
-                    className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                    className={`flex-1 py-1.5 rounded-md text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                       isFollowing
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        : 'bg-blue-600 text-white hover:bg-blue-700'
+                        ? 'bg-[#E7F1EC] text-[#0B5C3F] border border-[#DADDE1]'
+                        : 'bg-[#0B5C3F] text-white hover:bg-[#094A33]'
                     }`}
                   >
                     {isFollowing ? <UserCheck size={14} /> : <UserPlus size={14} />}
@@ -570,7 +567,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
 
                   <button
                     onClick={() => setSelectedPageId(page.id)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 transition cursor-pointer"
+                    className="px-3 py-1.5 rounded-md text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 transition cursor-pointer"
                   >
                     View Page
                   </button>
@@ -583,12 +580,12 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
 
       {/* CREATE PAGE MODAL */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-lg max-w-lg w-full p-6 border border-[#DADDE1] space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2 text-slate-900 font-black text-lg">
-                <Flag size={20} className="text-blue-600" />
-                <h3>Create New Page</h3>
+              <div className="flex items-center gap-2 text-slate-900 font-bold text-lg">
+                <Flag size={20} className="text-[#0B5C3F]" />
+                <h3>Create page</h3>
               </div>
               <button
                 onClick={() => setIsCreateModalOpen(false)}
@@ -609,7 +606,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="e.g. Freetown Tech Innovators"
-                  className="w-full text-sm p-2.5 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full text-sm p-2.5 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
                 />
               </div>
 
@@ -620,7 +617,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                 <select
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
-                  className="w-full text-sm p-2.5 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full text-sm p-2.5 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
                 >
                   {CATEGORIES.filter(c => c !== 'All').map(c => (
                     <option key={c} value={c}>{c}</option>
@@ -637,7 +634,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                   onChange={(e) => setNewBio(e.target.value)}
                   rows={2}
                   placeholder="Briefly describe what your page is about..."
-                  className="w-full text-sm p-2.5 bg-slate-50 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+                  className="w-full text-sm p-2.5 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30 resize-none"
                 />
               </div>
 
@@ -648,14 +645,14 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                 <button
                   type="button"
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                  className="px-4 py-2 rounded-md text-sm font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isCreating || !newName.trim()}
-                  className="px-5 py-2 rounded-xl text-sm font-bold bg-blue-600 text-white hover:bg-blue-700 transition disabled:opacity-50 cursor-pointer shadow-sm"
+                  className="px-5 py-2 rounded-md text-sm font-bold bg-[#0B5C3F] text-white hover:bg-[#094A33] transition disabled:opacity-50 cursor-pointer"
                 >
                   {isCreating ? 'Creating Page...' : 'Create Page'}
                 </button>
