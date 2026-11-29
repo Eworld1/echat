@@ -54,7 +54,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
     { id: 'wallet', label: 'Wallet', icon: <Wallet size={18} />, action: () => onNavigate('wallet'), active: currentView === 'wallet' || currentView === 'adminWallet' },
     { id: 'games', label: 'Games', icon: <Gamepad2 size={18} />, action: () => onNavigate('games'), active: currentView === 'games' },
     { id: 'tickets', label: 'My Tickets', icon: <Ticket size={18} />, action: () => onNavigate('myTickets'), active: currentView === 'myTickets' },
-    { id: 'dashboard', label: 'Creator Dashboard', icon: <BarChart3 size={18} />, action: () => onNavigate('dashboard'), active: currentView === 'dashboard' },
+    { id: 'dashboard', label: 'Creator dashboard', icon: <BarChart3 size={18} />, action: () => onNavigate('dashboard'), active: currentView === 'dashboard' },
     { id: 'saved', label: t('saved_posts'), icon: <Bookmark size={18} />, action: () => onNavigate('saved'), active: currentView === 'saved' },
     { id: 'orders', label: 'My Orders', icon: <Package size={18} />, action: () => onNavigate('orders'), active: currentView === 'orders' }
   ];
