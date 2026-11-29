@@ -4,7 +4,7 @@ import React from 'react';
 
 interface SeriesPoint { label: string; value: number }
 
-export const BarChart: React.FC<{ data: SeriesPoint[]; color?: string; height?: number }> = ({ data, color = '#7c3aed', height = 140 }) => {
+export const BarChart: React.FC<{ data: SeriesPoint[]; color?: string; height?: number }> = ({ data, color = '#0B5C3F', height = 140 }) => {
   const max = Math.max(1, ...data.map(d => d.value));
   const w = 100 / Math.max(1, data.length);
   return (
@@ -26,7 +26,7 @@ export const BarChart: React.FC<{ data: SeriesPoint[]; color?: string; height?: 
   );
 };
 
-export const LineChart: React.FC<{ data: SeriesPoint[]; color?: string; height?: number }> = ({ data, color = '#2563eb', height = 140 }) => {
+export const LineChart: React.FC<{ data: SeriesPoint[]; color?: string; height?: number }> = ({ data, color = '#0B5C3F', height = 140 }) => {
   const max = Math.max(1, ...data.map(d => d.value));
   const step = data.length > 1 ? 100 / (data.length - 1) : 100;
   const pts = data.map((d, i) => [i * step, height / 2 - 3 - (d.value / max) * (height / 2 - 8)] as const);
@@ -45,7 +45,7 @@ export const LineChart: React.FC<{ data: SeriesPoint[]; color?: string; height?:
   );
 };
 
-export const Sparkline: React.FC<{ values: number[]; color?: string }> = ({ values, color = '#10b981' }) => {
+export const Sparkline: React.FC<{ values: number[]; color?: string }> = ({ values, color = '#0B5C3F' }) => {
   const max = Math.max(1, ...values);
   const step = values.length > 1 ? 100 / (values.length - 1) : 100;
   const d = values.map((v, i) => `${i === 0 ? 'M' : 'L'}${(i * step).toFixed(1)},${(18 - (v / max) * 16).toFixed(1)}`).join(' ');

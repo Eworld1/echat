@@ -6,7 +6,7 @@ import type { AdminAnalytics, AdminSystemInfo } from '../../types/admin';
 import { BarChart, Donut, LineChart, Sparkline } from './charts';
 import { readAdminCache, writeAdminCache } from './adminCache';
 
-const COLORS = ['#7c3aed', '#2563eb', '#10b981', '#f59e0b', '#ef4444', '#ec4899'];
+const COLORS = ['#0B5C3F', '#E41E3F', '#F7B125', '#65676B', '#5FA883', '#B0B3B8'];
 
 function formatUptime(s: number): string {
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
@@ -52,7 +52,7 @@ export const AdminOverview: React.FC<Props> = ({ onlineUsers, pendingReports, on
 
   useEffect(() => { void load(false); }, [load]);
 
-  if (error && !analytics) return <div className="p-5 bg-red-50 border border-red-200 text-red-700 text-sm font-bold rounded-2xl">{error}</div>;
+  if (error && !analytics) return <div className="p-5 bg-red-50 border border-red-200 text-red-700 text-sm font-bold rounded-lg">{error}</div>;
   if (!analytics || !system) return <div className="p-10 text-center text-slate-400 text-sm">Loading overview...</div>;
 
   const last = (k: 'signups' | 'posts' | 'messages') => analytics.days.map(d => d[k]);
@@ -67,10 +67,10 @@ export const AdminOverview: React.FC<Props> = ({ onlineUsers, pendingReports, on
   };
 
   const kpis = [
-    { label: 'Total users', value: analytics.totals.users, icon: <Users size={18} />, color: '#7c3aed', series: last('signups'), trend: trend('signups'), sub: `${analytics.verifiedUsers} verified` },
-    { label: 'Posts', value: analytics.totals.posts, icon: <FileText size={18} />, color: '#2563eb', series: last('posts'), trend: trend('posts'), sub: `${analytics.totals.stories} stories` },
-    { label: 'Messages', value: analytics.totals.messages, icon: <MessageSquare size={18} />, color: '#10b981', series: last('messages'), trend: trend('messages'), sub: 'all time' },
-    { label: 'Online now', value: onlineUsers, icon: <Wifi size={18} />, color: '#f59e0b', series: [], trend: '', sub: `${system.activeSockets} connections` }
+    { label: 'Total users', value: analytics.totals.users, icon: <Users size={18} />, color: '#0B5C3F', series: last('signups'), trend: trend('signups'), sub: `${analytics.verifiedUsers} verified` },
+    { label: 'Posts', value: analytics.totals.posts, icon: <FileText size={18} />, color: '#0B5C3F', series: last('posts'), trend: trend('posts'), sub: `${analytics.totals.stories} stories` },
+    { label: 'Messages', value: analytics.totals.messages, icon: <MessageSquare size={18} />, color: '#0B5C3F', series: last('messages'), trend: trend('messages'), sub: 'all time' },
+    { label: 'Online now', value: onlineUsers, icon: <Wifi size={18} />, color: '#0B5C3F', series: [], trend: '', sub: `${system.activeSockets} connections` }
   ];
 
   const storage = typeof system.storage === 'string' ? system.storage : system.storage.driver || 'MongoDB';
@@ -82,7 +82,7 @@ export const AdminOverview: React.FC<Props> = ({ onlineUsers, pendingReports, on
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1.5">
           {[7, 14, 30].map(d => (
-            <button key={d} onClick={() => setDays(d)} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${days === d ? 'bg-purple-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+            <button key={d} onClick={() => setDays(d)} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${days === d ? 'bg-[#0B5C3F] text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
               {d} days
             </button>
           ))}
@@ -96,7 +96,7 @@ export const AdminOverview: React.FC<Props> = ({ onlineUsers, pendingReports, on
       </div>
 
       {pendingReports > 0 && (
-        <button onClick={onOpenReports} className="w-full text-left p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-sm font-bold flex items-center justify-between">
+        <button onClick={onOpenReports} className="w-full text-left p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm font-bold flex items-center justify-between">
           <span>{pendingReports} reported post{pendingReports > 1 ? 's' : ''} waiting for review</span>
           <span className="underline text-xs">Review now</span>
         </button>
@@ -105,14 +105,14 @@ export const AdminOverview: React.FC<Props> = ({ onlineUsers, pendingReports, on
       {/* KPI cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {kpis.map(k => (
-          <div key={k.label} className="bg-white border border-slate-200 rounded-2xl p-4">
+          <div key={k.label} className="bg-white border border-slate-200 rounded-lg p-4">
             <div className="flex items-center justify-between">
-              <span className="w-9 h-9 rounded-xl flex items-center justify-center text-white" style={{ backgroundColor: k.color }}>{k.icon}</span>
+              <span className="w-9 h-9 rounded-md flex items-center justify-center text-white" style={{ backgroundColor: k.color }}>{k.icon}</span>
               {k.trend && (
-                <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full ${k.trend.startsWith('-') ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-600'}`}>{k.trend}</span>
+                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${k.trend.startsWith('-') ? 'bg-red-50 text-red-600' : 'bg-[#E7F1EC] text-[#0B5C3F]'}`}>{k.trend}</span>
               )}
             </div>
-            <p className="text-2xl font-black text-slate-900 mt-3">{k.value.toLocaleString()}</p>
+            <p className="text-2xl font-bold text-slate-900 mt-3">{k.value.toLocaleString()}</p>
             <p className="text-xs font-semibold text-slate-500">{k.label}</p>
             {k.series.length > 0 ? <Sparkline values={k.series} color={k.color} /> : <div className="h-6" />}
             <p className="text-[10px] text-slate-400">{k.sub}</p>
@@ -122,25 +122,25 @@ export const AdminOverview: React.FC<Props> = ({ onlineUsers, pendingReports, on
 
       {/* charts */}
       <div className="grid lg:grid-cols-2 gap-4">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <p className="text-sm font-extrabold text-slate-900 mb-1">New sign-ups</p>
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <p className="text-sm font-bold text-slate-900 mb-1">New sign-ups</p>
           <p className="text-[11px] text-slate-400 mb-2">{sum(last('signups'))} in the last {days} days</p>
-          <BarChart data={analytics.days.map(d => ({ label: shortDay(d.date), value: d.signups }))} color="#7c3aed" />
+          <BarChart data={analytics.days.map(d => ({ label: shortDay(d.date), value: d.signups }))} color="#0B5C3F" />
           <div className="flex justify-between text-[10px] text-slate-400 mt-1"><span>{shortDay(analytics.days[0].date)}</span><span>{shortDay(analytics.days[analytics.days.length - 1].date)}</span></div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <p className="text-sm font-extrabold text-slate-900 mb-1">Posts per day</p>
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <p className="text-sm font-bold text-slate-900 mb-1">Posts per day</p>
           <p className="text-[11px] text-slate-400 mb-2">{sum(last('posts'))} in the last {days} days</p>
-          <LineChart data={analytics.days.map(d => ({ label: shortDay(d.date), value: d.posts }))} color="#2563eb" />
+          <LineChart data={analytics.days.map(d => ({ label: shortDay(d.date), value: d.posts }))} color="#0B5C3F" />
           <div className="flex justify-between text-[10px] text-slate-400 mt-1"><span>{shortDay(analytics.days[0].date)}</span><span>{shortDay(analytics.days[analytics.days.length - 1].date)}</span></div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <p className="text-sm font-extrabold text-slate-900 mb-1">Messages per day</p>
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <p className="text-sm font-bold text-slate-900 mb-1">Messages per day</p>
           <p className="text-[11px] text-slate-400 mb-2">{sum(last('messages'))} in the last {days} days</p>
-          <LineChart data={analytics.days.map(d => ({ label: shortDay(d.date), value: d.messages }))} color="#10b981" />
+          <LineChart data={analytics.days.map(d => ({ label: shortDay(d.date), value: d.messages }))} color="#0B5C3F" />
         </div>
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <p className="text-sm font-extrabold text-slate-900 mb-3">Reactions</p>
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <p className="text-sm font-bold text-slate-900 mb-3">Reactions</p>
           {analytics.reactions.length === 0 ? (
             <p className="text-xs text-slate-400">No reactions yet.</p>
           ) : (
@@ -158,13 +158,13 @@ export const AdminOverview: React.FC<Props> = ({ onlineUsers, pendingReports, on
 
       {/* leaderboards + system */}
       <div className="grid lg:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <p className="text-sm font-extrabold text-slate-900 mb-3">Top posts</p>
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <p className="text-sm font-bold text-slate-900 mb-3">Top posts</p>
           {analytics.topPosts.length === 0 && <p className="text-xs text-slate-400">No posts yet.</p>}
           <ol className="space-y-2.5">
             {analytics.topPosts.map((p, i) => (
               <li key={p.id} className="flex gap-2.5 text-xs">
-                <span className="w-5 h-5 rounded-full bg-purple-100 text-purple-700 font-extrabold flex items-center justify-center shrink-0">{i + 1}</span>
+                <span className="w-5 h-5 rounded-full bg-[#E7F1EC] text-[#0B5C3F] font-bold flex items-center justify-center shrink-0">{i + 1}</span>
                 <div className="min-w-0">
                   <p className="font-semibold text-slate-800 truncate">{p.snippet || '(no text)'}</p>
                   <p className="text-slate-400">{p.authorName} · {p.reactions} reactions · {p.comments} comments · {p.shares} shares</p>
@@ -173,8 +173,8 @@ export const AdminOverview: React.FC<Props> = ({ onlineUsers, pendingReports, on
             ))}
           </ol>
         </div>
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <p className="text-sm font-extrabold text-slate-900 mb-3">Most active authors</p>
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <p className="text-sm font-bold text-slate-900 mb-3">Most active authors</p>
           {analytics.topAuthors.length === 0 && <p className="text-xs text-slate-400">No posts yet.</p>}
           <ul className="space-y-2.5">
             {analytics.topAuthors.map(a => (
@@ -186,11 +186,11 @@ export const AdminOverview: React.FC<Props> = ({ onlineUsers, pendingReports, on
             ))}
           </ul>
         </div>
-        <div className="bg-white border border-slate-200 rounded-2xl p-4">
-          <p className="text-sm font-extrabold text-slate-900 mb-3 flex items-center gap-2"><Activity size={15} /> System health</p>
+        <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <p className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2"><Activity size={15} /> System health</p>
           <dl className="space-y-2 text-xs">
             <div className="flex justify-between"><dt className="text-slate-500 flex items-center gap-1.5"><Database size={13} /> Storage</dt>
-              <dd className={`font-bold ${durable ? 'text-emerald-600' : 'text-amber-600'}`}>{durable ? `${storage} (durable)` : 'Local file (resets on host restart)'}</dd></div>
+              <dd className={`font-bold ${durable ? 'text-[#0B5C3F]' : 'text-amber-600'}`}>{durable ? `${storage} (durable)` : 'Local file (resets on host restart)'}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-500">Uptime</dt><dd className="font-bold text-slate-800">{formatUptime(system.uptimeSeconds)}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-500 flex items-center gap-1.5"><Cpu size={13} /> Memory</dt><dd className="font-bold text-slate-800">{system.memoryMB} MB</dd></div>
             <div className="flex justify-between"><dt className="text-slate-500">Environment</dt><dd className="font-bold text-slate-800 capitalize">{system.environment}</dd></div>

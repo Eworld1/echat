@@ -5,14 +5,14 @@ import type { AuditEntry } from '../../types/admin';
 
 const LABELS: Record<string, { text: string; color: string }> = {
   'user.block': { text: 'Blocked a user', color: 'bg-red-100 text-red-700' },
-  'user.unblock': { text: 'Unblocked a user', color: 'bg-emerald-100 text-emerald-700' },
-  'user.verify': { text: 'Verified a user', color: 'bg-blue-100 text-blue-700' },
+  'user.unblock': { text: 'Unblocked a user', color: 'bg-[#E7F1EC] text-[#0B5C3F]' },
+  'user.verify': { text: 'Verified a user', color: 'bg-[#E7F1EC] text-[#0B5C3F]' },
   'user.unverify': { text: 'Removed verification', color: 'bg-slate-200 text-slate-700' },
   'user.delete': { text: 'Deleted an account', color: 'bg-red-100 text-red-700' },
   'post.delete': { text: 'Deleted a post', color: 'bg-red-100 text-red-700' },
   'report.dismiss': { text: 'Dismissed a report', color: 'bg-amber-100 text-amber-700' },
-  'announcement.send': { text: 'Sent an announcement', color: 'bg-purple-100 text-purple-700' },
-  'admin.claim': { text: 'Activated admin access', color: 'bg-purple-100 text-purple-700' }
+  'announcement.send': { text: 'Sent an announcement', color: 'bg-[#E7F1EC] text-[#0B5C3F]' },
+  'admin.claim': { text: 'Activated admin access', color: 'bg-[#E7F1EC] text-[#0B5C3F]' }
 };
 
 const PAGE = 15;
@@ -38,10 +38,10 @@ export const AdminActivity: React.FC = () => {
   useEffect(() => { setPage(0); }, [filter]);
 
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl p-5">
+    <div className="bg-white border border-slate-200 rounded-lg p-5">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
-          <h3 className="text-base font-extrabold text-slate-900">Admin activity log</h3>
+          <h3 className="text-base font-bold text-slate-900">Admin activity log</h3>
           <p className="text-xs text-slate-500">Every administrative action, with who did it and when.</p>
         </div>
         <div className="flex items-center gap-2">
@@ -63,9 +63,9 @@ export const AdminActivity: React.FC = () => {
         {rows.map(l => {
           const label = LABELS[l.action] ?? { text: l.action, color: 'bg-slate-100 text-slate-700' };
           return (
-            <li key={l.id} className="py-3 flex items-start gap-3 text-xs">
-              <span className={`px-2 py-1 rounded-lg font-extrabold whitespace-nowrap ${label.color}`}>{label.text}</span>
-              <div className="flex-1 min-w-0">
+            <li key={l.id} className="py-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5 text-xs">
+              <span className={`px-2 py-1 rounded-lg font-bold whitespace-nowrap ${label.color}`}>{label.text}</span>
+              <div className="order-last basis-full min-w-0 sm:order-none sm:basis-0 sm:flex-1">
                 <p className="text-slate-800"><strong>{l.actorName}</strong>{l.targetName ? <> → <strong>{l.targetName}</strong></> : null}</p>
                 {l.details && <p className="text-slate-500 break-words">{l.details}</p>}
               </div>

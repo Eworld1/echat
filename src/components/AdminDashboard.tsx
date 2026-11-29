@@ -12,7 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { AdminStats, User, Post, SiteConfig } from '../types';
 import { VerifiedBadge } from './VerifiedBadge';
-import confetti from 'canvas-confetti';
+import { UserAvatar } from './UserAvatar';
 import {
   ShieldAlert,
   Users,
@@ -30,7 +30,6 @@ import {
   Edit3,
   Camera,
   Check,
-  Sparkles,
   Bot,
   Radio,
   BadgeCheck,
@@ -154,19 +153,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
 
   if (!isAuthorized) {
     return (
-      <div className="max-w-md mx-auto my-16 bg-white rounded-3xl p-8 shadow-xl border border-slate-200 text-center animate-in fade-in">
-        <div className="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-4">
+      <div className="ec-human max-w-md mx-auto my-16 bg-white rounded-lg p-8 border border-[#DADDE1] text-center">
+        <div className="w-16 h-16 rounded-full bg-[#F0F2F5] text-slate-400 flex items-center justify-center mx-auto mb-4">
           <Lock size={32} />
         </div>
-        <h2 className="text-xl font-black text-slate-900">404 — Page Not Found</h2>
+        <h2 className="text-xl font-bold text-slate-900">Page not found</h2>
         <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-          The requested administration console is private and restricted.
+          This page is only for eChat admins.
         </p>
         <button
           onClick={() => onViewProfile(user?.id || '')}
-          className="mt-5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
+          className="mt-5 px-5 py-2.5 bg-[#0B5C3F] hover:bg-[#094A33] text-white rounded-md text-xs font-bold transition shadow-sm cursor-pointer"
         >
-          Return to Feed
+          Back to eChat
         </button>
       </div>
     );
@@ -236,8 +235,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
         location: devLocation,
         work: devWork
       });
-      setSuccessMsg('Developer profile updated everywhere instantly!');
-      confetti({ particleCount: 45, spread: 60 });
+      setSuccessMsg('Profile saved.');
       loadAdminData();
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to update developer profile');
@@ -252,8 +250,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
     setErrorMsg('');
     try {
       await api.verifySelf();
-      setSuccessMsg('Account verified! Blue badge is now active across all screens.');
-      confetti({ particleCount: 50, spread: 70 });
+      setSuccessMsg('Your account is verified.');
       loadAdminData();
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to verify account');
@@ -270,7 +267,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
     try {
       const saved = await api.updateSiteConfig(welcomeConfig);
       setWelcomeConfig(saved);
-      setSuccessMsg('Welcome page settings saved and published.');
+      setSuccessMsg('Welcome page saved.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not save welcome page settings');
     } finally {
@@ -285,43 +282,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
   );
 
   return (
-    <div className="max-w-6xl mx-auto pb-16 animate-in fade-in">
-      {/* Admin Header */}
-      <div className="bg-gradient-to-r from-purple-900 via-slate-900 to-indigo-950 text-white rounded-3xl p-6 sm:p-8 shadow-xl mb-6 relative overflow-hidden">
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="bg-purple-500/30 text-purple-300 text-[11px] font-extrabold px-3 py-0.5 rounded-full uppercase tracking-wider border border-purple-400/30">
-                Super Admin Gate
-              </span>
-              <span className="bg-emerald-500/20 text-emerald-400 text-[11px] font-semibold px-2.5 py-0.5 rounded-full flex items-center gap-1 border border-emerald-500/30">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Live Node Engine
-              </span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Echat Master Developer Console
-            </h1>
-            <p className="text-xs text-purple-200/80 mt-1">
-              Logged in as <strong className="text-white">{user?.name}</strong> ({user?.email}) • Super Administrator
+    <div className="ec-human max-w-6xl mx-auto px-0 pb-16 sm:px-2">
+      {/* Admin header: plain white card, green tabs */}
+      <div className="mb-4 rounded-lg border border-[#DADDE1] bg-white">
+        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-[#1A1A1A]">Admin dashboard</h1>
+            <p className="mt-0.5 truncate text-[13px] text-[#65676B]">
+              Signed in as <span className="font-semibold text-[#1A1A1A]">{user?.name}</span> ({user?.email})
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            {statsSyncedAt && <span className="hidden text-[11px] text-purple-200/80 sm:inline">Synced {new Date(statsSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
+          <div className="flex flex-wrap items-center gap-2">
+            {statsSyncedAt && <span className="hidden text-xs text-[#65676B] sm:inline">Updated {new Date(statsSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
             <button
               onClick={() => void loadAdminData(true)}
               disabled={isRefreshing}
-              title="Load the latest stats (manual only, no auto-refresh)"
-              className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 border border-white/10 transition cursor-pointer"
+              title="Load the latest numbers"
+              className="flex h-9 items-center gap-1.5 rounded-md bg-[#E4E6EB] px-3 text-[13px] font-semibold text-[#1A1A1A] transition hover:bg-[#D8DADF] disabled:opacity-60 cursor-pointer"
             >
               <RefreshCw size={14} className={isRefreshing ? 'animate-spin' : ''} />
-              Sync Stats
+              Refresh
             </button>
             {onOpenGoLive && (
               <button
                 onClick={onOpenGoLive}
-                className="px-4 py-2 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 shadow-md cursor-pointer"
+                className="flex h-9 items-center gap-1.5 rounded-md bg-[#E41E3F] px-3 text-[13px] font-semibold text-white transition hover:bg-[#C8102E] cursor-pointer"
               >
                 <Radio size={14} />
                 Go Live
@@ -329,54 +315,54 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
             )}
             <button
               onClick={() => onViewProfile(user?.id || '')}
-              className="px-4 py-2 bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-400/30 text-xs font-bold rounded-xl transition cursor-pointer"
+              className="flex h-9 items-center rounded-md bg-[#0B5C3F] px-3 text-[13px] font-semibold text-white transition hover:bg-[#094A33] cursor-pointer"
             >
-              View Feed
+              View profile
             </button>
           </div>
         </div>
 
         {/* Tab switcher */}
-        <div className="relative z-10 flex items-center gap-2 mt-6 border-t border-white/10 pt-4 overflow-x-auto pb-1">
+        <div className="flex items-center gap-1 overflow-x-auto border-t border-[#E4E6EB] px-2">
           {([
-            ['overview', 'Overview', <BarChart3 key="o" size={14} />],
-            ['users', 'Users', <Users key="u" size={14} />],
-            ['reports', 'Moderation', <AlertTriangle key="r" size={14} />],
-            ['announce', 'Announcements', <Megaphone key="a" size={14} />],
-            ['activity', 'Activity log', <Terminal key="l" size={14} />],
-            ['profile', 'My controls', <Shield key="p" size={14} />],
-            ['welcome', 'Welcome page', <Edit3 key="w" size={14} />],
-            ['liveAccess', 'Live Access', <Radio key="live" size={14} />],
-            ['verification', 'Verification Requests', <BadgeCheck key="vr" size={14} />],
-            ['ai', 'eChat AI', <Bot key="ai" size={14} />]
+            ['overview', 'Overview', <BarChart3 key="o" size={15} />],
+            ['users', 'Users', <Users key="u" size={15} />],
+            ['reports', 'Reports', <AlertTriangle key="r" size={15} />],
+            ['announce', 'Announcements', <Megaphone key="a" size={15} />],
+            ['activity', 'Activity log', <Terminal key="l" size={15} />],
+            ['profile', 'My profile', <Shield key="p" size={15} />],
+            ['welcome', 'Welcome page', <Edit3 key="w" size={15} />],
+            ['liveAccess', 'Live access', <Radio key="live" size={15} />],
+            ['verification', 'Verification requests', <BadgeCheck key="vr" size={15} />],
+            ['ai', 'eChat AI', <Bot key="ai" size={15} />]
           ] as const).filter(([id]) => (id !== 'liveAccess' && id !== 'ai' && id !== 'verification') || (id === 'ai' ? canSuperAdmin : isDeveloper)).map(([id, label, icon]) => (
             <button
               key={id}
               onClick={() => setActiveTab(id)}
-              className={`px-4 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                activeTab === id ? 'bg-purple-600 text-white shadow-sm' : 'text-purple-200 hover:bg-white/10'
+              className={`-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[3px] px-3 py-2.5 text-[13px] font-semibold transition cursor-pointer ${
+                activeTab === id ? 'border-[#0B5C3F] text-[#0B5C3F]' : 'border-transparent text-[#65676B] hover:bg-[#F0F2F5]'
               }`}
             >
               {icon}
               {label}
               {id === 'reports' && reportedPosts.length + liveReports.length > 0 && (
-                <span className="bg-red-500 text-white px-1.5 rounded-full text-[10px] font-extrabold">{reportedPosts.length + liveReports.length}</span>
+                <span className="rounded-full bg-[#E41E3F] px-1.5 text-[10px] font-bold text-white">{reportedPosts.length + liveReports.length}</span>
               )}
-              {id === 'liveAccess' && pendingLiveRequests > 0 && <span className="rounded-full bg-rose-500 px-1.5 text-[10px] font-extrabold text-white">{pendingLiveRequests}</span>}
+              {id === 'liveAccess' && pendingLiveRequests > 0 && <span className="rounded-full bg-[#E41E3F] px-1.5 text-[10px] font-bold text-white">{pendingLiveRequests}</span>}
             </button>
           ))}
         </div>
       </div>
 
       {successMsg && (
-        <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-800 text-xs font-bold flex items-center gap-2 animate-in fade-in">
-          <CheckCircle size={16} className="text-emerald-600 shrink-0" />
+        <div className="mb-6 p-4 bg-[#E7F1EC] border border-[#CFE3D8] rounded-lg text-[#0B5C3F] text-xs font-bold flex items-center gap-2 animate-in fade-in">
+          <CheckCircle size={16} className="text-[#0B5C3F] shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-2xl text-red-700 text-xs font-bold flex items-center gap-2 animate-in fade-in">
+        <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-xs font-bold flex items-center gap-2 animate-in fade-in">
           <AlertTriangle size={16} className="text-red-600 shrink-0" />
           <span>{errorMsg}</span>
         </div>
@@ -384,8 +370,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
 
       {/* The server only trusts admins it has verified: enter the setup password once to activate. */}
       {errorMsg.includes('Access denied') && (
-        <form onSubmit={handleClaimAdmin} className="mb-6 p-5 bg-white border border-purple-200 rounded-2xl space-y-3">
-          <p className="text-sm font-extrabold text-slate-900">Activate admin access</p>
+        <form onSubmit={handleClaimAdmin} className="mb-6 p-5 bg-white border border-[#DADDE1] rounded-lg space-y-3">
+          <p className="text-sm font-bold text-slate-900">Activate admin access</p>
           <p className="text-xs text-slate-500">
             Enter the admin setup password you set as <code>ADMIN_BOOTSTRAP_PASSWORD</code> on your server.
           </p>
@@ -396,12 +382,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
               onChange={e => setSetupPassword(e.target.value)}
               placeholder="Admin setup password"
               autoComplete="off"
-              className="flex-1 p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="flex-1 p-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"
             />
             <button
               type="submit"
               disabled={isClaiming || !setupPassword.trim()}
-              className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white text-sm font-bold"
+              className="px-4 py-2.5 rounded-md bg-[#0B5C3F] hover:bg-[#094A33] disabled:opacity-60 text-white text-sm font-bold"
             >
               {isClaiming ? 'Checking...' : 'Activate'}
             </button>
@@ -415,39 +401,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             
             {/* Left Card: Live Avatar & Verified Status Control */}
-            <div className="bg-white rounded-3xl p-6 shadow-xs border border-slate-200 flex flex-col items-center text-center">
+            <div className="bg-white rounded-lg p-6 shadow-xs border border-slate-200 flex flex-col items-center text-center">
               <div className="relative mb-3">
-                <img
-                  src={devAvatar || user?.avatar}
-                  alt="Developer Avatar"
-                  className="w-28 h-28 rounded-full object-cover border-4 border-purple-100 shadow-md"
-                />
-                <span className="absolute bottom-1 right-1 w-6 h-6 rounded-full bg-blue-500 text-white flex items-center justify-center ring-2 ring-white">
-                  <VerifiedBadge size={16} />
-                </span>
+                <UserAvatar src={devAvatar || user?.avatar} name={devName || user?.name || ''} size={112} className="ring-1 ring-[#DADDE1]" />
               </div>
 
               <div className="flex items-center gap-1.5 justify-center mb-1">
-                <h3 className="text-lg font-black text-slate-900">{devName || user?.name}</h3>
+                <h3 className="text-lg font-bold text-slate-900">{devName || user?.name}</h3>
                 <VerifiedBadge size={16} />
               </div>
-              <p className="text-xs text-purple-700 font-extrabold uppercase tracking-wider">
-                EChat Official - Developer
+              <p className="text-[13px] text-[#65676B] font-semibold">
+                eChat developer
               </p>
               <p className="text-xs text-slate-400 mt-1">{user?.email}</p>
 
               <div className="w-full mt-5 pt-4 border-t border-slate-100 space-y-3">
                 <div className="flex items-center justify-between text-xs font-semibold px-2">
-                  <span className="text-slate-500">Official Blue Badge:</span>
-                  <span className="text-emerald-600 font-bold flex items-center gap-1">
+                  <span className="text-slate-500">Verified badge</span>
+                  <span className="text-[#0B5C3F] font-bold flex items-center gap-1">
                     <CheckCircle size={14} /> Active
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between text-xs font-semibold px-2">
-                  <span className="text-slate-500">Community Boosts:</span>
-                  <span className="text-purple-700 font-extrabold">
-                    🚀 {user?.boostsCount || 420} Boosts
+                  <span className="text-slate-500">Boosts</span>
+                  <span className="text-[#0B5C3F] font-bold">
+                    {user?.boostsCount || 0}
                   </span>
                 </div>
 
@@ -455,42 +434,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
                   type="button"
                   onClick={handleVerifySelf}
                   disabled={isVerifying}
-                  className="w-full py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 border border-blue-200 cursor-pointer"
+                  className="w-full py-2.5 bg-[#E7F1EC] hover:bg-[#CFE3D8] text-[#0B5C3F] font-bold text-xs rounded-md transition flex items-center justify-center gap-1.5 border border-[#CFE3D8] cursor-pointer"
                 >
-                  <BadgeCheck size={16} className="text-blue-600" />
-                  {isVerifying ? 'Refreshing Badge...' : 'Re-verify My Account'}
+                  <BadgeCheck size={16} className="text-[#0B5C3F]" />
+                  {isVerifying ? 'Checking…' : 'Verify my account again'}
                 </button>
               </div>
             </div>
 
             {/* Right 2-Cols: Edit Form for Instant Everywhere Updates */}
-            <div className="lg:col-span-2 bg-white rounded-3xl p-6 sm:p-8 shadow-xs border border-slate-200">
+            <div className="lg:col-span-2 bg-white rounded-lg p-6 sm:p-8 shadow-xs border border-slate-200">
               <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
                 <div>
-                  <h3 className="text-base font-extrabold text-slate-900">
-                    Master Profile Customization
+                  <h3 className="text-base font-bold text-slate-900">
+                    Edit your profile
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Edits made here update across all chat lists, posts, comments, and headers instantly.
+                    Changes show on your posts, comments and chats.
                   </p>
                 </div>
-                <span className="bg-purple-100 text-purple-800 text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase">
-                  Real-time Sync
-                </span>
               </div>
 
               <form onSubmit={handleSaveDeveloperProfile} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Display Name
+                      Name
                     </label>
                     <input
                       type="text"
                       value={devName}
                       onChange={e => setDevName(e.target.value)}
                       placeholder="e.g. Elder Moses"
-                      className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:border-purple-600 focus:outline-hidden transition"
+                      className="w-full p-3 bg-slate-50 border border-slate-200 rounded-md text-xs font-medium focus:bg-white focus:border-[#0B5C3F] focus:outline-hidden transition"
                       required
                     />
                   </div>
@@ -503,23 +479,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
                       type="text"
                       value={devLocation}
                       onChange={e => setDevLocation(e.target.value)}
-                      placeholder="e.g. San Francisco, CA"
-                      className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:border-purple-600 focus:outline-hidden transition"
+                      placeholder="e.g. Freetown, Sierra Leone"
+                      className="w-full p-3 bg-slate-50 border border-slate-200 rounded-md text-xs font-medium focus:bg-white focus:border-[#0B5C3F] focus:outline-hidden transition"
                     />
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Profile Picture URL
+                    Profile photo link
                   </label>
                   <div className="flex gap-2">
                     <input
                       type="url"
                       value={devAvatar}
                       onChange={e => setDevAvatar(e.target.value)}
-                      placeholder="https://images.unsplash.com/..."
-                      className="flex-1 p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:border-purple-600 focus:outline-hidden transition"
+                      placeholder="https://…"
+                      className="flex-1 p-3 bg-slate-50 border border-slate-200 rounded-md text-xs font-medium focus:bg-white focus:border-[#0B5C3F] focus:outline-hidden transition"
                       required
                     />
                   </div>
@@ -527,27 +503,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Professional Headline / Work Title
+                    Work
                   </label>
                   <input
                     type="text"
                     value={devWork}
                     onChange={e => setDevWork(e.target.value)}
-                    placeholder="e.g. Founder & Lead Architect @ EChat"
-                    className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:border-purple-600 focus:outline-hidden transition"
+                    placeholder="e.g. Founder, eChat"
+                    className="w-full p-3 bg-slate-50 border border-slate-200 rounded-md text-xs font-medium focus:bg-white focus:border-[#0B5C3F] focus:outline-hidden transition"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Bio Description
+                    Bio
                   </label>
                   <textarea
                     rows={3}
                     value={devBio}
                     onChange={e => setDevBio(e.target.value)}
-                    placeholder="Tell the community about your mission with EChat..."
-                    className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:border-purple-600 focus:outline-hidden transition"
+                    placeholder="A few words about you"
+                    className="w-full p-3 bg-slate-50 border border-slate-200 rounded-md text-xs font-medium focus:bg-white focus:border-[#0B5C3F] focus:outline-hidden transition"
                   />
                 </div>
 
@@ -555,10 +531,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
                   <button
                     type="submit"
                     disabled={isSavingProfile}
-                    className="px-6 py-3 bg-gradient-to-r from-purple-700 to-indigo-700 hover:from-purple-800 hover:to-indigo-800 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl shadow-md transition cursor-pointer flex items-center gap-2"
+                    className="px-6 py-3 bg-[#0B5C3F] hover:bg-[#094A33] disabled:opacity-50 text-white font-bold text-xs rounded-md shadow-sm transition cursor-pointer flex items-center gap-2"
                   >
                     <Check size={16} />
-                    {isSavingProfile ? 'Saving Changes...' : 'Save Profile Changes (Update Everywhere)'}
+                    {isSavingProfile ? 'Saving…' : 'Save profile'}
                   </button>
                 </div>
               </form>
@@ -583,26 +559,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
 
       {activeTab === 'reports' && (
         <div className="space-y-6">
-        <div className="bg-white rounded-3xl p-6 shadow-xs border border-slate-200">
+        <div className="bg-white rounded-lg p-6 shadow-xs border border-slate-200">
           <div className="mb-6">
-            <h3 className="text-base font-bold text-slate-900">Content Moderation Queue</h3>
-            <p className="text-xs text-slate-500">Review reported posts and take immediate administrative action.</p>
+            <h3 className="text-base font-bold text-slate-900">Reported posts</h3>
+            <p className="text-xs text-slate-500">Check posts people reported. Remove anything that breaks the rules.</p>
           </div>
 
           {reportedPosts.length === 0 ? (
             <div className="p-12 text-center text-slate-400">
-              <CheckCircle size={40} className="mx-auto mb-2 text-emerald-500 opacity-80" />
-              <p className="text-sm font-bold text-slate-700">All Clean!</p>
-              <p className="text-xs text-slate-400 mt-1">No posts currently flagged for moderation.</p>
+              <CheckCircle size={40} className="mx-auto mb-2 text-[#0B5C3F] opacity-80" />
+              <p className="text-sm font-bold text-slate-700">Nothing to review</p>
+              <p className="text-xs text-slate-400 mt-1">No one has reported a post.</p>
             </div>
           ) : (
             <div className="space-y-4">
               {reportedPosts.map(p => (
-                <div key={p.id} className="p-4 rounded-2xl border border-red-200 bg-red-50/40 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div key={p.id} className="p-4 rounded-lg border border-red-200 bg-red-50/40 flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="space-y-1 max-w-xl">
                     <div className="flex items-center gap-2">
                       <span className="bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
-                        FLAGGED
+                        Reported
                       </span>
                       <span className="text-xs font-bold text-slate-800">Author: {p.author?.name || 'Unknown User'}</span>
                       <span className="text-xs text-slate-400">• Post ID: {p.id}</span>
@@ -612,7 +588,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
                       Reason: "{p.reportReason || 'Inappropriate content'}"
                     </p>
 
-                    <p className="text-xs text-slate-700 bg-white p-3 rounded-xl border border-red-100 mt-2">
+                    <p className="text-xs text-slate-700 bg-white p-3 rounded-md border border-red-100 mt-2">
                       {p.content || '[Media only post]'}
                     </p>
                   </div>
@@ -620,16 +596,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => handleDismissReport(p.id)}
-                      className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold transition"
+                      className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-md text-xs font-bold transition"
                     >
-                      Dismiss Report
+                      Keep post
                     </button>
                     <button
                       onClick={() => handleDeleteReportedPost(p.id)}
-                      className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold shadow-xs transition flex items-center gap-1.5"
+                      className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-md text-xs font-bold shadow-xs transition flex items-center gap-1.5"
                     >
                       <Trash2 size={14} />
-                      Delete Post
+                      Delete post
                     </button>
                   </div>
                 </div>
@@ -637,22 +613,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
             </div>
           )}
         </div>
-        <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-          <div className="mb-4"><h3 className="text-base font-bold text-slate-900">Live reports</h3><p className="text-xs text-slate-500">Review broadcasts and profiles reported by the community.</p></div>
-          {liveReports.length === 0 ? <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">No pending live or profile reports.</p> : <div className="space-y-3">{liveReports.map(report => <article key={report.id} className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50/50 p-4 sm:flex-row sm:items-center"><div className="min-w-0 flex-1"><p className="text-sm font-bold text-slate-900">{report.streamId ? 'Reported live stream' : 'Reported profile'} · {report.targetUserId}</p><p className="mt-1 text-sm text-amber-800">Reason: {report.reason}</p><p className="mt-1 text-xs text-slate-500">Reported by {report.reporterId} · {new Date(report.createdAt).toLocaleString()}</p></div><div className="flex flex-wrap gap-2">{report.streamId && <button type="button" onClick={() => void handleEndReportedLive(report)} className="min-h-10 rounded-xl bg-rose-600 px-3 text-xs font-bold text-white">End Live</button>}<button type="button" onClick={() => void handleBanReportedUser(report)} className="min-h-10 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white">Block User</button><button type="button" onClick={() => void handleResolveLiveReport(report.id, 'dismissed')} className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700">Dismiss</button></div></article>)}</div>}
+        <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
+          <div className="mb-4"><h3 className="text-base font-bold text-slate-900">Live reports</h3><p className="text-xs text-slate-500">Live videos and profiles people reported.</p></div>
+          {liveReports.length === 0 ? <p className="rounded-md bg-slate-50 p-6 text-center text-sm text-slate-500">No pending live or profile reports.</p> : <div className="space-y-3">{liveReports.map(report => <article key={report.id} className="flex flex-col gap-3 rounded-lg border border-amber-200 bg-amber-50/50 p-4 sm:flex-row sm:items-center"><div className="min-w-0 flex-1"><p className="text-sm font-bold text-slate-900">{report.streamId ? 'Reported live stream' : 'Reported profile'} · {report.targetUserId}</p><p className="mt-1 text-sm text-amber-800">Reason: {report.reason}</p><p className="mt-1 text-xs text-slate-500">Reported by {report.reporterId} · {new Date(report.createdAt).toLocaleString()}</p></div><div className="flex flex-wrap gap-2">{report.streamId && <button type="button" onClick={() => void handleEndReportedLive(report)} className="min-h-10 rounded-md bg-rose-600 px-3 text-xs font-bold text-white">End live</button>}<button type="button" onClick={() => void handleBanReportedUser(report)} className="min-h-10 rounded-md bg-[#1A1A1A] px-3 text-xs font-bold text-white">Block user</button><button type="button" onClick={() => void handleResolveLiveReport(report.id, 'dismissed')} className="min-h-10 rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700">Dismiss</button></div></article>)}</div>}
         </section>
         </div>
       )}
 
       {/* TAB 4: LIVE EVENT STREAM */}
       {activeTab === 'welcome' && (
-        <form onSubmit={handleSaveWelcome} className="max-w-3xl rounded-2xl border border-slate-200 bg-white p-5 sm:p-7 shadow-sm space-y-5">
-          <div><h2 className="text-lg font-extrabold text-slate-900">Welcome page</h2><p className="mt-1 text-sm text-slate-500">Edit the public sign-in screen content and background.</p></div>
-          <label className="block text-sm font-semibold text-slate-700">Headline<input maxLength={90} value={welcomeConfig.welcomeTitle || ''} onChange={e => setWelcomeConfig(current => ({ ...current, welcomeTitle: e.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="Welcome to EChat" /></label>
-          <label className="block text-sm font-semibold text-slate-700">Welcome text<textarea maxLength={280} rows={3} value={welcomeConfig.welcomeSubtitle || ''} onChange={e => setWelcomeConfig(current => ({ ...current, welcomeSubtitle: e.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="Connect with friends and share moments." /></label>
-          <label className="block text-sm font-semibold text-slate-700">Background image URL<input value={welcomeConfig.welcomeBgImage || ''} onChange={e => setWelcomeConfig(current => ({ ...current, welcomeBgImage: e.target.value }))} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal" placeholder="https://example.com/welcome-background.jpg" /></label>
-          {welcomeConfig.welcomeBgImage && <img src={welcomeConfig.welcomeBgImage} alt="Welcome background preview" className="h-40 w-full rounded-xl object-cover" />}
-          <button disabled={isSavingWelcome} className="rounded-xl bg-purple-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-purple-800 disabled:opacity-60">{isSavingWelcome ? 'Saving…' : 'Save welcome page'}</button>
+        <form onSubmit={handleSaveWelcome} className="max-w-3xl rounded-lg border border-slate-200 bg-white p-5 sm:p-7 shadow-sm space-y-5">
+          <div><h2 className="text-lg font-bold text-slate-900">Welcome page</h2><p className="mt-1 text-sm text-slate-500">Edit the public sign-in screen content and background.</p></div>
+          <label className="block text-sm font-semibold text-slate-700">Headline<input maxLength={90} value={welcomeConfig.welcomeTitle || ''} onChange={e => setWelcomeConfig(current => ({ ...current, welcomeTitle: e.target.value }))} className="mt-1.5 w-full rounded-md border border-slate-200 px-3 py-2.5 font-normal" placeholder="Welcome to EChat" /></label>
+          <label className="block text-sm font-semibold text-slate-700">Welcome text<textarea maxLength={280} rows={3} value={welcomeConfig.welcomeSubtitle || ''} onChange={e => setWelcomeConfig(current => ({ ...current, welcomeSubtitle: e.target.value }))} className="mt-1.5 w-full rounded-md border border-slate-200 px-3 py-2.5 font-normal" placeholder="Connect with friends and share moments." /></label>
+          <label className="block text-sm font-semibold text-slate-700">Background image URL<input value={welcomeConfig.welcomeBgImage || ''} onChange={e => setWelcomeConfig(current => ({ ...current, welcomeBgImage: e.target.value }))} className="mt-1.5 w-full rounded-md border border-slate-200 px-3 py-2.5 font-normal" placeholder="https://example.com/welcome-background.jpg" /></label>
+          {welcomeConfig.welcomeBgImage && <img src={welcomeConfig.welcomeBgImage} alt="Welcome background preview" className="h-40 w-full rounded-md object-cover" />}
+          <button disabled={isSavingWelcome} className="rounded-md bg-[#0B5C3F] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#094A33] disabled:opacity-60">{isSavingWelcome ? 'Saving…' : 'Save welcome page'}</button>
         </form>
       )}
       {activeTab === 'announce' && <AdminAnnouncements />}

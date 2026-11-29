@@ -130,24 +130,24 @@ export const AdminUsers: React.FC<Props> = ({ currentUserId, onViewProfile, onCh
   const filters: [Filter, string][] = [['all', 'All'], ['online', 'Online'], ['verified', 'Verified'], ['blocked', 'Blocked'], ['admins', 'Admins']];
 
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
+    <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
-          <h3 className="text-base font-extrabold text-slate-900">User management</h3>
+          <h3 className="text-base font-bold text-slate-900">User management</h3>
           <p className="text-xs text-slate-500">{visible.length} of {users.length} accounts</p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={exportCsv} className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5"><Download size={14} /> Export CSV</button>
-          <button onClick={load} className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200" aria-label="Refresh"><RefreshCw size={14} className={loading ? 'animate-spin' : ''} /></button>
+          <button onClick={exportCsv} className="px-3 py-2 rounded-md bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5"><Download size={14} /> Export CSV</button>
+          <button onClick={load} className="p-2 rounded-md bg-slate-100 hover:bg-slate-200" aria-label="Refresh"><RefreshCw size={14} className={loading ? 'animate-spin' : ''} /></button>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <div className="relative flex-1 min-w-[180px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search name, email or location" className="w-full pl-8 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500" />
+          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search name, email or location" className="w-full pl-8 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30" />
         </div>
-        <select value={sort} onChange={e => setSort(e.target.value as Sort)} className="text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">
+        <select value={sort} onChange={e => setSort(e.target.value as Sort)} className="text-xs font-bold bg-slate-50 border border-slate-200 rounded-md px-3 py-2.5">
           <option value="newest">Newest first</option>
           <option value="oldest">Oldest first</option>
           <option value="name">Name A-Z</option>
@@ -157,23 +157,23 @@ export const AdminUsers: React.FC<Props> = ({ currentUserId, onViewProfile, onCh
 
       <div className="flex flex-wrap gap-1.5 mb-3">
         {filters.map(([f, label]) => (
-          <button key={f} onClick={() => setFilter(f)} className={`px-3 py-1.5 rounded-full text-xs font-bold transition ${filter === f ? 'bg-purple-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
+          <button key={f} onClick={() => setFilter(f)} className={`px-3 py-1.5 rounded-full text-xs font-bold transition ${filter === f ? 'bg-[#0B5C3F] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
             {label} <span className="opacity-70">{counts[f]}</span>
           </button>
         ))}
       </div>
 
       {selected.size > 0 && (
-        <div className="mb-3 p-2.5 rounded-xl bg-purple-50 border border-purple-200 flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-bold text-purple-800">{selected.size} selected</span>
+        <div className="mb-3 p-2.5 rounded-md bg-[#E7F1EC] border border-[#CFE3D8] flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-bold text-[#0B5C3F]">{selected.size} selected</span>
           <button onClick={() => bulkBlock(true)} className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-bold">Block</button>
-          <button onClick={() => bulkBlock(false)} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold">Unblock</button>
+          <button onClick={() => bulkBlock(false)} className="px-3 py-1.5 rounded-lg bg-[#0B5C3F] text-white font-bold">Unblock</button>
           <button onClick={() => setSelected(new Set())} className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-600">Clear</button>
         </div>
       )}
 
       {error && <p className="mb-3 text-xs font-bold text-red-600">{error}</p>}
-      {notice && <p className="mb-3 text-xs font-bold text-emerald-600">{notice}</p>}
+      {notice && <p className="mb-3 text-xs font-bold text-[#0B5C3F]">{notice}</p>}
 
       <div className="overflow-x-auto -mx-1">
         <table className="w-full text-xs min-w-[640px]">
@@ -189,14 +189,14 @@ export const AdminUsers: React.FC<Props> = ({ currentUserId, onViewProfile, onCh
                 <td className="p-2"><input type="checkbox" disabled={isProtected(u)} checked={selected.has(u.id)} onChange={() => setSelected(prev => { const n = new Set(prev); if (n.has(u.id)) n.delete(u.id); else n.add(u.id); return n; })} aria-label={`Select ${u.name}`} /></td>
                 <td className="p-2">
                   <button onClick={() => onViewProfile(u.id)} className="flex items-center gap-2.5 text-left">
-                    <span className="relative"><img src={u.avatar || initialsAvatar(u.name)} alt="" className="w-9 h-9 rounded-full object-cover bg-slate-100" />{u.isOnline && <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />}</span>
+                    <span className="relative"><img src={u.avatar || initialsAvatar(u.name)} alt="" className="w-9 h-9 rounded-full object-cover bg-slate-100" />{u.isOnline && <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#0B5C3F] ring-2 ring-white" />}</span>
                     <span className="min-w-0"><span className="block font-bold text-slate-900 truncate max-w-[180px]">{u.name}</span><span className="block text-slate-400 truncate max-w-[180px]">{u.email}</span></span>
                   </button>
                 </td>
                 <td className="p-2">
                   <div className="flex flex-wrap gap-1">
-                    {u.role === 'developer' && <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 font-extrabold">Admin</span>}
-                    {u.isVerified && <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-bold">Verified</span>}
+                    {u.role === 'developer' && <span className="px-2 py-0.5 rounded-full bg-[#E7F1EC] text-[#0B5C3F] font-bold">Admin</span>}
+                    {u.isVerified && <span className="px-2 py-0.5 rounded-full bg-[#E7F1EC] text-[#0B5C3F] font-bold">Verified</span>}
                     {u.isBlocked && <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 font-bold">Blocked</span>}
                     {!u.isBlocked && u.role !== 'developer' && !u.isVerified && <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-semibold">Active</span>}
                   </div>
@@ -205,10 +205,10 @@ export const AdminUsers: React.FC<Props> = ({ currentUserId, onViewProfile, onCh
                 <td className="p-2 text-slate-500 whitespace-nowrap">{new Date(u.createdAt).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })}</td>
                 <td className="p-2">
                   <div className="flex justify-end gap-1">
-                    <button disabled={busyId === u.id} onClick={() => toggleVerify(u)} title={u.isVerified ? 'Remove verification' : 'Verify'} className="p-2 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 disabled:opacity-50"><BadgeCheck size={15} /></button>
+                    <button disabled={busyId === u.id} onClick={() => toggleVerify(u)} title={u.isVerified ? 'Remove verification' : 'Verify'} className="p-2 rounded-lg bg-[#E7F1EC] text-[#0B5C3F] hover:bg-[#CFE3D8] disabled:opacity-50"><BadgeCheck size={15} /></button>
                     {!isProtected(u) && (
                       <>
-                        <button disabled={busyId === u.id} onClick={() => toggleBlock(u)} title={u.isBlocked ? 'Unblock' : 'Block'} className={`p-2 rounded-lg disabled:opacity-50 ${u.isBlocked ? 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100' : 'bg-amber-50 text-amber-600 hover:bg-amber-100'}`}>{u.isBlocked ? <UserCheck size={15} /> : <Ban size={15} />}</button>
+                        <button disabled={busyId === u.id} onClick={() => toggleBlock(u)} title={u.isBlocked ? 'Unblock' : 'Block'} className={`p-2 rounded-lg disabled:opacity-50 ${u.isBlocked ? 'bg-[#E7F1EC] text-[#0B5C3F] hover:bg-[#CFE3D8]' : 'bg-amber-50 text-amber-600 hover:bg-amber-100'}`}>{u.isBlocked ? <UserCheck size={15} /> : <Ban size={15} />}</button>
                         <button disabled={busyId === u.id} onClick={() => setConfirmDelete(u)} title="Delete account" className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 disabled:opacity-50"><Trash2 size={15} /></button>
                       </>
                     )}
@@ -231,12 +231,12 @@ export const AdminUsers: React.FC<Props> = ({ currentUserId, onViewProfile, onCh
 
       {confirmDelete && (
         <div className="fixed inset-0 z-[90] bg-black/50 flex items-center justify-center p-4" onClick={() => setConfirmDelete(null)}>
-          <div className="bg-white rounded-2xl shadow-2xl p-6 max-w-sm w-full" onClick={e => e.stopPropagation()}>
-            <h4 className="text-base font-extrabold text-slate-900">Delete {confirmDelete.name}?</h4>
+          <div className="bg-white rounded-lg shadow-sm p-6 max-w-sm w-full" onClick={e => e.stopPropagation()}>
+            <h4 className="text-base font-bold text-slate-900">Delete {confirmDelete.name}?</h4>
             <p className="text-sm text-slate-500 mt-1.5">Their account, posts and messages are removed permanently. This cannot be undone.</p>
             <div className="flex justify-end gap-2 mt-5">
-              <button onClick={() => setConfirmDelete(null)} className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold text-slate-700">Cancel</button>
-              <button onClick={() => deleteUser(confirmDelete)} disabled={busyId === confirmDelete.id} className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-sm font-bold text-white">{busyId === confirmDelete.id ? 'Deleting...' : 'Delete account'}</button>
+              <button onClick={() => setConfirmDelete(null)} className="px-4 py-2 rounded-md bg-slate-100 text-sm font-bold text-slate-700">Cancel</button>
+              <button onClick={() => deleteUser(confirmDelete)} disabled={busyId === confirmDelete.id} className="px-4 py-2 rounded-md bg-red-600 hover:bg-red-700 disabled:opacity-60 text-sm font-bold text-white">{busyId === confirmDelete.id ? 'Deleting...' : 'Delete account'}</button>
             </div>
           </div>
         </div>

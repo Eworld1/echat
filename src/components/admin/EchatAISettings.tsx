@@ -25,16 +25,16 @@ export const EchatAISettings: React.FC = () => {
   useEffect(() => { void refresh(); }, [refresh]);
 
   return <section className="max-w-3xl space-y-4 animate-in fade-in">
-    <header className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+    <header className="rounded-lg bg-white p-5 shadow-sm ring-1 ring-slate-200">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-amber-100 text-amber-800"><Bot size={22}/></span><div><h2 className="text-lg font-extrabold text-slate-900">eChat AI Settings</h2><p className="text-sm text-slate-500">Provider status for the AI assistant. Secret credentials are never shown here.</p></div></div>
-        <button onClick={() => void refresh()} disabled={loading} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-slate-100 px-4 text-sm font-bold text-slate-700 disabled:opacity-60"><RefreshCw size={15} className={loading ? 'animate-spin' : ''}/>Refresh status</button>
+        <div className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-md bg-[#E7F1EC] text-[#0B5C3F]"><Bot size={22}/></span><div><h2 className="text-lg font-bold text-slate-900">eChat AI Settings</h2><p className="text-sm text-slate-500">Provider status for the AI assistant. Secret credentials are never shown here.</p></div></div>
+        <button onClick={() => void refresh()} disabled={loading} className="inline-flex min-h-10 items-center gap-2 rounded-md bg-slate-100 px-4 text-sm font-bold text-slate-700 disabled:opacity-60"><RefreshCw size={15} className={loading ? 'animate-spin' : ''}/>Refresh status</button>
       </div>
     </header>
-    {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-700">{error}</p>}
+    {error && <p role="alert" className="rounded-md bg-rose-50 p-3 text-sm font-semibold text-rose-700">{error}</p>}
     <div className="grid gap-3 sm:grid-cols-2">
-      <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">OpenAI Connected</p><p className="mt-2 flex items-center gap-2 text-lg font-extrabold text-slate-900">{loading&&!status?<LoaderCircle size={18} className="animate-spin"/>:status?.openAiConnected?<CheckCircle size={18} className="text-emerald-600"/>:<CircleAlert size={18} className="text-amber-600"/>}{loading&&!status?'Checking…':status?status.openAiConnected?'YES':'NO':'Not checked'}</p></div>
-      <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Fallback Mode</p><p className="mt-2 flex items-center gap-2 text-lg font-extrabold text-emerald-700"><CheckCircle size={18}/>ON</p><p className="mt-1 text-xs text-slate-500">eChat AI can keep replying when the provider is unavailable.</p></div>
+      <div className="rounded-lg bg-white p-5 shadow-sm ring-1 ring-slate-200"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">OpenAI Connected</p><p className="mt-2 flex items-center gap-2 text-lg font-bold text-slate-900">{loading&&!status?<LoaderCircle size={18} className="animate-spin"/>:status?.openAiConnected?<CheckCircle size={18} className="text-[#0B5C3F]"/>:<CircleAlert size={18} className="text-amber-600"/>}{loading&&!status?'Checking…':status?status.openAiConnected?'YES':'NO':'Not checked'}</p></div>
+      <div className="rounded-lg bg-white p-5 shadow-sm ring-1 ring-slate-200"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Fallback Mode</p><p className="mt-2 flex items-center gap-2 text-lg font-bold text-[#0B5C3F]"><CheckCircle size={18}/>ON</p><p className="mt-1 text-xs text-slate-500">eChat AI can keep replying when the provider is unavailable.</p></div>
     </div>
   </section>;
 };
