@@ -4,13 +4,12 @@ import { compressImage } from '../utils/image';
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
-import { X, Image, Smile, Globe, Users, Lock, Sparkles, UserPlus, Mic } from 'lucide-react';
+import { X, Image, Smile, Globe, Users, Lock, UserPlus, Mic, ChevronDown } from 'lucide-react';
 import { HoldToRecordButton, VoicePlayer, type VoiceClip } from './VoicePost';
 import { TagFriendsPicker } from './TagFriendsPicker';
 import { parseVideoLink } from '../utils/embedVideo';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import type { Post, User } from '../types';
-import confetti from 'canvas-confetti';
 import { makeVideoThumbnail, compressVideoInBrowser } from '../utils/video';
 import { useBackButton } from '../hooks/useBackButton';
 import { PostPhotoGrid } from './PostPhotoGrid';
@@ -307,7 +306,6 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
           privacy: forcePublic ? 'public' : privacy,
           taggedUserIds: taggedFriends.map(f => f.id)
         });
-        confetti({ particleCount: 50, spread: 60, origin: { y: 0.8 } });
         setContent('');
         discardVoice();
         setShowVoice(false);
@@ -365,12 +363,6 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         taggedUserIds: taggedFriends.map(f => f.id)
       }, uploadController?.signal);
 
-      confetti({
-        particleCount: 50,
-        spread: 60,
-        origin: { y: 0.8 }
-      });
-
       setContent('');
       [mediaUrl, ...additionalMediaUrls].forEach(revokePreviewUrl);
       revokePreviewUrl(thumbnailPreviewUrl);
@@ -413,29 +405,29 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4 animate-in fade-in">
-      <div className="bg-white rounded-none sm:rounded-3xl w-full max-w-lg shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-[100dvh] sm:h-auto max-h-[100dvh] sm:max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-0 sm:p-4">
+      <div className="bg-white rounded-none sm:rounded-lg w-full max-w-lg sm:border sm:border-[#DADDE1] ec-human overflow-hidden flex flex-col h-[100dvh] sm:h-auto max-h-[100dvh] sm:max-h-[90vh]">
         {/* Header */}
-        <div className="relative px-6 py-4 border-b border-slate-100 flex items-center justify-center">
-          <h3 className="text-base font-bold text-slate-900">{title || t('create_post')}</h3>
+        <div className="relative px-6 py-3.5 border-b border-[#E4E6EB] flex items-center justify-center">
+          <h3 className="text-xl font-bold text-[#1A1A1A]">{title || t('create_post')}</h3>
           <button
             onClick={isSubmitting && videoOnly ? cancelUpload : onClose}
             aria-label={isSubmitting && videoOnly ? 'Cancel Reel upload' : 'Close composer'}
-            className="absolute right-4 p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full transition"
+            className="absolute right-3 grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#65676B] hover:bg-[#D8DADF] transition"
           >
-            <X size={18} />
+            <X size={20} />
           </button>
         </div>
 
         {/* User header */}
         <div className="p-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <UserAvatar src={user?.avatar} name={user?.name || 'You'} size={44} className="ring-1 ring-slate-200" />
+            <UserAvatar src={user?.avatar} name={user?.name || 'You'} size={40} />
             <div>
               <div className="flex items-center gap-1.5 flex-wrap">
-                <p className="text-sm font-bold text-slate-900">{user?.name}</p>
+                <p className="text-[15px] font-semibold text-[#1A1A1A]">{user?.name}</p>
                 {feeling && (
-                  <span className="text-xs text-slate-500 font-medium">{feeling}</span>
+                  <span className="text-[15px] text-[#1A1A1A]">is {feeling}</span>
                 )}
               </div>
               
@@ -443,27 +435,19 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
               {!forcePublic && <button
                 type="button"
                 onClick={() => setPrivacy(p => (p === 'public' ? 'friends' : p === 'friends' ? 'only_me' : 'public'))}
-                className="mt-0.5 inline-flex items-center gap-1 bg-slate-100 hover:bg-slate-200 px-2 py-0.5 rounded-md text-[11px] font-semibold text-slate-700 transition"
+                className="mt-0.5 inline-flex items-center gap-1 bg-[#E4E6EB] hover:bg-[#D8DADF] px-2 py-1 rounded-md text-xs font-semibold text-[#1A1A1A] transition"
               >
                 {privacy === 'public' ? <Globe size={11} /> : privacy === 'friends' ? <Users size={11} /> : <Lock size={11} />}
-                <span>{privacy === 'public' ? 'Public' : privacy === 'friends' ? 'Friends' : 'Only me'}</span>
+                <span>{privacy === 'public' ? 'Public' : privacy === 'friends' ? 'Friends' : 'Only me'}</span><ChevronDown size={12} />
               </button>}
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowFeelingsList(!showFeelingsList)}
-            className="p-2 text-amber-500 hover:bg-amber-50 rounded-full transition"
-            title="Add feeling or activity"
-          >
-            <Smile size={20} />
-          </button>
         </div>
 
         {/* Feelings dropdown */}
         {showFeelingsList && (
-          <div className="px-4 pb-2 flex items-center gap-1.5 flex-wrap border-b border-slate-100">
+          <div className="px-4 pb-3 flex items-center gap-1.5 flex-wrap border-b border-[#E4E6EB]">
             {FEELINGS.map(f => (
               <button
                 key={f}
@@ -473,7 +457,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
                   setShowFeelingsList(false);
                 }}
                 className={`text-xs px-2.5 py-1 rounded-full transition ${
-                  feeling === f ? 'bg-amber-500 text-white font-bold' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  feeling === f ? 'bg-[#E7F1EC] text-[#0B5C3F] font-semibold' : 'bg-[#F0F2F5] text-[#1A1A1A] hover:bg-[#E4E6EB]'
                 }`}
               >
                 {f}
@@ -491,22 +475,22 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
             onChange={(e) => { setContent(e.target.value); e.currentTarget.style.height = 'auto'; e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 360)}px`; }}
             placeholder={t('composer_mind', { name: user?.name?.split(' ')[0] || '' })}
             rows={4}
-            className="min-h-[80px] w-full text-[17px] leading-relaxed sm:text-lg text-slate-800 placeholder-slate-400 focus:outline-hidden resize-none bg-transparent"
+            className="min-h-[80px] w-full text-[17px] leading-relaxed sm:text-xl text-[#1A1A1A] placeholder-[#65676B] focus:outline-hidden resize-none bg-transparent"
           />
           {content && <LinkPreviewCard text={content} />}
-          {parseVideoLink(content) && <p className="mt-2 rounded-xl bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">Video link detected. Your post will include an in-app player with an external fallback.</p>}
+          {parseVideoLink(content) && <p className="mt-2 rounded-md bg-[#F0F2F5] px-3 py-2 text-xs text-[#1A1A1A]">Video link found. People can watch it here on eChat.</p>}
 
           {/* Media preview */}
-          {error && <div role="alert" className="mx-4 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-rose-50 px-3 py-2 text-sm font-semibold text-red-700"><span>{error}</span>{uploadError && <button type="button" onClick={() => void handleSubmit()} disabled={isSubmitting} className="min-h-10 rounded-lg bg-rose-600 px-3 py-1.5 text-white disabled:opacity-50">Retry Upload</button>}</div>}
-          {successMessage && <p role="status" className="mx-4 mb-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-700">{successMessage}</p>}
+          {error && <div role="alert" className="mx-4 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-rose-50 px-3 py-2 text-sm font-semibold text-red-700"><span>{error}</span>{uploadError && <button type="button" onClick={() => void handleSubmit()} disabled={isSubmitting} className="min-h-10 rounded-md bg-[#E41E3F] px-3 py-1.5 text-white disabled:opacity-50">Retry Upload</button>}</div>}
+          {successMessage && <p role="status" className="mx-4 mb-2 rounded-md bg-[#E7F1EC] px-3 py-2 text-sm font-semibold text-[#0B5C3F]">{successMessage}</p>}
 
           {!videoOnly && (showVoice || voiceClip) && (
-            <div className="mt-3 rounded-2xl border border-blue-100 bg-blue-50/40 p-3">
+            <div className="mt-3 rounded-lg border border-[#DADDE1] bg-[#F0F2F5] p-3">
               {voiceClip ? (
                 <>
-                  <p className="mb-2 text-xs font-bold text-slate-600">Voice preview</p>
+                  <p className="mb-2 text-xs font-semibold text-[#65676B]">Voice preview</p>
                   <VoicePlayer src={voiceClip.previewUrl} duration={voiceClip.duration} onRemove={isSubmitting ? undefined : discardVoice} />
-                  <p className="mt-2 text-[11px] text-slate-500">Tap Post to share, or the bin to record again.</p>
+                  <p className="mt-2 text-[11px] text-[#65676B]">Tap Post to share, or the bin to record again.</p>
                 </>
               ) : (
                 <div className="flex flex-col items-center py-2">
@@ -567,17 +551,17 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
             </div>
           )}
           {videoOnly && mediaFile && <div className="mt-2 px-1 text-xs font-semibold text-slate-500">{formatFileSize(mediaFile.size)} / 30 MB{mediaDuration > 0 && ` · ${Math.floor(mediaDuration / 60)}:${String(Math.floor(mediaDuration % 60)).padStart(2, '0')}`}{videoResolution && ` · ${videoResolution}`}</div>}
-          {videoOnly && showCompressionPrompt && mediaFile && <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+          {videoOnly && showCompressionPrompt && mediaFile && <div className="mt-3 rounded-md border border-[#DADDE1] bg-[#F0F2F5] p-3 text-sm text-[#1A1A1A]">
             <p className="font-bold">This video is large ({formatFileSize(mediaFile.size)}). Compress it for faster upload?</p>
-            <div className="mt-2 flex flex-wrap gap-2"><button type="button" onClick={() => { setCompressLargeVideo(true); setShowCompressionPrompt(false); setError(''); }} className="min-h-10 rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-white">Compress &amp; Upload</button><button type="button" onClick={() => { setCompressLargeVideo(false); setShowCompressionPrompt(false); setError(''); }} className="min-h-10 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-bold">Upload Original</button></div>
+            <div className="mt-2 flex flex-wrap gap-2"><button type="button" onClick={() => { setCompressLargeVideo(true); setShowCompressionPrompt(false); setError(''); }} className="min-h-10 rounded-md bg-[#0B5C3F] hover:bg-[#094A33] px-3 py-2 text-xs font-semibold text-white">Compress and upload</button><button type="button" onClick={() => { setCompressLargeVideo(false); setShowCompressionPrompt(false); setError(''); }} className="min-h-10 rounded-md bg-[#E4E6EB] hover:bg-[#D8DADF] px-3 py-2 text-xs font-semibold text-[#1A1A1A]">Upload Original</button></div>
           </div>}
-          {(isSubmitting || uploadError) && videoOnly && <div className="mt-3 rounded-xl bg-slate-50 p-3" role="status" aria-live="polite"><div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold text-slate-600"><span>{isSubmitting ? uploadStage === 'compressing' ? `Compressing ${uploadProgress}%` : uploadStage === 'publishing' ? 'Posting Reel…' : `Uploading... ${uploadProgress}%` : uploadStatus || 'Upload paused'}</span></div>{uploadStatus && <p className="mb-1 text-[11px] text-slate-500">{uploadStatus}</p>}<div className="h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-blue-600 transition-[width]" style={{ width: `${uploadProgress}%` }} /></div></div>}
+          {(isSubmitting || uploadError) && videoOnly && <div className="mt-3 rounded-md bg-[#F0F2F5] p-3" role="status" aria-live="polite"><div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold text-slate-600"><span>{isSubmitting ? uploadStage === 'compressing' ? `Compressing ${uploadProgress}%` : uploadStage === 'publishing' ? 'Posting Reel…' : `Uploading… ${uploadProgress}%` : uploadStatus || 'Upload paused'}</span></div>{uploadStatus && <p className="mb-1 text-[11px] text-slate-500">{uploadStatus}</p>}<div className="h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#0B5C3F] transition-[width]" style={{ width: `${uploadProgress}%` }} /></div></div>}
         </div>
 
         {/* Tagged friends */}
         {taggedFriends.length > 0 && !showTagPicker && (
-          <p className="px-5 pb-2 text-xs text-slate-500">
-            — with <span className="font-bold text-slate-700">{taggedFriends.map(f => f.name).join(', ')}</span>
+          <p className="px-4 pb-2 text-sm text-[#65676B]">
+            with <span className="font-semibold text-[#1A1A1A]">{taggedFriends.map(f => f.name).join(', ')}</span>
           </p>
         )}
         {showTagPicker && (
@@ -585,11 +569,11 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         )}
 
         {/* Media & Attachments Bar */}
-        <div className="p-4 border-t border-slate-100 bg-white">
-          <div className="p-3 border border-slate-200 rounded-2xl flex items-center justify-between mb-4">
-            <span className="text-xs font-bold text-slate-700">{t('add_to_post')}</span>
+        <div className="p-4 bg-white">
+          <div className="px-3 py-2 border border-[#DADDE1] rounded-lg flex items-center justify-between mb-3">
+            <span className="text-[15px] font-semibold text-[#1A1A1A]">{t('add_to_post')}</span>
             <div className="flex items-center gap-1">
-              <label className="p-2 text-emerald-500 hover:bg-emerald-50 rounded-full cursor-pointer transition" title={mediaFile && mediaType==='image' ? 'Add more photos' : 'Photo/Video'}>
+              <label className="p-2 text-[#0B5C3F] hover:bg-[#F0F2F5] rounded-full cursor-pointer transition" aria-label="Photo or video" title={mediaFile && mediaType==='image' ? 'Add more photos' : 'Photo/Video'}>
                 <Image size={20} />
                 <input
                   type="file"
@@ -606,7 +590,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
                   type="button"
                   onClick={() => setShowVoice(v => !v || Boolean(voiceClip))}
                   disabled={isSubmitting}
-                  className={`p-2 rounded-full transition ${showVoice || voiceClip ? 'bg-rose-100 text-rose-600' : 'text-rose-500 hover:bg-rose-50'}`}
+                  className={`p-2 rounded-full transition ${showVoice || voiceClip ? 'bg-[#FDE8EC] text-[#E41E3F]' : 'text-[#E41E3F] hover:bg-[#F0F2F5]'}`}
                   title="Voice post (hold to record, up to 30s)"
                   aria-label="Voice post"
                 >
@@ -617,8 +601,9 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowTagPicker(v => !v)}
-                className={`p-2 rounded-full transition ${taggedFriends.length ? 'bg-blue-100 text-blue-600' : 'text-blue-500 hover:bg-blue-50'}`}
+                className={`p-2 rounded-full transition ${taggedFriends.length ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'text-[#3E7B62] hover:bg-[#F0F2F5]'}`}
                 title="Tag friends"
+                aria-label="Tag friends"
               >
                 <UserPlus size={20} />
               </button>
@@ -626,32 +611,23 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowFeelingsList(!showFeelingsList)}
-                className="p-2 text-amber-500 hover:bg-amber-50 rounded-full transition"
-                title="Feelings"
+                className={`p-2 rounded-full transition ${feeling || showFeelingsList ? 'bg-[#FEF5E0] text-[#E8A317]' : 'text-[#E8A317] hover:bg-[#F0F2F5]'}`}
+                title="Feeling"
+                aria-label="Feeling"
               >
                 <Smile size={20} />
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setContent(prev => prev ? prev + ' #Echat' : 'Excited to be connecting with everyone on Echat! 🚀 #Echat');
-                }}
-                className="p-2 text-blue-500 hover:bg-blue-50 rounded-full transition"
-                title="Tag topic"
-              >
-                <Sparkles size={18} />
-              </button>
             </div>
           </div>
 
-          {videoOnly && !mediaFile && <p className="mb-2 text-center text-xs font-medium text-slate-500">Choose a video to create your Reel.</p>}
+          {videoOnly && !mediaFile && <p className="mb-2 text-center text-xs text-[#65676B]">Choose a video to make your Reel.</p>}
           <div className="flex gap-2">
-            {videoOnly && isSubmitting && <button type="button" onClick={cancelUpload} className="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-bold text-slate-700">Cancel</button>}
+            {videoOnly && isSubmitting && <button type="button" onClick={cancelUpload} className="min-h-10 rounded-md bg-[#E4E6EB] hover:bg-[#D8DADF] px-4 text-sm font-semibold text-[#1A1A1A]">Cancel</button>}
             <button
               onClick={() => void handleSubmit()}
               disabled={postDisabled}
-              className="min-h-11 flex-1 rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400"
+              className="min-h-10 flex-1 rounded-md bg-[#0B5C3F] py-2 text-[15px] font-semibold text-white transition hover:bg-[#094A33] disabled:bg-[#E4E6EB] disabled:text-[#BCC0C4]"
             >
               {isSubmitting ? (videoOnly ? uploadStage === 'publishing' ? 'Posting Reel…' : `${uploadStage === 'compressing' ? 'Compressing' : 'Uploading'} ${uploadProgress}%` : t('posting')) : uploadError ? 'Retry upload first' : t('post')}
             </button>

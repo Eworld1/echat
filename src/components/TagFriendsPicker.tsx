@@ -43,10 +43,10 @@ export const TagFriendsPicker: React.FC<TagFriendsPickerProps> = ({ selected, on
   };
 
   return (
-    <div className="border-t border-slate-100 bg-slate-50/70 p-3">
+    <div className="border-t border-[#E4E6EB] bg-[#F7F8FA] p-3">
       <div className="flex items-center justify-between mb-2">
-        <p className="text-xs font-bold text-slate-700">Tag friends ({selected.length}/{MAX_TAGS})</p>
-        <button type="button" onClick={onClose} className="text-xs font-bold text-blue-600 hover:underline">Done</button>
+        <p className="text-sm font-semibold text-[#1A1A1A]">Tag friends ({selected.length}/{MAX_TAGS})</p>
+        <button type="button" onClick={onClose} className="text-sm font-semibold text-[#0B5C3F] hover:underline">Done</button>
       </div>
       <div className="relative mb-2">
         <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -54,14 +54,14 @@ export const TagFriendsPicker: React.FC<TagFriendsPickerProps> = ({ selected, on
           value={query}
           onChange={e => setQuery(e.target.value)}
           placeholder="Search your friends"
-          className="w-full pl-8 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+          className="w-full pl-8 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-full focus:outline-none focus:border-[#0B5C3F]"
         />
       </div>
 
       {selected.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-2">
           {selected.map(s => (
-            <span key={s.id} className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full bg-blue-100 text-blue-700 text-xs font-bold">
+            <span key={s.id} className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full bg-[#E7F1EC] text-[#0B5C3F] text-xs font-semibold">
               {s.name}
               <button type="button" onClick={() => toggle(s)} aria-label={`Remove ${s.name}`}><X size={12} /></button>
             </span>
@@ -88,7 +88,7 @@ export const TagFriendsPicker: React.FC<TagFriendsPickerProps> = ({ selected, on
             >
               <img src={f.avatar || initialsAvatar(f.name)} alt="" className="w-8 h-8 rounded-full object-cover" />
               <span className="flex-1 text-sm font-semibold text-slate-800 truncate">{f.name}</span>
-              <span className={`w-5 h-5 rounded-full border flex items-center justify-center ${on ? 'bg-blue-600 border-blue-600 text-white' : 'border-slate-300'}`}>
+              <span className={`w-5 h-5 rounded-full border flex items-center justify-center ${on ? 'bg-[#0B5C3F] border-[#0B5C3F] text-white' : 'border-slate-300'}`}>
                 {on && <Check size={12} />}
               </span>
             </button>

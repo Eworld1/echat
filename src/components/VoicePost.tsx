@@ -131,8 +131,8 @@ export const HoldToRecordButton: React.FC<HoldToRecordProps> = ({ onRecorded, on
         onContextMenu={event => event.preventDefault()}
         onKeyDown={event => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); void start(); } }}
         onKeyUp={event => { if (event.key === ' ' || event.key === 'Enter') stop(); }}
-        className={`relative grid shrink-0 touch-none place-items-center rounded-full text-white shadow transition disabled:opacity-50 ${recording ? 'scale-110 bg-red-500' : 'bg-[#1877F2] hover:bg-[#166FE5]'}`}
-        style={{ width: size, height: size, background: recording ? `conic-gradient(#fff3 ${progress * 360}deg, transparent 0) , #ef4444` : undefined }}
+        className={`relative grid shrink-0 touch-none place-items-center rounded-full text-white transition disabled:opacity-50 ${recording ? 'scale-110 bg-[#E41E3F]' : 'bg-[#0B5C3F] hover:bg-[#094A33]'}`}
+        style={{ width: size, height: size, background: recording ? `conic-gradient(#fff3 ${progress * 360}deg, transparent 0) , #E41E3F` : undefined }}
       >
         <Mic size={compact ? 16 : 26} />
         {recording && <span className="pointer-events-none absolute inset-0 animate-ping rounded-full bg-red-400/40" />}
@@ -181,7 +181,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({ src, duration = 0, com
   const progress = total ? Math.min(1, current / total) : 0;
 
   return (
-    <div className={`flex w-full items-center gap-3 ${compact ? 'rounded-full bg-slate-100 px-2 py-1.5' : 'rounded-2xl bg-gradient-to-r from-blue-50 to-violet-50 px-3 py-3'}`}>
+    <div className={`flex w-full items-center gap-3 ${compact ? 'rounded-full bg-slate-100 px-2 py-1.5' : 'rounded-lg bg-[#F0F2F5] px-3 py-3'}`}>
       <audio
         ref={audioRef}
         src={source}
@@ -198,7 +198,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({ src, duration = 0, com
         onClick={toggle}
         disabled={failed}
         aria-label={playing ? 'Pause voice message' : 'Play voice message'}
-        className={`grid shrink-0 place-items-center rounded-full bg-[#1877F2] text-white shadow hover:bg-[#166FE5] disabled:bg-slate-300 ${compact ? 'h-8 w-8' : 'h-11 w-11'}`}
+        className={`grid shrink-0 place-items-center rounded-full bg-[#0B5C3F] text-white hover:bg-[#094A33] disabled:bg-slate-300 ${compact ? 'h-8 w-8' : 'h-11 w-11'}`}
       >
         {playing ? <Pause size={compact ? 14 : 18} fill="currentColor" /> : <Play size={compact ? 14 : 18} fill="currentColor" className="ml-0.5" />}
       </button>
@@ -206,7 +206,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({ src, duration = 0, com
         {bars.map((height, index) => (
           <span
             key={index}
-            className={`flex-1 rounded-full transition-colors ${index / bars.length < progress ? 'bg-[#1877F2]' : 'bg-slate-300'}`}
+            className={`flex-1 rounded-full transition-colors ${index / bars.length < progress ? 'bg-[#0B5C3F]' : 'bg-slate-300'}`}
             style={{ height: `${Math.round(height * 100)}%` }}
           />
         ))}
