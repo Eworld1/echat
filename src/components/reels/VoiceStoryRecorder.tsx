@@ -214,9 +214,9 @@ export const VoiceStoryRecorder: React.FC<{ onCancel: () => void; onSend: (recor
             onPointerUp={() => { holdingRef.current = false; stop(); }}
             onPointerCancel={() => { holdingRef.current = false; stop(); }}
             onContextMenu={event => event.preventDefault()}
-            className={`relative grid h-28 w-28 touch-none select-none place-items-center rounded-full bg-white shadow-2xl transition-transform ${recordingNow ? 'scale-110' : 'active:scale-105'}`}
+            className={`relative grid h-28 w-28 touch-none select-none place-items-center rounded-full bg-white transition-transform ${recordingNow ? 'scale-110' : 'active:scale-105'}`}
             style={{ color: recordingNow ? '#dc2626' : ECHAT_GREEN, WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}>
-            {recordingNow && <span className="absolute inset-0 animate-ping rounded-full bg-white/40" />}
+            {recordingNow && <span className="absolute -inset-2 rounded-full border-4 border-white/50" />}
             {phase === 'starting' ? <Loader2 size={44} className="animate-spin" /> : <Mic size={48} strokeWidth={2.4} />}
           </button>
         ) : (
@@ -224,7 +224,7 @@ export const VoiceStoryRecorder: React.FC<{ onCancel: () => void; onSend: (recor
             <button type="button" onClick={discard} disabled={sending} aria-label="Delete and record again" className="flex flex-col items-center gap-1 text-xs font-bold text-white disabled:opacity-50">
               <span className="grid h-14 w-14 place-items-center rounded-full bg-black/25"><Trash2 size={22} /></span>Delete
             </button>
-            <button type="button" onClick={togglePlay} disabled={sending} aria-label={playing ? 'Pause' : 'Play recording'} className="grid h-24 w-24 place-items-center rounded-full bg-white shadow-2xl disabled:opacity-50" style={{ color: ECHAT_GREEN }}>
+            <button type="button" onClick={togglePlay} disabled={sending} aria-label={playing ? 'Pause' : 'Play recording'} className="grid h-24 w-24 place-items-center rounded-full bg-white disabled:opacity-50" style={{ color: ECHAT_GREEN }}>
               {playing ? <Pause size={40} fill="currentColor" /> : <Play size={40} fill="currentColor" className="ml-1" />}
             </button>
             <span className="w-14" aria-hidden="true" />

@@ -81,7 +81,7 @@ interface FlatSlide { key: string; story: ViewerStory; index: number; count: num
 const PHOTO_MS = 5000;
 const TEXT_MS = IMAGE_SECONDS * 1000;
 const ANIM_MS = 280;
-const GOLD = '#f5c518';
+const LIKE_RED = '#E41E3F';
 const ECHAT_GREEN = '#0B5C3F';
 const VOLUME_KEY = 'echat_story_volume';
 const MUTED_KEY = 'echat_story_muted';
@@ -412,7 +412,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
     return list.length === 0 ? (
       <div className="fixed inset-0 z-[220] flex flex-col items-center justify-center gap-3 bg-black text-white" role="dialog" aria-modal="true">
         <p className="font-bold">No stories here yet</p>
-        <button type="button" onClick={() => switchTab('community')} className="rounded-full px-4 py-2 text-sm font-bold text-black" style={{ background: GOLD }}>Show all stories</button>
+        <button type="button" onClick={() => switchTab('community')} className="rounded-md px-4 py-2 text-sm font-semibold text-white" style={{ background: ECHAT_GREEN }}>Show all stories</button>
         <button type="button" onClick={onClose} className="text-sm text-white/70">Close</button>
       </div>
     ) : null;
@@ -425,7 +425,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
     const isCurrent = role === 'current';
     let body: React.ReactNode;
     if (item.kind === 'text') {
-      body = <div className="flex h-full w-full items-center justify-center p-8 text-center text-2xl font-extrabold text-white" style={{ background: item.story.background || 'linear-gradient(135deg,#1877F2,#7c3aed)' }}>{item.story.text}</div>;
+      body = <div className="flex h-full w-full items-center justify-center p-8 text-center text-2xl font-bold text-white" style={{ background: item.story.background || ECHAT_GREEN }}>{item.story.text}</div>;
     } else if (item.kind === 'image') {
       body = (
         <>
@@ -478,7 +478,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
   return (
     <div className="fixed inset-0 z-[220] flex items-center justify-center bg-black" role="dialog" aria-modal="true" aria-label={`${group.authorName}'s story`}
       style={{ opacity: dragY ? Math.max(0.4, 1 - dragY / 600) : 1 }}>
-      <div className="relative h-full w-full max-w-[480px] select-none overflow-hidden bg-black sm:h-[94vh] sm:rounded-2xl"
+      <div className="relative h-full w-full max-w-[480px] select-none overflow-hidden bg-black sm:h-[94vh] sm:rounded-lg"
         style={{ transform: dragY ? `translateY(${dragY}px) scale(${Math.max(0.85, 1 - dragY / 1500)})` : undefined, transition: dragY ? 'none' : 'transform 200ms ease' }}>
 
         {/* slides */}
@@ -507,10 +507,10 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
         <div className="absolute inset-x-2 top-[calc(max(0.5rem,env(safe-area-inset-top))+10px)] z-30 flex items-center gap-1 text-white">
           {preview ? <span className="rounded-full bg-black/40 px-3 py-1.5 text-xs font-bold">Preview</span> : (
             <div className="relative">
-              <button type="button" onClick={() => setSheet(sheet === 'menu' ? '' : 'menu')} aria-expanded={sheet === 'menu'} className="flex min-h-9 items-center gap-0.5 rounded-full px-2 text-[15px] font-extrabold">Story<ChevronDown size={16} /></button>
+              <button type="button" onClick={() => setSheet(sheet === 'menu' ? '' : 'menu')} aria-expanded={sheet === 'menu'} className="flex min-h-9 items-center gap-0.5 rounded-full px-2 text-[15px] font-bold">Story<ChevronDown size={16} /></button>
               {sheet === 'menu' && (
-                <div className="absolute left-0 top-10 w-40 overflow-hidden rounded-xl bg-white py-1 text-sm font-semibold text-slate-900 shadow-xl">
-                  <button type="button" onClick={() => setSheet('')} className="flex w-full items-center justify-between px-3 py-2.5 text-left hover:bg-slate-100">Stories<Check size={15} className="text-[#b68428]" /></button>
+                <div className="absolute left-0 top-10 w-40 overflow-hidden rounded-lg border border-[#DADDE1] bg-white py-1 text-sm font-semibold text-[#1A1A1A]">
+                  <button type="button" onClick={() => setSheet('')} className="flex w-full items-center justify-between px-3 py-2.5 text-left hover:bg-slate-100">Stories<Check size={15} className="text-[#0B5C3F]" /></button>
                   <button type="button" onClick={() => { onClose(); window.history.pushState({ echatApp: true, tab: 'reels' }, '', '/reels'); window.dispatchEvent(new Event('echat:navigate')); }} className="w-full px-3 py-2.5 text-left hover:bg-slate-100">Reels</button>
                 </div>
               )}
@@ -520,7 +520,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
             <div className="flex min-w-0 flex-1 justify-center gap-3 text-[13px] font-bold sm:gap-4" role="tablist" aria-label="Story feeds">
               {([['community', 'Community'], ['following', 'Following'], ['foryou', 'For You']] as [Tab, string][]).map(([id, label]) => (
                 <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => switchTab(id)} className={`relative min-h-9 shrink-0 ${tab === id ? 'text-white' : 'text-white/60'}`}>
-                  {label}{tab === id && <span className="absolute inset-x-1 -bottom-0.5 h-[2px] rounded-full" style={{ background: GOLD }} />}
+                  {label}{tab === id && <span className="absolute inset-x-1 -bottom-0.5 h-[2px] rounded-full bg-white" />}
                 </button>
               ))}
             </div>
@@ -531,15 +531,15 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
 
         {/* counter + sound controls */}
         <div className="absolute right-2 top-[calc(max(0.5rem,env(safe-area-inset-top))+56px)] z-30 flex items-center gap-1.5 text-white">
-          {counter && <span className="rounded-full bg-black/45 px-2.5 py-1 text-xs font-extrabold tabular-nums">{counter}</span>}
+          {counter && <span className="rounded-full bg-black/45 px-2.5 py-1 text-xs font-bold tabular-nums">{counter}</span>}
           {hasSound && <button type="button" onClick={toggleMute} aria-label={muted ? 'Unmute' : 'Mute'} className="grid h-9 w-9 place-items-center rounded-full bg-black/45">{muted ? <VolumeX size={18} /> : <Volume2 size={18} />}</button>}
           {musicUrl && <button type="button" onClick={() => setSheet(sheet === 'volume' ? '' : 'volume')} aria-label="Volume" aria-expanded={sheet === 'volume'} className="grid h-9 w-9 place-items-center rounded-full bg-black/45"><SlidersHorizontal size={16} /></button>}
           {sheet === 'volume' && (
-            <div className="absolute right-0 top-11 flex w-52 items-center gap-2 rounded-2xl bg-black/80 px-3 py-2.5">
+            <div className="absolute right-0 top-11 flex w-52 items-center gap-2 rounded-lg bg-black/80 px-3 py-2.5">
               <VolumeX size={15} className="shrink-0 opacity-70" />
               <input type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume} aria-label="Music volume"
                 onChange={event => { const value = Number(event.target.value); setVolume(value); store(VOLUME_KEY, String(value)); if (value > 0 && muted) toggleMute(); }}
-                className="min-w-0 flex-1" style={{ accentColor: GOLD }} />
+                className="min-w-0 flex-1" style={{ accentColor: ECHAT_GREEN }} />
               <Volume2 size={15} className="shrink-0 opacity-70" />
             </div>
           )}
@@ -557,7 +557,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
         ))}
 
         {hearts.map(heart => (
-          <Heart key={heart.id} size={96} fill={GOLD} color={GOLD} className="ec-heart-pop pointer-events-none absolute z-40 drop-shadow-[0_4px_16px_rgba(0,0,0,.5)]" style={{ left: heart.x, top: heart.y }} />
+          <Heart key={heart.id} size={96} fill={LIKE_RED} color={LIKE_RED} className="ec-heart-pop pointer-events-none absolute z-40 drop-shadow-[0_4px_16px_rgba(0,0,0,.5)]" style={{ left: heart.x, top: heart.y }} />
         ))}
         {held && <span className="pointer-events-none absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/50 px-3 py-1 text-xs font-bold text-white">Paused</span>}
         {toast && <p role="status" className="absolute left-1/2 top-24 z-40 -translate-x-1/2 rounded-full bg-black/80 px-4 py-2 text-sm font-semibold text-white">{toast}</p>}
@@ -567,12 +567,12 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
           <div className="absolute bottom-[calc(env(safe-area-inset-bottom)+7.5rem)] right-2 z-30 flex flex-col items-center gap-4 text-white">
             {story.source === 'firestore' && <>
               <RailButton label={liked ? 'Unlike' : 'Like'} count={likeCount} onClick={() => setLike(!liked)} active={liked}>
-                <Heart size={30} fill={liked ? GOLD : 'none'} color={liked ? GOLD : 'white'} className={liked ? 'ec-like-bump' : ''} />
+                <Heart size={30} fill={liked ? LIKE_RED : 'none'} color={liked ? LIKE_RED : 'white'} className={liked ? 'ec-like-bump' : ''} />
               </RailButton>
               <RailButton label="Comments" count={story.commentsCount || 0} onClick={() => setSheet('comments')}><MessageCircle size={29} /></RailButton>
               <RailButton label="Share" count={story.sharesCount || 0} onClick={() => setSheet('share')}><Share2 size={28} /></RailButton>
               <RailButton label={saved ? 'Unsave' : 'Save'} count={saveCount} onClick={() => setSave(!saved)} active={saved}>
-                <Bookmark size={28} fill={saved ? GOLD : 'none'} color={saved ? GOLD : 'white'} />
+                <Bookmark size={28} fill={saved ? 'white' : 'none'} color="white" />
               </RailButton>
             </>}
             {isOwn && story.source === 'firestore' && (
@@ -592,25 +592,25 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
             <div className="flex items-center gap-2">
               <button type="button" disabled={preview} onClick={() => { onClose(); openUserProfile(group.authorId); }} aria-label={`View ${group.authorName}'s profile`} className="flex min-w-0 items-center gap-2 text-left">
                 <UserAvatar src={group.authorAvatar} name={group.authorName || 'Echat user'} size={36} className="border-2" />
-                <span className="min-w-0 truncate text-[15px] font-extrabold hover:underline">{group.authorName}</span>
+                <span className="min-w-0 truncate text-[15px] font-bold hover:underline">{group.authorName}</span>
               </button>
               <span className="shrink-0 text-xs text-white/70">· {timeAgo(story.createdAt)}</span>
             </div>
             {story.caption && <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm leading-snug">{story.caption}</p>}
-            {Boolean(story.hashtags?.length) && <p className="line-clamp-1 text-sm font-bold" style={{ color: GOLD }}>{story.hashtags!.join(' ')}</p>}
+            {Boolean(story.hashtags?.length) && <p className="line-clamp-1 text-sm font-semibold text-white">{story.hashtags!.join(' ')}</p>}
             {music && (
               <div className="flex items-center gap-2">
                 <p className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold">
                   <span className="truncate">♫ {music.title || 'Music'}{music.artist ? ` - ${music.artist}` : ''}</span>
                 </p>
                 {onUseSound && !preview && (
-                  <button type="button" onClick={() => { onUseSound({ id: music.id, url: music.url, title: music.title, artist: music.artist }); }} className="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-extrabold text-black" style={{ background: GOLD }}>Use this sound</button>
+                  <button type="button" onClick={() => { onUseSound({ id: music.id, url: music.url, title: music.title, artist: music.artist }); }} className="shrink-0 rounded-md bg-white px-2.5 py-1 text-xs font-semibold text-[#1A1A1A]">Use this sound</button>
                 )}
               </div>
             )}
             {isOwn && !preview && (
               <button type="button" onClick={() => setSheet('viewers')} aria-label={`Seen by ${story.views} ${story.views === 1 ? 'person' : 'people'}. Show viewers`}
-                className="mx-auto flex min-h-11 items-center gap-2 rounded-full px-5 text-sm font-bold text-white shadow-lg transition active:scale-95" style={{ background: ECHAT_GREEN }}>
+                className="mx-auto flex min-h-11 items-center gap-2 rounded-full px-5 text-sm font-semibold text-white transition active:scale-95" style={{ background: ECHAT_GREEN }}>
                 <ChevronUp size={18} /><Eye size={18} /><span>Seen by</span><span className="tabular-nums">{compact(story.views)} {story.views === 1 ? 'view' : 'views'}</span>
               </button>
             )}
@@ -620,8 +620,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
             <>
               {legacyReactions && <div className="flex justify-center gap-3">{['❤️', '🔥', '😂', '😮', '😢'].map(emoji => <button key={emoji} type="button" onClick={() => void send(`Reacted ${emoji} to your story`, `Sent ${emoji}`)} aria-label={`React ${emoji}`} className="text-3xl transition active:scale-125">{emoji}</button>)}</div>}
               <form onSubmit={event => { event.preventDefault(); const text = reply.trim(); if (!text) return; setReply(''); (document.activeElement as HTMLElement | null)?.blur(); void send(`Replying to your story: "${text}"`, 'Reply sent'); }} className="flex gap-2">
-                <input value={reply} onChange={event => setReply(event.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} maxLength={500} placeholder={`Message ${group.authorName}…`} className="min-h-11 min-w-0 flex-1 rounded-full border border-white/40 bg-black/30 px-4 text-sm text-white placeholder:text-white/60 focus:border-[#f5c518] focus:outline-none" />
-                <button type="submit" disabled={!reply.trim()} aria-label="Send message" className="grid h-11 w-11 place-items-center rounded-full text-black disabled:opacity-40" style={{ background: GOLD }}><Send size={18} /></button>
+                <input value={reply} onChange={event => setReply(event.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} maxLength={500} placeholder={`Message ${group.authorName}…`} className="min-h-11 min-w-0 flex-1 rounded-full border border-white/40 bg-black/30 px-4 text-sm text-white placeholder:text-white/60 focus:border-white focus:outline-none" />
+                <button type="submit" disabled={!reply.trim()} aria-label="Send message" className="grid h-11 w-11 place-items-center rounded-full text-white disabled:opacity-40" style={{ background: ECHAT_GREEN }}><Send size={18} /></button>
               </form>
             </>
           )}
@@ -712,15 +712,15 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
 
   return (
     <div className="absolute inset-0 z-50 flex flex-col justify-end bg-black/40" onClick={onClose}>
-      <div className="flex max-h-[65%] flex-col rounded-t-3xl bg-white text-slate-900" onClick={event => event.stopPropagation()} role="dialog" aria-label="Comments">
+      <div className="flex max-h-[65%] flex-col rounded-t-lg bg-white text-[#1A1A1A]" onClick={event => event.stopPropagation()} role="dialog" aria-label="Comments">
         <div className="relative border-b border-slate-100 px-4 py-3 text-center">
           <span className="absolute left-1/2 top-1.5 h-1 w-10 -translate-x-1/2 rounded-full bg-slate-300" />
-          <p className="text-sm font-extrabold">{(() => { const count = comments?.length ?? story.commentsCount ?? 0; return `${compact(count)} ${count === 1 ? 'comment' : 'comments'}`; })()}</p>
+          <p className="text-sm font-bold">{(() => { const count = comments?.length ?? story.commentsCount ?? 0; return `${compact(count)} ${count === 1 ? 'comment' : 'comments'}`; })()}</p>
           <button type="button" onClick={onClose} aria-label="Close comments" className="absolute right-2 top-1.5 grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button>
         </div>
         <ul ref={listRef} className="min-h-[120px] flex-1 space-y-3 overflow-y-auto px-4 py-3">
           {comments === null && <li className="py-6 text-center text-sm text-slate-400">Loading…</li>}
-          {comments?.length === 0 && <li className="py-6 text-center text-sm text-slate-500">No comments yet. Be the first!</li>}
+          {comments?.length === 0 && <li className="py-6 text-center text-sm text-[#65676B]">No comments yet.</li>}
           {comments?.map(comment => (
             <li key={comment.id} className="flex gap-2.5">
               <UserAvatar src={comment.authorAvatar} name={comment.authorName} size={32} />
@@ -734,8 +734,8 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
         </ul>
         {error && <p role="alert" className="px-4 pb-1 text-xs font-semibold text-rose-600">{error}</p>}
         <form onSubmit={submit} className="flex gap-2 border-t border-slate-100 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <input value={text} onChange={event => setText(event.target.value)} onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} maxLength={500} placeholder="Add a comment…" className="min-h-11 min-w-0 flex-1 rounded-full bg-[#f1f2f4] px-4 text-sm outline-none focus:ring-2 focus:ring-[#e9c86a]" />
-          <button type="submit" disabled={!text.trim() || busy} aria-label="Post comment" className="grid h-11 w-11 place-items-center rounded-full text-black disabled:opacity-40" style={{ background: GOLD }}>{busy ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}</button>
+          <input value={text} onChange={event => setText(event.target.value)} onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} maxLength={500} placeholder="Add a comment…" className="min-h-11 min-w-0 flex-1 rounded-full border border-transparent bg-[#F0F2F5] px-4 text-sm outline-none focus:border-[#0B5C3F]" />
+          <button type="submit" disabled={!text.trim() || busy} aria-label="Post comment" className="grid h-11 w-11 place-items-center rounded-full text-white disabled:opacity-40" style={{ background: ECHAT_GREEN }}>{busy ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}</button>
         </form>
       </div>
     </div>
@@ -771,17 +771,17 @@ const ShareSheet: React.FC<{ story: ViewerStory; onClose: () => void; onDone: (m
 
   return (
     <div className="absolute inset-0 z-50 flex flex-col justify-end bg-black/40" onClick={onClose}>
-      <div className="rounded-t-3xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-slate-900" onClick={event => event.stopPropagation()} role="dialog" aria-label="Share story">
-        <div className="mb-3 flex items-center justify-between"><p className="font-extrabold">Share story</p><button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button></div>
+      <div className="rounded-t-lg bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#1A1A1A]" onClick={event => event.stopPropagation()} role="dialog" aria-label="Share story">
+        <div className="mb-3 flex items-center justify-between"><p className="font-bold">Share story</p><button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button></div>
         <div className="grid grid-cols-3 gap-2">
           <a href={`https://wa.me/?text=${encodeURIComponent(`${text}\n${link}`)}`} target="_blank" rel="noopener noreferrer" onClick={() => { countStoryShare(story.id); onDone('Opening WhatsApp…'); }}
-            className="flex flex-col items-center gap-1.5 rounded-2xl bg-[#ecfdf3] py-3 text-xs font-bold text-[#128c4a]"><span className="grid h-11 w-11 place-items-center rounded-full bg-[#25D366] text-white"><MessageCircle size={22} /></span>WhatsApp</a>
-          <button type="button" onClick={() => void copy()} className="flex flex-col items-center gap-1.5 rounded-2xl bg-[#fdf6e3] py-3 text-xs font-bold text-[#8a6d1f]"><span className="grid h-11 w-11 place-items-center rounded-full text-black" style={{ background: GOLD }}><Copy size={20} /></span>Copy Link</button>
+            className="flex flex-col items-center gap-1.5 rounded-lg bg-[#F0F2F5] py-3 text-xs font-semibold text-[#1A1A1A]"><span className="grid h-11 w-11 place-items-center rounded-full bg-[#25D366] text-white"><MessageCircle size={22} /></span>WhatsApp</a>
+          <button type="button" onClick={() => void copy()} className="flex flex-col items-center gap-1.5 rounded-lg bg-[#F0F2F5] py-3 text-xs font-semibold text-[#1A1A1A]"><span className="grid h-11 w-11 place-items-center rounded-full text-white" style={{ background: ECHAT_GREEN }}><Copy size={20} /></span>Copy Link</button>
           {typeof navigator.share === 'function'
-            ? <button type="button" onClick={() => void navigator.share({ title: 'eChat story', text, url: link }).then(() => { countStoryShare(story.id); onDone('Shared'); }).catch(() => {})} className="flex flex-col items-center gap-1.5 rounded-2xl bg-slate-100 py-3 text-xs font-bold text-slate-700"><span className="grid h-11 w-11 place-items-center rounded-full bg-slate-800 text-white"><Share2 size={20} /></span>More…</button>
+            ? <button type="button" onClick={() => void navigator.share({ title: 'eChat story', text, url: link }).then(() => { countStoryShare(story.id); onDone('Shared'); }).catch(() => {})} className="flex flex-col items-center gap-1.5 rounded-lg bg-[#F0F2F5] py-3 text-xs font-semibold text-[#1A1A1A]"><span className="grid h-11 w-11 place-items-center rounded-full bg-slate-800 text-white"><Share2 size={20} /></span>More…</button>
             : <span />}
         </div>
-        <p className="mb-2 mt-4 text-xs font-bold uppercase tracking-wider text-slate-500">Share to eChat Chat</p>
+        <p className="mb-2 mt-4 text-sm font-semibold text-[#65676B]">Send in Messages</p>
         {friends === null ? <p className="py-3 text-center text-sm text-slate-400">Loading friends…</p>
           : friends.length === 0 ? <p className="py-3 text-center text-sm text-slate-500">Add friends to share stories in chat.</p>
             : (
@@ -789,7 +789,7 @@ const ShareSheet: React.FC<{ story: ViewerStory; onClose: () => void; onDone: (m
                 {friends.map(friend => (
                   <li key={friend.id} className="w-16 shrink-0 text-center">
                     <button type="button" onClick={() => void sendTo(friend)} disabled={Boolean(sending)} className="flex w-full flex-col items-center gap-1 disabled:opacity-60">
-                      <span className="relative"><UserAvatar src={friend.avatar} name={friend.name} size={48} className="ring-2 ring-[#e2c06e]" />{sending === friend.id && <Loader2 size={18} className="absolute inset-0 m-auto animate-spin text-white" />}</span>
+                      <span className="relative"><UserAvatar src={friend.avatar} name={friend.name} size={48} />{sending === friend.id && <Loader2 size={18} className="absolute inset-0 m-auto animate-spin text-white" />}</span>
                       <span className="w-full truncate text-[11px] font-semibold">{friend.name}</span>
                     </button>
                   </li>
@@ -824,8 +824,8 @@ const InteractiveSticker: React.FC<{ sticker: StorySticker; story: ViewerStory; 
               const count = votes.filter(vote => vote.kind === 'poll' && vote.value === index).length;
               const percent = total ? Math.round((count / total) * 100) : 0;
               return (
-                <button key={option} type="button" disabled={isOwn || !uid} onClick={() => void voteOnStory({ id: story.id, userId: story.authorId }, uid, 'poll', index)} className={`relative overflow-hidden rounded-xl py-2 text-sm font-bold ${mine?.value === index ? 'bg-[#E7F0FD] text-[#1877F2]' : 'bg-[#F2F4F7]'}`}>
-                  {showResults && <span className="absolute inset-y-0 left-0 bg-[#1877F2]/15" style={{ width: `${percent}%` }} />}
+                <button key={option} type="button" disabled={isOwn || !uid} onClick={() => void voteOnStory({ id: story.id, userId: story.authorId }, uid, 'poll', index)} className={`relative overflow-hidden rounded-md py-2 text-sm font-semibold ${mine?.value === index ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#F0F2F5]'}`}>
+                  {showResults && <span className="absolute inset-y-0 left-0 bg-[#0B5C3F]/15" style={{ width: `${percent}%` }} />}
                   <span className="relative">{option}{showResults ? ` · ${percent}%` : ''}</span>
                 </button>
               );
@@ -843,7 +843,7 @@ const InteractiveSticker: React.FC<{ sticker: StorySticker; story: ViewerStory; 
       <div onPointerDown={stop} onPointerUp={stop}>
         <StickerPreview sticker={sticker}>
           <div className="mt-2 flex items-center gap-2">
-            <input type="range" min={0} max={100} value={mine ? mine.value : slider} disabled={isOwn || Boolean(mine) || !uid} onChange={event => setSlider(Number(event.target.value))} onPointerUp={() => uid && !isOwn && void voteOnStory({ id: story.id, userId: story.authorId }, uid, 'slider', slider)} aria-label={sticker.prompt} className="flex-1 accent-[#1877F2]" />
+            <input type="range" min={0} max={100} value={mine ? mine.value : slider} disabled={isOwn || Boolean(mine) || !uid} onChange={event => setSlider(Number(event.target.value))} onPointerUp={() => uid && !isOwn && void voteOnStory({ id: story.id, userId: story.authorId }, uid, 'slider', slider)} aria-label={sticker.prompt} className="flex-1 accent-[#0B5C3F]" />
             <span className="text-2xl">{sticker.emoji}</span>
           </div>
           {(mine || isOwn) && <p className="mt-1 text-[11px] text-slate-500">Average {average}% · {sliderVotes.length} response{sliderVotes.length === 1 ? '' : 's'}</p>}
@@ -857,8 +857,8 @@ const InteractiveSticker: React.FC<{ sticker: StorySticker; story: ViewerStory; 
         <StickerPreview sticker={sticker}>
           {isOwn ? <p className="mt-2 text-xs text-slate-500">Answers arrive in your messages.</p> : (
             <form onSubmit={event => { event.preventDefault(); if (!answer.trim()) return; onAnswer(answer.trim()); setAnswer(''); onTyping(false); }} className="mt-2 flex gap-1.5">
-              <input value={answer} onChange={event => setAnswer(event.target.value)} onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} maxLength={200} placeholder="Type your answer…" className="min-w-0 flex-1 rounded-xl bg-[#F2F4F7] px-3 py-2 text-sm" />
-              <button type="submit" disabled={!answer.trim()} className="rounded-xl bg-[#1877F2] px-3 text-sm font-bold text-white disabled:opacity-50">Send</button>
+              <input value={answer} onChange={event => setAnswer(event.target.value)} onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} maxLength={200} placeholder="Type your answer…" className="min-w-0 flex-1 rounded-md bg-[#F0F2F5] px-3 py-2 text-sm" />
+              <button type="submit" disabled={!answer.trim()} className="rounded-md bg-[#0B5C3F] px-3 text-sm font-semibold text-white disabled:opacity-50">Send</button>
             </form>
           )}
         </StickerPreview>

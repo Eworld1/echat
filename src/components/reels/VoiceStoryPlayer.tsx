@@ -89,7 +89,7 @@ export const VoiceStoryPlayer: React.FC<VoiceStoryPlayerProps> = ({ url, duratio
 
   const showPause = playing && !blocked;
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center px-5" style={{ background: `radial-gradient(circle at 50% 35%, rgba(255,255,255,.16), transparent 60%), ${color}` }}>
+    <div className="flex h-full w-full flex-col items-center justify-center pl-4 pr-16 sm:px-5" style={{ background: color }}>
       {active && (
         <audio ref={audioRef} src={src} preload="auto" playsInline
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
@@ -99,7 +99,7 @@ export const VoiceStoryPlayer: React.FC<VoiceStoryPlayerProps> = ({ url, duratio
       <Mic size={64} className="mb-8 text-white/25" aria-hidden="true" />
 
       {/* WhatsApp-style voice bubble */}
-      <div {...stopNav} className="relative w-full max-w-[340px] rounded-2xl rounded-tl-md bg-white px-3 py-3 text-slate-900 shadow-2xl">
+      <div {...stopNav} className="relative w-full max-w-[340px] rounded-lg rounded-tl-none bg-white px-3 py-3 text-[#1A1A1A]">
         <span className="absolute -left-2 top-0 h-4 w-4 bg-white [clip-path:polygon(100%_0,0_0,100%_100%)]" aria-hidden="true" />
         <div className="flex items-center gap-3">
           <div className="relative shrink-0">

@@ -20,7 +20,8 @@ import { api } from '../../services/api';
  */
 
 const MAX_PHOTOS = 10;
-const GOLD = '#f5c518';
+/** eChat green for buttons; on the dark composer, text accents stay white for contrast. */
+const GREEN = '#0B5C3F';
 const AUDIO_MAX_BYTES = 10 * 1024 * 1024;
 const SALONE_SOUND_IDS = ['trend_01', 'trend_02', 'trend_03', 'trend_04', 'trend_05'];
 
@@ -257,14 +258,14 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
     <div className="fixed inset-0 z-[80] flex flex-col bg-[#0b0b0d] text-white" role="dialog" aria-modal="true" aria-label="New story" style={{ colorScheme: 'dark' }}>
       <header className="flex min-h-14 items-center gap-2 border-b border-white/10 px-3 pt-[env(safe-area-inset-top)]">
         <button type="button" onClick={() => (items.length && !busy ? (window.confirm('Discard this story?') && onClose()) : onClose())} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10">{items.length ? <ArrowLeft size={20} /> : <X size={20} />}</button>
-        <h2 className="flex-1 text-base font-extrabold">New Story</h2>
-        {items.length > 0 && <button type="button" onClick={() => void publish()} disabled={busy || preparing} className="min-h-10 rounded-full px-5 text-sm font-extrabold text-black disabled:opacity-60" style={{ background: GOLD }}>{busy ? 'Posting…' : 'Post'}</button>}
+        <h2 className="flex-1 text-base font-bold">New Story</h2>
+        {items.length > 0 && <button type="button" onClick={() => void publish()} disabled={busy || preparing} className="min-h-10 rounded-full px-5 text-sm font-bold text-white disabled:opacity-60" style={{ background: GREEN }}>{busy ? 'Posting…' : 'Post'}</button>}
       </header>
 
       {busy && (
         <div className="border-b border-white/10 px-4 py-2" role="status" aria-live="polite">
           <div className="flex items-center justify-between text-xs font-bold"><span>{progress! < 100 ? `Uploading ${items.length > 1 ? `${items.length} photos` : isVideo ? 'video' : 'photo'}…` : 'Done!'}</span><span>{progress}%</span></div>
-          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full transition-[width]" style={{ width: `${progress}%`, background: GOLD }} /></div>
+          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full transition-[width]" style={{ width: `${progress}%`, background: GREEN }} /></div>
           {progress! < 95 && <button type="button" onClick={cancel} className="mt-1 text-xs font-semibold text-rose-300">Cancel upload</button>}
         </div>
       )}
@@ -291,18 +292,18 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
       ) : !items.length ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
           <button type="button" onClick={() => fileInput.current?.click()} disabled={preparing}
-            className="flex w-full max-w-sm flex-col items-center gap-3 rounded-3xl border-2 border-dashed p-8 transition hover:bg-white/5" style={{ borderColor: `${GOLD}99` }}>
-            <span className="grid h-16 w-16 place-items-center rounded-full text-black" style={{ background: GOLD }}>{preparing ? <Loader2 size={28} className="animate-spin" /> : <ImagePlus size={30} />}</span>
-            <span className="text-lg font-extrabold">{preparing ? 'Preparing…' : mode === 'video' ? 'Select a video' : 'Select photos'}</span>
+            className="flex w-full max-w-sm flex-col items-center gap-3 rounded-lg border-2 border-dashed p-8 transition hover:bg-white/5" style={{ borderColor: 'rgba(255,255,255,.35)' }}>
+            <span className="grid h-16 w-16 place-items-center rounded-full text-white" style={{ background: GREEN }}>{preparing ? <Loader2 size={28} className="animate-spin" /> : <ImagePlus size={30} />}</span>
+            <span className="text-lg font-bold">{preparing ? 'Preparing…' : mode === 'video' ? 'Select a video' : 'Select photos'}</span>
             <span className="text-sm text-white/70">{mode === 'video' ? '1 video up to 60 seconds' : 'Up to 10 photos (they play like a slideshow)'}</span>
           </button>
-          {music && <p className="flex items-center gap-2 text-sm text-white/80"><Music2 size={16} style={{ color: GOLD }} />Using sound: <b>{music.title}</b></p>}
+          {music && <p className="flex items-center gap-2 text-sm text-white/80"><Music2 size={16} style={{ color: '#fff' }} />Using sound: <b>{music.title}</b></p>}
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-xl space-y-4 p-4">
             {/* big preview */}
-            <button type="button" onClick={() => setPreviewOpen(true)} className="relative mx-auto block aspect-[9/16] max-h-[46vh] w-auto overflow-hidden rounded-2xl bg-black ring-1 ring-white/10" aria-label="Preview story">
+            <button type="button" onClick={() => setPreviewOpen(true)} className="relative mx-auto block aspect-[9/16] max-h-[46vh] w-auto overflow-hidden rounded-lg bg-black ring-1 ring-white/10" aria-label="Preview story">
               {current?.kind === 'video'
                 ? <video src={current.url} muted playsInline preload="metadata" className="h-full w-full object-contain" />
                 : current && <img src={current.url} alt="" className="h-full w-full object-contain" />}
@@ -323,10 +324,10 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
                     onPointerDown={event => onTileDown(event, item.id)} onPointerMove={onTileMove} onPointerUp={() => onTileUp(item.id)} onPointerCancel={() => { drag.current = null; setDragId(''); }}
                     tabIndex={0} aria-label={`Photo ${index + 1} of ${items.length}. Alt + arrow keys to move.`}
                     onKeyDown={event => { if (event.altKey && event.key === 'ArrowLeft') move(index, index - 1); if (event.altKey && event.key === 'ArrowRight') move(index, index + 1); if (event.key === 'Enter') setSelected(item.id); }}
-                    className={`relative aspect-[3/4] touch-none select-none overflow-hidden rounded-xl bg-white/5 transition ${dragId === item.id ? 'z-10 scale-110 shadow-2xl ring-2' : current?.id === item.id ? 'ring-2' : 'ring-1 ring-white/10'}`}
-                    style={dragId === item.id || current?.id === item.id ? { ['--tw-ring-color' as string]: GOLD } : undefined}>
+                    className={`relative aspect-[3/4] touch-none select-none overflow-hidden rounded-xl bg-white/5 transition ${dragId === item.id ? 'z-10 scale-110 ring-2' : current?.id === item.id ? 'ring-2' : 'ring-1 ring-white/10'}`}
+                    style={dragId === item.id || current?.id === item.id ? { ['--tw-ring-color' as string]: '#fff' } : undefined}>
                     {item.kind === 'video' ? <video src={item.url} muted playsInline preload="metadata" className="pointer-events-none h-full w-full object-cover" /> : <img src={item.url} alt="" draggable={false} className="pointer-events-none h-full w-full object-cover" />}
-                    <span className="absolute left-1 top-1 grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] font-extrabold text-black" style={{ background: GOLD }}>{index + 1}</span>
+                    <span className="absolute left-1 top-1 grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] font-bold text-white" style={{ background: GREEN }}>{index + 1}</span>
                     <button type="button" data-no-drag onClick={() => remove(item.id)} aria-label={`Remove photo ${index + 1}`} className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-black/70"><X size={13} /></button>
                   </li>
                 ))}
@@ -337,8 +338,8 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
             </div>
 
             {/* music */}
-            <button type="button" onClick={() => setMusicOpen(true)} className="flex min-h-14 w-full items-center gap-3 rounded-2xl bg-white/5 px-4 text-left ring-1 ring-white/10 hover:bg-white/10">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-black" style={{ background: GOLD }}><Music2 size={18} /></span>
+            <button type="button" onClick={() => setMusicOpen(true)} className="flex min-h-14 w-full items-center gap-3 rounded-lg bg-white/5 px-4 text-left ring-1 ring-white/10 hover:bg-white/10">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white" style={{ background: GREEN }}><Music2 size={18} /></span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-bold">{music ? `♫ ${music.title}` : 'Add music'}</span>
                 <span className="block truncate text-xs text-white/60">{music ? music.artist : 'Trending, Sierra Leone / Afrobeats, or your own sound'}</span>
@@ -350,18 +351,18 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
             <label className="block">
               <span className="mb-1 block text-xs font-bold uppercase tracking-wider text-white/70">Caption</span>
               <textarea value={caption} onChange={event => setCaption(event.target.value)} maxLength={2200} rows={3} placeholder="Say something about your story…"
-                className="w-full rounded-2xl border border-white/15 bg-white/5 p-3 text-sm text-white placeholder:text-white/40 focus:border-[#f5c518] focus:outline-none" />
+                className="w-full rounded-lg border border-white/15 bg-white/5 p-3 text-sm text-white placeholder:text-white/40 focus:border-white focus:outline-none" />
             </label>
             <label className="block">
               <span className="mb-1 block text-xs font-bold uppercase tracking-wider text-white/70">Hashtags</span>
               <input value={hashtagInput} onChange={event => setHashtagInput(event.target.value)} placeholder="#salone #freetown" autoCapitalize="off"
-                className="min-h-11 w-full rounded-2xl border border-white/15 bg-white/5 px-3 text-sm text-white placeholder:text-white/40 focus:border-[#f5c518] focus:outline-none" />
-              {hashtags.length > 0 && <span className="mt-2 flex flex-wrap gap-1.5">{hashtags.map(tag => <span key={tag} className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold" style={{ color: GOLD }}>{tag}</span>)}</span>}
+                className="min-h-11 w-full rounded-lg border border-white/15 bg-white/5 px-3 text-sm text-white placeholder:text-white/40 focus:border-white focus:outline-none" />
+              {hashtags.length > 0 && <span className="mt-2 flex flex-wrap gap-1.5">{hashtags.map(tag => <span key={tag} className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold" style={{ color: '#fff' }}>{tag}</span>)}</span>}
             </label>
 
             <div className="flex gap-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              <button type="button" onClick={() => setPreviewOpen(true)} disabled={busy} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl border-2 text-sm font-extrabold disabled:opacity-50" style={{ borderColor: GOLD, color: GOLD }}><Eye size={18} />Preview</button>
-              <button type="button" onClick={() => void publish()} disabled={busy || preparing} className="flex min-h-12 flex-[1.4] items-center justify-center gap-2 rounded-2xl text-sm font-extrabold text-black disabled:opacity-60" style={{ background: GOLD }}>{busy ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />}Post Story</button>
+              <button type="button" onClick={() => setPreviewOpen(true)} disabled={busy} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-lg border-2 text-sm font-bold disabled:opacity-50" style={{ borderColor: 'rgba(255,255,255,.5)', color: '#fff' }}><Eye size={18} />Preview</button>
+              <button type="button" onClick={() => void publish()} disabled={busy || preparing} className="flex min-h-12 flex-[1.4] items-center justify-center gap-2 rounded-lg text-sm font-bold text-white disabled:opacity-60" style={{ background: GREEN }}>{busy ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />}Post Story</button>
             </div>
           </div>
         </div>
@@ -427,23 +428,23 @@ export const MusicPicker: React.FC<{ selectedId: string; userName: string; onClo
   return (
     <div className="fixed inset-0 z-[90] flex flex-col justify-end bg-black/60" onClick={onClose}>
       <div className="flex max-h-[85vh] flex-col rounded-t-3xl bg-[#151518] text-white" onClick={event => event.stopPropagation()} role="dialog" aria-label="Choose music">
-        <div className="flex items-center justify-between px-4 pb-2 pt-4"><p className="text-base font-extrabold">Add music</p><button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><X size={18} /></button></div>
+        <div className="flex items-center justify-between px-4 pb-2 pt-4"><p className="text-base font-bold">Add music</p><button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><X size={18} /></button></div>
         <div className="px-4">
           <label className="relative block">
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/50" />
-            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search music" className="min-h-11 w-full rounded-full bg-white/10 pl-9 pr-3 text-sm text-white placeholder:text-white/50 focus:outline-none focus:ring-2 focus:ring-[#f5c518]" />
+            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search music" className="min-h-11 w-full rounded-full bg-white/10 pl-9 pr-3 text-sm text-white placeholder:text-white/50 focus:outline-none focus:ring-2 focus:ring-white/60" />
           </label>
           {!search && (
             <div className="mt-3 flex gap-2 overflow-x-auto pb-1" role="tablist">
-              {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`min-h-9 shrink-0 rounded-full px-3.5 text-xs font-bold ${tab === id ? 'text-black' : 'bg-white/10 text-white/80'}`} style={tab === id ? { background: GOLD } : undefined}>{label}</button>)}
+              {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`min-h-9 shrink-0 rounded-full px-3.5 text-xs font-bold ${tab === id ? 'text-white' : 'bg-white/10 text-white/80'}`} style={tab === id ? { background: GREEN } : undefined}>{label}</button>)}
             </div>
           )}
         </div>
         <div className="min-h-[200px] flex-1 overflow-y-auto px-4 py-3">
           {tab === 'upload' && !search ? (
             <div className="space-y-3 text-center">
-              <label className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-white/25 p-6 hover:bg-white/5">
-                <Upload size={26} style={{ color: GOLD }} />
+              <label className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed border-white/25 p-6 hover:bg-white/5">
+                <Upload size={26} style={{ color: '#fff' }} />
                 <span className="font-bold">Upload your own sound</span>
                 <span className="text-xs text-white/60">MP3, M4A, WAV or OGG · max 10 MB</span>
                 <input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg" className="hidden" onChange={event => { uploadOwn(event.target.files?.[0]); event.target.value = ''; }} />
@@ -456,13 +457,13 @@ export const MusicPicker: React.FC<{ selectedId: string; userName: string; onClo
           ) : (
             <ul className="space-y-2">
               {library.map(sound => (
-                <li key={sound.id} className="flex items-center gap-3 rounded-2xl bg-white/5 p-2">
-                  <button type="button" onClick={() => toggle(sound)} aria-label={playing === sound.id ? `Stop ${sound.title}` : `Play ${sound.title}`} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-black" style={{ background: GOLD }}>{playing === sound.id ? <Pause size={18} /> : <Play size={18} />}</button>
+                <li key={sound.id} className="flex items-center gap-3 rounded-lg bg-white/5 p-2">
+                  <button type="button" onClick={() => toggle(sound)} aria-label={playing === sound.id ? `Stop ${sound.title}` : `Play ${sound.title}`} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white" style={{ background: GREEN }}>{playing === sound.id ? <Pause size={18} /> : <Play size={18} />}</button>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold">{sound.title}</p>
                     <p className="truncate text-xs text-white/60">{sound.artist} · {sound.category}{counts.get(sound.id) ? ` · ${counts.get(sound.id)!.toLocaleString()} uses` : ''}</p>
                   </div>
-                  <button type="button" onClick={() => { audio.current?.pause(); onChoose(sound); }} className={`min-h-9 shrink-0 rounded-full px-3.5 text-xs font-extrabold ${selectedId === sound.id ? 'bg-emerald-500 text-white' : 'text-black'}`} style={selectedId === sound.id ? undefined : { background: GOLD }}>{selectedId === sound.id ? 'Using' : 'Use'}</button>
+                  <button type="button" onClick={() => { audio.current?.pause(); onChoose(sound); }} className={`min-h-9 shrink-0 rounded-full px-3.5 text-xs font-bold ${selectedId === sound.id ? 'bg-white text-[#0B5C3F]' : 'text-white'}`} style={selectedId === sound.id ? undefined : { background: GREEN }}>{selectedId === sound.id ? 'Using' : 'Use'}</button>
                 </li>
               ))}
             </ul>

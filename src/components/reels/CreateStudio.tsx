@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { cloudinaryVideoPoster } from '../../services/upload';
-import { ArrowLeft, Bookmark, Check, ImagePlus, Music2, Pause, Play, Plus, Scissors, Smile, Sparkles, Trash2, Type, Upload, Users, Wand2, X, Zap } from 'lucide-react';
+import { ArrowLeft, Bookmark, Check, ImagePlus, Music2, Pause, Play, Plus, Scissors, Smile, Gauge, Trash2, Type, Upload, Users, Wand2, X, Zap } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { auth } from '../../services/firebase';
 import { compressImage } from '../../utils/image';
@@ -29,8 +29,8 @@ interface CreateStudioProps {
 }
 
 type Tab = 'trim' | 'sound' | 'effects' | 'text' | 'stickers' | 'filters' | 'speed' | 'cover';
-const TEXT_COLORS = ['#FFFFFF', '#000000', '#1877F2', '#F5B301', '#E11D48', '#10B981'];
-const EMOJIS = ['😂', '🔥', '❤️', '😍', '🥳', '😮', '😢', '👏', '💯', '🎉', '🙏', '✨', '🇸🇱', '⚽', '🎶', '😎'];
+const TEXT_COLORS = ['#FFFFFF', '#000000', '#0B5C3F', '#F5B301', '#E11D48', '#10B981'];
+const EMOJIS = ['😂', '🔥', '❤️', '😍', '🥳', '😮', '😢', '👏', '💯', '🎉', '🙏', '👍', '🇸🇱', '⚽', '🎶', '😎'];
 const newId = () => Math.random().toString(36).slice(2, 10);
 const fmt = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
@@ -296,15 +296,15 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
     { id: 'text', label: 'Text', icon: <Type size={16} />, show: true },
     { id: 'stickers', label: 'Stickers', icon: <Smile size={16} />, show: true },
     { id: 'filters', label: 'Filters', icon: <Wand2 size={16} />, show: true },
-    { id: 'speed', label: 'Speed', icon: <Sparkles size={16} />, show: true },
+    { id: 'speed', label: 'Speed', icon: <Gauge size={16} />, show: true },
     { id: 'cover', label: 'Cover', icon: <ImagePlus size={16} />, show: mode === 'reel' && mediaType === 'video' }
   ];
 
   const soundRow = (sound: { id: string; name: string; artist: string; audioUrl: string }, count?: number) => (
-    <li key={sound.id} className="flex items-center gap-2 rounded-xl bg-[#F2F4F7] p-2">
-      <button type="button" onClick={() => togglePreviewSound(sound)} aria-label={previewSoundId === sound.id ? `Stop ${sound.name}` : `Play preview of ${sound.name}`} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-[#1877F2] shadow-sm">{previewSoundId === sound.id ? <Pause size={16} /> : <Play size={16} />}</button>
+    <li key={sound.id} className="flex items-center gap-2 rounded-xl bg-[#F0F2F5] p-2">
+      <button type="button" onClick={() => togglePreviewSound(sound)} aria-label={previewSoundId === sound.id ? `Stop ${sound.name}` : `Play preview of ${sound.name}`} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-[#0B5C3F] shadow-sm">{previewSoundId === sound.id ? <Pause size={16} /> : <Play size={16} />}</button>
       <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold text-slate-900">{sound.name}</p><p className="truncate text-xs text-slate-500">{sound.artist}{count !== undefined ? ` · ${count.toLocaleString()} uses` : ''}</p></div>
-      <button type="button" onClick={() => chooseSound(sound)} className={`min-h-9 shrink-0 rounded-lg px-3 text-xs font-bold ${edit.soundId === sound.id ? 'bg-emerald-600 text-white' : 'bg-[#1877F2] text-white'}`}>{edit.soundId === sound.id ? 'Using' : 'Use this sound'}</button>
+      <button type="button" onClick={() => chooseSound(sound)} className={`min-h-9 shrink-0 rounded-lg px-3 text-xs font-bold ${edit.soundId === sound.id ? 'bg-emerald-600 text-white' : 'bg-[#0B5C3F] text-white'}`}>{edit.soundId === sound.id ? 'Using' : 'Use this sound'}</button>
     </li>
   );
 
@@ -314,15 +314,15 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
     <div className="fixed inset-0 z-[80] flex flex-col bg-white" role="dialog" aria-modal="true" aria-label={title}>
       <header className="flex min-h-14 items-center gap-2 border-b border-slate-200 px-3 pt-[env(safe-area-inset-top)]">
         <button type="button" onClick={() => step === 'details' ? setStep('edit') : step === 'edit' ? setStep('pick') : onClose()} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full hover:bg-slate-100">{step === 'pick' ? <X size={20} /> : <ArrowLeft size={20} />}</button>
-        <h2 className="flex-1 truncate text-base font-extrabold text-slate-900">{title}</h2>
-        {step === 'edit' && <button type="button" onClick={() => mode === 'story' ? void publish() : setStep('details')} disabled={progress !== null} className="min-h-10 rounded-xl bg-[#1877F2] px-4 text-sm font-bold text-white disabled:opacity-60">{mode === 'story' ? 'Share' : 'Next'}</button>}
-        {step === 'details' && <button type="button" onClick={() => void publish()} disabled={progress !== null} className="min-h-10 rounded-xl bg-[#1877F2] px-4 text-sm font-bold text-white disabled:opacity-60">Post</button>}
+        <h2 className="flex-1 truncate text-base font-bold text-slate-900">{title}</h2>
+        {step === 'edit' && <button type="button" onClick={() => mode === 'story' ? void publish() : setStep('details')} disabled={progress !== null} className="min-h-10 rounded-xl bg-[#0B5C3F] px-4 text-sm font-bold text-white disabled:opacity-60">{mode === 'story' ? 'Share' : 'Next'}</button>}
+        {step === 'details' && <button type="button" onClick={() => void publish()} disabled={progress !== null} className="min-h-10 rounded-xl bg-[#0B5C3F] px-4 text-sm font-bold text-white disabled:opacity-60">Post</button>}
       </header>
 
       {progress !== null && (
         <div className="border-b border-slate-200 bg-white px-4 py-2" role="status" aria-live="polite">
           <div className="flex items-center justify-between text-xs font-bold text-slate-700"><span>{progress < 100 ? 'Uploading…' : 'Done!'}</span><span>{progress}%</span></div>
-          <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#1877F2] transition-[width]" style={{ width: `${progress}%` }} /></div>
+          <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#0B5C3F] transition-[width]" style={{ width: `${progress}%` }} /></div>
           {progress < 85 && <button type="button" onClick={() => { cancelUpload.current(); setProgress(null); }} className="mt-1 text-xs font-semibold text-rose-600">Cancel upload</button>}
         </div>
       )}
@@ -334,11 +334,11 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
       )}
 
       {step === 'pick' && (
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto bg-[#F2F4F7] p-6 text-center">
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto bg-[#F0F2F5] p-6 text-center">
           {duetOf && <p className="max-w-sm rounded-xl bg-white p-3 text-sm text-slate-700 shadow-sm">Your video will play side-by-side with <strong>@{duetOf.creatorName}</strong>’s reel.</p>}
-          <label className="flex w-full max-w-sm cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-white p-8 text-slate-600 shadow-sm hover:border-[#1877F2]">
-            <Upload size={32} className="text-[#1877F2]" />
-            <span className="text-base font-extrabold text-slate-900">Choose video or photo</span>
+          <label className="flex w-full max-w-sm cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed border-slate-300 bg-white p-8 text-slate-600 shadow-sm hover:border-[#0B5C3F]">
+            <Upload size={32} className="text-[#0B5C3F]" />
+            <span className="text-base font-bold text-slate-900">Choose video or photo</span>
             <span className="text-xs">Video: MP4, MOV, WEBM · max 30MB · up to {maxSeconds}s</span>
             <span className="text-xs">Photo: JPG, PNG, WEBP · max 10MB · plays for {IMAGE_SECONDS}s with zoom</span>
             <input type="file" accept="video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp" className="hidden" onChange={event => void pickFile(event)} />
@@ -374,7 +374,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
                   <span
                     key={overlay.id}
                     onPointerDown={event => { event.preventDefault(); dragRef.current = { id: overlay.id, kind: 'overlay' }; }}
-                    className="absolute z-20 max-w-[90%] -translate-x-1/2 -translate-y-1/2 cursor-move touch-none select-none whitespace-pre-wrap break-words rounded px-1 text-center font-extrabold leading-tight outline-dashed outline-1 outline-white/40"
+                    className="absolute z-20 max-w-[90%] -translate-x-1/2 -translate-y-1/2 cursor-move touch-none select-none whitespace-pre-wrap break-words rounded px-1 text-center font-bold leading-tight outline-dashed outline-1 outline-white/40"
                     style={{ left: `${overlay.x}%`, top: `${overlay.y}%`, color: overlay.color, fontSize: `${overlay.size}cqw`, textShadow: overlay.kind === 'text' ? '0 2px 6px rgba(0,0,0,.7)' : undefined }}
                   >{overlay.text}</span>
                 ))}
@@ -391,7 +391,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
           <div className="flex max-h-[48vh] min-h-0 flex-col border-t border-slate-200 bg-white md:max-h-none md:w-[380px] md:border-l md:border-t-0">
             <div className="flex gap-1 overflow-x-auto border-b border-slate-200 px-2 py-2" role="tablist" aria-label="Editing tools">
               {tabs.filter(item => item.show).map(item => (
-                <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)} className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-bold ${tab === item.id ? 'bg-[#1877F2] text-white' : 'bg-[#F2F4F7] text-slate-700'}`}>{item.icon}{item.label}</button>
+                <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)} className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-bold ${tab === item.id ? 'bg-[#0B5C3F] text-white' : 'bg-[#F0F2F5] text-slate-700'}`}>{item.icon}{item.label}</button>
               ))}
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-3 text-sm">
@@ -399,12 +399,12 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
                 <div className="space-y-3">
                   <p className="text-xs text-slate-500">{duration ? `Video length ${fmt(duration)} · keep up to ${maxSeconds}s` : 'Loading video length… (if this video cannot preview here, it is uploaded as-is and the first ' + maxSeconds + 's are played)'}</p>
                   <label className="block text-xs font-bold text-slate-700">Start · {fmt(edit.trimStart)}
-                    <input type="range" min={0} max={Math.max(0, duration - 1)} step={0.1} value={edit.trimStart} disabled={!duration} onChange={event => setTrim('start', Number(event.target.value))} className="mt-1 w-full accent-[#1877F2]" />
+                    <input type="range" min={0} max={Math.max(0, duration - 1)} step={0.1} value={edit.trimStart} disabled={!duration} onChange={event => setTrim('start', Number(event.target.value))} className="mt-1 w-full accent-[#0B5C3F]" />
                   </label>
                   <label className="block text-xs font-bold text-slate-700">End · {fmt(windowEnd)}
-                    <input type="range" min={1} max={Math.max(1, duration)} step={0.1} value={windowEnd} disabled={!duration} onChange={event => setTrim('end', Number(event.target.value))} className="mt-1 w-full accent-[#1877F2]" />
+                    <input type="range" min={1} max={Math.max(1, duration)} step={0.1} value={windowEnd} disabled={!duration} onChange={event => setTrim('end', Number(event.target.value))} className="mt-1 w-full accent-[#0B5C3F]" />
                   </label>
-                  <p className="rounded-lg bg-[#F2F4F7] p-2 text-xs font-semibold text-slate-700">Clip length: {fmt(Math.max(0, windowEnd - edit.trimStart))} / max {fmt(maxSeconds)}</p>
+                  <p className="rounded-lg bg-[#F0F2F5] p-2 text-xs font-semibold text-slate-700">Clip length: {fmt(Math.max(0, windowEnd - edit.trimStart))} / max {fmt(maxSeconds)}</p>
                 </div>
               )}
 
@@ -412,18 +412,18 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
                 <div className="space-y-3">
                   <div className="space-y-2 rounded-xl border border-slate-200 p-3">
                     <p className="flex items-center gap-1.5 text-xs font-bold text-slate-700"><Music2 size={14} />{edit.soundId ? `${edit.soundName} · ${edit.soundArtist}` : `Original Audio - ${user?.name || 'You'}`}</p>
-                    {mediaType === 'video' && <label className="block text-xs text-slate-600">Original video volume · {Math.round(edit.originalVolume * 100)}%<input type="range" min={0} max={1} step={0.05} value={edit.originalVolume} onChange={event => update({ originalVolume: Number(event.target.value) })} className="w-full accent-[#1877F2]" /></label>}
-                    {edit.soundId && <label className="block text-xs text-slate-600">Music volume · {Math.round(edit.musicVolume * 100)}%<input type="range" min={0} max={1} step={0.05} value={edit.musicVolume} onChange={event => update({ musicVolume: Number(event.target.value) })} className="w-full accent-[#1877F2]" /></label>}
+                    {mediaType === 'video' && <label className="block text-xs text-slate-600">Original video volume · {Math.round(edit.originalVolume * 100)}%<input type="range" min={0} max={1} step={0.05} value={edit.originalVolume} onChange={event => update({ originalVolume: Number(event.target.value) })} className="w-full accent-[#0B5C3F]" /></label>}
+                    {edit.soundId && <label className="block text-xs text-slate-600">Music volume · {Math.round(edit.musicVolume * 100)}%<input type="range" min={0} max={1} step={0.05} value={edit.musicVolume} onChange={event => update({ musicVolume: Number(event.target.value) })} className="w-full accent-[#0B5C3F]" /></label>}
                     {edit.soundId && <button type="button" onClick={() => update({ soundId: '', soundName: '', soundArtist: '', soundUrl: '', originalVolume: 1 })} className="text-xs font-semibold text-rose-600">Remove sound (use original audio)</button>}
                   </div>
-                  <div className="flex rounded-xl bg-[#F2F4F7] p-1">
-                    <button type="button" onClick={() => setSoundTab('trending')} className={`min-h-9 flex-1 rounded-lg text-xs font-bold ${soundTab === 'trending' ? 'bg-white text-[#1877F2] shadow-sm' : 'text-slate-600'}`}>Trending Sounds</button>
-                    <button type="button" onClick={() => setSoundTab('saved')} className={`min-h-9 flex-1 rounded-lg text-xs font-bold ${soundTab === 'saved' ? 'bg-white text-[#1877F2] shadow-sm' : 'text-slate-600'}`}><Bookmark size={12} className="mr-1 inline" />Saved Sounds ({savedSounds.length})</button>
+                  <div className="flex rounded-xl bg-[#F0F2F5] p-1">
+                    <button type="button" onClick={() => setSoundTab('trending')} className={`min-h-9 flex-1 rounded-lg text-xs font-bold ${soundTab === 'trending' ? 'bg-white text-[#0B5C3F] shadow-sm' : 'text-slate-600'}`}>Trending Sounds</button>
+                    <button type="button" onClick={() => setSoundTab('saved')} className={`min-h-9 flex-1 rounded-lg text-xs font-bold ${soundTab === 'saved' ? 'bg-white text-[#0B5C3F] shadow-sm' : 'text-slate-600'}`}><Bookmark size={12} className="mr-1 inline" />Saved Sounds ({savedSounds.length})</button>
                   </div>
                   <ul className="space-y-2">
                     {soundTab === 'trending'
                       ? [...TRENDING_SOUNDS].sort((a, b) => (useCounts.get(b.id) || 0) - (useCounts.get(a.id) || 0)).map(sound => soundRow(sound, useCounts.get(sound.id) || 0))
-                      : savedSounds.length ? savedSounds.map(sound => soundRow({ id: sound.soundId, name: sound.name, artist: sound.artist, audioUrl: sound.audioUrl })) : <li className="rounded-xl bg-[#F2F4F7] p-4 text-center text-xs text-slate-500">Tap a sound name on any Reel, then “Save Sound”, to keep it here.</li>}
+                      : savedSounds.length ? savedSounds.map(sound => soundRow({ id: sound.soundId, name: sound.name, artist: sound.artist, audioUrl: sound.audioUrl })) : <li className="rounded-xl bg-[#F0F2F5] p-4 text-center text-xs text-slate-500">Tap a sound name on any Reel, then “Save Sound”, to keep it here.</li>}
                   </ul>
                 </div>
               )}
@@ -432,43 +432,43 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
                 <div className="space-y-3">
                   <p className="text-xs text-slate-500">Play the preview, then tap an effect to drop it at the current moment ({fmt(playerRef.current?.currentTime() ?? 0)}).</p>
                   <div className="grid grid-cols-3 gap-2">
-                    {SOUND_EFFECTS.map(effect => <button key={effect.id} type="button" onClick={() => addEffect(effect)} className="min-h-12 rounded-xl bg-[#F2F4F7] px-2 text-xs font-bold text-slate-800 hover:bg-[#E7F0FD]"><Plus size={12} className="mr-0.5 inline" />{effect.name}</button>)}
+                    {SOUND_EFFECTS.map(effect => <button key={effect.id} type="button" onClick={() => addEffect(effect)} className="min-h-12 rounded-xl bg-[#F0F2F5] px-2 text-xs font-bold text-slate-800 hover:bg-[#E7F1EC]"><Plus size={12} className="mr-0.5 inline" />{effect.name}</button>)}
                   </div>
-                  {edit.effects.length > 0 && <ul className="space-y-1">{edit.effects.map(effect => <li key={effect.id} className="flex items-center justify-between rounded-lg bg-[#F2F4F7] px-2 py-1.5 text-xs"><span><strong>{effect.name}</strong> at {fmt(effect.at)}</span><button type="button" onClick={() => update({ effects: edit.effects.filter(item => item.id !== effect.id) })} aria-label={`Remove ${effect.name}`} className="text-rose-600"><Trash2 size={14} /></button></li>)}</ul>}
+                  {edit.effects.length > 0 && <ul className="space-y-1">{edit.effects.map(effect => <li key={effect.id} className="flex items-center justify-between rounded-lg bg-[#F0F2F5] px-2 py-1.5 text-xs"><span><strong>{effect.name}</strong> at {fmt(effect.at)}</span><button type="button" onClick={() => update({ effects: edit.effects.filter(item => item.id !== effect.id) })} aria-label={`Remove ${effect.name}`} className="text-rose-600"><Trash2 size={14} /></button></li>)}</ul>}
                 </div>
               )}
 
               {tab === 'text' && (
                 <div className="space-y-3">
                   <textarea value={textInput} onChange={event => setTextInput(event.target.value)} maxLength={120} rows={2} placeholder="Type your text…" className="w-full rounded-xl border border-slate-300 p-2" />
-                  <div className="flex gap-2">{TEXT_COLORS.map(color => <button key={color} type="button" onClick={() => setTextColor(color)} aria-label={`Text color ${color}`} className={`h-8 w-8 rounded-full border-2 ${textColor === color ? 'border-[#1877F2]' : 'border-slate-200'}`} style={{ background: color }} />)}</div>
-                  <button type="button" onClick={() => { addOverlay('text', textInput, textColor); setTextInput(''); }} disabled={!textInput.trim()} className="min-h-10 w-full rounded-xl bg-[#1877F2] font-bold text-white disabled:opacity-50">Add text</button>
+                  <div className="flex gap-2">{TEXT_COLORS.map(color => <button key={color} type="button" onClick={() => setTextColor(color)} aria-label={`Text color ${color}`} className={`h-8 w-8 rounded-full border-2 ${textColor === color ? 'border-[#0B5C3F]' : 'border-slate-200'}`} style={{ background: color }} />)}</div>
+                  <button type="button" onClick={() => { addOverlay('text', textInput, textColor); setTextInput(''); }} disabled={!textInput.trim()} className="min-h-10 w-full rounded-xl bg-[#0B5C3F] font-bold text-white disabled:opacity-50">Add text</button>
                   <p className="text-xs text-slate-500">Drag text on the preview to move it.</p>
-                  {edit.overlays.length > 0 && <div className="flex flex-wrap gap-1.5">{edit.overlays.map(overlay => <button key={overlay.id} type="button" onClick={() => update({ overlays: edit.overlays.filter(item => item.id !== overlay.id) })} className="rounded-full bg-[#F2F4F7] px-2.5 py-1 text-xs">{overlay.text.slice(0, 16)} ✕</button>)}</div>}
+                  {edit.overlays.length > 0 && <div className="flex flex-wrap gap-1.5">{edit.overlays.map(overlay => <button key={overlay.id} type="button" onClick={() => update({ overlays: edit.overlays.filter(item => item.id !== overlay.id) })} className="rounded-full bg-[#F0F2F5] px-2.5 py-1 text-xs">{overlay.text.slice(0, 16)} ✕</button>)}</div>}
                 </div>
               )}
 
               {tab === 'stickers' && (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-8 gap-1">{EMOJIS.map(emoji => <button key={emoji} type="button" onClick={() => addOverlay('emoji', emoji)} className="aspect-square rounded-lg text-2xl hover:bg-[#F2F4F7]">{emoji}</button>)}</div>
+                  <div className="grid grid-cols-8 gap-1">{EMOJIS.map(emoji => <button key={emoji} type="button" onClick={() => addOverlay('emoji', emoji)} className="aspect-square rounded-lg text-2xl hover:bg-[#F0F2F5]">{emoji}</button>)}</div>
                   {mode === 'story' && (
                     <div className="space-y-3 border-t border-slate-200 pt-3">
                       <fieldset className="space-y-1.5 rounded-xl border border-slate-200 p-2"><legend className="px-1 text-xs font-bold">Poll</legend>
                         <input value={pollQuestion} onChange={event => setPollQuestion(event.target.value)} maxLength={80} placeholder="Ask a question…" className="w-full rounded-lg border border-slate-300 p-2 text-xs" />
                         <div className="flex gap-1.5"><input value={pollA} onChange={event => setPollA(event.target.value)} maxLength={24} className="min-w-0 flex-1 rounded-lg border border-slate-300 p-2 text-xs" /><input value={pollB} onChange={event => setPollB(event.target.value)} maxLength={24} className="min-w-0 flex-1 rounded-lg border border-slate-300 p-2 text-xs" /></div>
-                        <button type="button" disabled={!pollQuestion.trim() || !pollA.trim() || !pollB.trim()} onClick={() => addSticker({ kind: 'poll', prompt: pollQuestion.trim(), options: [pollA.trim(), pollB.trim()], x: 50, y: 70 })} className="min-h-9 w-full rounded-lg bg-[#1877F2] text-xs font-bold text-white disabled:opacity-50">Add poll</button>
+                        <button type="button" disabled={!pollQuestion.trim() || !pollA.trim() || !pollB.trim()} onClick={() => addSticker({ kind: 'poll', prompt: pollQuestion.trim(), options: [pollA.trim(), pollB.trim()], x: 50, y: 70 })} className="min-h-9 w-full rounded-lg bg-[#0B5C3F] text-xs font-bold text-white disabled:opacity-50">Add poll</button>
                       </fieldset>
                       <fieldset className="space-y-1.5 rounded-xl border border-slate-200 p-2"><legend className="px-1 text-xs font-bold">Question</legend>
                         <input value={questionPrompt} onChange={event => setQuestionPrompt(event.target.value)} maxLength={80} className="w-full rounded-lg border border-slate-300 p-2 text-xs" />
-                        <button type="button" disabled={!questionPrompt.trim()} onClick={() => addSticker({ kind: 'question', prompt: questionPrompt.trim(), x: 50, y: 70 })} className="min-h-9 w-full rounded-lg bg-[#1877F2] text-xs font-bold text-white disabled:opacity-50">Add question</button>
+                        <button type="button" disabled={!questionPrompt.trim()} onClick={() => addSticker({ kind: 'question', prompt: questionPrompt.trim(), x: 50, y: 70 })} className="min-h-9 w-full rounded-lg bg-[#0B5C3F] text-xs font-bold text-white disabled:opacity-50">Add question</button>
                       </fieldset>
                       <fieldset className="space-y-1.5 rounded-xl border border-slate-200 p-2"><legend className="px-1 text-xs font-bold">Emoji slider</legend>
                         <input value={sliderPrompt} onChange={event => setSliderPrompt(event.target.value)} maxLength={80} className="w-full rounded-lg border border-slate-300 p-2 text-xs" />
-                        <div className="flex gap-1">{['😍', '🔥', '😂', '😮', '💯'].map(emoji => <button key={emoji} type="button" onClick={() => setSliderEmoji(emoji)} className={`h-9 w-9 rounded-lg text-xl ${sliderEmoji === emoji ? 'bg-[#E7F0FD]' : ''}`}>{emoji}</button>)}</div>
-                        <button type="button" disabled={!sliderPrompt.trim()} onClick={() => addSticker({ kind: 'slider', prompt: sliderPrompt.trim(), emoji: sliderEmoji, x: 50, y: 70 })} className="min-h-9 w-full rounded-lg bg-[#1877F2] text-xs font-bold text-white disabled:opacity-50">Add emoji slider</button>
+                        <div className="flex gap-1">{['😍', '🔥', '😂', '😮', '💯'].map(emoji => <button key={emoji} type="button" onClick={() => setSliderEmoji(emoji)} className={`h-9 w-9 rounded-lg text-xl ${sliderEmoji === emoji ? 'bg-[#E7F1EC]' : ''}`}>{emoji}</button>)}</div>
+                        <button type="button" disabled={!sliderPrompt.trim()} onClick={() => addSticker({ kind: 'slider', prompt: sliderPrompt.trim(), emoji: sliderEmoji, x: 50, y: 70 })} className="min-h-9 w-full rounded-lg bg-[#0B5C3F] text-xs font-bold text-white disabled:opacity-50">Add emoji slider</button>
                       </fieldset>
-                      <button type="button" disabled={!edit.soundId} onClick={() => addSticker({ kind: 'music', prompt: edit.soundName, x: 50, y: 20 })} className="min-h-10 w-full rounded-xl bg-[#F2F4F7] text-xs font-bold text-slate-800 disabled:opacity-50"><Music2 size={14} className="mr-1 inline" />{edit.soundId ? `Add music sticker (${edit.soundName})` : 'Pick a sound first to add a music sticker'}</button>
-                      {stickers.length > 0 && <div className="flex flex-wrap gap-1.5">{stickers.map((sticker, index) => <button key={index} type="button" onClick={() => setStickers(current => current.filter((_, i) => i !== index))} className="rounded-full bg-[#F2F4F7] px-2.5 py-1 text-xs">{sticker.kind}: {sticker.prompt.slice(0, 14)} ✕</button>)}</div>}
+                      <button type="button" disabled={!edit.soundId} onClick={() => addSticker({ kind: 'music', prompt: edit.soundName, x: 50, y: 20 })} className="min-h-10 w-full rounded-xl bg-[#F0F2F5] text-xs font-bold text-slate-800 disabled:opacity-50"><Music2 size={14} className="mr-1 inline" />{edit.soundId ? `Add music sticker (${edit.soundName})` : 'Pick a sound first to add a music sticker'}</button>
+                      {stickers.length > 0 && <div className="flex flex-wrap gap-1.5">{stickers.map((sticker, index) => <button key={index} type="button" onClick={() => setStickers(current => current.filter((_, i) => i !== index))} className="rounded-full bg-[#F0F2F5] px-2.5 py-1 text-xs">{sticker.kind}: {sticker.prompt.slice(0, 14)} ✕</button>)}</div>}
                     </div>
                   )}
                 </div>
@@ -477,7 +477,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
               {tab === 'filters' && (
                 <div className="grid grid-cols-5 gap-2">
                   {FILTERS.map(item => (
-                    <button key={item.id} type="button" onClick={() => update({ filter: item.id })} className={`flex flex-col items-center gap-1 rounded-xl p-1 text-[11px] font-bold ${edit.filter === item.id ? 'bg-[#E7F0FD] text-[#1877F2]' : 'text-slate-700'}`}>
+                    <button key={item.id} type="button" onClick={() => update({ filter: item.id })} className={`flex flex-col items-center gap-1 rounded-xl p-1 text-[11px] font-bold ${edit.filter === item.id ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'text-slate-700'}`}>
                       <span className="block aspect-square w-full overflow-hidden rounded-lg bg-slate-800">{mediaType === 'image' ? <img src={previewUrl} alt="" className="h-full w-full object-cover" style={{ filter: filterCss(item.id) }} /> : coverPreview ? <img src={coverPreview} alt="" className="h-full w-full object-cover" style={{ filter: filterCss(item.id) }} /> : null}</span>
                       {item.label}
                     </button>
@@ -486,14 +486,14 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
               )}
 
               {tab === 'speed' && (
-                <div className="flex gap-2">{([0.5, 1, 1.5, 2] as PlaybackSpeed[]).map(speed => <button key={speed} type="button" onClick={() => update({ speed })} className={`min-h-11 flex-1 rounded-xl text-sm font-extrabold ${edit.speed === speed ? 'bg-[#1877F2] text-white' : 'bg-[#F2F4F7] text-slate-700'}`}>{speed}x</button>)}</div>
+                <div className="flex gap-2">{([0.5, 1, 1.5, 2] as PlaybackSpeed[]).map(speed => <button key={speed} type="button" onClick={() => update({ speed })} className={`min-h-11 flex-1 rounded-xl text-sm font-bold ${edit.speed === speed ? 'bg-[#0B5C3F] text-white' : 'bg-[#F0F2F5] text-slate-700'}`}>{speed}x</button>)}</div>
               )}
 
               {tab === 'cover' && mode === 'reel' && mediaType === 'video' && (
                 <div className="space-y-3">
                   {coverPreview ? <img src={coverPreview} alt="Cover preview" className="mx-auto h-40 rounded-xl object-cover" /> : <p className="text-xs text-slate-500">Picking a cover frame…</p>}
                   <label className="block text-xs font-bold text-slate-700">Choose frame · {fmt(coverAt)}
-                    <input type="range" min={0} max={Math.max(0.1, duration - 0.1)} step={0.1} value={coverAt} disabled={!duration} onChange={event => setCoverAt(Number(event.target.value))} onPointerUp={() => void pickCoverFrame(coverAt)} onKeyUp={() => void pickCoverFrame(coverAt)} className="w-full accent-[#1877F2]" />
+                    <input type="range" min={0} max={Math.max(0.1, duration - 0.1)} step={0.1} value={coverAt} disabled={!duration} onChange={event => setCoverAt(Number(event.target.value))} onPointerUp={() => void pickCoverFrame(coverAt)} onKeyUp={() => void pickCoverFrame(coverAt)} className="w-full accent-[#0B5C3F]" />
                   </label>
                   <label className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 text-xs font-bold text-slate-700"><ImagePlus size={16} />Upload custom cover<input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={event => void uploadCustomCover(event)} /></label>
                 </div>
@@ -504,8 +504,8 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
       )}
 
       {step === 'details' && (
-        <div className="flex-1 space-y-4 overflow-y-auto bg-[#F2F4F7] p-4">
-          <div className="mx-auto max-w-xl space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex-1 space-y-4 overflow-y-auto bg-[#F0F2F5] p-4">
+          <div className="mx-auto max-w-xl space-y-4 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex gap-3">
               {(coverPreview || mediaType === 'image') && <img src={coverPreview || previewUrl} alt="" className="h-28 w-20 shrink-0 rounded-lg object-cover" style={{ filter: filterCss(edit.filter) }} />}
               <label className="min-w-0 flex-1 text-xs font-bold uppercase tracking-wider text-slate-600">Caption
@@ -514,7 +514,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
             </div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">Hashtags
               <input value={hashtagInput} onChange={event => setHashtagInput(event.target.value)} placeholder="#salone #music" className="mt-1 w-full rounded-xl border border-slate-300 p-2.5 text-sm font-normal normal-case" />
-              {hashtags.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{hashtags.map(tag => <span key={tag} className="rounded-full bg-[#E7F0FD] px-2 py-0.5 text-xs font-semibold normal-case text-[#1877F2]">{tag}</span>)}</span>}
+              {hashtags.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{hashtags.map(tag => <span key={tag} className="rounded-full bg-[#E7F1EC] px-2 py-0.5 text-xs font-semibold normal-case text-[#0B5C3F]">{tag}</span>)}</span>}
             </label>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">Location
               <input value={location} onChange={event => setLocation(event.target.value)} list="reel-locations" maxLength={120} placeholder="e.g. Freetown" className="mt-1 w-full rounded-xl border border-slate-300 p-2.5 text-sm font-normal normal-case" />
@@ -526,12 +526,12 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
             </div>
             <fieldset>
               <legend className="text-xs font-bold uppercase tracking-wider text-slate-600">Audience</legend>
-              <div className="mt-1 flex rounded-xl bg-[#F2F4F7] p-1">
-                {([['public', 'Public'], ['friends', 'Friends'], ['only_me', 'Only Me']] as [Audience, string][]).map(([value, label]) => <button key={value} type="button" onClick={() => setAudience(value)} aria-pressed={audience === value} className={`min-h-10 flex-1 rounded-lg text-sm font-bold ${audience === value ? 'bg-white text-[#1877F2] shadow-sm' : 'text-slate-600'}`}>{label}</button>)}
+              <div className="mt-1 flex rounded-xl bg-[#F0F2F5] p-1">
+                {([['public', 'Public'], ['friends', 'Friends'], ['only_me', 'Only Me']] as [Audience, string][]).map(([value, label]) => <button key={value} type="button" onClick={() => setAudience(value)} aria-pressed={audience === value} className={`min-h-10 flex-1 rounded-lg text-sm font-bold ${audience === value ? 'bg-white text-[#0B5C3F] shadow-sm' : 'text-slate-600'}`}>{label}</button>)}
               </div>
             </fieldset>
-            <label className="flex items-center gap-2 text-sm font-semibold text-slate-800"><input type="checkbox" checked={alsoStory} onChange={event => setAlsoStory(event.target.checked)} className="h-5 w-5 accent-[#1877F2]" />Also share to My Story</label>
-            <button type="button" onClick={() => void publish()} disabled={progress !== null} className="min-h-12 w-full rounded-xl bg-[#1877F2] text-base font-extrabold text-white disabled:opacity-60"><Check size={18} className="mr-1 inline" />Post Reel</button>
+            <label className="flex items-center gap-2 text-sm font-semibold text-slate-800"><input type="checkbox" checked={alsoStory} onChange={event => setAlsoStory(event.target.checked)} className="h-5 w-5 accent-[#0B5C3F]" />Also share to My Story</label>
+            <button type="button" onClick={() => void publish()} disabled={progress !== null} className="min-h-12 w-full rounded-xl bg-[#0B5C3F] text-base font-bold text-white disabled:opacity-60"><Check size={18} className="mr-1 inline" />Post Reel</button>
           </div>
         </div>
       )}
@@ -543,14 +543,14 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
 
 /** Visual for a story sticker (shared by the studio preview and the story viewer). */
 export const StickerPreview: React.FC<{ sticker: StorySticker; soundName?: string; children?: React.ReactNode }> = ({ sticker, soundName, children }) => {
-  if (sticker.kind === 'music') return <div className="mx-auto flex w-fit max-w-full items-center gap-2 rounded-xl bg-white/95 px-3 py-2 text-sm font-bold text-slate-900 shadow-lg"><Music2 size={16} className="text-[#1877F2]" /><span className="truncate">{sticker.prompt || soundName || 'Music'}</span></div>;
+  if (sticker.kind === 'music') return <div className="mx-auto flex w-fit max-w-full items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-[#1A1A1A]"><Music2 size={16} className="text-[#0B5C3F]" /><span className="truncate">{sticker.prompt || soundName || 'Music'}</span></div>;
   return (
-    <div className="rounded-2xl bg-white/95 p-3 text-center text-slate-900 shadow-lg">
-      <p className="text-sm font-extrabold">{sticker.prompt}</p>
+    <div className="rounded-lg bg-white p-3 text-center text-[#1A1A1A]">
+      <p className="text-sm font-bold">{sticker.prompt}</p>
       {children ?? (
-        sticker.kind === 'poll' ? <div className="mt-2 grid grid-cols-2 gap-2">{(sticker.options || []).map(option => <span key={option} className="rounded-xl bg-[#F2F4F7] py-2 text-sm font-bold">{option}</span>)}</div>
-          : sticker.kind === 'question' ? <div className="mt-2 rounded-xl bg-[#F2F4F7] py-2 text-xs text-slate-500">Type something…</div>
-            : <div className="mt-2 flex items-center gap-2"><div className="h-2 flex-1 rounded-full bg-gradient-to-r from-[#1877F2]/30 to-[#1877F2]" /><span className="text-xl">{sticker.emoji}</span></div>
+        sticker.kind === 'poll' ? <div className="mt-2 grid grid-cols-2 gap-2">{(sticker.options || []).map(option => <span key={option} className="rounded-xl bg-[#F0F2F5] py-2 text-sm font-bold">{option}</span>)}</div>
+          : sticker.kind === 'question' ? <div className="mt-2 rounded-xl bg-[#F0F2F5] py-2 text-xs text-slate-500">Type something…</div>
+            : <div className="mt-2 flex items-center gap-2"><div className="h-2 flex-1 rounded-full bg-[#0B5C3F]" /><span className="text-xl">{sticker.emoji}</span></div>
       )}
     </div>
   );

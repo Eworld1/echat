@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../services/api';
-import { Check, Image as ImageIcon, LoaderCircle, Sparkles, Type, Video, Volume2, VolumeX, X } from 'lucide-react';
+import { Check, Image as ImageIcon, LoaderCircle, Type, Video, Volume2, VolumeX, X } from 'lucide-react';
 
 interface CreateStoryModalProps {
   isOpen: boolean;
@@ -9,22 +9,9 @@ interface CreateStoryModalProps {
   onStoryCreated: () => void;
 }
 
-const GRADIENTS = [
-  'linear-gradient(135deg, #1877F2 0%, #00C6FF 100%)',
-  'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-  'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)',
-  'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)',
-  'linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)',
-  'linear-gradient(135deg, #fa709a 0%, #fee140 100%)',
-  'linear-gradient(135deg, #243949 0%, #517fa4 100%)'
-];
+/** Flat text-story backgrounds (eChat green first). Saved as a CSS background, like before. */
+const GRADIENTS = ['#0B5C3F', '#1F5FBF', '#E0670B', '#6B3FA0', '#C62828', '#00796B', '#1A1A1A'];
 
-const PRESET_PHOTOS = [
-  'https://images.unsplash.com/photo-1513151233558-d860c5398176?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=800&q=80'
-];
 
 const formatDuration = (seconds: number) => {
   const total = Math.floor(seconds);
@@ -199,7 +186,7 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onCl
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/70 p-2 backdrop-blur-sm sm:p-4"
+      className="ec-human fixed inset-0 z-[200] flex items-center justify-center bg-black/70 p-2 sm:p-4"
       style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))', paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
       onMouseDown={event => { if (event.target === event.currentTarget) closeModal(); }}
     >
@@ -207,13 +194,13 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onCl
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-story-title"
-        className="flex max-h-[calc(100dvh-1rem)] min-h-0 w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
+        className="flex max-h-[calc(100dvh-1rem)] min-h-0 w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-[#DADDE1] bg-white"
         onMouseDown={event => event.stopPropagation()}
       >
         <header className="flex shrink-0 items-center justify-between border-b border-slate-100 px-4 py-3 sm:px-6">
           <h2 id="create-story-title" className="flex items-center gap-2 text-lg font-bold text-slate-900">
-            <Sparkles size={19} className="text-blue-600" />
-            Create Story
+            <Type size={19} className="text-[#0B5C3F]" />
+            Create story
           </h2>
           <button type="button" onClick={closeModal} disabled={isSubmitting} aria-label="Close story modal" className="grid h-10 w-10 place-items-center rounded-full text-slate-500 hover:bg-slate-100 disabled:opacity-50">
             <X size={20}/>
@@ -230,7 +217,7 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onCl
                 {mode === 'image' && selectedPhoto && <img src={selectedPhoto} alt="Photo story preview" className="absolute inset-0 h-full w-full object-contain"/>}
                 {mode === 'video' && videoPreview && <video src={videoPreview} controls playsInline muted={videoMuted} className="absolute inset-0 h-full w-full object-contain"/>}
                 {mode === 'text'
-                  ? <p className="relative z-10 max-h-full overflow-hidden px-6 text-xl font-bold leading-relaxed text-white drop-shadow-md sm:text-2xl">{statusText || 'Start typing your status…'}</p>
+                  ? <p className="relative z-10 max-h-full overflow-hidden px-6 text-xl font-bold leading-relaxed text-white drop-shadow-md sm:text-2xl">{statusText || 'Type your status'}</p>
                   : mode === 'image' && !selectedPhoto
                     ? <div className="flex flex-col items-center gap-2 px-5 text-white/80"><ImageIcon size={34}/><span className="text-sm">Select a photo to preview your Story</span></div>
                     : mode === 'video' && !videoPreview
@@ -279,7 +266,6 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onCl
                 : mode === 'image'
                   ? <div className="mt-5">
                       <p className="mb-2 text-xs font-semibold text-slate-700">Choose a photo</p>
-                      <div className="mb-3 grid grid-cols-4 gap-2">{PRESET_PHOTOS.map((photo,index)=><button type="button" key={photo} disabled={isSubmitting} onClick={()=>{setSelectedPhoto(photo);setPhotoFile(null);setError('');}} aria-label={`Choose preset photo ${index+1}`} className={`h-16 overflow-hidden rounded-xl border-2 disabled:opacity-50 ${selectedPhoto===photo?'border-blue-600':'border-transparent'}`}><img src={photo} alt="" className="h-full w-full object-cover"/></button>)}</div>
                       <label className="block cursor-pointer rounded-xl bg-blue-50 px-3 py-2.5 text-center text-xs font-semibold text-blue-700 transition hover:bg-blue-100">Upload Photo<input type="file" accept="image/*" className="hidden" disabled={isSubmitting} onChange={handlePhotoUpload}/></label>
                       {!selectedPhoto && <p className="mt-2 text-xs text-slate-500">Select a photo to share.</p>}
                     </div>
