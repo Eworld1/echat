@@ -63,22 +63,22 @@ const MessengerLogin: React.FC = () => {
   };
 
   return (
-    <main className="flex min-h-[100dvh] flex-col items-center justify-center bg-white px-6 py-10">
+    <main className="ec-human flex min-h-[100dvh] flex-col items-center justify-center bg-white px-6 py-10">
       <img src="/messenger/icon-192.png" alt="" className="h-20 w-20 rounded-[22px]" />
-      <h1 className="mt-5 text-2xl font-extrabold text-slate-900">eChat Messenger</h1>
+      <h1 className="mt-5 text-2xl font-bold text-slate-900">eChat Messenger</h1>
       <p className="mt-1 text-center text-sm text-slate-500">{cached ? `Welcome back, ${cached.name}.` : 'Chat and call your eChat friends.'} Log in with your eChat account.</p>
       {pendingVerification && <p className="mt-4 w-full max-w-sm rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">Please verify your email first. <button type="button" className="font-bold underline" onClick={() => openInEchat('/home')}>Open eChat</button></p>}
       {pendingSocialSignup && <p className="mt-4 w-full max-w-sm rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">Finish creating your account in eChat first. <button type="button" className="font-bold underline" onClick={() => openInEchat('/home')}>Open eChat</button></p>}
       <form onSubmit={submit} className="mt-6 w-full max-w-sm space-y-3">
-        <input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="eChat email" aria-label="eChat email" className="h-12 w-full rounded-xl border border-slate-300 px-4 text-[15px] outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200" />
-        <input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" aria-label="Password" className="h-12 w-full rounded-xl border border-slate-300 px-4 text-[15px] outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200" />
+        <input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="eChat email" aria-label="eChat email" className="h-12 w-full rounded-xl border border-slate-300 px-4 text-[15px] outline-none focus:border-[#0B5C3F] focus:ring-2 focus:ring-[#0B5C3F]/25" />
+        <input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" aria-label="Password" className="h-12 w-full rounded-xl border border-slate-300 px-4 text-[15px] outline-none focus:border-[#0B5C3F] focus:ring-2 focus:ring-[#0B5C3F]/25" />
         {error && <p role="alert" className="text-sm font-medium text-red-600">{error}</p>}
-        <button type="submit" disabled={busy} className="h-12 w-full rounded-xl bg-blue-600 text-[15px] font-bold text-white hover:bg-blue-700 disabled:opacity-60">{busy ? 'Logging in…' : 'Continue with eChat Account'}</button>
+        <button type="submit" disabled={busy} className="h-12 w-full rounded-xl bg-[#0B5C3F] text-[15px] font-bold text-white hover:bg-[#094A33] disabled:opacity-60">{busy ? 'Logging in…' : 'Continue with eChat Account'}</button>
         <button type="button" disabled={busy} onClick={google} className="h-12 w-full rounded-xl border border-slate-300 text-[15px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60">Continue with Google</button>
       </form>
       <div className="mt-6 flex gap-4 text-sm">
-        <button type="button" className="font-semibold text-blue-700" onClick={() => openInEchat('/home')}>Forgot password?</button>
-        <button type="button" className="font-semibold text-blue-700" onClick={() => openInEchat('/home')}>Create eChat account</button>
+        <button type="button" className="font-semibold text-[#0B5C3F]" onClick={() => openInEchat('/home')}>Forgot password?</button>
+        <button type="button" className="font-semibold text-[#0B5C3F]" onClick={() => openInEchat('/home')}>Create eChat account</button>
       </div>
     </main>
   );
@@ -88,15 +88,15 @@ const MessengerLogin: React.FC = () => {
 const ContinueAs: React.FC<{ user: User; onContinue: () => void }> = ({ user, onContinue }) => {
   const { logout } = useAuth();
   return (
-    <main className="flex min-h-[100dvh] flex-col items-center justify-center bg-white px-6 py-10 text-center">
+    <main className="ec-human flex min-h-[100dvh] flex-col items-center justify-center bg-white px-6 py-10 text-center">
       <img src="/messenger/icon-192.png" alt="" className="h-16 w-16 rounded-[18px]" />
-      <h1 className="mt-4 text-xl font-extrabold text-slate-900">eChat Messenger</h1>
+      <h1 className="mt-4 text-xl font-bold text-slate-900">eChat Messenger</h1>
       <div className="mt-8 flex flex-col items-center">
         <UserAvatar src={user.avatar} name={user.name || 'eChat user'} size={96} />
         <p className="mt-3 text-lg font-bold text-slate-900">{user.name}</p>
         <p className="text-xs text-slate-500">Signed in on eChat</p>
       </div>
-      <button type="button" onClick={onContinue} className="mt-8 h-12 w-full max-w-sm rounded-xl bg-blue-600 text-[15px] font-bold text-white hover:bg-blue-700">Continue as {user.name.split(' ')[0] || user.name}</button>
+      <button type="button" onClick={onContinue} className="mt-8 h-12 w-full max-w-sm rounded-xl bg-[#0B5C3F] text-[15px] font-bold text-white hover:bg-[#094A33]">Continue as {user.name.split(' ')[0] || user.name}</button>
       <p className="mt-2 text-xs text-slate-500">Continue with eChat Account · no new password</p>
       <button type="button" onClick={() => { localStorage.removeItem(CONTINUED_KEY); void logout(); }} className="mt-6 text-sm font-semibold text-slate-600 hover:text-slate-900">Not you? Use another account</button>
     </main>
@@ -110,7 +110,7 @@ const OfflineChats: React.FC<{ profile: CachedProfile }> = ({ profile }) => {
   const partner = conversations.find(item => item.user.id === partnerId)?.user;
   const messages = partnerId ? readCachedMessages(profile.id, partnerId) : [];
   return (
-    <main className="flex h-[100dvh] flex-col bg-white">
+    <main className="ec-human flex h-[100dvh] flex-col bg-white">
       <div className="flex items-center gap-2 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-800"><WifiOff size={14} /> Offline. Showing saved chats. New messages arrive when you are back online.</div>
       {partner ? <>
         <header className="flex items-center gap-3 border-b border-slate-200 px-3 py-2">
@@ -122,16 +122,16 @@ const OfflineChats: React.FC<{ profile: CachedProfile }> = ({ profile }) => {
           {messages.length === 0 && <p className="py-10 text-center text-sm text-slate-500">No saved messages for this chat.</p>}
           {messages.map(message => {
             const mine = message.senderId === profile.id;
-            return <div key={message._id} className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${mine ? 'self-end bg-blue-600 text-white' : 'self-start bg-white text-slate-900 shadow-sm'}`}>
+            return <div key={message._id} className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${mine ? 'self-end bg-[#0B5C3F] text-white' : 'self-start bg-[#F0F2F5] text-[#1A1A1A]'}`}>
               <p className="whitespace-pre-wrap break-words">{message.deletedForEveryone ? 'Message deleted' : messagePreview(message)}</p>
-              <p className={`mt-0.5 text-[10px] ${mine ? 'text-blue-100' : 'text-slate-400'}`}>{new Date(message.createdAt).toLocaleString([], { hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'short' })}</p>
+              <p className={`mt-0.5 text-[10px] ${mine ? 'text-white/80' : 'text-slate-400'}`}>{new Date(message.createdAt).toLocaleString([], { hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'short' })}</p>
             </div>;
           })}
         </div>
       </> : <>
         <header className="flex items-center gap-3 px-4 py-3">
           <UserAvatar src={profile.avatar} name={profile.name} size={36} />
-          <h1 className="text-2xl font-extrabold text-slate-900">Chats</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Chats</h1>
         </header>
         <div className="flex-1 overflow-y-auto px-2">
           {conversations.length === 0 && <p className="px-4 py-10 text-center text-sm text-slate-500">No chats saved on this phone yet.</p>}
@@ -157,18 +157,18 @@ const InstallSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   };
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/50 p-4 sm:items-center" onClick={onClose}>
-      <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl" onClick={event => event.stopPropagation()}>
+      <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-md" onClick={event => event.stopPropagation()}>
         <div className="flex items-start gap-3">
-          <img src="/messenger/icon-192.png" alt="" className="h-14 w-14 rounded-2xl" />
-          <div className="min-w-0 flex-1"><p className="text-lg font-extrabold text-slate-900">Install eChat Messenger</p><p className="text-xs text-slate-500">Own app icon, opens fast, works offline with your saved chats.</p></div>
+          <img src="/messenger/icon-192.png" alt="" className="h-14 w-14 rounded-lg" />
+          <div className="min-w-0 flex-1"><p className="text-lg font-bold text-slate-900">Install eChat Messenger</p><p className="text-xs text-slate-500">Own app icon, opens fast, works offline with your saved chats.</p></div>
           <button type="button" onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-700"><X size={20} /></button>
         </div>
-        {installed ? <p className="mt-5 text-sm font-semibold text-emerald-700">eChat Messenger is installed on this device.</p>
+        {installed ? <p className="mt-5 text-sm font-semibold text-[#0B5C3F]">eChat Messenger is installed on this device.</p>
           : iosHelp || (ios && !canInstall) ? <ol className="mt-5 space-y-2 text-sm text-slate-700">
             <li>1. Open this page in <strong>Safari</strong> and tap <Share size={14} className="-mt-1 inline" /> <strong>Share</strong>.</li>
             <li>2. Tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
           </ol>
-          : <button type="button" onClick={run} className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-[15px] font-bold text-white hover:bg-blue-700"><Download size={18} /> Install eChat Messenger</button>}
+          : <button type="button" onClick={run} className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0B5C3F] text-[15px] font-bold text-white hover:bg-[#094A33]"><Download size={18} /> Install eChat Messenger</button>}
         {note && <p className="mt-3 text-sm text-slate-600">{note}</p>}
       </div>
     </div>
@@ -194,16 +194,16 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
     <div className="flex items-center gap-3 px-4 pb-2 pt-3">
       <div className="relative">
         <button type="button" onClick={() => setMenuOpen(open => !open)} aria-label="Menu" aria-expanded={menuOpen} className="rounded-full"><UserAvatar src={user.avatar} name={user.name || 'Me'} size={36} /></button>
-        {menuOpen && <div role="menu" className="absolute left-0 top-11 z-40 w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
+        {menuOpen && <div role="menu" className="absolute left-0 top-11 z-40 w-56 rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
           <p className="truncate px-3 py-2 text-sm font-bold text-slate-900">{user.name}</p>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); openInEchat('/home'); }} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100"><Home size={18} /> Go to eChat</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setInstallOpen(true); }} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100"><Download size={18} /> Install eChat Messenger</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); localStorage.removeItem(CONTINUED_KEY); void logout(); }} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"><LogOut size={18} /> Log out</button>
         </div>}
       </div>
-      <h1 className="flex-1 text-2xl font-extrabold text-slate-900">Chats</h1>
+      <h1 className="flex-1 text-2xl font-bold text-slate-900">Chats</h1>
       <button type="button" onClick={() => openInEchat('/home')} className="flex h-9 items-center gap-1.5 rounded-full bg-slate-100 px-3 text-xs font-bold text-slate-800 hover:bg-slate-200"><Home size={15} /> Go to eChat</button>
-      {canInstall && <button type="button" onClick={() => setInstallOpen(true)} className="flex h-9 items-center gap-1.5 rounded-full bg-blue-50 px-3 text-xs font-bold text-blue-700 hover:bg-blue-100"><Download size={15} /> Install</button>}
+      {canInstall && <button type="button" onClick={() => setInstallOpen(true)} className="flex h-9 items-center gap-1.5 rounded-full bg-[#E7F1EC] px-3 text-xs font-bold text-[#0B5C3F] hover:bg-[#E4E6EB]"><Download size={15} /> Install</button>}
     </div>
     <Suspense fallback={<div className="h-[104px]" />}>
       <div className="max-h-[132px] overflow-hidden px-1"><StoriesBar onOpenChatWithUser={partner => setOpenUserId(partner.id)} /></div>
@@ -211,7 +211,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
   </>;
 
   return (
-    <div className="min-h-[100dvh] bg-white">
+    <div className="ec-human min-h-[100dvh] bg-white">
       <MessagesPage variant="messenger" listHeader={header} initialUserId={openUserId} onViewProfile={id => openInEchat(`/profile?user=${encodeURIComponent(id)}`)} />
       <CallScreen />
       {installOpen && <InstallSheet onClose={() => setInstallOpen(false)} />}

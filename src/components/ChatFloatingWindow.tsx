@@ -310,13 +310,13 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
     }
   };
 
-  const emojis = ['👍', '❤️', '😂', '🔥', '🎉', '👏', '😍', '🙌', '✨', '👋', '💯'];
+  const emojis = ['👍', '❤️', '😂', '🔥', '🎉', '👏', '😍', '🙌', '🙏', '👋', '💯'];
 
   if (isMinimized) {
     return (
       <div
         onClick={() => setIsMinimized(false)}
-        className="fixed bottom-0 right-4 sm:right-20 z-40 bg-white border border-slate-200 rounded-t-2xl shadow-xl px-4 py-2.5 flex items-center gap-3 cursor-pointer hover:bg-slate-50 transition w-64"
+        className="ec-human fixed bottom-0 right-4 sm:right-20 z-40 bg-white border border-slate-200 rounded-t-2xl shadow-md px-4 py-2.5 flex items-center gap-3 cursor-pointer hover:bg-slate-50 transition w-64"
       >
         <div className="relative">
           <UserAvatar src={partner.avatar} name={partner.name} size={32} />
@@ -342,7 +342,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
   }
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 h-[100dvh] w-full min-w-0 rounded-t-2xl border border-slate-200 bg-white shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-2 pb-[env(safe-area-inset-bottom)] sm:inset-auto sm:bottom-0 sm:right-16 sm:h-[min(460px,calc(100dvh-env(safe-area-inset-bottom)))] sm:w-[350px] sm:rounded-2xl sm:pb-0">
+    <div className="ec-human fixed inset-x-0 bottom-0 z-40 h-[100dvh] w-full min-w-0 rounded-t-2xl border border-slate-200 bg-white shadow-md flex flex-col overflow-hidden animate-in slide-in-from-bottom-2 pb-[env(safe-area-inset-bottom)] sm:inset-auto sm:bottom-0 sm:right-16 sm:h-[min(460px,calc(100dvh-env(safe-area-inset-bottom)))] sm:w-[350px] sm:rounded-lg sm:pb-0">
       {/* Header */}
       <div className="px-3.5 py-2.5 bg-white border-b border-slate-100 flex items-center justify-between shadow-xs">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -360,13 +360,13 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5 text-blue-600">
+        <div className="flex shrink-0 items-center gap-0.5 text-[#0B5C3F]">
           <button type="button" onClick={() => { const enabled = !soundEnabled; setSoundEnabled(enabled); localStorage.setItem('echat_chat_sound', String(enabled)); }} aria-label={soundEnabled ? 'Turn chat sounds off' : 'Turn chat sounds on'} title={soundEnabled ? 'Chat sounds on' : 'Chat sounds off'} className="grid h-9 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-100">
             {soundEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}
           </button>
           <button
             onClick={() => startCall(partner.id, partner.name, partner.avatar, 'audio')}
-            className="inline-flex h-9 items-center gap-1 rounded-full px-2 text-blue-700 hover:bg-blue-50 transition cursor-pointer"
+            className="inline-flex h-9 items-center gap-1 rounded-full px-2 text-[#0B5C3F] hover:bg-[#F0F2F5] transition cursor-pointer"
             title="Voice call"
             aria-label="Voice call"
           >
@@ -374,7 +374,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
           </button>
           <button
             onClick={() => startCall(partner.id, partner.name, partner.avatar, 'video')}
-            className="inline-flex h-9 items-center gap-1 rounded-full px-2 text-blue-700 hover:bg-blue-50 transition cursor-pointer"
+            className="inline-flex h-9 items-center gap-1 rounded-full px-2 text-[#0B5C3F] hover:bg-[#F0F2F5] transition cursor-pointer"
             title="Video call"
             aria-label="Video call"
           >
@@ -410,10 +410,10 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
               onTouchMove={clearLongPress}
             >
               <div
-                className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-sm shadow-xs ${
+                className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-sm ${
                   isMe
-                    ? 'bg-blue-600 text-white rounded-br-xs'
-                    : 'bg-white text-slate-800 border border-slate-200/80 rounded-bl-xs'
+                    ? 'bg-[#0B5C3F] text-white rounded-br-xs'
+                    : 'bg-[#F0F2F5] text-[#1A1A1A] rounded-bl-xs'
                 }`}
               >
                 {/* Media Image or Video */}
@@ -453,7 +453,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
                     <button
                       onClick={() => playVoiceMessage(msg.id, msg.mediaUrl)}
                       className={`w-7 h-7 rounded-full flex items-center justify-center transition ${
-                        isMe ? 'bg-white text-blue-600' : 'bg-blue-600 text-white'
+                        isMe ? 'bg-white text-[#0B5C3F]' : 'bg-[#0B5C3F] text-white'
                       }`}
                     >
                       {playingAudioId === msg.id ? <Pause size={14} /> : <Play size={14} className="ml-0.5" />}
@@ -488,7 +488,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
                 {isMe && (
                   <span className="ml-0.5">
                     {msg.status === 'seen' ? (
-                      <span className="flex items-center text-blue-500 font-semibold" title="Seen">
+                      <span className="flex items-center text-[#0B5C3F] font-semibold" title="Seen">
                         <CheckCheck size={13} />
                       </span>
                     ) : msg.status === 'delivered' ? (
@@ -504,7 +504,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
                 )}
                 <div className="relative ml-1">
                   <button type="button" onClick={() => setMessageMenuId(current => current === msg.id ? null : msg.id)} className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-full hover:bg-slate-200" aria-label="Message options"><MoreVertical size={15} /></button>
-                  {messageMenuId === msg.id && <div className={`absolute bottom-full z-20 mb-1 min-w-36 rounded-xl border border-slate-200 bg-white p-1 text-slate-800 shadow-xl ${isMe ? 'right-0' : 'left-0'}`}>
+                  {messageMenuId === msg.id && <div className={`absolute bottom-full z-20 mb-1 min-w-36 rounded-xl border border-slate-200 bg-white p-1 text-slate-800 shadow-md ${isMe ? 'right-0' : 'left-0'}`}>
                     {isMe && msg.text && !msg.text.startsWith('__echat_missed_call__:') && <button type="button" onClick={() => startEditing(msg)} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-semibold hover:bg-slate-100"><Pencil size={14} />Edit message</button>}
                     <button type="button" onClick={() => { if (msg.text) void navigator.clipboard?.writeText(msg.text); setMessageMenuId(null); }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-semibold hover:bg-slate-100"><Copy size={14} />Copy text</button>
                     <button type="button" onClick={() => { setInputText(value => `${value}${value ? '\n' : ''}> ${msg.text || 'Message'}\n`); setMessageMenuId(null); }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-semibold hover:bg-slate-100"><CornerUpLeft size={14} />Reply</button>
@@ -523,9 +523,9 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
             <div className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 ${activityInfo?.recording ? 'border-red-200 bg-red-50 text-red-600' : 'border-slate-200 bg-white'}`}>
               {activityInfo && <span className="font-semibold">{activityInfo.text}</span>}
               {!activityInfo?.recording && <>
-                <span className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-bounce [animation-delay:0ms]" />
-                <span className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-bounce [animation-delay:150ms]" />
-                <span className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-bounce [animation-delay:300ms]" />
+                <span className="w-1.5 h-1.5 bg-[#0B5C3F] rounded-full animate-bounce [animation-delay:0ms]" />
+                <span className="w-1.5 h-1.5 bg-[#0B5C3F] rounded-full animate-bounce [animation-delay:150ms]" />
+                <span className="w-1.5 h-1.5 bg-[#0B5C3F] rounded-full animate-bounce [animation-delay:300ms]" />
               </>}
             </div>
           </div>
@@ -554,7 +554,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
 
       {/* Footer / Input Area */}
       <div className="sticky bottom-0 z-50 w-full shrink-0 box-border p-2.5 bg-white border-t border-slate-100 touch-pan-y">
-        {isUploadingFiles && <div className="mb-2"><div className="mb-1 flex justify-between text-[10px] text-slate-500"><span>Uploading attachments…</span><span>{uploadProgress}%</span></div><div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-blue-600 transition-all" style={{ width: `${uploadProgress}%` }} /></div></div>}
+        {isUploadingFiles && <div className="mb-2"><div className="mb-1 flex justify-between text-[10px] text-slate-500"><span>Uploading attachments…</span><span>{uploadProgress}%</span></div><div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-[#0B5C3F] transition-all" style={{ width: `${uploadProgress}%` }} /></div></div>}
         {isRecordingVoice ? (
           <VoiceRecorder
             onSendVoice={handleVoiceSend}
@@ -562,7 +562,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
           />
         ) : (
           <div className="flex w-full min-w-0 items-end gap-1.5">
-            <label className="flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center text-blue-600 hover:bg-blue-50 rounded-full cursor-pointer transition">
+            <label className="flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center text-[#0B5C3F] hover:bg-[#F0F2F5] rounded-full cursor-pointer transition">
               <Image size={18} />
               <input
                 type="file"
@@ -575,7 +575,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
 
             <button
               onClick={() => { setIsRecordingVoice(true); myActivity.recording(true); }}
-              className="flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center text-blue-600 hover:bg-blue-50 rounded-full transition"
+              className="flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center text-[#0B5C3F] hover:bg-[#F0F2F5] rounded-full transition"
               title="Record Voice Note"
             >
               <Mic size={18} />
@@ -607,17 +607,17 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
                   }
                 }}
                 placeholder="Aa"
-                className="min-h-12 max-h-[120px] min-w-0 flex-1 resize-none overflow-y-auto bg-slate-100 hover:bg-slate-200/80 focus:bg-white text-slate-800 text-base leading-6 px-4 py-3 rounded-3xl border border-transparent focus:border-blue-400 focus:outline-hidden transition"
+                className="min-h-12 max-h-[120px] min-w-0 flex-1 resize-none overflow-y-auto bg-slate-100 hover:bg-slate-200/80 focus:bg-white text-slate-800 text-base leading-6 px-4 py-3 rounded-lg border border-transparent focus:border-[#0B5C3F] focus:outline-hidden transition"
               />
 
               {inputText.trim() || isUploadingFiles ? <button
                 type="submit"
                 disabled={!inputText.trim() || isUploadingFiles}
                 aria-label="Send message"
-                className="flex h-12 w-12 min-w-12 shrink-0 touch-manipulation items-center justify-center bg-blue-600 text-white rounded-full shadow-md hover:bg-blue-700 disabled:opacity-50 transition"
+                className="flex h-12 w-12 min-w-12 shrink-0 touch-manipulation items-center justify-center bg-[#0B5C3F] text-white rounded-full shadow-md hover:bg-[#094A33] disabled:opacity-50 transition"
               >
                 <Send size={19} />
-              </button> : <button type="button" onClick={() => { setIsRecordingVoice(true); myActivity.recording(true); }} aria-label="Record voice message" className="flex h-12 w-12 min-w-12 shrink-0 touch-manipulation items-center justify-center bg-blue-600 text-white rounded-full shadow-md"><Mic size={19} /></button>}
+              </button> : <button type="button" onClick={() => { setIsRecordingVoice(true); myActivity.recording(true); }} aria-label="Record voice message" className="flex h-12 w-12 min-w-12 shrink-0 touch-manipulation items-center justify-center bg-[#0B5C3F] text-white rounded-full shadow-md"><Mic size={19} /></button>}
             </form>
           </div>
         )}
