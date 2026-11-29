@@ -28,7 +28,6 @@ import {
   Send,
   X,
   Lock,
-  Sparkles,
   ShieldCheck,
   AlertCircle,
   Clock,
@@ -92,7 +91,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   const { user, isDeveloper, isLoading: authLoading, logout } = useAuth();
   const { onLiveComment, onLiveReaction, onLiveViewersUpdated, onLiveSignal, sendLiveCaption, socket } = useSocket();
 
-  const [streamTitle, setStreamTitle] = useState(`${user?.name || 'User'} is Live on EChat! 🔥`);
+  const [streamTitle, setStreamTitle] = useState(`${user?.name || 'User'} is live on eChat`);
   const [streamCategory, setStreamCategory] = useState<LiveCategory>('Just Chatting');
   const [streamLocation, setStreamLocation] = useState<LiveLocation | ''>(() => {
     const profileCity = (user?.location || '').toLowerCase();
@@ -895,7 +894,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       if (!active) return;
       const profileCity = (user?.location || '').toLowerCase();
       setRtmpDetails({
-        title: details.title || `${user?.name || 'User'} is Live on EChat!`,
+        title: details.title || `${user?.name || 'User'} is live on eChat`,
         category: details.category || 'Just Chatting',
         location: details.location || LIVE_LOCATIONS.find(city => city !== 'Other' && profileCity.includes(city.toLowerCase())) || ''
       });
@@ -944,7 +943,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   if (endingLive) {
     return (
       <div className="fixed inset-0 z-[10000] grid place-items-center bg-black/85 p-4 text-white">
-        <div role="status" className="flex items-center gap-3 rounded-2xl border border-slate-700 bg-slate-900 px-6 py-5 font-bold shadow-2xl">
+        <div role="status" className="flex items-center gap-3 rounded-lg border border-slate-700 bg-slate-900 px-6 py-5 font-bold">
           <span className="h-5 w-5 animate-spin rounded-full border-2 border-rose-500 border-t-transparent"/>Ending live stream…
         </div>
       </div>
@@ -953,9 +952,9 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   if (endSummary) {
     return (
       <div className="fixed inset-0 z-[10000] grid place-items-center bg-black/85 p-4 text-white">
-        <section role="status" className="w-full max-w-sm rounded-3xl border border-slate-700 bg-slate-900 p-6 text-center shadow-2xl">
+        <section role="status" className="w-full max-w-sm rounded-lg border border-slate-700 bg-slate-900 p-6 text-center">
           <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full bg-rose-600"><Radio size={26}/></div>
-          <h2 className="text-2xl font-black">{endSummary.message}</h2>
+          <h2 className="text-2xl font-bold">{endSummary.message}</h2>
           <div className="mt-5 grid grid-cols-3 gap-2 text-sm">
             <div className="rounded-xl bg-slate-800 p-3"><strong className="block text-lg">{formatDuration(endSummary.duration)}</strong><span className="text-slate-400">Duration</span></div>
             <div className="rounded-xl bg-slate-800 p-3"><strong className="block text-lg">{endSummary.viewers}</strong><span className="text-slate-400">Peak viewers</span></div>
@@ -1014,20 +1013,20 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 animate-in fade-in duration-200">
       
       {!hasLivePermission ? (
-        <div className="relative w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-2xl sm:p-8">
+        <div className="relative w-full max-w-md rounded-lg border border-[#DADDE1] bg-white p-6 text-center sm:p-8">
           <button onClick={onClose} aria-label="Close Go Live access" className="absolute right-3 top-3 grid h-10 w-10 place-items-center rounded-full text-slate-500 hover:bg-slate-100"><X size={19}/></button>
-          <div className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-3xl bg-rose-50 text-rose-600"><Radio size={30}/></div>
-          <h2 className="text-2xl font-black text-slate-900">Go Live on Echat</h2>
-          {accessNotice && <p role="status" className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-700">{accessNotice}</p>}
+          <div className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-rose-50 text-[#E41E3F]"><Radio size={30}/></div>
+          <h2 className="text-xl font-bold text-[#1A1A1A]">Go Live on eChat</h2>
+          {accessNotice && <p role="status" className="mt-3 rounded-md bg-[#E7F1EC] p-3 text-sm font-semibold text-[#0B5C3F]">{accessNotice}</p>}
           {authLoading ? (authWaitExpired ? <>
             <p role="status" className="mt-5 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-800">Sign-in is taking longer than expected. Please reopen Go Live after your account finishes loading.</p>
-            <button onClick={onClose} className="mt-4 min-h-12 w-full rounded-xl bg-blue-600 px-4 font-extrabold text-white">Continue to Echat</button>
+            <button onClick={onClose} className="mt-4 min-h-12 w-full rounded-md bg-[#0B5C3F] px-4 font-semibold text-white hover:bg-[#094A33]">Back to eChat</button>
           </> : <div className="mt-5 flex items-center justify-center gap-3 text-sm font-semibold text-slate-600"><span className="h-5 w-5 animate-spin rounded-full border-2 border-rose-600 border-t-transparent"/>Checking login…</div>) : !signedIn ? <>
             <p className="mt-3 text-sm leading-6 text-slate-600">Log in to check your Go Live eligibility.</p>
-            <button onClick={onClose} className="mt-5 min-h-12 w-full rounded-xl bg-blue-600 px-4 font-extrabold text-white">Log In to Go Live</button>
+            <button onClick={onClose} className="mt-5 min-h-12 w-full rounded-md bg-[#0B5C3F] px-4 font-semibold text-white hover:bg-[#094A33]">Log in to go live</button>
           </> : accessLoading && !accessInfo ? <div className="mt-5 flex items-center justify-center gap-3 text-sm font-semibold text-slate-600"><span className="h-5 w-5 animate-spin rounded-full border-2 border-rose-600 border-t-transparent"/>Checking Go Live access…</div> : isLiveBlocked ? <>
             <p className="mt-3 text-sm leading-6 text-rose-700">Your Go Live access has been blocked. Contact an administrator if you think this is a mistake.</p>
           </> : <>
@@ -1040,26 +1039,26 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
           {accessError && accessInfo && <p role="alert" className="mt-3 rounded-xl bg-rose-50 p-3 text-left text-sm text-rose-700">{accessError}</p>}
         </div>
       ) : (
-        <div className="bg-slate-950 w-full max-w-4xl h-[90dvh] max-h-[90vh] rounded-3xl shadow-2xl border border-slate-800 overflow-hidden flex flex-col">
+        <div className="bg-slate-950 w-full max-w-4xl h-[90dvh] max-h-[90vh] rounded-lg border border-slate-800 overflow-hidden flex flex-col">
           
           {/* Top Bar */}
-          <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/90 text-white">
-            <div className="flex items-center gap-3">
+          <div className="p-3 sm:p-4 border-b border-slate-800 flex flex-wrap items-center gap-2 sm:gap-3 bg-slate-900 text-white">
+            <div className="order-1 flex min-w-0 basis-[calc(100%-48px)] items-center gap-3 sm:order-none sm:basis-auto sm:flex-1">
               <div className="relative">
                 <img
                   src={avatarSrc(user?.avatar, user?.name || 'You')}
                   alt={user?.name}
                   className="w-10 h-10 rounded-full object-cover border-2 border-rose-500"
                 />
-                <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-rose-500 rounded-full ring-2 ring-slate-900 animate-pulse" />
+                <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-rose-500 rounded-full ring-2 ring-slate-900" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-bold">{user?.name}</span>
+                  <span className="truncate text-sm font-bold">{user?.name}</span>
                   {(user?.isVerified || isDeveloper) && <VerifiedBadge size={14} />}
                   {goLiveEligibility.developer && (
-                    <span className="max-w-40 truncate rounded bg-purple-600/90 px-1.5 py-0.5 text-[8px] font-extrabold uppercase text-white">
-                      ADMIN — Instant Live Access
+                    <span className="max-w-40 truncate rounded bg-[#0B5C3F] px-1.5 py-0.5 text-[8px] font-bold uppercase text-white">
+                      Admin
                     </span>
                   )}
                 </div>
@@ -1069,23 +1068,23 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                       <Radio size={12} /> LIVE • {formatDuration(streamDuration)}
                     </span>
                   ) : (
-                    <span>Broadcast Studio Setup</span>
+                    <span>Set up your live</span>
                   )}
                 </div>
               </div>
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-slate-300">
-              Quality
-              <select value={videoQuality} onChange={e => void changeVideoQuality(e.target.value as typeof videoQuality)} className="rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-white">
+            <label className="order-3 flex items-center gap-2 text-xs text-slate-300 sm:order-none">
+              <span className="hidden sm:inline">Quality</span>
+              <select aria-label="Video quality" value={videoQuality} onChange={e => void changeVideoQuality(e.target.value as typeof videoQuality)} className="rounded-md border border-slate-700 bg-slate-800 px-2 py-1.5 text-white">
                 {(Object.keys(QUALITY_DIMENSIONS) as VideoQuality[]).map(key => <option key={key} value={key}>{QUALITY_DIMENSIONS[key].label}</option>)}
               </select>
             </label>
-            <button type="button" onClick={() => void toggleMusicMode()} aria-pressed={musicMode} title="Music Mode keeps music and singing clear (no noise suppression)" className={`rounded-lg border px-2 py-1.5 text-xs font-bold ${musicMode ? 'border-violet-400 bg-violet-600 text-white' : 'border-slate-700 bg-slate-800 text-slate-300'}`}>🎵 Music Mode {musicMode ? 'On' : 'Off'}</button>
+            <button type="button" onClick={() => void toggleMusicMode()} aria-pressed={musicMode} title="Music Mode keeps music and singing clear (no noise suppression)" className={`order-3 whitespace-nowrap rounded-md border sm:order-none px-2 py-1.5 text-xs font-semibold ${musicMode ? 'border-[#0B5C3F] bg-[#0B5C3F] text-white' : 'border-slate-700 bg-slate-800 text-slate-300'}`}>Music mode {musicMode ? 'On' : 'Off'}</button>
             {isBroadcasting && hostNetwork && <span role="status" title={`Sending ${hostNetwork.kbps} kbps`} className={`rounded-full px-2 py-1 text-[11px] font-bold ${hostNetwork.quality === 'Excellent' ? 'bg-emerald-600/30 text-emerald-200' : hostNetwork.quality === 'Good' ? 'bg-amber-500/30 text-amber-100' : hostNetwork.quality === 'Poor' ? 'bg-rose-600/40 text-rose-100' : 'bg-slate-700 text-slate-200'}`}>● Network: {hostNetwork.quality}{hostNetwork.kbps ? ` · ${(hostNetwork.kbps / 1000).toFixed(1)} Mbps` : ''}</span>}
             {isBroadcasting && hostNetwork?.quality === 'Poor' && <span role="alert" className="text-[11px] font-semibold text-rose-200">Weak connection — viewers get a lower quality automatically. Try Wi-Fi or Data Saver.</span>}
 
-            <div className="flex items-center gap-3">
+            <div className="order-2 ml-auto flex items-center gap-3 sm:order-none">
               {isBroadcasting && (
                 <div className="flex items-center gap-1 bg-slate-800/80 px-2.5 py-1 rounded-full text-xs font-semibold text-slate-300">
                   <Users size={12} className="text-rose-400" />
@@ -1095,6 +1094,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
               {!isBroadcasting && (
                 <button
                   onClick={onClose}
+                  aria-label="Close"
                   className="p-1.5 text-slate-400 hover:text-white rounded-full hover:bg-slate-800 transition"
                 >
                   <X size={20} />
@@ -1106,8 +1106,8 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
 
           {!isBroadcasting && (
             <div role="tablist" aria-label="Live source" className="flex shrink-0 border-b border-slate-800 bg-slate-900 px-3 pt-2 text-sm text-slate-300">
-              <button type="button" role="tab" aria-selected={studioMode === 'camera'} onClick={() => setStudioMode('camera')} className={`min-h-11 border-b-2 px-4 font-bold ${studioMode === 'camera' ? 'border-rose-500 text-white' : 'border-transparent text-slate-400 hover:text-white'}`}>📱 Phone Camera</button>
-              <button type="button" role="tab" aria-selected={studioMode === 'software'} onClick={() => setStudioMode('software')} className={`min-h-11 border-b-2 px-4 font-bold ${studioMode === 'software' ? 'border-rose-500 text-white' : 'border-transparent text-slate-400 hover:text-white'}`}>🎥 Streaming Software</button>
+              <button type="button" role="tab" aria-selected={studioMode === 'camera'} onClick={() => setStudioMode('camera')} className={`min-h-11 border-b-2 px-4 font-semibold ${studioMode === 'camera' ? 'border-rose-500 text-white' : 'border-transparent text-slate-400 hover:text-white'}`}>Phone camera</button>
+              <button type="button" role="tab" aria-selected={studioMode === 'software'} onClick={() => setStudioMode('software')} className={`min-h-11 border-b-2 px-4 font-semibold ${studioMode === 'software' ? 'border-rose-500 text-white' : 'border-transparent text-slate-400 hover:text-white'}`}>Streaming app</button>
             </div>
           )}
 
@@ -1115,7 +1115,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
           <div className={`flex-1 min-h-0 relative bg-black flex flex-col md:flex-row overflow-hidden ${!isBroadcasting && studioMode === 'software' ? 'hidden' : ''}`}>
             
             {/* Video Viewport */}
-            <div className="flex-1 relative w-full h-[38%] md:h-full min-h-[180px] md:min-h-0 min-w-0 flex items-center justify-center bg-black overflow-hidden">
+            <div className="flex-1 relative w-full h-[38%] md:h-full min-h-[240px] md:min-h-0 min-w-0 flex items-center justify-center bg-black overflow-hidden">
               
               {/* Video Element (Live Camera) */}
               <video
@@ -1129,33 +1129,32 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
 
               {/* Fallback Camera Simulation if no camera attached / permission denied */}
               {(isVideoMuted || hasCameraPermission === false || hasCameraPermission === null) && (
-                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-950 p-8 text-center text-slate-300">
-                  <div className="relative mb-4">
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-start bg-slate-950 px-4 pb-16 pt-5 text-center text-slate-300 sm:justify-center sm:p-8">
+                  <div className="relative mb-2 sm:mb-4">
                     <img
                       src={avatarSrc(user?.avatar, user?.name || 'You')}
                       alt="Host"
-                      className="w-24 h-24 rounded-full object-cover ring-4 ring-rose-500/80 shadow-2xl"
+                      className="w-16 h-16 sm:w-24 sm:h-24 rounded-full object-cover ring-4 ring-rose-500/80"
                     />
-                    <div className="absolute inset-0 rounded-full border-4 border-rose-500 animate-ping opacity-25" />
                   </div>
                   <h3 className="text-lg font-bold text-white">{user?.name}</h3>
                   <p className="text-xs text-slate-400 max-w-xs mt-1">
                     {isVideoMuted ? 'Camera video is temporarily paused' : hasCameraPermission === false ? 'Camera access is blocked. Allow camera access and try again.' : 'Starting camera preview…'}
                   </p>
-                  {hasCameraPermission === false && <button type="button" onClick={() => { setSourceError(''); setHasCameraPermission(null); setCameraRetry(value => value + 1); }} className="mt-3 rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white">Retry Camera</button>}
+                  {hasCameraPermission === false && <button type="button" onClick={() => { setSourceError(''); setHasCameraPermission(null); setCameraRetry(value => value + 1); }} className="mt-3 rounded-md bg-[#E41E3F] px-3 py-2 text-xs font-semibold text-white">Try camera again</button>}
                 </div>
               )}
 
               {/* Floating Live Badge Over Video */}
               {liveCaption && captionsEnabled && <div className="absolute bottom-20 left-1/2 z-30 max-w-[85%] -translate-x-1/2 rounded bg-black/80 px-3 py-1.5 text-center text-sm font-semibold text-white">{liveCaption}</div>}
-              <div className="pointer-events-none absolute bottom-3 left-3 z-20 flex items-center gap-1 rounded bg-black/50 px-2 py-1 text-[10px] font-bold text-white"><img src="/logo-mark-blue.svg" alt="" className="h-5 w-5" />Echat</div>
+              <div className="pointer-events-none absolute right-3 top-3 z-20 flex items-center gap-1 rounded bg-black/50 px-2 py-1 text-[10px] font-bold text-white"><img src="/logo-192.png" alt="" className="h-5 w-5 rounded-full" />eChat</div>
               {isBroadcasting && (
                 <div className="absolute top-4 left-4 z-20 flex items-center gap-2">
-                  <span className="bg-rose-600 text-white text-xs font-black uppercase px-2.5 py-1 rounded-md tracking-wider flex items-center gap-1 shadow-lg animate-pulse">
+                  <span className="bg-rose-600 text-white text-xs font-bold uppercase px-2.5 py-1 rounded-md tracking-wider flex items-center gap-1">
                     <span className="w-2 h-2 rounded-full bg-white animate-ping" />
                     LIVE
                   </span>
-                  <span className="bg-black/60 backdrop-blur-md text-white text-xs px-2.5 py-1 rounded-md font-mono">
+                  <span className="bg-black/60 text-white text-xs px-2.5 py-1 rounded-md font-mono">
                     {formatDuration(streamDuration)}
                   </span>
                 </div>
@@ -1166,7 +1165,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                 {floatingReactions.map(r => (
                   <span
                     key={r.id}
-                    className="absolute bottom-16 text-3xl animate-bounce drop-shadow-md transition-all duration-1000"
+                    className="absolute bottom-16 text-3xl animate-bounce transition-all duration-1000"
                     style={{ left: `${r.left}%` }}
                   >
                     {r.emoji}
@@ -1176,7 +1175,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
 
               {/* Hardware Control Buttons Overlay */}
               <div className="absolute bottom-4 left-4 right-4 z-20 flex items-center justify-start pointer-events-auto">
-                <div className="flex items-center gap-2 bg-black/60 backdrop-blur-md p-1.5 rounded-2xl border border-white/10">
+                <div className="flex items-center gap-2 bg-black/60 p-1.5 rounded-lg border border-white/10">
                   <button
                     onClick={toggleVideo}
                     className={`p-2 rounded-xl transition cursor-pointer ${
@@ -1256,7 +1255,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                       <option value="">Default camera</option>{devices.filter(device => device.kind === 'videoinput').map(device => <option key={device.deviceId} value={device.deviceId}>{device.label || 'Camera'}</option>)}
                     </select>
                   </label>
-                  <button type="button" onClick={() => void startScreenShare()} className="w-full rounded-lg border border-sky-700 bg-sky-950/60 px-3 py-2 text-left text-xs font-bold text-sky-200 hover:bg-sky-900">Share screen or capture card</button>
+                  <button type="button" onClick={() => void startScreenShare()} className="w-full rounded-md border border-slate-600 bg-slate-800 px-3 py-2 text-left text-xs font-semibold text-slate-100 hover:bg-slate-700">Share screen or capture card</button>
                   <p className="text-[10px] text-slate-500">External webcams, Elgato and OBS Virtual Camera appear in the Camera list.</p>
                   {sourceError && <p role="alert" className="rounded-lg bg-rose-950/70 p-2 text-[10px] text-rose-200">{sourceError}</p>}
                   <label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={captionsEnabled} onChange={event => setCaptionsEnabled(event.target.checked)} />Auto-captions</label>
@@ -1292,7 +1291,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                         <span className="text-slate-200">{c.text}</span>
                       </div>
                       <button type="button" aria-label={`Moderate ${c.userName}'s message`} onClick={() => setCommentMenuId(id => id === c.id ? null : c.id)} className="ml-auto grid h-7 w-7 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"><MoreVertical size={15}/></button>
-                      {commentMenuId === c.id && <div className="absolute right-2 top-9 z-20 w-48 rounded-xl border border-slate-700 bg-slate-950 p-1.5 shadow-xl"><button type="button" onClick={() => void moderateLiveComment(c, 'delete')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Trash2 size={14}/>Delete message</button><button type="button" onClick={() => void moderateLiveComment(c, 'timeout')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Clock size={14}/>Timeout 10 minutes</button><button type="button" onClick={() => void moderateLiveComment(c, 'block')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-rose-300 hover:bg-white/10"><Ban size={14}/>Block user</button></div>}
+                      {commentMenuId === c.id && <div className="absolute right-2 top-9 z-20 w-48 rounded-md border border-slate-700 bg-slate-950 p-1.5"><button type="button" onClick={() => void moderateLiveComment(c, 'delete')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Trash2 size={14}/>Delete message</button><button type="button" onClick={() => void moderateLiveComment(c, 'timeout')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Clock size={14}/>Timeout 10 minutes</button><button type="button" onClick={() => void moderateLiveComment(c, 'block')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-rose-300 hover:bg-white/10"><Ban size={14}/>Block user</button></div>}
                     </div>
                   ))
                 )}
@@ -1330,7 +1329,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
               {softwareLive ? (
                 <div role="status" aria-label="You are live" className="space-y-3 rounded-xl border border-rose-700 bg-rose-950/60 p-3">
                   <div className="flex flex-wrap items-center gap-3">
-                    <span className="flex items-center gap-1.5 rounded-md bg-rose-600 px-2 py-1 text-xs font-black uppercase"><span className="h-2 w-2 animate-ping rounded-full bg-white"/>Live</span>
+                    <span className="flex items-center gap-1.5 rounded-md bg-rose-600 px-2 py-1 text-xs font-bold uppercase"><span className="h-2 w-2 animate-ping rounded-full bg-white"/>Live</span>
                     <div className="min-w-0 flex-1 text-sm">
                       <p className="font-extrabold">YOU ARE LIVE <span className="ml-1 font-mono text-rose-200">{formatDuration(Math.max(0, Math.floor((softwareNow - (softwareLive.startedAt || softwareNow)) / 1000)))}</span></p>
                       <p className="truncate text-xs text-rose-200">{softwareLive.title} · {softwareLive.viewersCount ?? 0} watching</p>
@@ -1436,7 +1435,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
             {liveStartError && liveConfig && !liveConfig.ready && <p className="mb-2 rounded-lg border border-amber-700/70 bg-amber-950/60 p-2 text-xs leading-5 text-amber-200">Live server setup is incomplete. Missing: <code className="font-mono">{liveConfig.missing.join(', ')}</code></p>}
             <div className="flex gap-2">
             <button type="button" onClick={onClose} className="rounded-xl border border-slate-700 px-5 py-3 font-bold text-slate-200">Cancel</button>
-            <button type="button" onClick={handleStartBroadcast} disabled={!mediaStreamRef.current?.getVideoTracks().length || hasCameraPermission === false} className="flex-1 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 px-5 py-3 text-base font-extrabold text-white shadow-lg disabled:cursor-not-allowed disabled:opacity-50"><Radio size={18} className="mr-2 inline" />Go Live</button>
+            <button type="button" onClick={handleStartBroadcast} disabled={!mediaStreamRef.current?.getVideoTracks().length || hasCameraPermission === false} className="flex-1 rounded-md bg-[#E41E3F] hover:bg-[#C8102E] px-5 py-3 text-base font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Radio size={18} className="mr-2 inline" />Go Live</button>
             </div>
           </div>}
 
@@ -1448,7 +1447,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
           type="button"
           onClick={handleEndBroadcast}
           aria-label="End live stream"
-          className="fixed left-1/2 z-[9999] flex min-h-12 min-w-[140px] -translate-x-1/2 items-center justify-center gap-2 rounded-full bg-rose-600 px-6 text-base font-black text-white shadow-2xl ring-2 ring-white/80 hover:bg-rose-700 focus:outline-none focus:ring-4 focus:ring-rose-300"
+          className="fixed left-1/2 z-[9999] flex min-h-12 min-w-[140px] -translate-x-1/2 items-center justify-center gap-2 rounded-full bg-[#E41E3F] px-6 text-base font-bold text-white ring-2 ring-white/80 hover:bg-rose-700 focus:outline-none focus:ring-4 focus:ring-rose-300"
           style={{ bottom: 'calc(env(safe-area-inset-bottom) + 5.25rem)' }}
         >
           <X size={20}/> End Live
@@ -1457,7 +1456,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
 
       {endConfirmationOpen && (
         <div className="fixed inset-0 z-[10000] grid place-items-center bg-black/75 p-4" role="presentation">
-          <section role="alertdialog" aria-modal="true" aria-labelledby="end-live-title" aria-describedby="end-live-description" className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-5 text-white shadow-2xl">
+          <section role="alertdialog" aria-modal="true" aria-labelledby="end-live-title" aria-describedby="end-live-description" className="w-full max-w-sm rounded-lg border border-slate-700 bg-slate-900 p-5 text-white">
             <h2 id="end-live-title" className="text-lg font-extrabold">End Live?</h2>
             <p id="end-live-description" className="mt-2 text-sm leading-6 text-slate-300">Your viewers will see Live Ended.</p>
             <div className="mt-5 flex gap-3">

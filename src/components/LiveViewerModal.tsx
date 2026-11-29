@@ -6,7 +6,6 @@ import { liveRtcConfig } from '../utils/liveRtc';
 import { api } from '../services/api';
 import { LiveStream, LiveComment } from '../types';
 import { VerifiedBadge } from './VerifiedBadge';
-import { avatarSrc } from './UserAvatar';
 import { useBackButton } from '../hooks/useBackButton';
 import { addLiveComment, blockLiveUser, deleteLiveComment, followCreator, listenFollowerCount, listenFollowingState, listenHostLive, listenLiveComments, timeoutLiveUser, unfollowCreator, type HostLiveState } from '../services/liveDiscovery';
 import { useLiveProfile, withLive } from '../services/liveProfiles';
@@ -598,7 +597,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   const share = async () => {
     const url = `${window.location.origin}/live/${encodeURIComponent(currentStream.hostId)}`;
     try {
-      if (navigator.share) await navigator.share({ title: liveData?.title || `${hostName} is live on EChat`, url });
+      if (navigator.share) await navigator.share({ title: liveData?.title || `${hostName} is live on eChat`, url });
       else { await navigator.clipboard.writeText(url); setToast('Link copied'); }
     } catch { /* share sheet closed */ }
   };
@@ -657,7 +656,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
           </div>
         </div>
       )}
-      {toast && <div role="status" className="absolute bottom-6 left-1/2 z-[80] -translate-x-1/2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-neutral-900 shadow-xl">{toast}</div>}
+      {toast && <div role="status" className="absolute bottom-6 left-1/2 z-[80] -translate-x-1/2 rounded-md bg-white px-4 py-2 text-sm font-semibold text-neutral-900">{toast}</div>}
 
       <div className={layout === 'landscape' ? 'relative h-full w-full' : layout === 'desktop' ? 'flex h-full w-full' : 'flex h-full w-full flex-col'}>
         {/* Main column: video (16:9, full width) + title + channel row + comments box */}
@@ -665,10 +664,10 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
 
           {/* ===== VIDEO ===== */}
           <div data-testid="live-video-pane" onClick={onVideoTap} onMouseMove={layout === 'desktop' ? showControls : undefined}
-            className={`relative select-none overflow-hidden bg-black ${layout === 'landscape' ? 'h-full w-full' : `w-full ${layout === 'desktop' ? 'rounded-2xl' : ''}`}`}
+            className={`relative select-none overflow-hidden bg-black ${layout === 'landscape' ? 'h-full w-full' : `w-full ${layout === 'desktop' ? 'rounded-lg' : ''}`}`}
             style={layout === 'landscape' ? undefined : { aspectRatio: '16 / 9' }}>
             {/* Portrait phone cameras: blurred fill behind so the 16:9 player has no black bars and no cut-off faces. */}
-            {remoteVideo && portraitVideo && qualityPref !== 'audio' && <img aria-hidden="true" src={avatarSrc(hostAvatar, hostName)} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl" />}
+            
             <video ref={videoRef} autoPlay playsInline muted={currentStream.liveKitRoom ? true : isMuted} className={`absolute inset-0 h-full w-full ${portraitVideo ? 'object-contain' : 'object-cover'} ${remoteVideo ? 'block' : 'hidden'}`} />
             {remoteVideo && qualityPref === 'audio' && <div className="absolute inset-0 grid place-items-center bg-neutral-950 text-center"><div><UserAvatar src={hostAvatar} name={hostName} size={64} className="mx-auto block ring-4 ring-rose-500/70" /><p className="mt-2 text-sm font-bold">🎧 Audio only</p></div></div>}
             {showCaptions && liveCaption && <div className={`absolute bottom-16 left-1/2 z-30 line-clamp-2 max-w-[85%] -translate-x-1/2 rounded bg-black/80 px-3 py-1.5 text-center font-semibold ${captionSize === 'sm' ? 'text-sm' : captionSize === 'lg' ? 'text-xl' : 'text-base'}`}>{liveCaption}</div>}
@@ -692,12 +691,12 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
 
             {/* Floating hearts from everyone */}
             <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
-              {floatingReactions.map(r => <span key={r.id} className="absolute bottom-14 text-3xl drop-shadow-md animate-bounce" style={{ left: `${r.left}%` }}>{r.emoji}</span>)}
+              {floatingReactions.map(r => <span key={r.id} className="absolute bottom-14 text-3xl animate-bounce" style={{ left: `${r.left}%` }}>{r.emoji}</span>)}
             </div>
 
             {/* Landscape: live chat bubbles float over the video */}
             {layout === 'landscape' && !commentsOpen && <div className="pointer-events-none absolute bottom-16 left-3 z-20 w-[45%] space-y-1.5">
-              {comments.slice(-4).map(c => <div key={c.id} className="w-fit max-w-full rounded-2xl bg-black/55 px-3 py-1.5 text-xs backdrop-blur-sm animate-in fade-in slide-in-from-bottom-2"><span className="mr-1 font-semibold text-neutral-300">{c.userName}</span>{c.text}</div>)}
+              {comments.slice(-4).map(c => <div key={c.id} className="w-fit max-w-full rounded-lg bg-black/60 px-3 py-1.5 text-xs animate-in fade-in slide-in-from-bottom-2"><span className="mr-1 font-semibold text-neutral-300">{c.userName}</span>{c.text}</div>)}
             </div>}
 
             {/* ===== CONTROLS (auto-hide after 3 s, tap to show) ===== */}
@@ -725,7 +724,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
                       <Settings2 size={16} />{qualityPref === 'auto' ? `Auto${stats.height ? ` (${stats.height}p)` : ''}` : qualityPref === 'audio' ? 'Audio' : `${qualityPref}p`}
                       {stats.height >= 1080 && qualityPref !== 'audio' && <span className="rounded bg-rose-600 px-1 text-[9px] font-black">HD</span>}
                     </button>
-                    {qualityMenuOpen && <div role="menu" className="absolute bottom-11 right-0 z-40 w-52 rounded-xl bg-neutral-900/95 p-1.5 shadow-2xl">
+                    {qualityMenuOpen && <div role="menu" className="absolute bottom-11 right-0 z-40 w-52 rounded-md bg-neutral-900 p-1.5 ring-1 ring-white/10">
                       <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Quality · {stats.height ? `${stats.height}p` : '—'}{stats.kbps ? ` · ${(stats.kbps / 1000).toFixed(1)} Mbps` : ''}</p>
                       {QUALITY_OPTIONS.map(option => <button key={option.id} type="button" role="menuitemradio" aria-checked={qualityPref === option.id} onClick={() => chooseQuality(option.id)} className={`flex min-h-9 w-full items-center justify-between rounded-lg px-2 text-left text-xs font-semibold hover:bg-white/10 ${qualityPref === option.id ? 'text-rose-300' : 'text-white'}`}>{option.label}{qualityPref === option.id && <span>✓</span>}</button>)}
                     </div>}
@@ -787,7 +786,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
 
       {/* Phone: comments bottom sheet (portrait) / side sheet (landscape) */}
       {layout !== 'desktop' && commentsOpen && <div data-testid="live-chat-pane" role="dialog" aria-label="Live chat"
-        className={`absolute z-[60] flex flex-col bg-[#212121] shadow-2xl animate-in ${layout === 'landscape' ? 'bottom-0 right-0 top-0 w-[42%] max-w-sm slide-in-from-right' : 'inset-x-0 bottom-0 h-[62%] rounded-t-2xl slide-in-from-bottom'}`}>
+        className={`absolute z-[60] flex flex-col bg-[#212121] animate-in ${layout === 'landscape' ? 'bottom-0 right-0 top-0 w-[42%] max-w-sm slide-in-from-right' : 'inset-x-0 bottom-0 h-[62%] rounded-t-lg slide-in-from-bottom'}`}>
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
           <h2 className="text-base font-bold">Comments <span className="font-normal text-neutral-400">{comments.length}</span></h2>
           <button type="button" onClick={() => setCommentsOpen(false)} aria-label="Close comments" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><X size={18} /></button>

@@ -60,21 +60,21 @@ export const LiveUserActions: React.FC<LiveUserActionsProps> = ({ targetUserId, 
 
   return <div className="relative inline-flex items-center gap-2" onClick={event => event.stopPropagation()}>
     {showCount && <span className="whitespace-nowrap text-xs font-semibold text-slate-500">{followerCount.toLocaleString()} followers</span>}
-    {!actionsOnly && !countOnly && <button type="button" disabled={busy} onClick={() => void toggleFollow()} className={compact ? 'inline-flex min-h-9 items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-700 disabled:opacity-50' : 'inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 text-sm font-bold text-blue-700 disabled:opacity-50'}>
+    {!actionsOnly && !countOnly && <button type="button" disabled={busy} onClick={() => void toggleFollow()} className={compact ? 'inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[#E7F1EC] px-3 text-xs font-semibold text-[#0B5C3F] disabled:opacity-50' : 'inline-flex min-h-10 items-center gap-2 rounded-md bg-[#E7F1EC] px-4 text-sm font-semibold text-[#0B5C3F] disabled:opacity-50'}>
       {following ? <UserMinus size={15}/> : <UserPlus size={15}/>} {following ? 'Following' : 'Follow'}
     </button>}
     {!countOnly && <button type="button" aria-label={`More actions for ${targetName}`} onClick={() => setMenuOpen(open => !open)} className="grid h-9 w-9 place-items-center rounded-full text-slate-500 hover:bg-slate-100"><MoreHorizontal size={19}/></button>}
-    {menuOpen && <div className="absolute right-0 top-11 z-[90] w-60 rounded-xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl">
-      <button type="button" onClick={() => setReportOpen(true)} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-semibold hover:bg-amber-50"><Flag size={17} className="text-amber-600"/>Report {streamId ? 'live' : 'profile'}</button>
+    {menuOpen && <div className="absolute right-0 top-11 z-[90] w-60 rounded-md border border-[#DADDE1] bg-white p-1.5 text-[#1A1A1A] shadow-sm">
+      <button type="button" onClick={() => setReportOpen(true)} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Flag size={17} className="text-[#65676B]"/>Report {streamId ? 'live' : 'profile'}</button>
       <button type="button" disabled={busy} onClick={() => void block()} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Ban size={17}/>Block user</button>
       {notice && <p role="status" className="px-3 py-2 text-xs text-slate-600">{notice}</p>}
     </div>}
     {notice && !menuOpen && !reportOpen && <span role="status" className="absolute right-0 top-11 z-40 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white shadow">{notice}</span>}
-    {reportOpen && <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={() => setReportOpen(false)}><div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" onClick={event => event.stopPropagation()}>
+    {reportOpen && <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={() => setReportOpen(false)}><div className="w-full max-w-md rounded-lg bg-white p-5 shadow-sm" onClick={event => event.stopPropagation()}>
       <h3 className="text-lg font-extrabold text-slate-900">Report {streamId ? 'live stream' : 'profile'}</h3><p className="mt-1 text-sm text-slate-500">Why are you reporting {targetName}?</p>
       <div className="mt-4 space-y-2">{LIVE_REPORT_REASONS.map(item => <label key={item} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-slate-200 px-3 text-sm font-medium"><input type="radio" name={`report-${targetUserId}`} checked={reason === item} onChange={() => setReason(item)}/>{item}</label>)}</div>
       {notice && <p role="alert" className="mt-3 text-sm text-rose-700">{notice}</p>}
-      <div className="mt-4 flex gap-2"><button type="button" onClick={() => setReportOpen(false)} className="min-h-11 flex-1 rounded-xl border border-slate-200 font-bold text-slate-700">Cancel</button><button type="button" disabled={busy} onClick={() => void report()} className="min-h-11 flex-1 rounded-xl bg-amber-500 font-bold text-slate-950 disabled:opacity-50">{busy ? 'Sending…' : 'Submit report'}</button></div>
+      <div className="mt-4 flex gap-2"><button type="button" onClick={() => setReportOpen(false)} className="min-h-11 flex-1 rounded-md border border-slate-200 font-bold text-slate-700">Cancel</button><button type="button" disabled={busy} onClick={() => void report()} className="min-h-11 flex-1 rounded-md bg-[#0B5C3F] font-semibold text-white disabled:opacity-50">{busy ? 'Sending…' : 'Submit report'}</button></div>
     </div></div>}
   </div>;
 };
