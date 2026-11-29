@@ -29,10 +29,9 @@ export function initialsAvatar(name: string): string {
   const text = initialsOf(name || '?').replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">` +
-    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C3AED"/>` +
-    `<stop offset="1" stop-color="#2563EB"/></linearGradient></defs><rect width="256" height="256" fill="url(#g)"/>` +
+    `<rect width="256" height="256" fill="#0B5C3F"/>` +
     `<text x="50%" y="50%" dy=".35em" text-anchor="middle" fill="#fff" ` +
-    `font-family="Inter,Arial,Helvetica,sans-serif" font-size="104" font-weight="700">${text}</text></svg>`;
+    `font-family="Inter,Arial,Helvetica,sans-serif" font-size="104" font-weight="600">${text}</text></svg>`;
   return toDataUrl(svg);
 }
 

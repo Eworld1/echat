@@ -22,15 +22,15 @@ export const BirthdayCard: React.FC<BirthdayCardProps> = ({ onViewProfile, onSen
 
   if (!birthdays.length) return null;
 
-  return <section className="mb-5 rounded-2xl border border-amber-200 bg-white p-4 shadow-sm dark:border-amber-900/60 dark:bg-[#152336]" aria-label="Birthdays">
-    <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100"><Cake size={18} className="text-amber-500" />Birthdays</h3>
+  return <section className="rounded-lg border border-[#DADDE1] bg-white p-3 dark:border-white/10 dark:bg-[#242526]" aria-label="Birthdays">
+    <h3 className="mb-2 flex items-center gap-2 text-[15px] font-semibold text-[#65676B] dark:text-slate-300"><Cake size={18} className="text-[#65676B]" />Birthdays</h3>
     <div className="space-y-3">
       {birthdays.map(({ user, daysUntil, turns }) => <div key={user.id} className="flex items-center gap-2">
         <button type="button" onClick={() => onViewProfile(user.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
           <UserAvatar src={user.avatar} name={user.name} size={36} />
-          <span className="min-w-0"><span className="block truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{daysUntil === 0 ? `Today is ${user.name}’s birthday` : user.name}</span><span className="block text-[11px] text-slate-500">{daysUntil === 0 ? 'Wish them a happy birthday!' : `${turns !== undefined ? `Turns ${turns}` : 'Birthday'} in ${daysUntil} ${daysUntil === 1 ? 'day' : 'days'}`}</span></span>
+          <span className="min-w-0"><span className="block truncate text-sm font-semibold text-[#1A1A1A] dark:text-slate-100">{daysUntil === 0 ? `Today is ${user.name}’s birthday` : user.name}</span><span className="block text-xs text-[#65676B]">{daysUntil === 0 ? 'Wish them a happy birthday!' : `${turns !== undefined ? `Turns ${turns}` : 'Birthday'} in ${daysUntil} ${daysUntil === 1 ? 'day' : 'days'}`}</span></span>
         </button>
-        <button type="button" title="Send birthday message" aria-label={`Send birthday message to ${user.name}`} onClick={() => onSendMessage(user)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300"><MessageCircle size={17} /></button>
+        <button type="button" title="Send birthday message" aria-label={`Send birthday message to ${user.name}`} onClick={() => onSendMessage(user)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E4E6EB] text-[#0B5C3F] hover:bg-[#D8DADF] dark:bg-white/10 dark:text-[#6fcf9f]"><MessageCircle size={17} /></button>
       </div>)}
     </div>
   </section>;

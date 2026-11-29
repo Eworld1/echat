@@ -1,7 +1,7 @@
 import { usePreferences } from '../context/PreferencesContext';
 import { UserAvatar } from './UserAvatar';
 import { isLowDataMode } from '../services/lowData';
-import { BrandWordmark, GlowLogo } from './BrandLogo';
+import { FlatLogo } from './BrandLogo';
 import { initialsAvatar } from '../utils/avatar';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
@@ -23,7 +23,7 @@ import {
   User as UserIcon,
   X,
   Clock,
-  Sparkles,
+  CircleDashed,
   Compass,
   Bookmark,
   UsersRound,
@@ -201,7 +201,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       title: '24-Hour Stories',
       description: 'View temporary photo and video moments from friends',
       category: 'Media',
-      icon: <Sparkles size={18} className="text-amber-500" />,
+      icon: <CircleDashed size={18} className="text-[#0B5C3F]" />,
       action: () => onNavigate('feed'),
       keywords: ['stories', 'story', 'status', 'moments', '24h']
     },
@@ -472,7 +472,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   useEffect(() => { setAppBadge(unreadNotificationsCount + unreadMessageCount); }, [unreadNotificationsCount, unreadMessageCount]);
 
   return (
-    <header className={`ec-glass sticky top-0 ${showProfileMenu ? 'z-[100]' : 'z-30'} border-x-0 border-t-0 border-b border-violet-100/80 shadow-[0_6px_24px_-16px_rgba(76,29,149,0.35)] dark:border-white/10`}>
+    <header className={`ec-human sticky top-0 ${showProfileMenu ? 'z-[100]' : 'z-30'} border-b border-[#DADDE1] bg-white dark:border-white/10 dark:bg-[#242526]`}>
       <div className="mx-auto grid h-auto w-full max-w-7xl grid-cols-[80px_minmax(0,1fr)_auto] grid-rows-[56px_48px] items-center gap-x-2 px-3 sm:px-4 max-[768px]:grid-rows-[56px] min-[1025px]:grid-cols-[220px_minmax(180px,320px)_minmax(260px,1fr)_auto] min-[1025px]:grid-rows-[64px]">
         
         {/* Left: Brand Logo & Global Search Bar */}
@@ -480,8 +480,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="col-start-1 row-start-1 flex min-w-0 shrink-0 items-center gap-1 group min-[1025px]:w-[220px]">
             <button type="button" onClick={onOpenMenu} aria-label="Open navigation menu" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 min-[1025px]:hidden"><Menu size={22}/></button>
             <button type="button" onClick={() => onNavigate('feed')} aria-label="Go to Echat home" className="flex min-w-0 shrink-0 cursor-pointer items-center gap-2">
-              <span className="min-[1025px]:hidden"><GlowLogo size={32} /></span>
-              <span className="hidden transition group-hover:scale-[1.02] min-[1025px]:block"><BrandWordmark size={36} /></span>
+              <span className="min-[1025px]:hidden"><FlatLogo size={32} /></span>
+              <span className="hidden items-center gap-2 min-[1025px]:flex"><FlatLogo size={36} /><span className="text-[22px] font-bold tracking-tight text-[#0B5C3F] dark:text-white">EChat</span></span>
             </button>
           </div>
 
@@ -505,7 +505,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onFocus={() => setShowSearchDropdown(true)}
                 placeholder={window.innerWidth <= 768 ? 'Search EChat' : 'Search people, posts, streams…'}
                 aria-label="Search people, posts and streams"
-                className="h-10 w-full min-w-0 rounded-full border border-violet-100 bg-violet-50/70 py-1.5 pl-9 pr-10 text-xs transition placeholder-slate-400 hover:bg-violet-50 focus:border-violet-400 focus:bg-white focus:ring-4 focus:ring-violet-500/15 dark:border-white/10 dark:bg-white/5 dark:focus:bg-white/10 sm:text-sm"
+                className="h-10 w-full min-w-0 rounded-full border border-transparent bg-[#F0F2F5] py-1.5 pl-9 pr-10 text-sm text-[#1A1A1A] outline-none transition-colors placeholder-[#65676B] focus:border-[#0B5C3F] focus:bg-white dark:bg-white/5 dark:text-white dark:focus:bg-white/10"
               />
 
               <div className="absolute right-2.5 flex items-center gap-1">
@@ -937,7 +937,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Messenger Icon */}
           <button
             onClick={onOpenMessenger}
-            className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-50 text-violet-800 transition hover:-translate-y-0.5 hover:bg-violet-100 hover:shadow-md hover:shadow-violet-500/15 min-[1025px]:relative min-[1025px]:flex min-[1025px]:h-10 min-[1025px]:w-10 cursor-pointer dark:bg-white/5 dark:text-violet-200 dark:hover:bg-white/10"
+            className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] transition-colors hover:bg-[#D8DADF] min-[1025px]:relative min-[1025px]:flex min-[1025px]:h-10 min-[1025px]:w-10 cursor-pointer dark:bg-white/10 dark:text-white dark:hover:bg-white/15"
             title="Open Messenger"
           >
             <MessageSquare size={19} />
@@ -959,7 +959,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   handleMarkNotificationsRead();
                 }
               }}
-              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-50 text-violet-800 transition hover:-translate-y-0.5 hover:bg-violet-100 hover:shadow-md hover:shadow-violet-500/15 min-[1025px]:relative min-[1025px]:flex min-[1025px]:h-10 min-[1025px]:w-10 cursor-pointer dark:bg-white/5 dark:text-violet-200 dark:hover:bg-white/10"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] transition-colors hover:bg-[#D8DADF] min-[1025px]:relative min-[1025px]:flex min-[1025px]:h-10 min-[1025px]:w-10 cursor-pointer dark:bg-white/10 dark:text-white dark:hover:bg-white/15"
               title="Notifications"
             >
               <Bell size={19} />
@@ -1093,7 +1093,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             type="button"
             onClick={() => onNavigate('notifications')}
             aria-label={unreadNotificationsCount ? `Notifications, ${unreadNotificationsCount} unread` : 'Notifications'}
-            className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition min-[769px]:hidden ${currentView === 'notifications' ? 'bg-blue-100 text-blue-700' : 'bg-violet-50 text-violet-800 hover:bg-violet-100'}`}
+            className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition min-[769px]:hidden ${currentView === 'notifications' ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#E4E6EB] text-[#1A1A1A] hover:bg-[#D8DADF] dark:bg-white/10 dark:text-white'}`}
           >
             <Bell size={19} />
             {unreadNotificationsCount > 0 && (

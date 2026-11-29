@@ -5,7 +5,7 @@ import { api } from '../services/api';
 import { auth } from '../services/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
-import { Images, Mic, Plus, Sparkles, Type, X } from 'lucide-react';
+import { Images, Mic, Plus, Shapes, Type, X } from 'lucide-react';
 import { CreateStoryModal } from './CreateStoryModal';
 import { CreateStudio } from './reels/CreateStudio';
 import { StoryViewer, type StoryGroup, type StoryMusic, type ViewerStory } from './reels/StoryViewer';
@@ -181,15 +181,15 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ onOpenChatWithUser }) =>
   };
 
   const ring = (group: StoryGroup) => group.stories.some(story => !seen.has(story.key))
-    ? 'ec-story-ring'
-    : 'bg-slate-300 dark:bg-white/20';
+    ? 'bg-[#0B5C3F]'
+    : 'bg-[#CED0D4] dark:bg-white/20';
 
   if (!user) return null;
   const ownGroup = ownGroupIndex >= 0 ? groups[ownGroupIndex] : null;
 
   return (
     <>
-      {storyToast && <div role="status" aria-live="polite" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[210] -translate-x-1/2 rounded-full bg-slate-900 px-5 py-3 text-sm font-semibold text-white shadow-xl">{storyToast}</div>}
+      {storyToast && <div role="status" aria-live="polite" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[210] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-medium text-white">{storyToast}</div>}
       <div className="flex items-start justify-start gap-4 overflow-x-auto pb-3 scrollbar-none select-none ">
         {/* Your Story */}
         <div className="relative flex w-[68px] shrink-0 flex-col items-center gap-1.5 text-center sm:w-[76px]">
@@ -197,12 +197,12 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ onOpenChatWithUser }) =>
             type="button"
             onClick={() => ownGroup ? setViewerGroup(ownGroupIndex) : setMenuOpen(true)}
             aria-label={ownGroup ? 'View your story' : 'Add to your story'}
-            className={`h-[68px] w-[68px] rounded-full p-[3px] sm:h-[76px] sm:w-[76px] ${ownGroup ? ring(ownGroup) : 'bg-slate-200'}`}
+            className={`h-[68px] w-[68px] rounded-full p-[3px] sm:h-[76px] sm:w-[76px] ${ownGroup ? ring(ownGroup) : 'bg-[#E4E6EB] dark:bg-white/10'}`}
           >
             <UserAvatar src={user.avatar} name={user.name || ''} fill className="border-2 border-white" />
           </button>
-          <button type="button" onClick={() => setMenuOpen(true)} aria-label="Add to story" className="ec-gradient absolute right-0 top-[48px] grid h-7 w-7 place-items-center rounded-full border-2 border-white text-white shadow sm:top-[54px]"><Plus size={17} /></button>
-          <span className="w-full truncate text-xs font-semibold text-slate-800">Your Story</span>
+          <button type="button" onClick={() => setMenuOpen(true)} aria-label="Add to story" className="absolute right-0 top-[48px] grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-[#0B5C3F] text-white sm:top-[54px] dark:border-[#242526]"><Plus size={17} /></button>
+          <span className="w-full truncate text-xs font-medium text-[#1A1A1A] dark:text-slate-200">Your story</span>
         </div>
 
         {otherGroups.map(group => {
@@ -210,7 +210,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ onOpenChatWithUser }) =>
           return (
             <button key={group.authorId} type="button" onClick={() => setViewerGroup(index)} className="flex w-[68px] shrink-0 flex-col items-center gap-1.5 text-center sm:w-[76px]">
               <span className={`block h-[68px] w-[68px] rounded-full p-[3px] sm:h-[76px] sm:w-[76px] ${ring(group)}`}><UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-white" /></span>
-              <span className="w-full truncate text-xs font-semibold text-slate-800">{group.authorName}</span>
+              <span className="w-full truncate text-xs font-medium text-[#1A1A1A] dark:text-slate-200">{group.authorName}</span>
             </button>
           );
         })}
@@ -218,12 +218,12 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ onOpenChatWithUser }) =>
 
       {menuOpen && (
         <div className="fixed inset-0 z-[215] flex items-end justify-center bg-black/50 sm:items-center" role="dialog" aria-modal="true" aria-label="Add to story" onClick={() => setMenuOpen(false)}>
-          <div className="w-full max-w-sm space-y-2 rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-2xl" onClick={event => event.stopPropagation()}>
-            <div className="flex items-center justify-between"><h2 className="font-extrabold text-slate-900">Add to Story</h2><button type="button" onClick={() => setMenuOpen(false)} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button></div>
-            <button type="button" onClick={() => { setMenuOpen(false); setComposerSound(null); setComposerMode('photo'); setComposerOpen(true); }} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-[#e2c06e] bg-[#fffbeb] px-4 text-left font-bold text-slate-900"><Images className="text-[#b68428]" />Photos &amp; video<span className="ml-auto text-xs font-normal text-slate-500">up to 10 photos + music</span></button>
-            <button type="button" onClick={() => { setMenuOpen(false); setComposerSound(null); setComposerMode('voice'); setComposerOpen(true); }} className="flex min-h-14 w-full items-center gap-3 rounded-xl bg-[#E8F3EE] px-4 text-left font-bold text-slate-900"><Mic className="text-[#0B5C3F]" />Voice story<span className="ml-auto text-xs font-normal text-slate-500">up to 60 seconds</span></button>
-            <button type="button" onClick={() => { setMenuOpen(false); setStudioOpen(true); }} className="flex min-h-14 w-full items-center gap-3 rounded-xl bg-[#F2F4F7] px-4 text-left font-bold text-slate-900"><Sparkles className="text-[#1877F2]" />Story studio<span className="ml-auto text-xs font-normal text-slate-500">stickers, polls, effects</span></button>
-            <button type="button" onClick={() => { setMenuOpen(false); setTextOpen(true); }} className="flex min-h-14 w-full items-center gap-3 rounded-xl bg-[#F2F4F7] px-4 text-left font-bold text-slate-900"><Type className="text-fuchsia-600" />Text story</button>
+          <div className="w-full max-w-sm space-y-1 rounded-t-lg bg-white p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-lg dark:bg-[#242526]" onClick={event => event.stopPropagation()}>
+            <div className="flex items-center justify-between"><h2 className="text-[17px] font-semibold text-[#1A1A1A] dark:text-white">Add to story</h2><button type="button" onClick={() => setMenuOpen(false)} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button></div>
+            <button type="button" onClick={() => { setMenuOpen(false); setComposerSound(null); setComposerMode('photo'); setComposerOpen(true); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><Images size={18} /></span>Photos and video<span className="ml-auto text-xs font-normal text-[#65676B]">up to 10 photos</span></button>
+            <button type="button" onClick={() => { setMenuOpen(false); setComposerSound(null); setComposerMode('voice'); setComposerOpen(true); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><Mic size={18} /></span>Voice story<span className="ml-auto text-xs font-normal text-[#65676B]">up to 60 seconds</span></button>
+            <button type="button" onClick={() => { setMenuOpen(false); setStudioOpen(true); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><Shapes size={18} /></span>Stickers and polls</button>
+            <button type="button" onClick={() => { setMenuOpen(false); setTextOpen(true); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><Type size={18} /></span>Text story</button>
           </div>
         </div>
       )}

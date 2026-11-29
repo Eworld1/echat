@@ -16,19 +16,19 @@ export const OpenMessengerPrompt: React.FC<{ onStay: () => void; onClose: () => 
   };
   return (
     <div className="fixed inset-0 z-[140] flex items-end justify-center bg-black/50 p-4 sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="open-messenger-title">
-      <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl" onClick={event => event.stopPropagation()}>
+      <div className="w-full max-w-sm rounded-lg bg-white p-4" onClick={event => event.stopPropagation()}>
         <div className="flex items-start gap-3">
-          <img src="/messenger/icon-192.png" alt="" className="h-14 w-14 rounded-2xl" />
+          <img src="/messenger/icon-192.png" alt="" className="h-12 w-12 rounded-lg" />
           <div className="min-w-0 flex-1">
-            <p id="open-messenger-title" className="text-lg font-extrabold leading-tight text-slate-900">Open in eChat Messenger for faster chat?</p>
-            <p className="mt-1 text-xs text-slate-500">Same account and same chats. Lighter on data.</p>
+            <p id="open-messenger-title" className="text-[17px] font-semibold leading-tight text-[#1A1A1A]">Open in eChat Messenger for faster chat?</p>
+            <p className="mt-1 text-sm text-[#65676B]">Same account and same chats. Lighter on data.</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-700"><X size={20} /></button>
         </div>
-        <div className="mt-5 space-y-2">
-          <button type="button" onClick={() => { window.location.href = '/messenger?from=echat'; }} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-[15px] font-bold text-white hover:bg-blue-700"><MessageSquare size={18} /> Open Messenger</button>
-          <button type="button" onClick={stay} className="h-12 w-full rounded-xl bg-slate-100 text-[15px] font-semibold text-slate-800 hover:bg-slate-200">Stay Here</button>
-          <button type="button" onClick={openOrInstallMessenger} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-300 text-[15px] font-semibold text-slate-800 hover:bg-slate-50"><Download size={18} /> Install Messenger</button>
+        <div className="mt-4 space-y-2">
+          <button type="button" onClick={() => { window.location.href = '/messenger?from=echat'; }} className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[15px] font-semibold text-white hover:bg-[#094A33]"><MessageSquare size={18} /> Open Messenger</button>
+          <button type="button" onClick={stay} className="h-10 w-full rounded-md bg-[#E4E6EB] text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#D8DADF]">Stay Here</button>
+          <button type="button" onClick={openOrInstallMessenger} className="flex h-10 w-full items-center justify-center gap-2 rounded-md border border-[#DADDE1] text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5]"><Download size={18} /> Install Messenger</button>
         </div>
       </div>
     </div>
@@ -49,10 +49,10 @@ export const openOrInstallMessenger = () => {
 export const MessengerBanner: React.FC<{ className?: string }> = ({ className = '' }) => {
   const installed = isMessengerInstalled();
   return (
-    <div className={`flex items-center gap-3 border border-blue-100 bg-blue-50 px-3 py-2 ${className}`}>
-      <img src="/messenger/icon-192.png" alt="" className="h-9 w-9 shrink-0 rounded-xl" />
-      <p className="min-w-0 flex-1 text-sm font-semibold leading-tight text-slate-800">Chat faster on eChat Messenger</p>
-      <button type="button" onClick={openOrInstallMessenger} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-blue-600 px-3.5 text-xs font-bold text-white hover:bg-blue-700">
+    <div className={`flex items-center gap-3 border border-[#DADDE1] bg-white px-3 py-2 dark:border-white/10 dark:bg-[#242526] ${className}`}>
+      <img src="/messenger/icon-192.png" alt="" className="h-9 w-9 shrink-0 rounded-lg" />
+      <p className="min-w-0 flex-1 text-sm font-medium leading-tight text-[#1A1A1A] dark:text-slate-200">Chat faster on eChat Messenger</p>
+      <button type="button" onClick={openOrInstallMessenger} className="flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-[#0B5C3F] px-3 text-[13px] font-semibold text-white hover:bg-[#094A33]">
         {installed ? <><MessageSquare size={15} /> Open Messenger</> : <><Download size={15} /> Download Messenger</>}
       </button>
     </div>

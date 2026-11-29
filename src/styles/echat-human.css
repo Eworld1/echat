@@ -1,0 +1,65 @@
+/*
+ * eChat human design (Facebook-style, flat). Applied page by page with the `ec-human` class:
+ * white surfaces, eChat green #0B5C3F, text #1A1A1A, light grey #F0F2F5, 8px cards with a thin
+ * border and no big shadows. Overrides the older purple/blue brand re-skin (echat-brand.css)
+ * wherever `ec-human` is set. Pages not converted yet keep the old look until their turn.
+ */
+:root {
+  --ec-green: #0b5c3f;
+  --ec-green-dark: #094a33;
+  --ec-green-soft: #e7f1ec;
+  --ec-text: #1a1a1a;
+  --ec-muted: #65676b;
+  --ec-grey: #f0f2f5;
+  --ec-line: #dadde1;
+}
+
+/* App frame: flat light grey page, like Facebook. */
+html:not(.dark) .echat-classic.ec-shell-human { background: var(--ec-grey); color: var(--ec-text); }
+html.dark .echat-classic.ec-shell-human { background: #18191a; }
+
+/* One font. */
+.ec-human, .ec-human :is(button, input, textarea, select) { font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; }
+
+/* Old brand helpers → flat. */
+.echat-classic .ec-human :is(.ec-gradient, .ec-gradient-animated, .ec-golive) { background-image: none; background-color: var(--ec-green); box-shadow: none; filter: none; animation: none; }
+.echat-classic .ec-human .ec-golive:hover { background-color: var(--ec-green-dark); transform: none; }
+.echat-classic .ec-human .ec-gradient-text { background-image: none; -webkit-background-clip: border-box; background-clip: border-box; color: var(--ec-green); }
+.echat-classic .ec-human .ec-glow { filter: none; }
+.echat-classic .ec-human .ec-glass { background: #fff; backdrop-filter: none; -webkit-backdrop-filter: none; border-color: var(--ec-line); }
+.echat-classic .ec-human .ec-story-ring { background-image: none; background-color: var(--ec-green); }
+.echat-classic .ec-human :is(.ec-float, .ec-float-slow, .ec-float-delay, .ec-pulse-ring) { animation: none; }
+
+/* Cards: 8px, thin border, no big shadow. */
+.echat-classic .ec-human .ec-card { border-radius: 8px; border: 1px solid var(--ec-line); box-shadow: none; transform: none; }
+html.dark .echat-classic .ec-human .ec-card { border-color: #3a3b3c; background-color: #242526; }
+.echat-classic .ec-human article.rounded-2xl,
+.echat-classic .ec-human :is(.rounded-2xl, .rounded-3xl, .rounded-\[20px\]) { border-radius: 8px; }
+html:not(.dark) .echat-classic .ec-human article.rounded-2xl.shadow-sm { box-shadow: none; border: 1px solid var(--ec-line); }
+.echat-classic .ec-human :is(.shadow-md, .shadow-lg, .shadow-xl, .shadow-2xl) { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.echat-classic .ec-human :is(.backdrop-blur, .backdrop-blur-sm, .backdrop-blur-xs, .backdrop-blur-md) { backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+/* Facebook-blue / purple utility colours → eChat green, flat. */
+.echat-classic .ec-human :is(.bg-blue-600, .bg-blue-700, .bg-\[\#1877F2\], .bg-\[\#1877f2\]) { background-image: none; background-color: var(--ec-green); }
+.echat-classic .ec-human :is(.hover\:bg-blue-700, .hover\:bg-\[\#166FE5\], .hover\:bg-blue-500):hover { background-image: none; background-color: var(--ec-green-dark); }
+.echat-classic .ec-human :is(.text-blue-600, .text-blue-700, .text-\[\#1877F2\], .text-\[\#1877f2\], .text-\[\#0A2A6B\],
+  .text-violet-500, .text-violet-600, .text-violet-700, .text-purple-600, .text-purple-700, .text-indigo-600, .text-fuchsia-600, .text-pink-500, .text-pink-600) { color: var(--ec-green); }
+.echat-classic .ec-human :is(.hover\:text-blue-600, .hover\:text-\[\#1877F2\], .hover\:text-violet-600):hover { color: var(--ec-green-dark); }
+.echat-classic .ec-human :is(.border-blue-600, .border-blue-500, .border-\[\#1877F2\]) { border-color: var(--ec-green); }
+.echat-classic .ec-human :is(.focus\:border-blue-500, .focus\:border-blue-600, .focus\:border-\[\#1877F2\]):focus { border-color: var(--ec-green); }
+.echat-classic .ec-human :is(.focus\:ring-blue-100, .focus\:ring-blue-200, .focus\:ring-blue-300, .focus\:ring-blue-500):focus { --tw-ring-color: rgba(11, 92, 63, 0.25); }
+html:not(.dark) .echat-classic .ec-human :is(.bg-blue-50, .bg-blue-100, .bg-\[\#E7F0FD\]) { background-color: var(--ec-green-soft); }
+html:not(.dark) .echat-classic .ec-human :is(.bg-violet-50, .bg-purple-50, .bg-pink-50, .bg-indigo-50) { background-color: var(--ec-grey); }
+html:not(.dark) .echat-classic .ec-human :is(.hover\:bg-\[\#E7F0FD\], .hover\:bg-violet-50, .hover\:bg-violet-100, .hover\:bg-pink-50):hover { background-color: var(--ec-grey); }
+html:not(.dark) .echat-classic .ec-human :is(.border-violet-100, .border-purple-200) { border-color: var(--ec-line); }
+html.dark .echat-classic .ec-human :is(.text-blue-600, .text-blue-700, .text-\[\#1877F2\], .text-violet-300, .text-violet-700, .text-pink-500) { color: #6fcf9f; }
+html.dark .echat-classic .ec-human :is(.bg-blue-50, .bg-\[\#E7F0FD\], .bg-violet-50) { background-color: rgba(11, 92, 63, 0.25); }
+
+/* Dark mode for the flat colours used on converted pages. */
+html.dark .ec-human .bg-\[\#F0F2F5\], html.dark .ec-human .hover\:bg-\[\#F0F2F5\]:hover { background-color: rgba(255, 255, 255, 0.06); }
+html.dark .ec-human :is(.bg-\[\#E4E6EB\], .hover\:bg-\[\#E4E6EB\]:hover, .hover\:bg-\[\#D8DADF\]:hover) { background-color: rgba(255, 255, 255, 0.1); }
+html.dark .ec-human .bg-\[\#E7F1EC\] { background-color: rgba(11, 92, 63, 0.3); }
+html.dark .ec-human .border-\[\#DADDE1\] { border-color: #3a3b3c; }
+html.dark .ec-human .text-\[\#1A1A1A\] { color: #e4e6eb; }
+html.dark .ec-human .text-\[\#65676B\] { color: #b0b3b8; }
+html.dark .ec-human .bg-white { background-color: #242526; }

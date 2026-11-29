@@ -1,4 +1,4 @@
-import React, { useCallback, useId, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { assetUrl } from '../services/apiBase';
 import { initialsAvatar, initialsOf, isUsableAvatarUrl } from '../utils/avatar';
 
@@ -20,22 +20,13 @@ interface UserAvatarProps {
   imgClassName?: string;
 }
 
-/** Purple → blue eChat gradient with white bold initials. Scales to any box. */
-export const AvatarInitials: React.FC<{ name: string }> = ({ name }) => {
-  const id = `ec-av-${useId().replace(/:/g, '')}`;
-  return (
-    <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className="absolute inset-0 h-full w-full">
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#7C3AED" />
-          <stop offset="1" stopColor="#2563EB" />
-        </linearGradient>
-      </defs>
-      <rect width="100" height="100" fill={`url(#${id})`} />
-      <text x="50" y="50" dy=".35em" textAnchor="middle" fill="#fff" fontFamily="Inter, Arial, Helvetica, sans-serif" fontSize="40" fontWeight="700">{initialsOf(name || '?')}</text>
-    </svg>
-  );
-};
+/** Flat eChat green circle with white initials. Scales to any box. */
+export const AvatarInitials: React.FC<{ name: string }> = ({ name }) => (
+  <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className="absolute inset-0 h-full w-full">
+    <rect width="100" height="100" fill="#0B5C3F" />
+    <text x="50" y="50" dy=".35em" textAnchor="middle" fill="#fff" fontFamily="Inter, Arial, Helvetica, sans-serif" fontSize="40" fontWeight="600">{initialsOf(name || '?')}</text>
+  </svg>
+);
 
 const SHAPES = { circle: 'rounded-full', rounded: 'rounded-2xl', square: '' } as const;
 

@@ -475,7 +475,7 @@ export const PostCard: React.FC<PostCardProps> = ({
   const isLongText = (post.content || '').length > SEE_MORE_CHARS + 40 || (post.content || '').split('\n').length > 7;
 
   return (
-    <div ref={cardRef} id={`post-${post.id}`} onClick={handleCardClick} role={detailMode ? undefined : 'button'} tabIndex={detailMode ? undefined : 0} onKeyDown={detailMode ? undefined : e => { if (e.key === 'Enter' && e.target === e.currentTarget) openPostDetail(); }} className={reelMode ? 'relative isolate h-full min-h-0 w-full overflow-hidden bg-black text-white' : `bg-white rounded-2xl shadow-[0_1px_2px_rgba(0,0,0,0.08),0_2px_8px_rgba(15,23,42,0.04)] border border-slate-200/80 overflow-hidden transition scroll-mt-20 ${detailMode ? '' : 'cursor-pointer'}`}>
+    <div ref={cardRef} id={`post-${post.id}`} onClick={handleCardClick} role={detailMode ? undefined : 'button'} tabIndex={detailMode ? undefined : 0} onKeyDown={detailMode ? undefined : e => { if (e.key === 'Enter' && e.target === e.currentTarget) openPostDetail(); }} className={reelMode ? 'relative isolate h-full min-h-0 w-full overflow-hidden bg-black text-white' : `bg-white rounded-lg border border-[#DADDE1] overflow-hidden transition scroll-mt-20 ${detailMode ? '' : 'cursor-pointer'}`}>
       {/* Post Header */}
       <div className={reelMode ? 'absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/75 to-transparent p-3 pb-7 text-white' : 'p-4 flex items-center justify-between'}>
         <div className="flex items-center gap-3">

@@ -374,7 +374,7 @@ export function MainApp() {
 
   return (
     <Suspense fallback={<div className="grid min-h-screen place-items-center bg-[#F0F2F5] text-sm font-semibold text-slate-600">Loading Echat…</div>}>
-    <div className="echat-classic min-h-screen flex flex-col text-slate-900 selection:bg-blue-600 selection:text-white">
+    <div className="echat-classic ec-shell-human min-h-screen flex flex-col text-slate-900 selection:bg-blue-600 selection:text-white">
       {/* Top Navbar */}
       <InstallAppBanner />
       {/* TEMP DISABLED FOR V2 ROLLBACK: {splashHidden && <UpgradePrompt />} */}
@@ -407,7 +407,7 @@ export function MainApp() {
         {/* Central Stage */}
         <main className={`box-border w-full min-w-0 flex-1 px-1 sm:px-0 ${currentView === 'live' ? 'max-w-6xl' : currentView === 'dashboard' || currentView === 'search' ? 'max-w-5xl' : currentView === 'feed' ? 'max-w-[680px]' : 'max-w-3xl'}`}>
           {/* TEMP DISABLED FOR V2 ROLLBACK: V2 route renderer remains in EchatV2App.tsx for reactivation. */}
-          {currentView === 'feed' && <MessengerBanner className="mb-2 rounded-2xl" />}
+          {currentView === 'feed' && <MessengerBanner className="mx-auto mb-3 max-w-[620px] rounded-lg" />}
           {currentView === 'feed' && (
             <Feed
               onOpenChat={handleOpenChat}
@@ -510,12 +510,12 @@ export function MainApp() {
         {currentView !== 'dashboard' && currentView !== 'live' && <div className="hidden xl:block"><RightSidebar onOpenChat={handleOpenChat} onViewProfile={uid => handleNavigate('profile', uid)} onWatchLive={stream => setActiveViewerStream(stream)} onOpenLive={() => handleNavigate('live')} /></div>}
       </div>
 
-      <nav aria-label="Mobile navigation" className="fixed inset-x-0 bottom-0 z-40 grid h-[calc(60px+env(safe-area-inset-bottom))] grid-cols-5 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(15,23,42,0.08)] backdrop-blur min-[769px]:hidden">
-        <button type="button" onClick={() => handleNavigate('feed')} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${currentView === 'feed' ? 'text-blue-700' : 'text-slate-600'}`}><Home size={21}/><span>Home</span></button>
-        <button type="button" onClick={() => handleNavigate('reels')} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${currentView === 'reels' ? 'text-blue-700' : 'text-slate-600'}`}><Film size={21}/><span>Reels</span></button>
-        <button type="button" onClick={() => navigateMarket('/marketplace')} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${currentView === 'marketplace' ? 'text-blue-700' : 'text-slate-600'}`}><ShoppingBag size={21}/><span>Marketplace</span></button>
-        <button type="button" onClick={openMessagesTab} aria-label={unread.messages ? `Messages, ${unread.messages} unread` : 'Messages'} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${currentView === 'messages' ? 'text-blue-700' : 'text-slate-600'}`}><span className="relative"><MessageSquare size={21}/>{unread.messages > 0 && <span className="absolute -right-2.5 -top-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{badgeLabel(unread.messages)}</span>}</span><span>Messages</span></button>
-        <button type="button" onClick={() => setMobileMenuOpen(true)} aria-expanded={mobileMenuOpen} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${mobileMenuOpen ? 'text-blue-700' : 'text-slate-600'}`}><Menu size={21}/><span>Menu</span></button>
+      <nav aria-label="Mobile navigation" className="ec-human fixed inset-x-0 bottom-0 z-40 grid h-[calc(56px+env(safe-area-inset-bottom))] grid-cols-5 border-t border-[#DADDE1] bg-white pb-[env(safe-area-inset-bottom)] min-[769px]:hidden dark:border-white/10 dark:bg-[#242526]">
+        <button type="button" onClick={() => handleNavigate('feed')} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${currentView === 'feed' ? 'text-[#0B5C3F] dark:text-[#6fcf9f]' : 'text-[#65676B] dark:text-slate-400'}`}><Home size={21}/><span>Home</span></button>
+        <button type="button" onClick={() => handleNavigate('reels')} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${currentView === 'reels' ? 'text-[#0B5C3F] dark:text-[#6fcf9f]' : 'text-[#65676B] dark:text-slate-400'}`}><Film size={21}/><span>Reels</span></button>
+        <button type="button" onClick={() => navigateMarket('/marketplace')} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${currentView === 'marketplace' ? 'text-[#0B5C3F] dark:text-[#6fcf9f]' : 'text-[#65676B] dark:text-slate-400'}`}><ShoppingBag size={21}/><span>Marketplace</span></button>
+        <button type="button" onClick={openMessagesTab} aria-label={unread.messages ? `Messages, ${unread.messages} unread` : 'Messages'} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${currentView === 'messages' ? 'text-[#0B5C3F] dark:text-[#6fcf9f]' : 'text-[#65676B] dark:text-slate-400'}`}><span className="relative"><MessageSquare size={21}/>{unread.messages > 0 && <span className="absolute -right-2.5 -top-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{badgeLabel(unread.messages)}</span>}</span><span>Messages</span></button>
+        <button type="button" onClick={() => setMobileMenuOpen(true)} aria-expanded={mobileMenuOpen} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${mobileMenuOpen ? 'text-[#0B5C3F] dark:text-[#6fcf9f]' : 'text-[#65676B] dark:text-slate-400'}`}><Menu size={21}/><span>Menu</span></button>
       </nav>
 
       {/* Floating Messenger Window */}

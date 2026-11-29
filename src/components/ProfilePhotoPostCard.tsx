@@ -68,7 +68,7 @@ export const ProfilePhotoPostCard: React.FC<Props> = ({ post, onViewProfile }) =
   };
 
   return (
-    <article id={`post-${post.id}`} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <article id={`post-${post.id}`} className="overflow-hidden rounded-lg border border-[#DADDE1] bg-white">
       <header className="flex items-start gap-3 px-4 pb-2 pt-3">
         <UserAvatar src={author.avatar || post.newPhotoURL} name={name} size={40} onClick={() => onViewProfile(post.userId)} className="ring-1 ring-slate-200" />
         <div className="min-w-0 flex-1">
@@ -91,7 +91,7 @@ export const ProfilePhotoPostCard: React.FC<Props> = ({ post, onViewProfile }) =
       </header>
 
       {/* Big round picture on a soft backdrop, like Facebook */}
-      <button type="button" onClick={view} aria-label={`View ${name}'s profile picture`} className="relative block w-full overflow-hidden bg-gradient-to-b from-slate-200 to-slate-100">
+      <button type="button" onClick={view} aria-label={`View ${name}'s profile picture`} className="relative block w-full overflow-hidden bg-[#F0F2F5]">
         <img src={avatarSrc(post.newPhotoURL, name)} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl" />
         <span className="relative flex justify-center py-8">
           <img
@@ -100,7 +100,7 @@ export const ProfilePhotoPostCard: React.FC<Props> = ({ post, onViewProfile }) =
             data-avatar=""
             data-name={name}
             loading="lazy"
-            className="aspect-square w-[min(72%,320px)] rounded-full border-4 border-white bg-slate-200 object-cover shadow-xl"
+            className="aspect-square w-[min(72%,320px)] rounded-full border-4 border-white bg-[#E4E6EB] object-cover"
           />
         </span>
       </button>

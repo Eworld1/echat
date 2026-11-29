@@ -36,7 +36,7 @@ export const LiveFeedBanner: React.FC<LiveFeedBannerProps> = ({ onWatch, onSeeAl
   if (!visible.length) return null;
 
   return (
-    <section aria-label="Live now" className="ec-card bg-white p-3 dark:bg-[#161033]">
+    <section aria-label="Live now" className="rounded-lg border border-[#DADDE1] bg-white p-3 dark:border-white/10 dark:bg-[#242526]">
       <div className="mb-2 flex items-center justify-between px-1">
         <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-white">
           <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-500" /></span>
@@ -53,7 +53,7 @@ export const LiveFeedBanner: React.FC<LiveFeedBannerProps> = ({ onWatch, onSeeAl
           const mine = stream.hostId === user?.id;
           return (
             <button key={stream.hostId} type="button" onClick={() => onWatch(stream)} aria-label={`Watch ${name} live`}
-              className="group relative flex aspect-[3/4] w-36 shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl bg-slate-900 p-2.5 text-left text-white shadow-md sm:w-40">
+              className="group relative flex aspect-[3/4] w-36 shrink-0 snap-start flex-col justify-between overflow-hidden rounded-lg bg-[#1A1A1A] p-2.5 text-left text-white sm:w-40">
               <span aria-hidden="true" className="absolute inset-0 bg-cover bg-center opacity-50 transition group-hover:scale-105" style={{ backgroundImage: `url("${avatar}")` }} />
               <span aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/40" />
               <span className="relative flex items-center justify-between">

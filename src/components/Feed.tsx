@@ -13,7 +13,7 @@ import { CreatePostModal } from './CreatePostModal';
 import { DashboardHeader } from './DashboardHeader';
 import { LiveFeedBanner } from './LiveFeedBanner';
 import { useLowDataMode } from '../services/lowData';
-import { Video, Image, Smile, PenSquare, RefreshCw, ArrowDown, UserPlus, Sparkles, Users, Mic } from 'lucide-react';
+import { Video, Image, Smile, PenSquare, RefreshCw, ArrowDown, UserPlus, Users, Mic } from 'lucide-react';
 import { VerifiedBadge } from './VerifiedBadge';
 
 
@@ -207,10 +207,10 @@ export const Feed: React.FC<FeedProps> = ({
   };
 
   return (
-    <div className="max-w-[620px] mx-auto pb-16 space-y-4" onTouchStart={event => { touchStartY.current = window.scrollY <= 4 ? event.touches[0]?.clientY ?? null : null; }} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}>
+    <div className="ec-human max-w-[620px] mx-auto pb-16 space-y-3" onTouchStart={event => { touchStartY.current = window.scrollY <= 4 ? event.touches[0]?.clientY ?? null : null; }} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}>
       {(pullDistance > 0 || isRefreshing) && (
         <div className="flex justify-center overflow-hidden transition-[height]" style={{ height: isRefreshing ? 44 : pullDistance * 0.6 }} aria-live="polite">
-          <span className="mt-1 grid h-9 w-9 place-items-center rounded-full bg-white text-[#1877F2] shadow-md">
+          <span className="mt-1 grid h-9 w-9 place-items-center rounded-full border border-[#DADDE1] bg-white text-[#0B5C3F]">
             {isRefreshing ? <RefreshCw size={18} className="animate-spin" /> : <ArrowDown size={18} style={{ transform: `rotate(${pullDistance >= PULL_TRIGGER * 0.6 ? 180 : 0}deg)`, transition: 'transform .15s' }} />}
           </span>
           {isRefreshing && <span className="sr-only">Refreshing feed</span>}
@@ -224,55 +224,55 @@ export const Feed: React.FC<FeedProps> = ({
       <DashboardHeader onGoLive={onOpenGoLive} onOpen={target => (target === 'profile' && user ? onViewProfile(user.id) : onOpenSection?.(target))} />
 
       {/* 24-Hour Stories (circles) */}
-      <div className="ec-card bg-white px-3 pt-3 dark:bg-[#161033]">
+      <div className="rounded-lg border border-[#DADDE1] bg-white px-3 pt-3 dark:border-white/10 dark:bg-[#242526]">
         <StoriesBar onOpenChatWithUser={onOpenChat} />
       </div>
 
       {/* Post Composer Card */}
-      <div className="ec-card bg-white p-4 dark:bg-[#161033]">
-        <div className="flex items-center gap-3 pb-3 border-b border-slate-100 dark:border-white/10">
-          <span className="ec-story-ring shrink-0 rounded-full p-[2px]"><UserAvatar src={user?.avatar} name={user?.name || 'You'} size={40} onClick={() => user && onViewProfile(user.id)} className="ring-2 ring-white dark:ring-[#161033]" /></span>
+      <div className="rounded-lg border border-[#DADDE1] bg-white px-3 pb-1 pt-3 dark:border-white/10 dark:bg-[#242526]">
+        <div className="flex items-center gap-2 border-b border-[#DADDE1] pb-3 dark:border-white/10">
+          <UserAvatar src={user?.avatar} name={user?.name || 'You'} size={40} onClick={() => user && onViewProfile(user.id)} />
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="flex-1 rounded-full bg-violet-50 px-4 py-3 text-left text-sm text-slate-500 transition hover:bg-violet-100/80 cursor-pointer dark:bg-white/5 dark:text-slate-400 dark:hover:bg-white/10"
+            className="flex-1 rounded-full bg-[#F0F2F5] px-4 py-2.5 text-left text-[15px] text-[#65676B] transition-colors hover:bg-[#E4E6EB] cursor-pointer dark:bg-white/5 dark:text-slate-400 dark:hover:bg-white/10"
           >
             {t('composer_mind', { name: user?.name?.split(' ')[0] || '' })}
           </button>
         </div>
 
-        <div className="grid grid-cols-4 pt-2 text-xs font-semibold text-slate-600">
+        <div className="grid grid-cols-4 pt-1 text-sm font-semibold text-[#65676B] dark:text-slate-300">
           <button
             onClick={onOpenGoLive}
-            className="py-2 hover:bg-pink-50 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer text-pink-600 font-bold dark:hover:bg-white/5"
+            className="py-2 hover:bg-[#F0F2F5] rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer dark:hover:bg-white/5"
           >
-            <Video size={18} className="text-rose-500" />
+            <Video size={20} className="text-[#E41E3F]" />
             <span className="hidden sm:inline">{t('go_live')}</span>
           </button>
 
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="py-2 hover:bg-slate-50 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer text-emerald-500"
+            className="py-2 hover:bg-[#F0F2F5] rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer dark:hover:bg-white/5"
           >
-            <Image size={18} />
-            <span className="text-slate-600 hidden sm:inline">{t('photo_video')}</span>
+            <Image size={20} className="text-[#45BD62]" />
+            <span className="hidden sm:inline">{t('photo_video')}</span>
           </button>
 
           <button
             type="button"
             onClick={() => { setCreateWithVoice(true); setIsCreateModalOpen(true); }}
             aria-label="Voice post"
-            className="py-2 hover:bg-rose-50 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer text-rose-500 dark:hover:bg-white/5"
+            className="py-2 hover:bg-[#F0F2F5] rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer dark:hover:bg-white/5"
           >
-            <Mic size={18} />
-            <span className="text-slate-600 hidden sm:inline">Voice</span>
+            <Mic size={20} className="text-[#0B5C3F] dark:text-[#6fcf9f]" />
+            <span className="hidden sm:inline">Voice</span>
           </button>
 
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="py-2 hover:bg-slate-50 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer text-amber-500"
+            className="py-2 hover:bg-[#F0F2F5] rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer dark:hover:bg-white/5"
           >
-            <Smile size={18} />
-            <span className="text-slate-600 hidden sm:inline">{t('feeling_activity')}</span>
+            <Smile size={20} className="text-[#F7B928]" />
+            <span className="hidden sm:inline">{t('feeling_activity')}</span>
           </button>
         </div>
       </div>
@@ -284,19 +284,10 @@ export const Feed: React.FC<FeedProps> = ({
           {[0, 1, 2].map(index => <PostSkeleton key={index} withImage={index !== 1} />)}
         </div>
       ) : posts.length === 0 && photoPosts.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white px-6 py-10 text-center shadow-sm">
-          <svg viewBox="0 0 160 120" className="mx-auto mb-4 h-28 w-36" aria-hidden="true">
-            <rect x="18" y="22" width="124" height="84" rx="14" fill="#E7F0FD" />
-            <rect x="32" y="36" width="34" height="34" rx="17" fill="#1877F2" opacity=".85" />
-            <rect x="74" y="40" width="54" height="8" rx="4" fill="#9CC2F8" />
-            <rect x="74" y="56" width="38" height="8" rx="4" fill="#C6DCFB" />
-            <rect x="32" y="80" width="96" height="10" rx="5" fill="#C6DCFB" />
-            <circle cx="130" cy="24" r="14" fill="#FDE68A" />
-            <path d="M124 24h12M130 18v12" stroke="#F59E0B" strokeWidth="3" strokeLinecap="round" />
-          </svg>
-          <p className="text-lg font-extrabold text-slate-900">No posts yet</p>
-          <p className="mt-1 text-sm text-slate-500">{t('no_posts_hint')}</p>
-          <button type="button" onClick={() => setIsCreateModalOpen(true)} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#1877F2] px-5 text-sm font-bold text-white hover:bg-[#166FE5]"><PenSquare size={16} />Create a post</button>
+        <div className="rounded-lg border border-[#DADDE1] bg-white px-6 py-8 text-center dark:border-white/10 dark:bg-[#242526]">
+          <p className="text-[17px] font-semibold text-[#1A1A1A] dark:text-white">No posts yet</p>
+          <p className="mt-1 text-sm text-[#65676B] dark:text-slate-400">{t('no_posts_hint')}</p>
+          <button type="button" onClick={() => setIsCreateModalOpen(true)} className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-md bg-[#0B5C3F] px-4 text-sm font-semibold text-white hover:bg-[#094A33]"><PenSquare size={16} />Create post</button>
         </div>
       ) : (
         <>
@@ -331,11 +322,11 @@ export const Feed: React.FC<FeedProps> = ({
             if (postCount === 3 && !pymkShown && suggestions.length > 0) {
               pymkShown = true;
               renderedElements.push(
-                <div key={`pymk-${index}-${postCount}`} className="ec-card bg-white p-4 dark:bg-[#161033] my-4 border border-slate-200 dark:border-white/10 rounded-2xl shadow-xs">
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Users size={16} className="text-blue-600" />
-                      People You May Know ({suggestions.length})
+                <div key={`pymk-${index}-${postCount}`} className="rounded-lg border border-[#DADDE1] bg-white p-3 dark:border-white/10 dark:bg-[#242526]">
+                  <div className="flex items-center justify-between mb-2">
+                    <h3 className="text-[17px] font-semibold text-[#1A1A1A] dark:text-white flex items-center gap-2">
+                      <Users size={18} className="text-[#65676B]" />
+                      People you may know
                     </h3>
                   </div>
                   <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-white/10">
@@ -345,40 +336,34 @@ export const Feed: React.FC<FeedProps> = ({
                       const mutualCount = user?.friends ? u.friends.filter(fId => user.friends.includes(fId)).length : 0;
 
                       return (
-                        <div key={u.id} className={`w-48 shrink-0 rounded-2xl overflow-hidden shadow-xs border flex flex-col ${
-                          isDev ? 'bg-purple-50/60 border-purple-200 dark:bg-purple-950/20 dark:border-purple-800/30' : 'bg-white border-slate-200 dark:bg-[#1e173f] dark:border-white/10'
-                        }`}>
+                        <div key={u.id} className="flex w-44 shrink-0 flex-col overflow-hidden rounded-lg border border-[#DADDE1] bg-white dark:border-white/10 dark:bg-[#242526]">
                           <div className="h-32 overflow-hidden relative cursor-pointer" onClick={() => onViewProfile(u.id)}>
                             <UserAvatar src={u.avatar} name={displayName} fill shape="square" imgClassName="hover:scale-105 transition duration-300" />
-                            {isDev && (
-                              <div className="absolute top-2 left-2 bg-purple-700/95 backdrop-blur-xs text-white text-[9px] font-extrabold px-2 py-0.5 rounded-full flex items-center gap-1 shadow-md">
-                                <Sparkles size={10} /> Official
-                              </div>
-                            )}
+                            {isDev && <span className="absolute left-2 top-2 rounded bg-[#0B5C3F] px-1.5 py-0.5 text-[10px] font-semibold text-white">Official</span>}
                           </div>
                           <div className="p-3 flex-1 flex flex-col justify-between">
                             <div>
                               <div className="flex items-center gap-1">
-                                <h4 onClick={() => onViewProfile(u.id)} className="font-bold text-slate-900 dark:text-white text-xs hover:underline cursor-pointer truncate">
+                                <h4 onClick={() => onViewProfile(u.id)} className="font-semibold text-[#1A1A1A] dark:text-white text-[15px] hover:underline cursor-pointer truncate">
                                   {displayName}
                                 </h4>
                                 {(u.isVerified || isDev) && <VerifiedBadge size={12} />}
                               </div>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                              <p className="text-xs text-[#65676B] dark:text-slate-400 truncate mt-0.5">
                                 {mutualCount > 0 ? `${mutualCount} mutual friend${mutualCount > 1 ? 's' : ''}` : (u.location || u.work || 'Suggested')}
                               </p>
                             </div>
                             <div className="mt-3 space-y-1.5">
                               <button
                                 onClick={() => handleSendRequest(u.id)}
-                                className="w-full py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs transition flex items-center justify-center gap-1 cursor-pointer"
+                                className="w-full py-1.5 bg-[#E7F1EC] hover:bg-[#D3E7DC] text-[#0B5C3F] rounded-md text-sm font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer dark:bg-white/10 dark:text-[#6fcf9f]"
                               >
                                 <UserPlus size={13} />
                                 {t('add_friend')}
                               </button>
                               <button
                                 onClick={() => handleRemoveSuggestion(u.id)}
-                                className="w-full py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-semibold transition cursor-pointer"
+                                className="w-full py-1.5 bg-[#E4E6EB] hover:bg-[#D8DADF] dark:bg-white/5 dark:hover:bg-white/10 text-[#1A1A1A] dark:text-slate-300 rounded-md text-sm font-semibold transition-colors cursor-pointer"
                               >
                                 Remove
                               </button>
@@ -398,8 +383,8 @@ export const Feed: React.FC<FeedProps> = ({
 
         <div ref={loadMoreRef} aria-live="polite">
           {loadingMore && <PostSkeleton withImage={false} />}
-          {nextCursor && !loadingMore && <button type="button" onClick={() => void loadMore()} className={`w-full rounded-xl border py-3 text-sm font-semibold ${lowData ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-400/30 dark:bg-emerald-500/10 dark:text-emerald-200' : 'border-slate-200 bg-white text-slate-700'}`}>{lowData ? 'Load More (10 posts)' : 'Load more posts'}</button>}
-          {!nextCursor && posts.length > 3 && <p className="py-4 text-center text-xs font-semibold text-slate-400">You're all caught up ✨</p>}
+          {nextCursor && !loadingMore && <button type="button" onClick={() => void loadMore()} className="w-full rounded-lg border border-[#DADDE1] bg-white py-2.5 text-sm font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:border-white/10 dark:bg-[#242526] dark:text-slate-200">{lowData ? 'Load More (10 posts)' : 'Load more posts'}</button>}
+          {!nextCursor && posts.length > 3 && <p className="py-4 text-center text-sm text-[#65676B]">No more posts for now.</p>}
         </div>
         </>
       )}
@@ -432,7 +417,7 @@ function mergeFeed(posts: Post[], photoPosts: ProfilePhotoPost[], hasMore: boole
 }
 
 const PostSkeleton: React.FC<{ withImage?: boolean }> = ({ withImage = true }) => (
-  <div className="animate-pulse overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm" aria-hidden="true">
+  <div className="animate-pulse overflow-hidden rounded-lg border border-[#DADDE1] bg-white dark:border-white/10 dark:bg-[#242526]" aria-hidden="true">
     <div className="flex items-center gap-3 p-4">
       <div className="h-10 w-10 rounded-full bg-slate-200" />
       <div className="flex-1 space-y-2"><div className="h-3 w-36 rounded bg-slate-200" /><div className="h-2.5 w-20 rounded bg-slate-100" /></div>

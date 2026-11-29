@@ -36,8 +36,6 @@ interface Stat {
   /** Second line; hidden when empty (e.g. the number is 0). */
   sub?: string;
   icon: React.ReactNode;
-  tint: string;
-  glow: string;
 }
 
 const greeting = () => {
@@ -45,7 +43,7 @@ const greeting = () => {
   return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 };
 
-/** Top of the home feed: "Welcome back, Name 👋", today's date, Go Live and the four stat cards. */
+/** Top of the home feed: greeting, today's date, Go Live and four small counters. */
 export const DashboardHeader: React.FC<Props> = ({ onGoLive, onOpen }) => {
   const { user } = useAuth();
   const uid = user?.id || '';
@@ -71,42 +69,32 @@ export const DashboardHeader: React.FC<Props> = ({ onGoLive, onOpen }) => {
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const friendCount = user.friends?.length || 0;
   const stats: Stat[] = [
-    { key: 'profile', label: 'My Followers', value: friendCount, sub: friendCount ? (friendCount === 1 ? 'friend' : 'friends') : undefined, icon: <Users size={20} />, tint: 'from-violet-600 to-purple-500', glow: 'shadow-violet-500/30' },
-    { key: 'live', label: 'My Streams', value: streams, sub: streams ? 'times you went live' : undefined, icon: <Radio size={20} />, tint: 'from-pink-500 to-rose-500', glow: 'shadow-pink-500/30' },
-    { key: 'messages', label: 'My Messages', value: unread.messages, sub: unread.messages ? 'unread' : undefined, icon: <MessageCircle size={20} />, tint: 'from-blue-600 to-cyan-500', glow: 'shadow-blue-500/30' },
-    { key: 'marketplace', label: 'Marketplace Sales', value: sales?.sold ?? null, sub: sales && (sales.sold || sales.active) ? `sold · ${sales.active} active` : undefined, icon: <ShoppingBag size={20} />, tint: 'from-amber-500 to-orange-500', glow: 'shadow-amber-500/30' }
+    { key: 'profile', label: 'My Followers', value: friendCount, sub: friendCount ? (friendCount === 1 ? 'friend' : 'friends') : undefined, icon: <Users size={18} /> },
+    { key: 'live', label: 'My Streams', value: streams, sub: streams ? 'times you went live' : undefined, icon: <Radio size={18} /> },
+    { key: 'messages', label: 'My Messages', value: unread.messages, sub: unread.messages ? 'unread' : undefined, icon: <MessageCircle size={18} /> },
+    { key: 'marketplace', label: 'Sales', value: sales?.sold ?? null, sub: sales && (sales.sold || sales.active) ? `sold · ${sales.active} active` : undefined, icon: <ShoppingBag size={18} /> }
   ];
 
   return (
-    <section aria-label="Your dashboard" className="space-y-3">
-      <div className="ec-gradient-animated relative overflow-hidden rounded-[20px] p-5 text-white shadow-lg shadow-violet-900/20 sm:p-6">
-        <span aria-hidden="true" className="ec-float absolute -right-8 -top-12 h-40 w-40 rounded-full bg-pink-400/40 blur-3xl" />
-        <span aria-hidden="true" className="ec-float-delay absolute -bottom-16 left-10 h-40 w-40 rounded-full bg-cyan-300/30 blur-3xl" />
-        <div className="relative flex flex-wrap items-center justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wider text-white/75">{greeting()} · {today}</p>
-            <h1 className="mt-1 truncate text-2xl font-black tracking-tight sm:text-[28px]">Welcome back, {firstName} 👋</h1>
-            <p className="mt-0.5 text-sm text-white/80">Here's what's happening on your EChat today.</p>
-          </div>
-          <button type="button" onClick={onGoLive} className="ec-golive group flex min-h-12 shrink-0 items-center gap-2 rounded-full px-6 text-[15px] font-extrabold text-white ring-2 ring-white/30">
-            <span className="relative flex h-3 w-3"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75" /><span className="relative inline-flex h-3 w-3 rounded-full bg-white" /></span>
-            Go Live
-          </button>
+    <section aria-label="Your dashboard" className="rounded-lg border border-[#DADDE1] bg-white dark:border-white/10 dark:bg-[#242526]">
+      <div className="flex items-center justify-between gap-3 px-3 pt-3">
+        <div className="min-w-0">
+          <h1 className="truncate text-[17px] font-semibold text-[#1A1A1A] dark:text-white">{greeting()}, {firstName}</h1>
+          <p className="text-xs text-[#65676B] dark:text-slate-400">{today}</p>
         </div>
+        <button type="button" onClick={onGoLive} className="flex min-h-9 shrink-0 items-center gap-2 rounded-md bg-[#E4E6EB] px-3 text-sm font-semibold text-[#1A1A1A] transition-colors hover:bg-[#D8DADF] dark:bg-white/10 dark:text-white">
+          <span className="h-2 w-2 rounded-full bg-[#E41E3F]" aria-hidden="true" />Go Live
+        </button>
       </div>
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mt-2 grid grid-cols-4 border-t border-[#DADDE1] dark:border-white/10">
         {stats.map(stat => (
-          <button key={stat.key} type="button" onClick={() => onOpen(stat.key)}
-            className="ec-card ec-card-hover group flex flex-col items-start gap-2 bg-white p-3.5 text-left dark:bg-[#161033]">
-            <span className={`grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-br ${stat.tint} text-white shadow-lg ${stat.glow} transition group-hover:scale-110`}>{stat.icon}</span>
-            <span className="text-[26px] font-black leading-none tracking-tight text-slate-900 dark:text-white">
-              {stat.value === null ? <span className="inline-block h-6 w-10 animate-pulse rounded-md bg-slate-200 align-middle dark:bg-white/10" /> : stat.value.toLocaleString()}
+          <button key={stat.key} type="button" onClick={() => onOpen(stat.key)} title={stat.sub ? `${stat.label}: ${stat.value ?? ''} ${stat.sub}` : stat.label}
+            className="flex min-w-0 flex-col items-center gap-0.5 px-1 py-2.5 text-center transition-colors hover:bg-[#F0F2F5] dark:hover:bg-white/5">
+            <span className="text-[#65676B] dark:text-slate-400">{stat.icon}</span>
+            <span className="text-base font-semibold leading-tight text-[#1A1A1A] dark:text-white">
+              {stat.value === null ? <span className="inline-block h-4 w-6 animate-pulse rounded bg-[#E4E6EB] align-middle dark:bg-white/10" /> : stat.value.toLocaleString()}
             </span>
-            <span className="min-w-0">
-              <span className="block truncate text-[13px] font-bold text-slate-800 dark:text-slate-100">{stat.label}</span>
-              {stat.sub && <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">{stat.sub}</span>}
-            </span>
+            <span className="w-full truncate text-[11px] text-[#65676B] dark:text-slate-400">{stat.label.replace(/^My /, '')}</span>
           </button>
         ))}
       </div>

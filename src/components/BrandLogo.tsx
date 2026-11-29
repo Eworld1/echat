@@ -15,3 +15,8 @@ export const BrandWordmark: React.FC<{ size?: number }> = ({ size = 34 }) => (
     <span className="ec-gradient-text text-[22px] font-black tracking-tight">EChat</span>
   </span>
 );
+
+/** The eChat logo as it is: no glow, no ring (top bar). */
+export const FlatLogo: React.FC<{ size?: number; className?: string }> = ({ size = 36, className = '' }) => (
+  <img src="/logo-192.png" alt="EChat logo" width={size} height={size} className={`shrink-0 rounded-full object-cover ${className}`} style={{ width: size, height: size }} />
+);
