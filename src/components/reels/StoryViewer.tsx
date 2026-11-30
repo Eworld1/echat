@@ -10,8 +10,8 @@ import { listenFollowingIds } from '../../services/liveDiscovery';
 import { StickerPreview } from './CreateStudio';
 import {
   DEFAULT_EDIT, IMAGE_SECONDS, MAX_STORY_SECONDS, addStoryComment, countStoryShare, deleteStory, deleteStoryComment, filterCss,
-  listenMyStoryLikes, listenMyStorySaves, listenStoryComments, listenStoryViewers, listenStoryVotes, recordStoryView, setStoryLike, setStorySave, voteOnStory,
-  type MediaEdit, type StoryComment, type StorySticker, type StoryViewRecord
+  listenMyStoryLikes, listenMyStorySaves, listenStoryComments, listenStoryLikers, listenStoryViewers, listenStoryVotes, recordStoryView, setStoryLike, setStorySave, voteOnStory,
+  type MediaEdit, type StoryComment, type StoryLikeRecord, type StorySticker, type StoryViewRecord
 } from '../../services/reels/reelsStore';
 import { UserAvatar } from '../UserAvatar';
 import { openUserProfile } from '../../utils/profileNav';
@@ -301,7 +301,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
     if (!story || !interactive || value === liked) return;
     const id = story.id;
     setPending(current => ({ ...current, [id]: { ...current[id], liked: value } }));
-    setStoryLike(id, uid, value, { name: user?.name, photo: user?.avatar })
+    setStoryLike(id, uid, value, { name: user?.name, photo: user?.avatar }, story.authorId)
       .catch(() => setToast('Could not update like'))
       .finally(() => setPending(current => { const copy = { ...current }; if (copy[id]) delete copy[id].liked; return copy; }));
   };
@@ -587,7 +587,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
               <RailButton label={liked ? 'Unlike' : 'Like'} count={likeCount} onClick={() => setLike(!liked)} active={liked}>
                 <Heart size={30} fill={liked ? LIKE_GREEN : 'none'} color="white" strokeWidth={liked ? 1.5 : 2} className={liked ? 'ec-like-bump' : ''} />
               </RailButton>
-              <RailButton label={isOwn ? 'Comments' : 'Comment'} count={story.commentsCount || 0} onClick={() => isOwn ? setSheet('comments') : setCommentOpen(true)} active={commentOpen}><MessageCircle size={29} /></RailButton>
+              <RailButton label={isOwn ? 'Comments' : 'Comment'} count={story.commentsCount || 0} onClick={() => isOwn ? setSheet('viewers') : setCommentOpen(true)} active={commentOpen}><MessageCircle size={29} /></RailButton>
               <RailButton label="Share" count={story.sharesCount || 0} onClick={() => setSheet('share')}><Share2 size={28} /></RailButton>
               <RailButton label={saved ? 'Unsave' : 'Save'} count={saveCount} onClick={() => setSave(!saved)} active={saved}>
                 <Bookmark size={28} fill={saved ? 'white' : 'none'} color="white" />
@@ -658,7 +658,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
           )}
         </div>
 
-        {sheet === 'viewers' && isOwn && !preview && <ViewersSheet story={story} ownerId={uid} onClose={() => setSheet('')} onOpenProfile={id => { onClose(); openUserProfile(id); }} />}
+        {sheet === 'viewers' && isOwn && !preview && <OwnerActivitySheet story={story} ownerId={uid} onClose={() => setSheet('')} onOpenProfile={id => { onClose(); openUserProfile(id); }} />}
         {sheet === 'comments' && interactive && <CommentsSheet story={story} uid={uid} isOwnStory={isOwn} onClose={() => setSheet('')} onTyping={setTyping} />}
         {sheet === 'share' && interactive && <ShareSheet story={story} onClose={() => setSheet('')} onDone={message => { setSheet(''); setToast(message); }} />}
       </div>
@@ -674,44 +674,116 @@ const RailButton: React.FC<{ label: string; count?: number; onClick: () => void;
   </button>
 );
 
-/** Owner-only "Seen by" list (WhatsApp Status style): photo, name, time viewed. Tap → their profile. */
-const ViewersSheet: React.FC<{ story: ViewerStory; ownerId: string; onClose: () => void; onOpenProfile: (id: string) => void }> = ({ story, ownerId, onClose, onOpenProfile }) => {
-  const [firestoreViews, setFirestoreViews] = useState<StoryViewRecord[] | null>(story.source === 'firestore' ? null : []);
+/**
+ * Owner-only story activity (WhatsApp Status style), in this order:
+ *   1. "Liked by"  (green heart, photo, name; their comment too if they also commented)
+ *   2. "Comments"  (photo, name, time, comment text)
+ *   3. "Viewed by" (people who only viewed)
+ * Each person appears in ONE list only: liked > commented > viewed.
+ */
+const plural = (count: number, word: string) => `${compact(count)} ${word}${count === 1 ? '' : 's'}`;
+const OwnerActivitySheet: React.FC<{ story: ViewerStory; ownerId: string; onClose: () => void; onOpenProfile: (id: string) => void }> = ({ story, ownerId, onClose, onOpenProfile }) => {
+  const firestore = story.source === 'firestore';
+  const [firestoreViews, setFirestoreViews] = useState<StoryViewRecord[] | null>(firestore ? null : []);
+  const [likes, setLikes] = useState<StoryLikeRecord[] | null>(firestore ? null : []);
+  const [savedComments, setSavedComments] = useState<StoryComment[] | null>(firestore ? null : []);
   const [error, setError] = useState('');
   useEffect(() => {
-    if (story.source !== 'firestore') return;
-    return listenStoryViewers(story.id, ownerId, setFirestoreViews, () => { setFirestoreViews([]); setError('Could not load viewers.'); });
-  }, [story.id, story.source, ownerId]);
-  const saved = useMemo(() => story.source === 'legacy'
+    if (!firestore) return;
+    const stopViews = listenStoryViewers(story.id, ownerId, setFirestoreViews, () => { setFirestoreViews([]); setError('Could not load everything. Pull down and try again.'); });
+    const stopLikes = listenStoryLikers(story.id, ownerId, setLikes, () => setLikes([]));
+    const stopComments = listenStoryComments(story.id, items => setSavedComments(items.filter(item => item.authorId !== ownerId)), () => setSavedComments([]));
+    return () => { stopViews(); stopLikes(); stopComments(); };
+  }, [story.id, firestore, ownerId]);
+
+  const savedViews = useMemo(() => story.source === 'legacy'
     ? [...(story.legacyViewers || [])].filter(view => view.userId !== ownerId).sort((a, b) => b.viewedAt - a.viewedAt).map(view => ({ userId: view.userId, viewedAt: view.viewedAt, name: view.name || '', avatar: view.avatar || '' }))
     : firestoreViews || [], [story, firestoreViews, ownerId]);
-  const viewers = useLiveList(saved, 'userId', 'name', 'avatar');
-  const count = firestoreViews === null ? story.views : viewers.length;
+  const views = useLiveList(savedViews, 'userId', 'name', 'avatar');
+  const liveLikes = useLiveList(likes || [], 'userId', 'name', 'avatar');
+  const comments = useLiveList(savedComments || NO_COMMENTS, 'authorId', 'authorName', 'authorAvatar');
+  const loading = firestoreViews === null || likes === null || savedComments === null;
+
+  // Fill in a liker's name/photo from their view record when the like was saved without them.
+  const viewById = useMemo(() => new Map(views.map(view => [view.userId, view])), [views]);
+  const likedBy = useMemo(() => liveLikes.map(like => ({ ...like, name: like.name || viewById.get(like.userId)?.name || '', avatar: like.avatar || viewById.get(like.userId)?.avatar || '' })), [liveLikes, viewById]);
+  const likedIds = useMemo(() => new Set(likedBy.map(like => like.userId)), [likedBy]);
+  const commentsByUser = useMemo(() => {
+    const map = new Map<string, StoryComment[]>();
+    comments.forEach(comment => map.set(comment.authorId, [...(map.get(comment.authorId) || []), comment]));
+    return map;
+  }, [comments]);
+  // Comments list: people who commented but did NOT like (one row per person, newest comment first).
+  const commenters = useMemo(() => [...commentsByUser.entries()]
+    .filter(([userId]) => !likedIds.has(userId))
+    .map(([userId, items]) => ({ userId, name: items[0].authorName, avatar: items[0].authorAvatar, items, latest: Math.max(...items.map(item => item.createdAt)) }))
+    .sort((a, b) => b.latest - a.latest), [commentsByUser, likedIds]);
+  // Viewed by: people who only viewed (no like, no comment).
+  const onlyViewed = useMemo(() => views.filter(view => !likedIds.has(view.userId) && !commentsByUser.has(view.userId)), [views, likedIds, commentsByUser]);
+
+  const likeCount = likes === null ? story.likesCount || 0 : Math.max(likedBy.length, story.likesCount || 0);
+  const commentCount = savedComments === null ? story.commentsCount || 0 : comments.length;
+  const viewCount = firestoreViews === null ? story.views : views.length;
+
+  const row = (key: string, userId: string, name: string, avatar: string, extra: React.ReactNode, badge?: React.ReactNode, trailing?: React.ReactNode) => (
+    <li key={key} className="flex items-start gap-3 px-4 pt-2.5">
+      <button type="button" onClick={() => onOpenProfile(userId)} aria-label={`Open ${name || 'eChat member'}'s profile`} className="relative shrink-0">
+        <UserAvatar src={avatar} name={name || 'eChat member'} size={44} />
+        {badge}
+      </button>
+      <div className="min-w-0 flex-1 border-b border-[#E4E6EB] pb-2.5">
+        <button type="button" onClick={() => onOpenProfile(userId)} className="block max-w-full truncate text-left text-[15px] font-semibold text-[#1A1A1A] hover:underline">{name || 'eChat member'}</button>
+        {extra}
+      </div>
+      {trailing && <span className="shrink-0 pt-2.5">{trailing}</span>}
+    </li>
+  );
+  const [deleting, setDeleting] = useState('');
+  const commentChip = (comment: StoryComment) => (
+    <span key={comment.id} className="mt-1 flex items-start gap-1 rounded-md bg-[#F0F2F5] py-1.5 pl-2.5 pr-1">
+      <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-[#1A1A1A]">{comment.text}</span>
+      <button type="button" disabled={deleting === comment.id} onClick={() => { setDeleting(comment.id); void deleteStoryComment(comment.id).catch(() => setError('Could not delete the comment.')).finally(() => setDeleting('')); }} aria-label="Delete comment" className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[#65676B] hover:bg-[#E4E6EB] hover:text-[#E41E3F] disabled:opacity-40"><Trash2 size={14} /></button>
+    </span>
+  );
+  const heading = (id: string, title: string, count: number) => (
+    <h3 id={id} className="flex items-center justify-between bg-[#F0F2F5] px-4 py-2 text-[13px] font-semibold text-[#65676B]"><span>{title}</span><span className="tabular-nums">{compact(count)}</span></h3>
+  );
+  const empty = (text: string) => <p className="px-4 py-4 text-sm text-[#65676B]">{text}</p>;
+
   return (
     <div className="absolute inset-0 z-40 flex items-end bg-black/50" onClick={onClose}>
-      <section role="dialog" aria-modal="true" aria-label="Seen by" onClick={event => event.stopPropagation()} className="flex max-h-[70%] w-full flex-col overflow-hidden rounded-t-2xl bg-white text-slate-900">
-        <header className="shrink-0 px-4 pb-3 pt-2 text-white" style={{ background: ECHAT_GREEN }}>
-          <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-white/50" />
-          <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-base font-bold"><Eye size={18} />Seen by {count}</h2>
-            <button type="button" onClick={onClose} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/15"><X size={20} /></button>
+      <section role="dialog" aria-modal="true" aria-label="Story activity" onClick={event => event.stopPropagation()} className="flex max-h-[75%] w-full flex-col overflow-hidden rounded-t-lg bg-white text-[#1A1A1A]">
+        <header className="shrink-0 border-b border-[#E4E6EB] px-4 pb-3 pt-2">
+          <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[#DADDE1]" />
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[15px] font-bold" aria-live="polite">{plural(likeCount, 'Like')} • {plural(commentCount, 'Comment')} • {plural(viewCount, 'View')}</p>
+            <button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#E4E6EB] text-[#65676B] hover:bg-[#D8DADF]"><X size={18} /></button>
           </div>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {error && <p role="alert" className="px-4 pt-3 text-xs font-semibold text-rose-600">{error}</p>}
-          {firestoreViews === null ? <p className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500"><Loader2 size={16} className="animate-spin" />Loading…</p>
-            : viewers.length === 0 ? <p className="py-10 text-center text-sm text-slate-500">No views yet</p>
-            : <ul>{viewers.map(view => (
-              <li key={view.userId}>
-                <button type="button" onClick={() => onOpenProfile(view.userId)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-slate-50 active:bg-slate-100">
-                  <UserAvatar src={view.avatar} name={view.name || 'Echat user'} size={46} />
-                  <span className="min-w-0 flex-1 border-b border-slate-100 py-2">
-                    <span className="block truncate text-[15px] font-semibold text-slate-900">{view.name || 'Echat user'}</span>
-                    <time dateTime={new Date(view.viewedAt).toISOString()} className="block text-xs text-slate-500">{viewedTime(view.viewedAt)}</time>
-                  </span>
-                </button>
-              </li>
-            ))}</ul>}
+          {error && <p role="alert" className="px-4 pt-3 text-xs font-semibold text-[#E41E3F]">{error}</p>}
+          {loading ? <p className="flex items-center justify-center gap-2 py-10 text-sm text-[#65676B]"><Loader2 size={16} className="animate-spin" />Loading…</p> : <>
+            <section aria-labelledby="story-liked-by">
+              {heading('story-liked-by', 'Liked by', likedBy.length)}
+              {likedBy.length === 0 ? empty('No likes yet') : <ul>{likedBy.map(like => row(`like-${like.userId}`, like.userId, like.name, like.avatar, <>
+                {like.likedAt > 0 && <time dateTime={new Date(like.likedAt).toISOString()} className="block text-xs text-[#65676B]">{viewedTime(like.likedAt)}</time>}
+                {(commentsByUser.get(like.userId) || []).map(commentChip)}
+              </>, <span className="absolute -bottom-0.5 -right-0.5 grid h-5 w-5 place-items-center rounded-full border-2 border-white" style={{ background: ECHAT_GREEN }}><Heart size={10} fill="white" color="white" /></span>,
+                <Heart size={20} fill={ECHAT_GREEN} color={ECHAT_GREEN} aria-label="Liked" />))}</ul>}
+            </section>
+            <section aria-labelledby="story-comments">
+              {heading('story-comments', 'Comments', commenters.length)}
+              {commenters.length === 0 ? empty('No comments yet') : <ul>{commenters.map(person => row(`comment-${person.userId}`, person.userId, person.name, person.avatar, <>
+                <time dateTime={new Date(person.latest).toISOString()} className="block text-xs text-[#65676B]">{viewedTime(person.latest)}</time>
+                {person.items.map(commentChip)}
+              </>))}</ul>}
+            </section>
+            <section aria-labelledby="story-viewed-by">
+              {heading('story-viewed-by', 'Viewed by', onlyViewed.length)}
+              {onlyViewed.length === 0 ? empty(views.length ? 'Everyone who viewed also liked or commented.' : 'No views yet') : <ul>{onlyViewed.map(view => row(`view-${view.userId}`, view.userId, view.name, view.avatar,
+                <time dateTime={new Date(view.viewedAt).toISOString()} className="block text-xs text-[#65676B]">{viewedTime(view.viewedAt)}</time>))}</ul>}
+            </section>
+          </>}
         </div>
       </section>
     </div>

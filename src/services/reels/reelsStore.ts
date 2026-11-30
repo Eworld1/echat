@@ -561,9 +561,10 @@ export function listenMyStoryLikes(uid: string, onIds: (ids: Set<string>) => voi
 }
 /**
  * Like / unlike a story. The like stays on the story (it never sends a message or DM).
- * Saved as storyLikes/{storyId}_{uid}: storyId, userId, userName, userPhoto, likedAt, so the owner can see who liked.
+ * Saved as storyLikes/{storyId}_{uid}: storyId, userId, userName, userPhoto, likedAt, plus ownerId (the story's owner)
+ * so firestore.rules can let only the owner list who liked their story.
  */
-export async function setStoryLike(storyId: string, uid: string, liked: boolean, liker: { name?: string; photo?: string } = {}): Promise<void> {
+export async function setStoryLike(storyId: string, uid: string, liked: boolean, liker: { name?: string; photo?: string } = {}, ownerId = ''): Promise<void> {
   const likeRef = doc(db, 'storyLikes', `${storyId}_${uid}`);
   const write = async (data: Record<string, unknown> | null) => {
     const batch = writeBatch(db);
@@ -574,12 +575,25 @@ export async function setStoryLike(storyId: string, uid: string, liked: boolean,
   if (!liked) { await write(null); return; }
   const now = Date.now();
   try {
-    await write({ storyId, userId: uid, userName: String(liker.name || '').slice(0, 100), userPhoto: String(liker.photo || '').slice(0, 1000), likedAt: now });
+    await write({ storyId, userId: uid, userName: String(liker.name || '').slice(0, 100), userPhoto: String(liker.photo || '').slice(0, 1000), likedAt: now, ownerId });
   } catch (error) {
     // Until the new firestore.rules are deployed, the server only accepts the older like shape.
     if ((error as { code?: string })?.code !== 'permission-denied') throw error;
     await write({ storyId, userId: uid, createdAt: now });
   }
+}
+/** Owner only: who liked my story (name, photo, time), newest first. */
+export interface StoryLikeRecord { userId: string; name: string; avatar: string; likedAt: number }
+export function listenStoryLikers(storyId: string, ownerId: string, onLikes: (likes: StoryLikeRecord[]) => void, onError?: (error: Error) => void): Unsubscribe {
+  if (!storyId || !ownerId) { onLikes([]); return () => {}; }
+  return onSnapshot(
+    query(collection(db, 'storyLikes'), where('ownerId', '==', ownerId), where('storyId', '==', storyId)),
+    snapshot => onLikes(snapshot.docs.map(item => {
+      const data = item.data();
+      return { userId: str(data.userId), name: str(data.userName), avatar: str(data.userPhoto), likedAt: num(data.likedAt) || num(data.createdAt) };
+    }).filter(like => like.userId && like.userId !== ownerId).sort((a, b) => b.likedAt - a.likedAt)),
+    error => onError?.(error)
+  );
 }
 export function listenMyStorySaves(uid: string, onIds: (ids: Set<string>) => void): Unsubscribe {
   if (!uid) { onIds(new Set()); return () => {}; }

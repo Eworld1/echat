@@ -591,15 +591,17 @@ service cloud.firestore {
 
     match /storyLikes/{likeId} {
       allow get: if signedIn() && likeId.split('_').size() == 2 && likeId.split('_')[1] == request.auth.uid;
-      allow list: if signedIn() && resource.data.userId == request.auth.uid;
+      // My own likes, or (story owner only) the likes on my story: "Liked by" list.
+      allow list: if signedIn() && (resource.data.userId == request.auth.uid || resource.data.get('ownerId', '') == request.auth.uid);
       allow create: if signedIn() && request.resource.data.userId == request.auth.uid &&
         likeId == request.resource.data.storyId + '_' + request.auth.uid &&
         // New likes: storyId, userId, userName, userPhoto, likedAt (the older shape with createdAt still works).
         (request.resource.data.keys().hasOnly(['storyId', 'userId', 'createdAt']) ||
-          (request.resource.data.keys().hasOnly(['storyId', 'userId', 'userName', 'userPhoto', 'likedAt']) &&
+          (request.resource.data.keys().hasOnly(['storyId', 'userId', 'userName', 'userPhoto', 'likedAt', 'ownerId']) &&
            request.resource.data.userName is string && request.resource.data.userName.size() <= 100 &&
            request.resource.data.userPhoto is string && request.resource.data.userPhoto.size() <= 1000 &&
-           request.resource.data.likedAt is int)) &&
+           request.resource.data.likedAt is int &&
+           request.resource.data.get('ownerId', get(storyPath(request.resource.data.storyId)).data.userId) == get(storyPath(request.resource.data.storyId)).data.userId)) &&
         getAfter(storyPath(request.resource.data.storyId)).data.get('likesCount', 0) ==
           get(storyPath(request.resource.data.storyId)).data.get('likesCount', 0) + 1;
       allow delete: if signedIn() && resource.data.userId == request.auth.uid &&
