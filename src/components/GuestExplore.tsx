@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { UserAvatar } from './UserAvatar';
-import { Eye, Heart, Image as ImageIcon, MessageCircle, Moon, Radio, Share2, Sun, X } from 'lucide-react';
+import { Eye, Heart, Image as ImageIcon, Lock, MessageCircle, Moon, Radio, Share2, Sun, X } from 'lucide-react';
 import { api } from '../services/api';
 import { assetUrl } from '../services/apiBase';
 import { listenLiveStreams } from '../services/liveDiscovery';
@@ -8,7 +8,7 @@ import { listenV2Listings, type V2MarketListing } from '../services/v2Market';
 import { usePreferences } from '../context/PreferencesContext';
 import { avatarSrc } from './UserAvatar';
 import { VoicePlayer } from './VoicePost';
-import type { LiveStream, Post, Story } from '../types';
+import type { LiveStream, Post } from '../types';
 
 interface Props {
   onLogin: () => void;
@@ -44,14 +44,16 @@ const Logo: React.FC = () => (
 
 const postImage = (post: Post) => post.mediaType === 'image' ? (post.mediaUrls?.[0] || post.mediaUrl) : undefined;
 
-/** "Continue as guest": a read-only look at eChat. Liking, commenting, chatting and posting ask the visitor to join. */
+/**
+ * "Continue as guest": a read-only look at eChat: public posts and Marketplace only.
+ * Stories, voice status and chat are for members (the server refuses /api/stories without a signed-in account),
+ * so guests see a locked Stories row. Liking, commenting, chatting and posting ask the visitor to join.
+ */
 export const GuestExplore: React.FC<Props> = ({ onLogin, onSignUp }) => {
   const { resolvedTheme, setTheme } = usePreferences();
   const [posts, setPosts] = useState<Post[]>([]);
   const [postsLoading, setPostsLoading] = useState(true);
   const [postsError, setPostsError] = useState(false);
-  const [stories, setStories] = useState<Story[]>([]);
-  const [openStory, setOpenStory] = useState<Story | null>(null);
   const [lives, setLives] = useState<LiveStream[]>([]);
   const [listings, setListings] = useState<V2MarketListing[]>([]);
   const [prompt, setPrompt] = useState('');
@@ -62,7 +64,6 @@ export const GuestExplore: React.FC<Props> = ({ onLogin, onSignUp }) => {
       .then(page => { if (active) setPosts(page.posts.filter(post => post.privacy === 'public').slice(0, 12)); })
       .catch(() => { if (active) setPostsError(true); })
       .finally(() => { if (active) setPostsLoading(false); });
-    api.getStories().then(items => { if (active) setStories(items.slice(0, 12)); }).catch(() => {});
     const stopLives = listenLiveStreams(items => setLives(items.slice(0, 8)), () => setLives([]));
     const stopListings = listenV2Listings(items => setListings(items.filter(item => item.status !== 'sold' && item.photos?.length).slice(0, 6)), () => setListings([]));
     return () => { active = false; stopLives(); stopListings(); };
@@ -106,26 +107,20 @@ export const GuestExplore: React.FC<Props> = ({ onLogin, onSignUp }) => {
           </div>
         </section>
 
-        {/* Stories */}
-        {stories.length > 0 && (
-          <section aria-labelledby="guest-stories">
-            <h2 id="guest-stories" className="mb-2 text-[17px] font-bold">Stories</h2>
-            <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] sm:-mx-4 sm:px-4">
-              {stories.map(story => {
-                const name = story.author?.name || 'eChat member';
-                return (
-                  <button key={story.id} type="button" onClick={() => setOpenStory(story)} aria-label={`Open ${name}'s story`} className="relative h-48 w-28 shrink-0 overflow-hidden rounded-lg bg-[#0B5C3F] text-left text-white">
-                    {story.type === 'image' && story.mediaUrl && <img src={assetUrl(story.mediaUrl)} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />}
-                    {story.type === 'video' && story.mediaUrl && <video src={assetUrl(story.mediaUrl)} muted playsInline preload="metadata" className="absolute inset-0 h-full w-full object-cover" />}
-                    {story.type === 'text' && <span className="absolute inset-0 flex items-center justify-center p-2 text-center text-xs font-semibold leading-snug">{story.text?.slice(0, 80)}</span>}
-                    <span className="absolute left-2 top-2 rounded-full border-2 border-[#0B5C3F] bg-white"><UserAvatar src={story.author?.avatar} name={name} size={32} /></span>
-                    <span className="absolute inset-x-2 bottom-2 truncate text-xs font-semibold [text-shadow:0_1px_3px_rgba(0,0,0,.9)]">{name}</span>
-                  </button>
-                );
-              })}
+        {/* Stories: members only */}
+        <section aria-labelledby="guest-stories" className={`${CARD} p-3`}>
+          <h2 id="guest-stories" className="mb-2 flex items-center gap-1.5 text-[17px] font-bold"><Lock size={16} className="text-[#65676B]" />Stories</h2>
+          <div className="flex items-center gap-3">
+            <div aria-hidden="true" className="flex shrink-0 gap-1.5">
+              {[0, 1, 2].map(index => <span key={index} className="grid h-24 w-14 place-items-center rounded-md bg-[#E4E6EB] text-[#8A8D91] dark:bg-[#3A3B3C]"><Lock size={16} /></span>)}
             </div>
-          </section>
-        )}
+            <div className="min-w-0 flex-1">
+              <p className="text-[15px] font-semibold">Join eChat to see Stories</p>
+              <p className="mt-0.5 text-[13px] text-[#65676B] dark:text-[#B0B3B8]">Stories and voice status from friends and family are for members only.</p>
+              <button type="button" onClick={onSignUp} className={`mt-2 ${GREEN_BUTTON}`}>Join</button>
+            </div>
+          </div>
+        </section>
 
         {/* Live now */}
         {lives.length > 0 && (
@@ -206,25 +201,6 @@ export const GuestExplore: React.FC<Props> = ({ onLogin, onSignUp }) => {
           </aside>
         </div>
       </main>
-
-      {openStory && (
-        <div role="dialog" aria-modal="true" aria-label={`${openStory.author?.name || 'eChat member'}'s story`} className="fixed inset-0 z-50 flex flex-col bg-black text-white" onClick={() => setOpenStory(null)}>
-          <div className="flex items-center gap-2.5 p-3" onClick={event => event.stopPropagation()}>
-            <UserAvatar src={openStory.author?.avatar} name={openStory.author?.name || 'eChat member'} size={36} />
-            <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{openStory.author?.name || 'eChat member'}</p><p className="text-xs text-white/70">{timeAgo(openStory.createdAt)}</p></div>
-            <button type="button" onClick={() => setOpenStory(null)} aria-label="Close story" className="grid h-10 w-10 place-items-center rounded-full bg-white/15 hover:bg-white/25"><X size={20} /></button>
-          </div>
-          <div className="flex min-h-0 flex-1 items-center justify-center px-3" onClick={event => event.stopPropagation()}>
-            {openStory.type === 'image' && openStory.mediaUrl && <img src={assetUrl(openStory.mediaUrl)} alt="" className="max-h-full max-w-full rounded-md object-contain" />}
-            {openStory.type === 'video' && openStory.mediaUrl && <video src={assetUrl(openStory.mediaUrl)} controls autoPlay playsInline className="max-h-full max-w-full rounded-md" />}
-            {openStory.type === 'text' && <p className="flex aspect-[9/16] max-h-full w-full max-w-sm items-center justify-center rounded-md bg-[#0B5C3F] p-6 text-center text-xl font-semibold leading-snug">{openStory.text}</p>}
-          </div>
-          <div className="flex gap-2 p-3 pb-[calc(12px+env(safe-area-inset-bottom))]" onClick={event => event.stopPropagation()}>
-            <button type="button" onClick={() => { setOpenStory(null); setPrompt('Join eChat to reply to stories and chat with friends.'); }} className="min-h-11 flex-1 rounded-full border border-white/40 px-4 text-left text-sm text-white/80">Reply…</button>
-            <button type="button" onClick={() => { setOpenStory(null); setPrompt('Join eChat to like stories.'); }} aria-label="Like story" className="grid h-11 w-11 place-items-center rounded-full bg-white/15"><Heart size={20} /></button>
-          </div>
-        </div>
-      )}
 
       {prompt && (
         <div role="dialog" aria-modal="true" aria-label="Create Free Account to continue" className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4" onClick={() => setPrompt('')}>

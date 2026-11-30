@@ -695,7 +695,8 @@ export const api = {
   // Stories
   async getStories(): Promise<Story[]> {
     try {
-      const res = await fetch(apiUrl('/api/stories'), { headers: getHeaders() });
+      // Stories are for members only: the server checks this Firebase token.
+      const res = await fetch(apiUrl('/api/stories'), { headers: await privateHeaders() });
       if (!res.ok) return [];
       const data = await readResponse<Story[]>(res);
       return Array.isArray(data) ? data : [];
@@ -712,7 +713,7 @@ export const api = {
   }): Promise<Story> {
     const res = await fetch(apiUrl('/api/stories'), {
       method: 'POST',
-      headers: getHeaders(),
+      headers: await privateHeaders(),
       body: JSON.stringify(data)
     });
     return readResponse<Story>(res);
@@ -721,7 +722,7 @@ export const api = {
   async viewStory(id: string): Promise<{ success: boolean; story: Story | null }> {
     const res = await fetch(apiUrl(`/api/stories/${id}/view`), {
       method: 'POST',
-      headers: getHeaders()
+      headers: await privateHeaders()
     });
     return readResponse<{ success: boolean; story: Story | null }>(res);
   },
