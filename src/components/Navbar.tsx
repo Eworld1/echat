@@ -479,9 +479,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="contents">
           <div className="col-start-1 row-start-1 flex min-w-0 shrink-0 items-center gap-1 group min-[1025px]:w-[220px]">
             <button type="button" onClick={onOpenMenu} aria-label="Open navigation menu" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 min-[1025px]:hidden"><Menu size={22}/></button>
-            <button type="button" onClick={() => onNavigate('feed')} aria-label="Go to Echat home" className="flex min-w-0 shrink-0 cursor-pointer items-center gap-2">
+            <button type="button" onClick={() => onNavigate('feed')} aria-label="Go to eChat home" className="flex min-w-0 shrink-0 cursor-pointer items-center gap-2">
               <span className="min-[1025px]:hidden"><FlatLogo size={32} /></span>
-              <span className="hidden items-center gap-2 min-[1025px]:flex"><FlatLogo size={36} /><span className="text-[22px] font-bold tracking-tight text-[#0B5C3F] dark:text-white">EChat</span></span>
+              <span className="hidden items-center gap-2 min-[1025px]:flex"><FlatLogo size={36} /><span className="text-[22px] font-bold tracking-tight text-[#0B5C3F] dark:text-white">eChat</span></span>
             </button>
           </div>
 
@@ -503,9 +503,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onChange={handleSearchChange}
                 onKeyDown={openFullSearch}
                 onFocus={() => setShowSearchDropdown(true)}
-                placeholder={window.innerWidth <= 768 ? 'Search EChat' : 'Search people, posts, streams…'}
+                placeholder={window.innerWidth <= 768 ? 'Search' : 'Search people, posts, streams…'}
                 aria-label="Search people, posts and streams"
-                className="h-10 w-full min-w-0 rounded-full border border-transparent bg-[#F0F2F5] py-1.5 pl-9 pr-10 text-sm text-[#1A1A1A] outline-none transition-colors placeholder-[#65676B] focus:border-[#0B5C3F] focus:bg-white dark:bg-white/5 dark:text-white dark:focus:bg-white/10"
+                className={`h-10 w-full min-w-0 rounded-full border border-transparent bg-[#F0F2F5] py-1.5 pl-9 ${searchQuery ? 'pr-10' : 'pr-3 md:pr-10'} text-sm text-[#1A1A1A] outline-none transition-colors placeholder-[#65676B] focus:border-[#0B5C3F] focus:bg-white dark:bg-white/5 dark:text-white dark:focus:bg-white/10`}
               />
 
               <div className="absolute right-2.5 flex items-center gap-1">
@@ -533,7 +533,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <button type="button" onClick={() => setShowSearchDropdown(false)} aria-label="Back from search" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100"><X size={20} /></button>
                   <div className="relative min-w-0 flex-1">
                     <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input autoFocus value={searchQuery} onChange={handleSearchChange} onKeyDown={openFullSearch} placeholder="Search EChat" className="h-11 w-full rounded-full bg-slate-100 pl-10 pr-4 text-base text-slate-900 outline-none focus:ring-2 focus:ring-blue-500" />
+                    <input autoFocus value={searchQuery} onChange={handleSearchChange} onKeyDown={openFullSearch} placeholder="Search eChat" className="h-11 w-full rounded-full border border-transparent bg-[#F0F2F5] pl-10 pr-4 text-base text-[#1A1A1A] outline-none focus:border-[#0B5C3F] focus:bg-white" />
                   </div>
                 </div>
                 
@@ -542,20 +542,20 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <div className="px-3 pb-2 border-b border-slate-100 flex items-center gap-1.5 overflow-x-auto text-xs font-semibold">
                     <button
                       onClick={() => setActiveTab('all')}
-                      className={`px-3 py-1 rounded-full transition cursor-pointer ${
+                      className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full transition cursor-pointer ${
                         activeTab === 'all'
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          ? 'bg-[#E7F1EC] text-[#0B5C3F]'
+                          : 'bg-[#F0F2F5] text-[#65676B] hover:bg-[#E4E6EB]'
                       }`}
                     >
                       All ({searchResults.users.length + searchResults.posts.length + matchingPages.length})
                     </button>
                     <button
                       onClick={() => setActiveTab('people')}
-                      className={`px-3 py-1 rounded-full transition cursor-pointer flex items-center gap-1 ${
+                      className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full transition cursor-pointer flex items-center gap-1 ${
                         activeTab === 'people'
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          ? 'bg-[#E7F1EC] text-[#0B5C3F]'
+                          : 'bg-[#F0F2F5] text-[#65676B] hover:bg-[#E4E6EB]'
                       }`}
                     >
                       <Users size={12} />
@@ -563,10 +563,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </button>
                     <button
                       onClick={() => setActiveTab('posts')}
-                      className={`px-3 py-1 rounded-full transition cursor-pointer flex items-center gap-1 ${
+                      className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full transition cursor-pointer flex items-center gap-1 ${
                         activeTab === 'posts'
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          ? 'bg-[#E7F1EC] text-[#0B5C3F]'
+                          : 'bg-[#F0F2F5] text-[#65676B] hover:bg-[#E4E6EB]'
                       }`}
                     >
                       <FileText size={12} />
@@ -574,16 +574,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </button>
                     <button
                       onClick={() => setActiveTab('reels')}
-                      className={`px-3 py-1 rounded-full transition cursor-pointer flex items-center gap-1 ${activeTab === 'reels' ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+                      className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full transition cursor-pointer flex items-center gap-1 ${activeTab === 'reels' ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#F0F2F5] text-[#65676B] hover:bg-[#E4E6EB]'}`}
                     >
                       <Film size={12} /> Reels ({matchingReels.length})
                     </button>
                     <button
                       onClick={() => setActiveTab('pages')}
-                      className={`px-3 py-1 rounded-full transition cursor-pointer flex items-center gap-1 ${
+                      className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full transition cursor-pointer flex items-center gap-1 ${
                         activeTab === 'pages'
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          ? 'bg-[#E7F1EC] text-[#0B5C3F]'
+                          : 'bg-[#F0F2F5] text-[#65676B] hover:bg-[#E4E6EB]'
                       }`}
                     >
                       <Compass size={12} />
@@ -637,7 +637,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {/* Quick Pages Shortcuts */}
                     <div className="p-2">
                       <p className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                        Explore Echat
+                        Explore eChat
                       </p>
                       <div className="mt-1 space-y-0.5">
                         {searchablePages.slice(0, 5).map(page => (
@@ -672,7 +672,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {isSearching && (
                       <div className="py-4 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
                         <Loader2 size={16} className="animate-spin text-blue-600" />
-                        <span>Searching Echat for "{searchQuery}"...</span>
+                        <span>Searching eChat for "{searchQuery}"...</span>
                       </div>
                     )}
 
@@ -871,8 +871,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
 
                 {/* Dropdown Footer */}
-                <div className="px-3 pt-2 mt-1 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400 select-none">
-                  <span>Global Search across Echat</span>
+                <div className="hidden min-[769px]:flex px-3 pt-2 mt-1 border-t border-slate-100 items-center justify-between text-[10px] text-slate-400 select-none">
+                  <span>Search across eChat</span>
                   <div className="flex items-center gap-2">
                     <span>Press <kbd className="bg-slate-100 px-1 py-0.5 rounded border border-slate-200 font-mono">Esc</kbd> to close</span>
                   </div>

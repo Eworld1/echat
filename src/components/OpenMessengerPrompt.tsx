@@ -53,7 +53,7 @@ export const MessengerBanner: React.FC<{ className?: string }> = ({ className = 
       <img src="/messenger/icon-192.png" alt="" className="h-9 w-9 shrink-0 rounded-lg" />
       <p className="min-w-0 flex-1 text-sm font-medium leading-tight text-[#1A1A1A] dark:text-slate-200">Chat faster on eChat Messenger</p>
       <button type="button" onClick={openOrInstallMessenger} className="flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-[#0B5C3F] px-3 text-[13px] font-semibold text-white hover:bg-[#094A33]">
-        {installed ? <><MessageSquare size={15} /> Open Messenger</> : <><Download size={15} /> Download Messenger</>}
+        {installed ? <><MessageSquare size={15} /> Open<span className="max-[419px]:hidden"> Messenger</span></> : <><Download size={15} /> Download<span className="max-[419px]:hidden"> Messenger</span></>}
       </button>
     </div>
   );
