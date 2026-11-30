@@ -370,7 +370,7 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
 
       {musicOpen && <MusicPicker selectedId={music?.id || ''} userName={user?.name || 'you'} onClose={() => setMusicOpen(false)} onChoose={choice => { setMusic(choice); setMusicOpen(false); }} />}
       {previewOpen && previewGroups.length > 0 && (
-        <StoryViewer preview groups={previewGroups} startGroup={0} onClose={() => setPreviewOpen(false)} onSeen={() => {}} onReply={async () => {}} />
+        <StoryViewer preview groups={previewGroups} startGroup={0} onClose={() => setPreviewOpen(false)} onSeen={() => {}} />
       )}
     </div>
   );

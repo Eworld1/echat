@@ -2,6 +2,7 @@ import { gradientCover, initialsAvatar } from './avatar.js';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { isStoryReactionText } from './messagePreview.js';
 import { WriteThroughSync, type DirectMessageRecord, type DirectMessageUpdate, type PersistenceDriver, type Snapshot } from './persistence.js';
 import { AuditLog, User, Post, Story, Message, Notification, Comment, ReactionType, AdminStats, Page, PagePost, Group, GroupPost, EventItem, JobItem, SiteConfig, LiveAccessRequest, LiveAccessMode, VerificationRequest } from './types.js';
 
@@ -192,6 +193,19 @@ class Database {
   }
 
   /** Remove the known demo profile and its owned content from persisted app data. */
+  /** Story replies / reactions that older app versions sent to chat: removed so chat holds real messages only. */
+  private removeStoryReactionMessages(): void {
+    const before = this.data.messages.length;
+    this.data.messages = this.data.messages.filter(message => !isStoryReactionText(message.text));
+    const removed = before - this.data.messages.length;
+    const notificationsBefore = this.data.notifications.length;
+    this.data.notifications = this.data.notifications.filter(n => !(n.type === 'message' && /^[^:]{1,120}: /.test(n.message || '') && isStoryReactionText((n.message || '').replace(/^[^:]{1,120}: /, ''))));
+    if (removed || notificationsBefore !== this.data.notifications.length) {
+      console.info(`[DB] Removed ${removed} story reply/reaction messages from chat`);
+      this.save();
+    }
+  }
+
   private removeLegacyTestAccounts(): void {
     const removedIds = new Set(this.data.users
       .filter(user => user.id === 'user_admin_elder' || /^elder moses\s*\(test\)$/i.test(user.name.trim()))
@@ -503,6 +517,7 @@ class Database {
       if (hasStored) {
         this.data = this.normalize(stored as unknown as Partial<DatabaseSchema>);
         this.removeLegacyTestAccounts();
+        this.removeStoryReactionMessages();
         console.info(`[DB] ${driver.name}: loaded ${this.data.users.length} users, ${this.data.posts.length} posts, ${this.data.messages.length} messages`);
       } else {
         console.info(`[DB] ${driver.name} is empty: migrating the current data into it`);

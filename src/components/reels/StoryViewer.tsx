@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, Check, ChevronDown, ChevronUp, Copy, Eye, Heart, Loader2, MessageCircle, Send, Share2, SlidersHorizontal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Bookmark, Check, ChevronDown, ChevronUp, Copy, Eye, Heart, Loader2, MessageCircle, MoreVertical, Pencil, Send, Share2, SlidersHorizontal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { auth } from '../../services/firebase';
 import { api } from '../../services/api';
@@ -9,7 +9,7 @@ import { isLowDataMode, lightImageUrl } from '../../services/lowData';
 import { listenFollowingIds } from '../../services/liveDiscovery';
 import { StickerPreview } from './CreateStudio';
 import {
-  DEFAULT_EDIT, IMAGE_SECONDS, MAX_STORY_SECONDS, addStoryComment, countStoryShare, deleteStory, deleteStoryComment, filterCss,
+  DEFAULT_EDIT, IMAGE_SECONDS, MAX_STORY_SECONDS, addStoryComment, countStoryShare, deleteStory, deleteStoryComment, editStoryComment, filterCss,
   listenMyStoryLikes, listenMyStorySaves, listenStoryComments, listenStoryLikers, listenStoryViewers, listenStoryVotes, recordStoryView, setStoryLike, setStorySave, voteOnStory,
   type MediaEdit, type StoryComment, type StoryLikeRecord, type StorySticker, type StoryViewRecord
 } from '../../services/reels/reelsStore';
@@ -66,7 +66,6 @@ interface StoryViewerProps {
   startStoryId?: string;
   onClose: () => void;
   onSeen: (story: ViewerStory) => void;
-  onReply: (story: ViewerStory, text: string) => Promise<void>;
   onLegacyView?: (story: ViewerStory) => void;
   /** "Use this sound": start a new story with the same music. */
   onUseSound?: (music: StoryMusic) => void;
@@ -121,7 +120,7 @@ export const storyShareLink = (story: Pick<ViewerStory, 'id'>) => `${window.loca
 
 /* ------------------------------------------------------------------ viewer */
 
-export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, startStoryId, onClose, onSeen, onReply, onLegacyView, onUseSound, preview = false }) => {
+export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, startStoryId, onClose, onSeen, onLegacyView, onUseSound, preview = false }) => {
   const { user } = useAuth();
   const uid = auth.currentUser?.uid || user?.id || '';
 
@@ -179,7 +178,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
   /* ---- pause state ---- */
   const [held, setHeld] = useState(false);
   const [typing, setTyping] = useState(false);
-  const [sheet, setSheet] = useState<'' | 'comments' | 'share' | 'volume' | 'menu' | 'viewers'>('');
+  const [sheet, setSheet] = useState<'' | 'comments' | 'share' | 'volume' | 'menu' | 'viewers' | 'storyMenu' | 'deleteStory'>('');
   const [hidden, setHidden] = useState(() => document.hidden);
   useEffect(() => { const onVisibility = () => setHidden(document.hidden); document.addEventListener('visibilitychange', onVisibility); return () => document.removeEventListener('visibilitychange', onVisibility); }, []);
 
@@ -402,7 +401,6 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
 
   useEffect(() => { if (!group && list.length > 0) onClose(); }, [group, list.length, onClose]);
 
-  const [reply, setReply] = useState('');
   /* ---- story comment ("Reply to Story..."): saved on the story, never sent to DM ---- */
   const [commentOpen, setCommentOpen] = useState(false);
   const [commentText, setCommentText] = useState('');
@@ -420,10 +418,21 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
       setToast(/permission/i.test(String((err as Error)?.message)) ? 'Verify your account to comment.' : 'Could not add your comment.');
     } finally { setCommentBusy(false); }
   };
-  const send = async (text: string, message: string) => {
-    if (!story) return;
-    try { await onReply(story, text); setToast(message); }
-    catch (error) { setToast(error instanceof Error ? error.message : 'Could not send.'); }
+  /** Question-sticker answer: saved as a comment on the story (never sent to DM / Messages). */
+  const answerSticker = async (prompt: string, text: string) => {
+    if (!story || story.source !== 'firestore' || !user) return;
+    try {
+      await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, `${prompt ? `${prompt} ` : ''}${text}`.trim());
+      setToast('Answer added');
+    } catch { setToast('Could not send your answer.'); }
+  };
+  const [deletingStory, setDeletingStory] = useState(false);
+  const confirmDeleteStory = async () => {
+    if (!story || deletingStory) return;
+    setDeletingStory(true);
+    try { await deleteStory(story.id); setSheet(''); setToast('Story deleted'); go('next'); }
+    catch { setToast('Could not delete the story.'); }
+    finally { setDeletingStory(false); }
   };
 
   if (!group || !slide || !story) {
@@ -491,7 +500,6 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
   const music = story.carousel ? story.music : (story.edit.soundUrl ? { id: story.edit.soundId, url: story.edit.soundUrl, title: story.edit.soundName, artist: story.edit.soundArtist } : null);
   const counter = slides.length > 1 ? `${pos.s + 1} / ${slides.length}` : '';
   const hasSound = Boolean(musicUrl) || slide.kind === 'media' || slide.kind === 'voice';
-  const legacyReactions = story.source === 'legacy' && !isOwn && !preview;
 
   return (
     <div className="fixed inset-0 z-[220] flex items-center justify-center bg-black" role="dialog" aria-modal="true" aria-label={`${group.authorName}'s story`}
@@ -552,6 +560,16 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
           {counter && <span className="rounded-full bg-black/45 px-2.5 py-1 text-xs font-bold tabular-nums">{counter}</span>}
           {hasSound && <button type="button" onClick={toggleMute} aria-label={muted ? 'Unmute' : 'Mute'} className="grid h-9 w-9 place-items-center rounded-full bg-black/45">{muted ? <VolumeX size={18} /> : <Volume2 size={18} />}</button>}
           {musicUrl && <button type="button" onClick={() => setSheet(sheet === 'volume' ? '' : 'volume')} aria-label="Volume" aria-expanded={sheet === 'volume'} className="grid h-9 w-9 place-items-center rounded-full bg-black/45"><SlidersHorizontal size={16} /></button>}
+          {isOwn && !preview && story.source === 'firestore' && (
+            <div className="relative shrink-0">
+              <button type="button" onClick={() => setSheet(sheet === 'storyMenu' ? '' : 'storyMenu')} aria-label="Story options" aria-haspopup="menu" aria-expanded={sheet === 'storyMenu'} className="grid h-9 w-9 place-items-center rounded-full bg-black/45"><MoreVertical size={18} /></button>
+              {sheet === 'storyMenu' && (
+                <div role="menu" className="absolute right-0 top-11 w-44 overflow-hidden rounded-lg border border-[#DADDE1] bg-white py-1 text-sm font-semibold text-[#1A1A1A]">
+                  <button type="button" role="menuitem" onClick={() => setSheet('deleteStory')} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[#E41E3F] hover:bg-[#F0F2F5]"><Trash2 size={16} />Delete Story</button>
+                </div>
+              )}
+            </div>
+          )}
           {sheet === 'volume' && (
             <div className="absolute right-0 top-11 flex w-52 items-center gap-2 rounded-lg bg-black/80 px-3 py-2.5">
               <VolumeX size={15} className="shrink-0 opacity-70" />
@@ -570,7 +588,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
         {/* old-style stickers (polls, questions…) */}
         {slide.kind === 'media' && !anim && story.stickers.map((sticker, index) => (
           <div key={index} className="absolute z-20 w-[72%] -translate-x-1/2 -translate-y-1/2" style={{ left: `${sticker.x}%`, top: `${sticker.y}%` }}>
-            <InteractiveSticker sticker={sticker} story={story} uid={uid} isOwn={isOwn} soundName={story.edit.soundName} onAnswer={text => void send(`Answered "${sticker.prompt}": ${text}`, 'Answer sent')} onTyping={setTyping} />
+            <InteractiveSticker sticker={sticker} story={story} uid={uid} isOwn={isOwn} soundName={story.edit.soundName} onAnswer={text => void answerSticker(sticker.prompt || '', text)} onTyping={setTyping} />
           </div>
         ))}
 
@@ -593,9 +611,6 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
                 <Bookmark size={28} fill={saved ? 'white' : 'none'} color="white" />
               </RailButton>
             </>}
-            {isOwn && story.source === 'firestore' && (
-              <RailButton label="Delete story" onClick={() => { if (window.confirm('Delete this story?')) void deleteStory(story.id).then(() => { setToast('Story deleted'); go('next'); }).catch(() => setToast('Could not delete')); }}><Trash2 size={24} /></RailButton>
-            )}
             {music && (
               <span className={`grid h-11 w-11 place-items-center rounded-full border-[6px] border-[#222] bg-[#111] ${muted || held ? '' : 'animate-[spin_4s_linear_infinite]'}`} aria-hidden="true">
                 <UserAvatar src={group.authorAvatar} name={group.authorName} size={24} />
@@ -647,19 +662,16 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
               </div>
             </form>
           )}
-          {!isOwn && !preview && !commentOpen && (
-            <>
-              {legacyReactions && <div className="flex justify-center gap-3">{['❤️', '🔥', '😂', '😮', '😢'].map(emoji => <button key={emoji} type="button" onClick={() => void send(`Reacted ${emoji} to your story`, `Sent ${emoji}`)} aria-label={`React ${emoji}`} className="text-3xl transition active:scale-125">{emoji}</button>)}</div>}
-              <form onSubmit={event => { event.preventDefault(); const text = reply.trim(); if (!text) return; setReply(''); (document.activeElement as HTMLElement | null)?.blur(); void send(`Replying to your story: "${text}"`, 'Reply sent'); }} className="flex gap-2">
-                <input value={reply} onChange={event => setReply(event.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} maxLength={500} placeholder={`Message ${group.authorName}…`} className="min-h-11 min-w-0 flex-1 rounded-full border border-white/40 bg-black/30 px-4 text-sm text-white placeholder:text-white/60 focus:border-white focus:outline-none" />
-                <button type="submit" disabled={!reply.trim()} aria-label="Send message" className="grid h-11 w-11 place-items-center rounded-full text-white disabled:opacity-40" style={{ background: ECHAT_GREEN }}><Send size={18} /></button>
-              </form>
-            </>
+          {!isOwn && !commentOpen && interactive && (
+            <button type="button" onClick={() => setCommentOpen(true)} className="flex min-h-11 w-full items-center rounded-full border border-white/50 bg-black/30 px-4 text-left text-sm text-white/80">Reply to Story...</button>
           )}
         </div>
 
         {sheet === 'viewers' && isOwn && !preview && <OwnerActivitySheet story={story} ownerId={uid} onClose={() => setSheet('')} onOpenProfile={id => { onClose(); openUserProfile(id); }} />}
         {sheet === 'comments' && interactive && <CommentsSheet story={story} uid={uid} isOwnStory={isOwn} onClose={() => setSheet('')} onTyping={setTyping} />}
+        {sheet === 'deleteStory' && isOwn && (
+          <ConfirmDialog title="Delete this story?" text="Its likes and comments will be deleted too." confirmLabel="Delete" busy={deletingStory} onCancel={() => setSheet('')} onConfirm={() => void confirmDeleteStory()} />
+        )}
         {sheet === 'share' && interactive && <ShareSheet story={story} onClose={() => setSheet('')} onDone={message => { setSheet(''); setToast(message); }} />}
       </div>
     </div>
@@ -738,12 +750,13 @@ const OwnerActivitySheet: React.FC<{ story: ViewerStory; ownerId: string; onClos
       {trailing && <span className="shrink-0 pt-2.5">{trailing}</span>}
     </li>
   );
-  const [deleting, setDeleting] = useState('');
+  // Story owner: long-press any comment > Delete (owners can't edit other people's comments).
+  const actions = useCommentActions(ownerId, true, setError);
   const commentChip = (comment: StoryComment) => (
-    <span key={comment.id} className="mt-1 flex items-start gap-1 rounded-md bg-[#F0F2F5] py-1.5 pl-2.5 pr-1">
-      <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-[#1A1A1A]">{comment.text}</span>
-      <button type="button" disabled={deleting === comment.id} onClick={() => { setDeleting(comment.id); void deleteStoryComment(comment.id).catch(() => setError('Could not delete the comment.')).finally(() => setDeleting('')); }} aria-label="Delete comment" className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[#65676B] hover:bg-[#E4E6EB] hover:text-[#E41E3F] disabled:opacity-40"><Trash2 size={14} /></button>
-    </span>
+    <PressableComment key={comment.id} canAct label={`Comment: ${comment.text}. Press and hold for options`} onMenu={() => actions.open(comment)} className="mt-1 rounded-md bg-[#F0F2F5] px-2.5 py-1.5">
+      <span className="block whitespace-pre-wrap break-words text-sm text-[#1A1A1A]">{comment.text}</span>
+      {comment.edited && <span className="block text-[11px] text-[#65676B]">(edited)</span>}
+    </PressableComment>
   );
   const heading = (id: string, title: string, count: number) => (
     <h3 id={id} className="flex items-center justify-between bg-[#F0F2F5] px-4 py-2 text-[13px] font-semibold text-[#65676B]"><span>{title}</span><span className="tabular-nums">{compact(count)}</span></h3>
@@ -783,9 +796,11 @@ const OwnerActivitySheet: React.FC<{ story: ViewerStory; ownerId: string; onClos
               {onlyViewed.length === 0 ? empty(views.length ? 'Everyone who viewed also liked or commented.' : 'No views yet') : <ul>{onlyViewed.map(view => row(`view-${view.userId}`, view.userId, view.name, view.avatar,
                 <time dateTime={new Date(view.viewedAt).toISOString()} className="block text-xs text-[#65676B]">{viewedTime(view.viewedAt)}</time>))}</ul>}
             </section>
+            {(likedBy.length > 0 || commenters.length > 0) && <p className="px-4 py-3 text-center text-xs text-[#65676B]">Press and hold a comment to delete it.</p>}
           </>}
         </div>
       </section>
+      {actions.overlays}
     </div>
   );
 };
@@ -800,7 +815,11 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
   const [error, setError] = useState('');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<StoryComment | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const actions = useCommentActions(uid, isOwnStory, setError, comment => { setEditing(comment); setText(comment.text); setError(''); window.setTimeout(() => inputRef.current?.focus(), 0); });
+  const stopEditing = () => { setEditing(null); setText(''); };
   useEffect(() => listenStoryComments(story.id, items => { setComments(items); setError(''); }, err => setError(err.message)), [story.id]);
   useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [comments?.length]);
 
@@ -808,8 +827,11 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
     event.preventDefault();
     if (!text.trim() || busy || !user) return;
     setBusy(true);
-    try { await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, text); setText(''); }
-    catch (err) { setError(/permission/i.test(String((err as Error)?.message)) ? 'Verify your account to comment.' : 'Could not post your comment.'); }
+    try {
+      if (editing) { await editStoryComment(editing.id, text); stopEditing(); }
+      else { await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, text); setText(''); }
+    }
+    catch (err) { setError(editing ? 'Could not save your comment.' : /permission/i.test(String((err as Error)?.message)) ? 'Verify your account to comment.' : 'Could not post your comment.'); }
     finally { setBusy(false); }
   };
 
@@ -825,25 +847,130 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
           {comments === null && <li className="py-6 text-center text-sm text-slate-400">Loading…</li>}
           {comments?.length === 0 && <li className="py-6 text-center text-sm text-[#65676B]">No comments yet.</li>}
           {comments?.map(comment => (
-            <li key={comment.id} className="flex gap-2.5">
-              <UserAvatar src={comment.authorAvatar} name={comment.authorName} size={32} />
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-slate-500">{comment.authorName} · {timeAgo(comment.createdAt)}</p>
-                <p className="whitespace-pre-wrap break-words text-sm">{comment.text}</p>
-              </div>
-              {(comment.authorId === uid || isOwnStory) && <button type="button" onClick={() => void deleteStoryComment(comment.id).catch(() => setError('Could not delete.'))} aria-label="Delete comment" className="self-start p-1 text-slate-400 hover:text-rose-600"><Trash2 size={14} /></button>}
+            <li key={comment.id}>
+              <PressableComment canAct={actions.canAct(comment)} label={`${comment.authorName}: ${comment.text}. Press and hold for options`} onMenu={() => actions.open(comment)}
+                className={`flex gap-2.5 rounded-md ${editing?.id === comment.id ? 'bg-[#E7F1EC]' : ''}`}>
+                <UserAvatar src={comment.authorAvatar} name={comment.authorName} size={32} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-[#65676B]"><span className="font-bold text-[#1A1A1A]">{comment.authorName}</span> · {timeAgo(comment.createdAt)}<EditedMark comment={comment} /></p>
+                  <p className="whitespace-pre-wrap break-words text-sm">{comment.text}</p>
+                </div>
+              </PressableComment>
             </li>
           ))}
         </ul>
-        {error && <p role="alert" className="px-4 pb-1 text-xs font-semibold text-rose-600">{error}</p>}
+        {error && <p role="alert" className="px-4 pb-1 text-xs font-semibold text-[#65676B]">{error}</p>}
+        {editing && (
+          <div className="flex items-center justify-between border-t border-[#E4E6EB] bg-[#F0F2F5] px-4 py-1.5 text-xs font-semibold text-[#65676B]">
+            <span>Editing your comment</span>
+            <button type="button" onClick={stopEditing} className="text-[#0B5C3F]">Cancel</button>
+          </div>
+        )}
         <form onSubmit={submit} className="flex gap-2 border-t border-slate-100 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <input value={text} onChange={event => setText(event.target.value)} onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} maxLength={500} placeholder="Add a comment…" className="min-h-11 min-w-0 flex-1 rounded-full border border-transparent bg-[#F0F2F5] px-4 text-sm outline-none focus:border-[#0B5C3F]" />
-          <button type="submit" disabled={!text.trim() || busy} aria-label="Post comment" className="grid h-11 w-11 place-items-center rounded-full text-white disabled:opacity-40" style={{ background: ECHAT_GREEN }}>{busy ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}</button>
+          <input ref={inputRef} value={text} onChange={event => setText(event.target.value)} onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} maxLength={500} placeholder={editing ? 'Edit your comment…' : 'Add a comment…'} aria-label={editing ? 'Edit your comment' : 'Add a comment'} className="min-h-11 min-w-0 flex-1 rounded-full border border-transparent bg-[#F0F2F5] px-4 text-sm outline-none focus:border-[#0B5C3F]" />
+          {editing
+            ? <button type="submit" disabled={!text.trim() || busy || text.trim() === editing.text} className="flex h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-white disabled:opacity-40" style={{ background: ECHAT_GREEN }}>{busy && <Loader2 size={16} className="animate-spin" />}Save</button>
+            : <button type="submit" disabled={!text.trim() || busy} aria-label="Post comment" className="grid h-11 w-11 place-items-center rounded-full text-white disabled:opacity-40" style={{ background: ECHAT_GREEN }}>{busy ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}</button>}
         </form>
+        {comments && comments.some(actions.canAct) && !editing && <p className="-mt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-center text-[11px] text-[#65676B]">Press and hold a comment to edit or delete it.</p>}
       </div>
+      {actions.overlays}
     </div>
   );
 };
+
+/* ------------------------------------------------------------------ comment actions (long-press) */
+
+const LONG_PRESS_MS = 500;
+/** Long-press (phone), right-click (computer) or Enter (keyboard) on a comment opens its menu. */
+function useLongPress(onLongPress: () => void) {
+  const timer = useRef(0);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const cancel = () => { window.clearTimeout(timer.current); start.current = null; };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return {
+    onPointerDown: (event: React.PointerEvent) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      start.current = { x: event.clientX, y: event.clientY };
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => {
+        start.current = null;
+        navigator.vibrate?.(15);
+        // Lifting the finger right after the hold must not count as a tap on the menu's backdrop (that would close it).
+        const swallow = (click: MouseEvent) => { click.preventDefault(); click.stopPropagation(); };
+        window.addEventListener('click', swallow, { capture: true, once: true });
+        window.setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 600);
+        onLongPress();
+      }, LONG_PRESS_MS);
+    },
+    onPointerMove: (event: React.PointerEvent) => {
+      if (start.current && Math.hypot(event.clientX - start.current.x, event.clientY - start.current.y) > 10) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerLeave: cancel,
+    onPointerCancel: cancel,
+    onContextMenu: (event: React.MouseEvent) => { event.preventDefault(); cancel(); onLongPress(); },
+    onKeyDown: (event: React.KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onLongPress(); } }
+  };
+}
+
+/** One comment you can long-press. Only shows the menu when you may edit or delete it. */
+const PressableComment: React.FC<{ canAct: boolean; label: string; onMenu: () => void; className?: string; children: React.ReactNode }> = ({ canAct, label, onMenu, className = '', children }) => {
+  const press = useLongPress(onMenu);
+  if (!canAct) return <div className={className}>{children}</div>;
+  return <div role="button" tabIndex={0} aria-haspopup="menu" aria-label={label} {...press} className={`cursor-default select-none [-webkit-touch-callout:none] ${className}`}>{children}</div>;
+};
+
+/** "Edit" (my own comment) and "Delete" (my own, or any comment on my story). */
+const CommentActionSheet: React.FC<{ comment: StoryComment; canEdit: boolean; onEdit: () => void; onDelete: () => void; onClose: () => void }> = ({ comment, canEdit, onEdit, onDelete, onClose }) => (
+  <div className="absolute inset-0 z-[60] flex items-end bg-black/40" onClick={onClose}>
+    <div role="menu" aria-label="Comment options" onClick={event => event.stopPropagation()} className="w-full rounded-t-lg bg-white pb-[max(0.5rem,env(safe-area-inset-bottom))] text-[#1A1A1A]">
+      <p className="truncate border-b border-[#E4E6EB] px-4 py-3 text-[13px] text-[#65676B]">{comment.text}</p>
+      {canEdit && <button type="button" role="menuitem" autoFocus onClick={onEdit} className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-[15px] font-semibold hover:bg-[#F0F2F5]"><Pencil size={18} className="text-[#65676B]" />Edit</button>}
+      <button type="button" role="menuitem" autoFocus={!canEdit} onClick={onDelete} className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-[15px] font-semibold text-[#E41E3F] hover:bg-[#F0F2F5]"><Trash2 size={18} />Delete</button>
+      <button type="button" onClick={onClose} className="flex min-h-12 w-full items-center px-4 text-left text-[15px] font-semibold text-[#65676B] hover:bg-[#F0F2F5]">Cancel</button>
+    </div>
+  </div>
+);
+
+/** Small confirm box: [Cancel] [Delete in red]. */
+const ConfirmDialog: React.FC<{ title: string; text?: string; confirmLabel: string; busy?: boolean; onCancel: () => void; onConfirm: () => void }> = ({ title, text, confirmLabel, busy, onCancel, onConfirm }) => (
+  <div className="absolute inset-0 z-[70] grid place-items-center bg-black/50 px-6" onClick={onCancel}>
+    <div role="alertdialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()} className="w-full max-w-[300px] rounded-lg bg-white p-4 text-[#1A1A1A]">
+      <p className="text-[17px] font-bold">{title}</p>
+      {text && <p className="mt-1 text-sm text-[#65676B]">{text}</p>}
+      <div className="mt-4 flex gap-2">
+        <button type="button" autoFocus onClick={onCancel} className="h-10 flex-1 rounded-md bg-[#E4E6EB] text-sm font-semibold text-[#1A1A1A] hover:bg-[#D8DADF]">Cancel</button>
+        <button type="button" disabled={busy} onClick={onConfirm} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md bg-[#E41E3F] text-sm font-semibold text-white hover:bg-[#C8102E] disabled:opacity-60">{busy && <Loader2 size={15} className="animate-spin" />}{confirmLabel}</button>
+      </div>
+    </div>
+  </div>
+);
+
+/** Long-press menu + delete confirm for a comment list. */
+function useCommentActions(uid: string, isOwnStory: boolean, onError: (text: string) => void, onEdit?: (comment: StoryComment) => void) {
+  const [menuFor, setMenuFor] = useState<StoryComment | null>(null);
+  const [confirmFor, setConfirmFor] = useState<StoryComment | null>(null);
+  const [busy, setBusy] = useState(false);
+  const canDelete = (comment: StoryComment) => comment.authorId === uid || isOwnStory;
+  const canEdit = (comment: StoryComment) => Boolean(onEdit) && comment.authorId === uid;
+  const remove = async () => {
+    if (!confirmFor || busy) return;
+    setBusy(true);
+    try { await deleteStoryComment(confirmFor.id, confirmFor.storyId); setConfirmFor(null); }
+    catch { onError('Could not delete the comment.'); setConfirmFor(null); }
+    finally { setBusy(false); }
+  };
+  const overlays = <>
+    {menuFor && <CommentActionSheet comment={menuFor} canEdit={canEdit(menuFor)} onClose={() => setMenuFor(null)}
+      onEdit={() => { const target = menuFor; setMenuFor(null); onEdit?.(target); }}
+      onDelete={() => { setConfirmFor(menuFor); setMenuFor(null); }} />}
+    {confirmFor && <ConfirmDialog title="Delete this comment?" confirmLabel="Delete" busy={busy} onCancel={() => setConfirmFor(null)} onConfirm={() => void remove()} />}
+  </>;
+  return { open: (comment: StoryComment) => { if (canDelete(comment)) setMenuFor(comment); }, canAct: (comment: StoryComment) => canDelete(comment), overlays };
+}
+
+const EditedMark: React.FC<{ comment: StoryComment }> = ({ comment }) => comment.edited ? <span className="text-[#65676B]"> (edited)</span> : null;
 
 /* ------------------------------------------------------------------ share */
 
@@ -958,7 +1085,7 @@ const InteractiveSticker: React.FC<{ sticker: StorySticker; story: ViewerStory; 
     return (
       <div onPointerDown={stop} onPointerUp={stop}>
         <StickerPreview sticker={sticker}>
-          {isOwn ? <p className="mt-2 text-xs text-slate-500">Answers arrive in your messages.</p> : (
+          {isOwn ? <p className="mt-2 text-xs text-slate-500">Answers show in your story comments.</p> : (
             <form onSubmit={event => { event.preventDefault(); if (!answer.trim()) return; onAnswer(answer.trim()); setAnswer(''); onTyping(false); }} className="mt-2 flex gap-1.5">
               <input value={answer} onChange={event => setAnswer(event.target.value)} onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} maxLength={200} placeholder="Type your answer…" className="min-w-0 flex-1 rounded-md bg-[#F0F2F5] px-3 py-2 text-sm" />
               <button type="submit" disabled={!answer.trim()} className="rounded-md bg-[#0B5C3F] px-3 text-sm font-semibold text-white disabled:opacity-50">Send</button>

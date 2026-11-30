@@ -26,6 +26,7 @@ import type {
   JobItem
 } from '../types';
 import { auth } from './firebase';
+import { withoutStoryReactions } from './chatCache';
 
 const API_READ_CACHE_TTL_MS = 30_000;
 type ApiReadCacheEntry = { expiresAt: number; value?: unknown; promise?: Promise<unknown> };
@@ -435,7 +436,8 @@ export const api = {
     return cachedApiRead(`dm:conversation:${userId}`, async () => {
       const headers = authUserId ? await privateHeaders({ 'x-user-id': authUserId }) : await privateHeaders();
       const res = await fetchDmRequest(`/api/dm/${encodeURIComponent(userId)}`, { headers, cache: 'no-store' });
-      return readResponse<DirectMessage[]>(res, 'Could not load this conversation');
+      // Old story replies / reactions never show in chat (they live on the Story).
+      return withoutStoryReactions(await readResponse<DirectMessage[]>(res, 'Could not load this conversation'));
     }, authUserId);
   },
   async sendDm(userId: string, text: string, attachments?: MessageAttachment[], authUserId?: string, replyToId?: string): Promise<DirectMessage> {

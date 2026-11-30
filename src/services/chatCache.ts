@@ -22,11 +22,20 @@ const slim = (message: DirectMessage): DirectMessage => (message.text && message
   ? { ...message, text: /^\[VOICE\]|^\[AUDIO\]/.test(message.text) ? '[VOICE]' : '[FILE]' }
   : message);
 
-export const readCachedConversations = (userId: string) => read<DirectConversation[]>(key(userId, 'list')) || [];
+/**
+ * Story likes, reactions and replies stay on the Story. Older app versions sent them to chat as text
+ * ("Replying to your story: …", "Reacted ❤️ to your story"); those are never shown in chat.
+ */
+const STORY_REACTION_TEXT = /^\s*(Replying to your story\b|Reacted \S{1,16} to your story\s*$|❤️ Loved your story!\s*$|🔥 reacted to your Moment:|Answered "[^"\n]{0,200}": )/u;
+export const isStoryReactionMessage = (message: Pick<DirectMessage, '_id' | 'text'> | null | undefined) =>
+  Boolean(message && String(message._id || '').startsWith('msg_') && typeof message.text === 'string' && STORY_REACTION_TEXT.test(message.text));
+export const withoutStoryReactions = (rows: DirectMessage[]) => rows.filter(message => !isStoryReactionMessage(message));
+
+export const readCachedConversations = (userId: string) => (read<DirectConversation[]>(key(userId, 'list')) || []).filter(row => !isStoryReactionMessage(row.lastMessage));
 export const saveCachedConversations = (userId: string, rows: DirectConversation[]) =>
   write(key(userId, 'list'), rows.slice(0, MAX_CHATS).map(row => ({ ...row, lastMessage: slim(row.lastMessage) })));
 
-export const readCachedMessages = (userId: string, partnerId: string) => read<DirectMessage[]>(key(userId, `chat_${partnerId}`)) || [];
+export const readCachedMessages = (userId: string, partnerId: string) => withoutStoryReactions(read<DirectMessage[]>(key(userId, `chat_${partnerId}`)) || []);
 export const saveCachedMessages = (userId: string, partnerId: string, rows: DirectMessage[]) =>
   write(key(userId, `chat_${partnerId}`), rows.slice(-MAX_MESSAGES).map(slim));
 

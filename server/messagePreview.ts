@@ -47,3 +47,12 @@ export function cleanNotificationText(message: string): string {
   if (split > 0 && split < 80) return `${message.slice(0, split)}: ${messagePreview({ text: message.slice(split + 2) })}`;
   return messagePreview({ text: message });
 }
+
+/**
+ * Story likes, reactions and replies stay on the Story (Firestore storyLikes / storyComments).
+ * Older app versions sent them to chat as text like these; they are removed from chat and never accepted again.
+ */
+const STORY_REACTION_TEXT = /^\s*(Replying to your story\b|Reacted \S{1,16} to your story\s*$|❤️ Loved your story!\s*$|🔥 reacted to your Moment:|Answered "[^"\n]{0,200}": )/u;
+export function isStoryReactionText(text: unknown): boolean {
+  return typeof text === 'string' && STORY_REACTION_TEXT.test(text);
+}

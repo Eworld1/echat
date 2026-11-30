@@ -141,7 +141,7 @@ export interface Story extends MediaEdit {
   waveform?: number[];
 }
 
-export interface StoryComment { id: string; storyId: string; authorId: string; authorName: string; authorAvatar: string; text: string; createdAt: number }
+export interface StoryComment { id: string; storyId: string; authorId: string; authorName: string; authorAvatar: string; text: string; createdAt: number; edited?: boolean }
 
 export interface ReelComment {
   id: string;
@@ -611,7 +611,7 @@ export function listenStoryComments(storyId: string, onComments: (comments: Stor
     onComments(snapshot.docs.map(item => {
       const data = item.data();
       // New comments use userId / userName / userPhoto; older ones authorId / authorName / authorAvatar.
-      return { id: item.id, storyId: str(data.storyId), authorId: str(data.userId) || str(data.authorId), authorName: str(data.userName) || str(data.authorName) || 'eChat member', authorAvatar: str(data.userPhoto) || str(data.authorAvatar), text: str(data.text), createdAt: num(data.createdAt) };
+      return { id: item.id, storyId: str(data.storyId), authorId: str(data.userId) || str(data.authorId), authorName: str(data.userName) || str(data.authorName) || 'eChat member', authorAvatar: str(data.userPhoto) || str(data.authorAvatar), text: str(data.text), createdAt: num(data.createdAt), edited: data.edited === true };
     }).sort((a, b) => a.createdAt - b.createdAt));
   }, onError);
 }
@@ -638,8 +638,40 @@ export async function addStoryComment(storyId: string, author: { id: string; nam
     await write({ storyId, authorId: author.id, authorName: author.name.slice(0, 120), authorAvatar: author.avatar.slice(0, 1000), text: body, createdAt: now });
   }
 }
-export async function deleteStoryComment(commentId: string): Promise<void> {
+/** Edit my own story comment (only the writer can edit). Same comment, marked edited. Never goes to DM. */
+export async function editStoryComment(commentId: string, text: string): Promise<void> {
+  const body = text.trim().slice(0, 500);
+  if (!body) throw new Error('Write a comment first.');
+  await updateDoc(doc(db, 'storyComments', commentId), { text: body, edited: true, editedAt: Date.now() });
+}
+/** Delete a story comment (my own, or any comment on my story) and lower the story's comment count. */
+export async function deleteStoryComment(commentId: string, storyId?: string): Promise<void> {
+  if (storyId) {
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'storyComments', commentId));
+      batch.update(doc(db, 'stories', storyId), { commentsCount: increment(-1), lastDeletedCommentId: commentId });
+      await batch.commit();
+      return;
+    } catch (error) {
+      // Until the new firestore.rules are deployed the count can't be lowered: just delete the comment.
+      if ((error as { code?: string })?.code !== 'permission-denied') throw error;
+    }
+  }
   await deleteDoc(doc(db, 'storyComments', commentId));
+}
+/** Deleting my story also deletes its comments and likes. */
+async function deleteStoryActivity(storyId: string, ownerId: string): Promise<void> {
+  const [comments, likes] = await Promise.all([
+    getDocs(query(collection(db, 'storyComments'), where('storyId', '==', storyId))).catch(() => null),
+    getDocs(query(collection(db, 'storyLikes'), where('ownerId', '==', ownerId), where('storyId', '==', storyId))).catch(() => null)
+  ]);
+  const refs = [...(comments?.docs || []), ...(likes?.docs || [])].map(item => item.ref);
+  for (let i = 0; i < refs.length; i += 400) {
+    const batch = writeBatch(db);
+    refs.slice(i, i + 400).forEach(ref => batch.delete(ref));
+    await batch.commit();
+  }
 }
 export function countStoryShare(storyId: string): void {
   void updateDoc(doc(db, 'stories', storyId), { sharesCount: increment(1) }).catch(() => {});
@@ -707,7 +739,11 @@ export async function createVoiceStory(input: NewVoiceStory): Promise<string> {
 }
 
 export async function deleteStory(id: string, ownerId = auth.currentUser?.uid || ''): Promise<void> {
-  if (ownerId) await deleteStoryViews(id, ownerId).catch(error => console.warn('[Stories] Could not delete story views:', error));
+  if (ownerId) {
+    await deleteStoryViews(id, ownerId).catch(error => console.warn('[Stories] Could not delete story views:', error));
+    // Comments and likes go before the story itself (the rules check the story's owner).
+    await deleteStoryActivity(id, ownerId).catch(error => console.warn('[Stories] Could not delete story comments/likes:', error));
+  }
   await deleteDoc(doc(db, 'stories', id));
 }
 

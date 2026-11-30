@@ -14,7 +14,7 @@ import { DEFAULT_EDIT, listenStories, type Story as FireStory } from '../service
 import { useLiveProfiles } from '../services/liveProfiles';
 
 interface StoriesBarProps {
-  /** Opens a chat after replying to a story (Feed). Optional: Reels just shows a confirmation. */
+  /** Not used any more: story replies stay on the story (kept so callers still compile). */
   onOpenChatWithUser?: (user: User) => void;
 }
 
@@ -76,7 +76,7 @@ function fromLegacy(story: Story): ViewerStory {
 }
 
 /** Stories row (Feed + Reels): new Firebase stories and older stories, one bubble per person. */
-export const StoriesBar: React.FC<StoriesBarProps> = ({ onOpenChatWithUser }) => {
+export const StoriesBar: React.FC<StoriesBarProps> = () => {
   const { user } = useAuth();
   const { onStoryCreated } = useSocket();
   const uid = auth.currentUser?.uid || user?.id || '';
@@ -175,11 +175,6 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ onOpenChatWithUser }) =>
     });
   }, []);
 
-  const handleReply = async (story: ViewerStory, text: string) => {
-    await api.sendMessage({ receiverId: story.authorId, text });
-    if (story.legacyAuthor && onOpenChatWithUser && text.startsWith('Replying')) onOpenChatWithUser(story.legacyAuthor);
-  };
-
   const ring = (group: StoryGroup) => group.stories.some(story => !seen.has(story.key))
     ? 'bg-[#0B5C3F]'
     : 'bg-[#CED0D4] dark:bg-white/20';
@@ -236,7 +231,6 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ onOpenChatWithUser }) =>
           onClose={() => { setViewerGroup(null); setViewerStoryId(''); }}
           onUseSound={music => { setViewerGroup(null); setViewerStoryId(''); setComposerSound(music); setComposerOpen(true); }}
           onSeen={markSeen}
-          onReply={handleReply}
           onLegacyView={story => { void api.viewStory(story.id).catch(() => {}); }}
         />
       )}

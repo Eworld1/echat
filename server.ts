@@ -14,7 +14,7 @@ import { cloudinaryDeleteConfigured, destroyCloudinaryImage, removeDuplicateProf
 import { deleteExpiredStoryViews } from './server/storyViewCleanup.js';
 import { createCheckout, flutterwaveEnabled, isFlutterwaveWebhook, verifyFlutterwavePayment } from './server/flutterwave.js';
 import { verifyFirebaseIdToken } from './server/firebase-token.js';
-import { cleanNotificationText, messagePreview } from './server/messagePreview.js';
+import { cleanNotificationText, isStoryReactionText, messagePreview } from './server/messagePreview.js';
 import type { DirectMessageRecord } from './server/persistence.js';
 import type { Message } from './server/types.js';
 import { isValidPushToken, pushReady, removePushToken, savePushToken, sendPush, type PushPayload } from './server/push.js';
@@ -1842,7 +1842,8 @@ const MEDIA_TEXT = /^(\[(VOICE|AUDIO|IMAGE|VIDEO|FILE|CALL|SIGNAL)\]|data:|__ech
 /** Hidden for this viewer? ("Delete for me", or older than their "Clear chat"). */
 function visibleDm(viewerId: string, m: DirectMessageRecord): boolean {
   const partnerId = m.senderId === viewerId ? m.receiverId : m.senderId;
-  return !(m.deletedFor || []).includes(viewerId) && Number(m.createdAt) > db.chatClearedAt(viewerId, partnerId);
+  // Story replies / reactions that older app versions put in the older chat store (msg_ ids) never show in chat.
+  return !(String(m._id).startsWith('msg_') && isStoryReactionText(m.text)) && !(m.deletedFor || []).includes(viewerId) && Number(m.createdAt) > db.chatClearedAt(viewerId, partnerId);
 }
 /** What the app receives: deleted-for-everyone messages carry no content; nobody sees who hid what. */
 function presentDm(m: DirectMessageRecord): DirectMessageRecord {
@@ -2120,6 +2121,8 @@ app.post('/api/messages', (req: Request, res: Response) => {
   if (!receiverId || (!text && !mediaUrl && attachments.length === 0)) {
     return res.status(400).json({ error: 'Recipient and message content required' });
   }
+  // Story likes, reactions and replies stay on the Story, never in chat (older app versions sent them here).
+  if (isStoryReactionText(text)) return res.status(400).json({ error: 'Story replies stay on the Story.' });
 
   const receiver = db.getUserById(receiverId);
   if (!receiver) return res.status(404).json({ error: 'Recipient not found' });

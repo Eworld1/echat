@@ -542,6 +542,19 @@ service cloud.firestore {
         request.resource.data.commentsCount == resource.data.get('commentsCount', 0) + 1;
     }
 
+    // A comment deleted (by its writer, or by the story owner) in the same batch lowers the count by 1.
+    function storyCommentRemoved(storyId) {
+      let commentId = request.resource.data.get('lastDeletedCommentId', '');
+      let commentPath = /databases/$(database)/documents/storyComments/$(commentId);
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentsCount', 'lastDeletedCommentId']) &&
+        commentId is string && commentId.size() > 0 &&
+        exists(commentPath) && !existsAfter(commentPath) &&
+        get(commentPath).data.storyId == storyId &&
+        (get(commentPath).data.get('userId', get(commentPath).data.get('authorId', '')) == request.auth.uid ||
+          resource.data.userId == request.auth.uid) &&
+        request.resource.data.commentsCount == resource.data.get('commentsCount', 0) - 1;
+    }
+
     match /stories/{storyId} {
       allow read: if signedIn() && request.auth.uid in resource.data.allowedViewers;
       allow create: if verifiedUser() &&
@@ -561,6 +574,7 @@ service cloud.firestore {
         counterChange('likesCount', /databases/$(database)/documents/storyLikes/$(storyId + '_' + request.auth.uid)) ||
         counterChange('savesCount', /databases/$(database)/documents/storySaves/$(storyId + '_' + request.auth.uid)) ||
         storyCommentAdded(storyId) ||
+        storyCommentRemoved(storyId) ||
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sharesCount']) &&
           request.resource.data.sharesCount == resource.data.get('sharesCount', 0) + 1));
       allow delete: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
@@ -604,9 +618,11 @@ service cloud.firestore {
            request.resource.data.get('ownerId', get(storyPath(request.resource.data.storyId)).data.userId) == get(storyPath(request.resource.data.storyId)).data.userId)) &&
         getAfter(storyPath(request.resource.data.storyId)).data.get('likesCount', 0) ==
           get(storyPath(request.resource.data.storyId)).data.get('likesCount', 0) + 1;
-      allow delete: if signedIn() && resource.data.userId == request.auth.uid &&
+      allow delete: if signedIn() && ((resource.data.userId == request.auth.uid &&
         getAfter(storyPath(resource.data.storyId)).data.get('likesCount', 0) ==
-          get(storyPath(resource.data.storyId)).data.get('likesCount', 0) - 1;
+          get(storyPath(resource.data.storyId)).data.get('likesCount', 0) - 1) ||
+        // The story owner deleting their story also deletes its likes.
+        resource.data.get('ownerId', '') == request.auth.uid);
       allow update: if false;
     }
 
@@ -637,7 +653,12 @@ service cloud.firestore {
            request.resource.data.createdAt is int)) &&
         request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500 &&
         getAfter(storyPath(request.resource.data.storyId)).data.get('lastCommentId', '') == commentId;
-      allow update: if false;
+      // Only the writer can edit their comment (text only, marked edited). The story owner can only delete.
+      allow update: if signedIn() &&
+        resource.data.get('userId', resource.data.get('authorId', '')) == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'edited', 'editedAt']) &&
+        request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500 &&
+        request.resource.data.edited == true && request.resource.data.editedAt is int;
       allow delete: if signedIn() && (resource.data.get('userId', resource.data.get('authorId', '')) == request.auth.uid ||
         get(storyPath(resource.data.storyId)).data.get('userId', '') == request.auth.uid || isAdmin());
     }
