@@ -41,7 +41,7 @@ const lastSeenLabel = (online: boolean, lastSeen?: number) => {
 /** Photo (or coloured first-letter circle) with a green dot when the person is online. */
 const PresenceAvatar: React.FC<{ user: Pick<User, 'id' | 'name' | 'avatar'>; size: number; online: boolean }> = ({ user, size, online }) => (
   <span className="relative inline-flex shrink-0" onClick={profileClick(user.id)} title={`View ${user.name || 'profile'}`}>
-    <UserAvatar src={user.avatar} name={user.name || 'Echat user'} size={size} className="cursor-pointer" />
+    <UserAvatar src={user.avatar} name={user.name || 'eChat member'} size={size} className="cursor-pointer" />
     {online && <span aria-label="Online" className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-white" />}
   </span>
 );
@@ -290,7 +290,7 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
   };
   const takePhoto = () => { const v=videoRef.current; if(!v) return; const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight; c.getContext('2d')?.drawImage(v,0,0); void onSendMedia(`[IMAGE]${c.toDataURL('image/jpeg',0.85)}`); setShowCamera(false); };
   return (
-    <form onSubmit={e=>{e.preventDefault(); void submit();}} className="relative shrink-0 border-t border-slate-200 bg-white px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-2 md:pb-3">
+    <form onSubmit={e=>{e.preventDefault(); void submit();}} className="relative shrink-0 border-t border-slate-200 bg-white px-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-2 sm:px-3 md:pb-3">
       {pickerOpen && <div ref={panelRef} className="absolute bottom-full left-2 right-2 z-30 mb-2 max-h-[45dvh] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-md sm:right-auto sm:w-[22rem]"><Suspense fallback={<div className="flex h-40 items-center justify-center text-sm text-slate-500">Loading emojis…</div>}><EmojiPickerPanel onPick={insertEmoji} /></Suspense></div>}
       {attachSheetOpen && <div ref={attachMenuRef} role="menu" aria-label="Attach media" className="absolute bottom-full left-2 z-40 mb-2 w-56 overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
         <button type="button" role="menuitem" onClick={()=>photoVideoFileRef.current?.click()} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100"><ImageIcon size={18}/>Photo or video</button>
@@ -319,10 +319,10 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
       <div className="flex min-w-0 items-end gap-0.5 sm:gap-1">
         <button ref={emojiButtonRef} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>setPickerOpen(o=>!o)} aria-label="Emoji" className={`${iconButton} ${pickerOpen?'bg-[#E7F1EC] text-[#0B5C3F]':''}`}><Smile size={22}/></button>
         {!editing && <button type="button" onClick={()=>{setPickerOpen(false);setAttachSheetOpen(o=>!o);}} aria-label="Attach files" aria-expanded={attachSheetOpen} title="Attach files, images, or videos" className={iconButton} disabled={sending}><Paperclip size={21}/></button>}
-        <div className="flex min-w-0 flex-1 items-end rounded-full border border-transparent bg-[#F0F2F5] px-4 py-2 focus-within:border-[#0B5C3F] focus-within:bg-white">
+        <div className="flex min-w-0 flex-1 items-end rounded-full border border-transparent bg-[#F0F2F5] px-3 py-2 focus-within:border-[#0B5C3F] focus-within:bg-white sm:px-4">
           {recording ? <div className="flex w-full items-center gap-2 text-sm text-red-600"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-600"/> Recording {fmtCall(recSecs)} — tap ■ to stop and listen</div> : pendingAttachments.length ? <span className="w-full py-1 text-xs text-slate-500">{pendingAttachments.length} file{pendingAttachments.length===1?'':'s'} ready to send</span> : <textarea key={inputKey} ref={textareaRef} value={value} rows={1} maxLength={MAX_MESSAGE_LENGTH} placeholder="Type a message" aria-label="Type a message" onChange={e=>onChange(e.target.value.slice(0,MAX_MESSAGE_LENGTH))} onKeyDown={e=>{ if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); void submit(); } }} className="block max-h-[100px] w-full resize-none bg-transparent text-sm leading-5 text-slate-900 outline-none placeholder:text-slate-400" />}
         </div>
-        {!editing && <button type="button" onClick={()=>setShowCamera(s=>!s)} aria-label="Camera" title="Take photo" className={iconButton} disabled={sending}><Camera size={21}/></button>}
+        {!editing && <button type="button" onClick={()=>setShowCamera(s=>!s)} aria-label="Camera" title="Take photo" className={`${iconButton} max-[399px]:hidden`} disabled={sending}><Camera size={21}/></button>}
         {recording ? <button type="button" onClick={stopRecording} aria-label="Stop recording" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-600 text-white"><Square size={18}/></button>
         : hasText || pendingAttachments.length ? <button type="submit" disabled={sending} aria-label={editing ? 'Save edit' : 'Send message'} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B5C3F] text-white shadow-sm hover:bg-[#094A33] disabled:opacity-60">{editing ? <Check size={20}/> : <SendHorizontal size={19}/>}</button>
         : editing ? null
@@ -748,15 +748,17 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
 
   const selectConversation=(item:DirectConversation)=>{ setConversations(previous=>previous.map(c=>c.user.id===item.user.id?{...c,unreadCount:0}:c)); setSelectedUserId(item.user.id); setSelectedUser(item.user); setShowContacts(false); };
   const selectContact=(contact:User)=>{ setSelectedUserId(contact.id); setSelectedUser(contact); setShowContacts(false); };
+  /** Phone with a chat open: the chat fills the box (the list, page heading and banner are hidden). */
+  const chatOpenOnPhone = Boolean(selectedUserId && !showContacts);
   const chatHeight = isMessenger ? Math.max(180, visibleViewportHeight) : Math.max(180, visibleViewportHeight - (keyboardOpen ? 90 : 150));
   const search = query.trim().toLowerCase();
   const shownConversations = search ? conversations.filter(item => (item.user.name || '').toLowerCase().includes(search)) : conversations;
   const peopleResults = search ? contacts.filter(c => (c.name || '').toLowerCase().includes(search) && !conversations.some(item => item.user.id === c.id)).slice(0, 20) : [];
 
   return <section style={{height: `${chatHeight}px`}} className={isMessenger ? 'ec-human relative flex min-h-0 w-full flex-col overflow-hidden bg-white' : 'ec-human relative mx-auto flex min-h-0 w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm'}>
-    {!isMessenger && topBanner}
-    {!isMessenger && <header className="flex items-center gap-3 border-b border-slate-200 px-4 py-3"><div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#E7F1EC] text-[#0B5C3F]"><MessageSquare size={20}/></div><div><h1 className="text-lg font-bold text-slate-900">Messages</h1><p className="text-xs text-slate-500">Private conversations</p></div></header>}
-    <div className="grid min-h-0 flex-1 md:grid-cols-[300px_minmax(0,1fr)]">
+    {!isMessenger && topBanner && <div className={chatOpenOnPhone ? 'hidden md:block' : ''}>{topBanner}</div>}
+    {!isMessenger && <header className={`${chatOpenOnPhone ? 'hidden md:flex' : 'flex'} items-center gap-3 border-b border-slate-200 px-4 py-3`}><div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#E7F1EC] text-[#0B5C3F]"><MessageSquare size={20}/></div><div><h1 className="text-lg font-bold text-slate-900">Messages</h1><p className="text-xs text-slate-500">Private conversations</p></div></header>}
+    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] md:grid-cols-[300px_minmax(0,1fr)]">
       <aside className={`${selectedUserId && !showContacts ? 'hidden md:flex' : 'flex'} min-h-0 flex-col border-b border-slate-200 md:border-b-0 md:border-r`}>
         {isMessenger && listHeader}
         {isMessenger && !showContacts && <div className="px-3 pb-2 pt-1"><input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search friends and chats" aria-label="Search friends and chats" className="h-10 w-full rounded-full bg-slate-100 px-4 text-sm text-slate-900 outline-none placeholder:text-slate-500 focus:ring-2 focus:ring-[#0B5C3F]/30"/></div>}
@@ -765,13 +767,13 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
       </aside>
       <section className={`${selectedUserId && !showContacts ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-col`}>
         {selectedUser ? <>
-          <div className="sticky top-0 z-20 flex min-h-[64px] shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-3 sm:px-5">
-            <button type="button" onClick={()=>setSelectedUserId(null)} className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-slate-100 md:hidden" aria-label="Back"><ArrowLeft size={20}/></button>
-            <button type="button" onClick={()=>onViewProfile(selectedUser.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><PresenceAvatar user={selectedUser} size={40} online={onlineSet.has(selectedUser.id)} /><span className="min-w-0 flex-1"><span className="block truncate font-bold text-slate-900">{selectedUser.name}</span>{!isOnline ? <span className="block text-[11px] text-slate-400">Offline. Reconnect to load messages</span> : !isConnected ? <span className="block text-[11px] text-slate-400">Connecting…</span> : lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen) ? <span className={`block text-[11px] ${onlineSet.has(selectedUser.id) ? 'font-semibold text-emerald-600' : 'text-slate-500'}`}>{lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen)}</span> : null}</span></button>
-            <button type="button" onClick={()=>startDmCall('audio')} title="Voice call" aria-label="Voice call" className="flex h-10 w-10 items-center justify-center rounded-full bg-[#E7F1EC] text-[#0B5C3F] hover:bg-[#E4E6EB]"><Phone size={20}/></button>
-            <button type="button" onClick={()=>startDmCall('video')} title="Video call" aria-label="Video call" className="flex h-10 w-10 items-center justify-center rounded-full bg-[#E7F1EC] text-[#0B5C3F] hover:bg-[#E4E6EB]"><Video size={20}/></button>
+          <div className="sticky top-0 z-20 flex min-h-[64px] shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-1.5 sm:gap-3 sm:px-5">
+            <button type="button" onClick={()=>setSelectedUserId(null)} className="flex h-10 w-9 shrink-0 items-center justify-center rounded-full hover:bg-slate-100 md:hidden" aria-label="Back"><ArrowLeft size={20}/></button>
+            <button type="button" onClick={()=>onViewProfile(selectedUser.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left sm:gap-3"><PresenceAvatar user={selectedUser} size={40} online={onlineSet.has(selectedUser.id)} /><span className="min-w-0 flex-1"><span className="block truncate font-bold text-slate-900">{selectedUser.name}</span>{!isOnline ? <span className="block text-[11px] text-slate-400">Offline. Reconnect to load messages</span> : !isConnected ? <span className="block text-[11px] text-slate-400">Connecting…</span> : lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen) ? <span className={`block text-[11px] ${onlineSet.has(selectedUser.id) ? 'font-semibold text-emerald-600' : 'text-slate-500'}`}>{lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen)}</span> : null}</span></button>
+            <button type="button" onClick={()=>startDmCall('audio')} title="Voice call" aria-label="Voice call" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E7F1EC] sm:h-10 sm:w-10 text-[#0B5C3F] hover:bg-[#E4E6EB]"><Phone size={20}/></button>
+            <button type="button" onClick={()=>startDmCall('video')} title="Video call" aria-label="Video call" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E7F1EC] sm:h-10 sm:w-10 text-[#0B5C3F] hover:bg-[#E4E6EB]"><Video size={20}/></button>
             <div className="relative">
-              <button type="button" onClick={()=>setChatMenuOpen(o=>!o)} aria-label="Chat options" aria-expanded={chatMenuOpen} className="flex h-10 w-10 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100"><MoreVertical size={20}/></button>
+              <button type="button" onClick={()=>setChatMenuOpen(o=>!o)} aria-label="Chat options" aria-expanded={chatMenuOpen} className="flex h-10 w-8 items-center justify-center rounded-full sm:w-10 text-slate-600 hover:bg-slate-100"><MoreVertical size={20}/></button>
               {chatMenuOpen && <>
                 <button type="button" aria-label="Close menu" onClick={()=>setChatMenuOpen(false)} className="fixed inset-0 z-30 cursor-default" />
                 <div role="menu" className="absolute right-0 top-11 z-40 w-48 overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
