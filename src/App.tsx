@@ -16,6 +16,7 @@ import { CallScreen } from './components/CallScreen.tsx';
 import { InstallAppBanner } from './components/InstallAppBanner';
 import { MessengerBanner, OpenMessengerPrompt, shouldAskOpenMessenger } from './components/OpenMessengerPrompt';
 import { SplashScreen } from './components/SplashScreen';
+import { useReconnectKey } from './services/connection';
 // TEMP DISABLED FOR V2 ROLLBACK: import { UpgradePrompt } from './components/UpgradePrompt';
 import type { AppView } from './components/Navbar';
 import { runTopBackAction, useBackButton } from './hooks/useBackButton';
@@ -73,6 +74,8 @@ export function MainApp() {
   const [activeDmUserId, setActiveDmUserId] = useState<string | null>(null);
   // Signed-out screens: login form, sign-up form, or the read-only guest preview.
   const [guestScreen, setGuestScreen] = useState<'login' | 'register' | 'explore'>('login');
+  // Bumps after a lost connection comes back: the current page remounts and loads fresh data.
+  const reconnectKey = useReconnectKey();
   const [isMessengerDrawerOpen, setIsMessengerDrawerOpen] = useState(false);
   const [messengerPromptOpen, setMessengerPromptOpen] = useState(false);
   const [showBackToast, setShowBackToast] = useState(false);
@@ -366,7 +369,7 @@ export function MainApp() {
     return (
       <Suspense fallback={<SplashScreen />}>
         {guestScreen === 'explore'
-          ? <GuestExplore onLogin={() => setGuestScreen('login')} onSignUp={() => setGuestScreen('register')} />
+          ? <GuestExplore key={reconnectKey} onLogin={() => setGuestScreen('login')} onSignUp={() => setGuestScreen('register')} />
           : <AuthModal key={guestScreen} isOpen={true} initialMode={guestScreen === 'register' ? 'register' : 'login'} onContinueAsGuest={() => setGuestScreen('explore')} />}
       </Suspense>
     );
@@ -405,7 +408,7 @@ export function MainApp() {
         />
 
         {/* Central Stage */}
-        <main className={`box-border w-full min-w-0 flex-1 px-1 sm:px-0 ${currentView === 'live' ? 'max-w-6xl' : currentView === 'dashboard' || currentView === 'search' ? 'max-w-5xl' : currentView === 'feed' ? 'max-w-[680px]' : 'max-w-3xl'}`}>
+        <main key={reconnectKey} className={`box-border w-full min-w-0 flex-1 px-1 sm:px-0 ${currentView === 'live' ? 'max-w-6xl' : currentView === 'dashboard' || currentView === 'search' ? 'max-w-5xl' : currentView === 'feed' ? 'max-w-[680px]' : 'max-w-3xl'}`}>
           {/* TEMP DISABLED FOR V2 ROLLBACK: V2 route renderer remains in EchatV2App.tsx for reactivation. */}
           {currentView === 'feed' && <MessengerBanner className="mx-auto mb-3 max-w-[620px] rounded-lg" />}
           {currentView === 'feed' && (

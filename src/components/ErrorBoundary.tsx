@@ -1,4 +1,6 @@
 import React from 'react';
+import { ConnectionScreen } from './ConnectionScreen';
+import { isNetworkErrorText } from '../services/connection';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -8,6 +10,11 @@ interface ErrorBoundaryState {
   error: Error | null;
 }
 
+/**
+ * Last safety net. Never shows raw error text to people:
+ * - a page that could not load because of the network -> the "Connecting to eChat..." screen (reloads when back online)
+ * - anything else -> a plain "Something went wrong" card with a Reload button.
+ */
 export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = { error: null };
 
@@ -16,26 +23,40 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
-    console.error('[Echat] Uncaught UI error:', error, info.componentStack);
+    console.error('[eChat] Uncaught UI error:', error, info.componentStack);
   }
+
+  componentDidMount(): void {
+    window.addEventListener('online', this.reloadIfNetworkError);
+  }
+
+  componentWillUnmount(): void {
+    window.removeEventListener('online', this.reloadIfNetworkError);
+  }
+
+  private isNetworkError = () => Boolean(this.state.error && (isNetworkErrorText(this.state.error.message) || navigator.onLine === false));
+
+  /** Back online after a page failed to download: load it again, same address (same page). */
+  private reloadIfNetworkError = () => {
+    if (this.isNetworkError()) window.location.reload();
+  };
 
   render(): React.ReactNode {
     if (!this.state.error) return this.props.children;
+    if (this.isNetworkError()) {
+      return <ConnectionScreen forced onRetry={() => { if (navigator.onLine !== false) window.location.reload(); }} />;
+    }
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F0F2F5] p-4">
-        <div className="bg-white rounded-3xl shadow-xl border border-slate-200 p-8 max-w-md w-full text-center">
-          <h1 className="text-xl font-extrabold text-slate-900">Something went wrong</h1>
-          <p className="text-sm text-slate-500 mt-2">
-            Echat hit an unexpected error. Reloading usually fixes it.
-          </p>
-          <pre className="mt-4 text-left text-xs bg-slate-50 border border-slate-200 rounded-xl p-3 overflow-auto max-h-32 text-red-600">
-            {this.state.error.message}
-          </pre>
+      <div className="flex min-h-screen items-center justify-center bg-[#F0F2F5] p-4" style={{ colorScheme: 'light' }}>
+        <div className="w-full max-w-sm rounded-lg border border-[#DADDE1] bg-white p-6 text-center">
+          <h1 className="text-xl font-bold text-[#1A1A1A]">Something went wrong</h1>
+          <p className="mt-2 text-sm text-[#65676B]">eChat could not open this page. Reloading usually fixes it.</p>
           <button
+            type="button"
             onClick={() => window.location.reload()}
-            className="mt-5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition"
+            className="mt-5 h-11 w-full rounded-lg bg-[#0B5C3F] text-[15px] font-semibold text-white transition hover:bg-[#094A33]"
           >
-            Reload Echat
+            Reload eChat
           </button>
         </div>
       </div>
