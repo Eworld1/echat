@@ -1,8 +1,8 @@
 /* Echat service worker: makes the app installable and fast, never touches live data. */
-const VERSION = 'echat-v5';
+const VERSION = 'echat-v6';
 const STATIC_CACHE = `${VERSION}-static`;
 const OFFLINE_URL = '/offline.html';
-const PRECACHE = [OFFLINE_URL, '/logo-mark-blue.svg', '/logo-blue.svg', '/logo-192.png', '/logo-512.png', '/apple-touch-icon.png', '/favicon.svg', '/manifest.webmanifest'];
+const PRECACHE = [OFFLINE_URL, '/echat-logo.png', '/echat-logo-192.png', '/logo-mark-blue.svg', '/logo-blue.svg', '/logo-192.png', '/logo-512.png', '/apple-touch-icon.png', '/favicon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(STATIC_CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()));

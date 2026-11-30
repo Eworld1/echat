@@ -1,9 +1,21 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Echat is offline</title>
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F0F2F5;font-family:system-ui,sans-serif;color:#0f172a;text-align:center;padding:24px}
-.card{background:#fff;border-radius:24px;padding:32px;max-width:360px;box-shadow:0 10px 30px rgba(0,0,0,.08)}
-h1{font-size:20px;margin:0 0 8px}p{color:#64748b;font-size:14px;margin:0 0 20px}
-button{background:#2563EB;color:#fff;border:0;border-radius:12px;padding:10px 20px;font-weight:700;font-size:14px;cursor:pointer}</style></head>
-<body><div class="card"><h1>You're offline</h1><p>Echat needs an internet connection. Check your connection and try again.</p>
-<button onclick="location.reload()">Try again</button></div></body></html>
+<title>Echat</title>
+<style>
+html,body{margin:0;height:100%;background:#fff;color-scheme:light}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Inter,system-ui,sans-serif;color:#1A1A1A;text-align:center;padding:0 24px;box-sizing:border-box}
+img{width:128px;height:128px}
+.name{margin:20px 0 0;font-size:28px;font-weight:700;line-height:1}
+.line{margin:12px 0 0;font-size:14px;color:#65676B}
+.small{margin:4px 0 0;font-size:13px;color:#65676B;max-width:300px;line-height:1.5}
+button{margin-top:24px;height:44px;width:100%;max-width:240px;border:0;border-radius:8px;background:#0B5C3F;color:#fff;font:600 15px Inter,system-ui,sans-serif;cursor:pointer}
+button:hover{background:#094A33}
+</style></head>
+<body>
+<img src="/echat-logo.png" alt="Echat">
+<p class="name">Echat</p>
+<p class="line">Still connecting...</p>
+<p class="small">You're offline. Check your connection and try again.</p>
+<button type="button" onclick="location.reload()">Try Again</button>
+<script>window.addEventListener('online', function () { location.reload(); });</script>
+</body></html>

@@ -1,3 +1,4 @@
+import { EchatLogo } from './EchatLogo';
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Calendar, Camera, Eye, EyeOff, Loader2, Lock, Mail, Smartphone, User as UserIcon, X } from 'lucide-react';
 import { useAuth, type SocialProvider } from '../context/AuthContext';
@@ -42,18 +43,6 @@ const RECAPTCHA_ID = 'echat-recaptcha';
 
 const GoogleIcon = () => (
   <svg viewBox="0 0 48 48" className="h-5 w-5" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" /><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" /></svg>
-);
-
-/** "eChat": green "e" inside a small chat bubble + bold green "Chat". */
-export const EChatWordmark: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <span className={`inline-flex items-end gap-0.5 ${className}`} aria-label="eChat" role="img">
-    <svg viewBox="0 0 44 44" className="h-11 w-11" aria-hidden="true">
-      {/* bubble with a tail at the bottom-left */}
-      <path d="M10 4h24a8 8 0 0 1 8 8v14a8 8 0 0 1-8 8H18l-8 7v-7.4A8 8 0 0 1 2 26V12a8 8 0 0 1 8-8z" fill="none" stroke="#0B5C3F" strokeWidth="2.6" strokeLinejoin="round" />
-      <text x="22" y="29" textAnchor="middle" fontFamily="Inter, ui-sans-serif, system-ui, sans-serif" fontSize="27" fontWeight="800" fill="#0B5C3F">e</text>
-    </svg>
-    <span className="pb-[3px] text-[38px] font-bold leading-none tracking-tight text-[#0B5C3F]">Chat</span>
-  </span>
 );
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinueAsGuest, initialMode = 'login' }) => {
@@ -102,8 +91,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinu
 
   const checkAdult = () => {
     if (!dob) return 'Please enter your date of birth.';
-    if (ageFrom(dob) < 18) return 'You must be at least 18 years old to join eChat.';
-    if (!agreeTerms) return 'Please read and agree to the eChat Terms & Conditions.';
+    if (ageFrom(dob) < 18) return 'You must be at least 18 years old to join Echat.';
+    if (!agreeTerms) return 'Please read and agree to the Echat Terms & Conditions.';
     return '';
   };
 
@@ -191,7 +180,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinu
   const termsCheckbox = (
     <label className="flex cursor-pointer select-none items-start gap-2.5 text-left text-[13px] leading-snug text-[#1A1A1A]">
       <input type="checkbox" checked={agreeTerms} onChange={event => setAgreeTerms(event.target.checked)} style={LIGHT_INPUT} className="mt-0.5 h-4 w-4 shrink-0 accent-[#0B5C3F]" />
-      <span>I'm 18 or older and agree to the <button type="button" onClick={() => setTermsOpen(true)} className={`font-bold ${GREEN} hover:underline`}>eChat Terms &amp; Conditions</button>.</span>
+      <span>I'm 18 or older and agree to the <button type="button" onClick={() => setTermsOpen(true)} className={`font-bold ${GREEN} hover:underline`}>Echat Terms &amp; Conditions</button>.</span>
     </label>
   );
 
@@ -271,7 +260,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinu
         <div className="flex flex-col items-center gap-2">
           <img src={pendingSocialSignup.photoURL || initialsAvatar(name || '?')} alt="" className="h-16 w-16 rounded-full object-cover border border-[#DADDE1]" />
           <h1 className="text-2xl font-bold leading-tight text-[#1A1A1A]">Almost done</h1>
-          <p className="max-w-full truncate text-[14px] text-[#65676B]">{pendingSocialSignup.email || (pendingSocialSignup.provider === 'phone' ? 'Phone number confirmed. Finish making your account.' : 'Finish making your eChat account')}</p>
+          <p className="max-w-full truncate text-[14px] text-[#65676B]">{pendingSocialSignup.email || (pendingSocialSignup.provider === 'phone' ? 'Phone number confirmed. Finish making your account.' : 'Finish making your Echat account')}</p>
         </div>
         {nameField('Your name')}
         {dobField}
@@ -284,7 +273,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinu
     content = (
       <form key="login" onSubmit={handleLogin} className="space-y-4">
         <div className="pb-1 text-center">
-          <h1 className="text-2xl font-bold leading-tight text-[#1A1A1A]">Log in to eChat</h1>
+          <h1 className="text-2xl font-bold leading-tight text-[#1A1A1A]">Log in to Echat</h1>
           <p className="mt-1 text-[14px] text-[#65676B]">Chat with friends and family across Sierra Leone.</p>
         </div>
         {resetDone && <p role="status" className="rounded-md bg-[#E7F1EC] px-3 py-2 text-center text-[13px] font-semibold text-[#0B5C3F]">Password changed. Log in with your new password.</p>}
@@ -342,13 +331,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinu
 
       <main className="relative flex min-h-dvh items-center justify-center px-4 py-[calc(env(safe-area-inset-top)+24px)] sm:py-10">
         <div className="w-full max-w-[400px]">
-          <div className="mb-4 flex justify-center"><EChatWordmark /></div>
+          <div className="mb-4 flex flex-col items-center"><EchatLogo size={72} /><p className="mt-2 text-[26px] font-bold leading-none text-[#1A1A1A]">Echat</p></div>
           <div key={errorKey}
             className={`rounded-lg border border-[#DADDE1] bg-[#ffffff] px-4 pb-5 pt-6 shadow-[0_2px_4px_rgba(0,0,0,0.08)] sm:px-6 ${error ? 'ec-shake' : ''}`}>
             {content}
           </div>
           {onContinueAsGuest && mode === 'login' && !pendingVerification && !pendingSocialSignup && (
-            <button type="button" onClick={onContinueAsGuest} className="mx-auto mt-4 block text-center text-[14px] font-semibold text-[#0B5C3F] hover:underline">See what's on eChat first</button>
+            <button type="button" onClick={onContinueAsGuest} className="mx-auto mt-4 block text-center text-[14px] font-semibold text-[#0B5C3F] hover:underline">See what's on Echat first</button>
           )}
           <p className="mt-5 text-center text-[12px] text-[#65676B]">from <b className="font-semibold text-[#1A1A1A]">Eworld (LEK GOD)</b></p>
         </div>

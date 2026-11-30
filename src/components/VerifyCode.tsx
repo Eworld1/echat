@@ -171,7 +171,7 @@ export const CheckEmailStep: React.FC<{
     if (manual) { setChecking(true); setError(''); setInfo(''); }
     try {
       const verified = await onCheck();
-      if (!verified && manual) setError('Not verified yet. Open the email from eChat and click the link, then try again.');
+      if (!verified && manual) setError('Not verified yet. Open the email from Echat and click the link, then try again.');
     } catch (err) {
       if (manual) setError(err instanceof Error ? err.message : 'Could not check right now.');
     } finally {
@@ -203,9 +203,9 @@ export const CheckEmailStep: React.FC<{
         <p className="text-[14px] leading-snug text-[#65676B]">{message}<br /><b className="break-all text-[#1A1A1A]">{email}</b></p>
       </div>
       <ol className="space-y-1.5 rounded-md bg-[#F0F2F5] p-3 text-left text-[13px] leading-snug text-[#65676B]">
-        <li><b className="text-[#0B5C3F]">1.</b> Open the email from eChat (check <b>Inbox</b> and <b>Spam</b>).</li>
+        <li><b className="text-[#0B5C3F]">1.</b> Open the email from Echat (check <b>Inbox</b> and <b>Spam</b>).</li>
         <li><b className="text-[#0B5C3F]">2.</b> Click the verification link.</li>
-        <li><b className="text-[#0B5C3F]">3.</b> Come back here. eChat opens by itself.</li>
+        <li><b className="text-[#0B5C3F]">3.</b> Come back here. Echat opens by itself.</li>
       </ol>
       {error && <p role="alert" className="text-[13px] font-semibold text-[#E41E3F]">{error}</p>}
       {info && !error && <p role="status" className="text-[13px] font-semibold text-[#0B5C3F]">{info}</p>}

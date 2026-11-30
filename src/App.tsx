@@ -16,6 +16,7 @@ import { CallScreen } from './components/CallScreen.tsx';
 import { InstallAppBanner } from './components/InstallAppBanner';
 import { MessengerBanner, OpenMessengerPrompt, shouldAskOpenMessenger } from './components/OpenMessengerPrompt';
 import { SplashScreen } from './components/SplashScreen';
+import { LoadingScreen } from './components/LoadingScreen';
 import { useReconnectKey } from './services/connection';
 // TEMP DISABLED FOR V2 ROLLBACK: import { UpgradePrompt } from './components/UpgradePrompt';
 import type { AppView } from './components/Navbar';
@@ -356,13 +357,7 @@ export function MainApp() {
 
   if (isLoading) {
     const checkingLiveLogin = ['/live', '/go-live'].includes(window.location.pathname);
-    return (
-      <div className="min-h-screen bg-[#F0F2F5] flex flex-col items-center justify-center text-[#65676B] dark:bg-[#18191A]">
-        <div className="mb-3 h-8 w-8 animate-spin rounded-full border-[3px] border-[#0B5C3F] border-t-transparent" />
-        <h2 className="text-base font-semibold text-[#1A1A1A] dark:text-[#E4E6EB]">{checkingLiveLogin ? 'Checking your login…' : 'Opening eChat…'}</h2>
-        <p className="text-[13px] mt-0.5">{checkingLiveLogin ? 'This takes a few seconds.' : 'Getting your chats and posts ready.'}</p>
-      </div>
-    );
+    return <LoadingScreen message={checkingLiveLogin ? 'Checking your login...' : 'Connecting to Echat...'} />;
   }
 
   if (!user) {
@@ -376,7 +371,7 @@ export function MainApp() {
   }
 
   return (
-    <Suspense fallback={<div className="grid min-h-screen place-items-center bg-[#F0F2F5] text-sm font-semibold text-slate-600">Loading Echat…</div>}>
+    <Suspense fallback={<LoadingScreen />}>
     <div className="echat-classic ec-shell-human min-h-screen flex flex-col text-slate-900 selection:bg-blue-600 selection:text-white">
       {/* Top Navbar */}
       <InstallAppBanner />
