@@ -4,7 +4,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { isStoryReactionText } from './messagePreview.js';
 import { WriteThroughSync, type DirectMessageRecord, type DirectMessageUpdate, type PersistenceDriver, type Snapshot } from './persistence.js';
-import { AuditLog, User, Post, Story, Message, Notification, Comment, ReactionType, AdminStats, Page, PagePost, Group, GroupPost, EventItem, JobItem, SiteConfig, LiveAccessRequest, LiveAccessMode, VerificationRequest } from './types.js';
+import { AuditLog, User, Post, Story, Message, Notification, Comment, ReactionType, AdminStats, Page, PagePost, Group, GroupPost, EventItem, JobItem, SiteConfig, LiveAccessRequest, LiveAccessMode, VerificationRequest, PlaceTrashItem, PlaceReport } from './types.js';
 
 // FIX: Try multiple locations because AI Studio wipes process.cwd()/data on Republish
 const POSSIBLE_DATA_DIRS = [
@@ -31,6 +31,10 @@ export interface DatabaseSchema {
   liveRequests: LiveAccessRequest[];
   verificationRequests: VerificationRequest[];
   directMessages: DirectMessageRecord[];
+  /** Pages / Groups deleted by the Echat admin: kept 30 days so they can be restored. */
+  placeTrash: PlaceTrashItem[];
+  /** Reports about Pages / Groups (or their members) for the Echat admin. */
+  placeReports: PlaceReport[];
 }
 
 export function hashPassword(password: string): string {
@@ -125,6 +129,8 @@ class Database {
               auditLogs: parsed.auditLogs || [],
               liveRequests: Array.isArray(parsed.liveRequests) ? parsed.liveRequests : [],
               verificationRequests: Array.isArray(parsed.verificationRequests) ? parsed.verificationRequests : [],
+              placeTrash: Array.isArray(parsed.placeTrash) ? parsed.placeTrash : [],
+              placeReports: Array.isArray(parsed.placeReports) ? parsed.placeReports : [],
               directMessages: Array.isArray(parsed.directMessages) ? parsed.directMessages : [],
               pages: (Array.isArray(parsed.pages) && parsed.pages.length > 0) ? parsed.pages : SEED_PAGES,
               groups: (Array.isArray(parsed.groups) && parsed.groups.length > 0) ? parsed.groups : SEED_GROUPS,
@@ -157,6 +163,8 @@ class Database {
       auditLogs: [],
       liveRequests: [],
       verificationRequests: [],
+      placeTrash: [],
+      placeReports: [],
       directMessages: [],
       pages: SEED_PAGES,
       groups: SEED_GROUPS,
@@ -360,6 +368,8 @@ class Database {
       auditLogs: parsed.auditLogs || [],
       liveRequests: Array.isArray(parsed.liveRequests) ? parsed.liveRequests : [],
       verificationRequests: Array.isArray(parsed.verificationRequests) ? parsed.verificationRequests : [],
+      placeTrash: Array.isArray(parsed.placeTrash) ? parsed.placeTrash : [],
+      placeReports: Array.isArray(parsed.placeReports) ? parsed.placeReports : [],
       directMessages: Array.isArray(parsed.directMessages) ? parsed.directMessages : [],
       pages: Array.isArray(parsed.pages) && parsed.pages.length > 0 ? parsed.pages : SEED_PAGES,
       groups: Array.isArray(parsed.groups) && parsed.groups.length > 0 ? parsed.groups : SEED_GROUPS,
@@ -1565,6 +1575,68 @@ class Database {
   /** Save after changing a Page / Group post in place (edit, like, comment, share). */
   savePlaceChanges(): void {
     this.save();
+  }
+
+  /** Take a Page / Group out (with the main-feed posts made as that Page). Returns what was removed. */
+  removePlace(kind: 'page' | 'group', id: string): { place: Page | Group; feedPosts: Post[] } | null {
+    const list = (kind === 'page' ? this.data.pages : this.data.groups) as (Page | Group)[];
+    const place = list.find(item => item.id === id);
+    if (!place) return null;
+    if (kind === 'page') this.data.pages = this.data.pages.filter(item => item.id !== id);
+    else this.data.groups = this.data.groups.filter(item => item.id !== id);
+    const feedPosts = kind === 'page' ? this.data.posts.filter(post => post.pageId === id) : [];
+    if (feedPosts.length) this.data.posts = this.data.posts.filter(post => post.pageId !== id);
+    this.save();
+    return { place, feedPosts };
+  }
+
+  /** Echat admin delete: kept in Trash 30 days (restore puts it back with its posts). */
+  trashPlace(kind: 'page' | 'group', id: string, by: string, reason: string, note: string): PlaceTrashItem | null {
+    const removed = this.removePlace(kind, id);
+    if (!removed) return null;
+    const item: PlaceTrashItem = { id: 'trash_' + crypto.randomBytes(6).toString('hex'), kind, place: { ...removed.place, feedPosts: removed.feedPosts } as unknown as Record<string, unknown>, placeName: removed.place.name, ownerId: removed.place.ownerId, deletedAt: Date.now(), deletedBy: by, reason, note };
+    this.data.placeTrash = [item, ...(this.data.placeTrash || [])];
+    this.save();
+    return item;
+  }
+
+  listPlaceTrash(): PlaceTrashItem[] {
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const before = (this.data.placeTrash || []).length;
+    this.data.placeTrash = (this.data.placeTrash || []).filter(item => item.deletedAt > cutoff);
+    if (this.data.placeTrash.length !== before) this.save(); // older than 30 days: gone for good
+    return this.data.placeTrash;
+  }
+
+  restorePlace(trashId: string): PlaceTrashItem | null {
+    const item = this.listPlaceTrash().find(entry => entry.id === trashId);
+    if (!item) return null;
+    const { feedPosts, ...place } = item.place as Record<string, unknown> & { feedPosts?: Post[] };
+    if (item.kind === 'page') this.data.pages.unshift(place as unknown as Page);
+    else this.data.groups.unshift(place as unknown as Group);
+    if (feedPosts?.length) this.data.posts.push(...feedPosts);
+    this.data.placeTrash = this.data.placeTrash.filter(entry => entry.id !== trashId);
+    this.save();
+    return item;
+  }
+
+  addPlaceReport(report: Omit<PlaceReport, 'id' | 'createdAt' | 'status'>): PlaceReport {
+    const item: PlaceReport = { ...report, id: 'prep_' + crypto.randomBytes(6).toString('hex'), createdAt: Date.now(), status: 'open' };
+    this.data.placeReports = [item, ...(this.data.placeReports || [])].slice(0, 5000);
+    this.save();
+    return item;
+  }
+
+  listPlaceReports(): PlaceReport[] {
+    return this.data.placeReports || [];
+  }
+
+  closePlaceReport(id: string): boolean {
+    const report = (this.data.placeReports || []).find(item => item.id === id);
+    if (!report) return false;
+    report.status = 'closed';
+    this.save();
+    return true;
   }
 
   /** Main admin sets / removes the blue badge on a page or group. */

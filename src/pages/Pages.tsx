@@ -1,6 +1,7 @@
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { PostPhotosButton, PostPhotosPreview, usePostPhotos } from '../components/PostPhotos';
-import { APPROVAL_MESSAGES, ApprovalToggle, ModerationTabs, PendingPostCard } from '../components/PostApproval';
+import { APPROVAL_MESSAGES, ModerationTabs, PendingPostCard } from '../components/PostApproval';
+import { PlaceSettings, ReportPlaceDialog, isManager, isModerator, placeLevel } from '../components/PlaceSettings';
 import { ImagePicker } from '../components/ImagePicker';
 import { initialsAvatar, initialsOf } from '../utils/avatar';
 import React, { useState, useEffect } from 'react';
@@ -20,7 +21,12 @@ import {
   Search,
   Users,
   Compass,
-  PenSquare
+  PenSquare,
+  MapPin,
+  Globe,
+  Mail,
+  Phone,
+  Settings as SettingsIcon
 } from 'lucide-react';
 
 interface PagesProps {
@@ -64,11 +70,8 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
   const [isCreating, setIsCreating] = useState(false);
 
   // Owner: change page photos
-  const [isEditingPhotos, setIsEditingPhotos] = useState(false);
-  const [editAvatar, setEditAvatar] = useState('');
-  const [editCover, setEditCover] = useState('');
-  const [isSavingPhotos, setIsSavingPhotos] = useState(false);
-  const [editApproval, setEditApproval] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
 
   // Post approval: admin's Posts / Pending Posts tabs, follower's "waiting" note
   const [feedTab, setFeedTab] = useState<'posts' | 'pending'>('posts');
@@ -110,34 +113,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
     }
   };
 
-  const handleSavePhotos = async () => {
-    if (!selectedPageId) return;
-    setIsSavingPhotos(true);
-    try {
-      const updated = await api.updatePage(selectedPageId, { avatar: editAvatar, cover: editCover, postApproval: editApproval });
-      setPages(prev => prev.map(p => (p.id === updated.id ? { ...p, ...updated } : p)));
-      setIsEditingPhotos(false);
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Could not save the settings. Please try again.');
-    } finally {
-      setIsSavingPhotos(false);
-    }
-  };
 
-  // Owner asks Echat for the blue badge (Admin Dashboard shows it as Pending).
-  const [requestingBadge, setRequestingBadge] = useState(false);
-  const requestBadge = async () => {
-    if (!selectedPageId) return;
-    setRequestingBadge(true);
-    try {
-      const updated = await api.requestPlaceVerification('pages', selectedPageId) as Page;
-      setPages(prev => prev.map(p => p.id === updated.id ? { ...p, verificationRequestedAt: updated.verificationRequestedAt } : p));
-    } catch (e) {
-      alert(e instanceof Error ? e.message : 'Could not send the request');
-    } finally {
-      setRequestingBadge(false);
-    }
-  };
 
   const handleModeratePost = async (pageId: string, postId: string, action: 'approve' | 'decline') => {
     setModeratingId(postId);
@@ -244,14 +220,22 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
 
   // PAGE DETAIL VIEW
   if (activePage) {
-    const isOwner = activePage.ownerId === user?.id || isDeveloper;
+    const level = placeLevel(activePage, user?.id, isDeveloper);
+    const canManage = isManager(level);
+    const canModerate = isModerator(level);
+    // isOwner = the team that approves and deletes (owner, admins, moderators).
+    const isOwner = canModerate;
+    const canPostAsPage = canManage || level === 'editor';
     const isFollowing = user ? activePage.followers?.includes(user.id) : false;
     const isLiked = user ? activePage.likes?.includes(user.id) : false;
     const pagePosts = activePage.posts || [];
     const pendingPosts = pagePosts.filter(post => post.status === 'pending');
     // Feed: approved posts, plus my own posts still waiting (the admin sees all of them in Pending Posts).
-    const feedPosts = pagePosts.filter(post => (post.status || 'approved') === 'approved' || (!isOwner && post.status === 'pending' && post.authorId === user?.id));
-    const canPost = isOwner || Boolean(isFollowing);
+    const feedPosts = pagePosts.filter(post => (post.status || 'approved') === 'approved' || (!isOwner && post.status === 'pending' && post.authorId === user?.id))
+      // The pinned post stays at the top.
+      .sort((a, b) => Number(b.id === activePage.pinnedPostId) - Number(a.id === activePage.pinnedPostId));
+    const whoCanPost = activePage.whoCanPost || 'followers';
+    const canPost = canPostAsPage || (whoCanPost === 'everyone' && Boolean(user)) || (whoCanPost === 'followers' && Boolean(isFollowing));
 
     return (
       <div className="ec-human space-y-4 pb-12">
@@ -264,119 +248,62 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
           Back to all Pages
         </button>
 
-        {/* Page Banner & Header */}
-        <div className="bg-white rounded-lg border border-[#DADDE1] overflow-hidden">
-          <div className="h-48 sm:h-64 w-full bg-slate-800 relative">
-            {activePage.cover ? <img src={activePage.cover} alt={activePage.name} className="w-full h-full object-cover" /> : <PageCoverFallback name={activePage.name} />}
-            {activePage.cover && <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />}
-            {user && (user.id === activePage.ownerId || isDeveloper) && (
-              <button
-                onClick={() => {
-                  setEditAvatar(activePage.avatar || '');
-                  setEditCover(activePage.cover || '');
-                  setEditApproval(activePage.postApproval !== false);
-                  setIsEditingPhotos(v => !v);
-                }}
-                className="absolute top-3 right-3 px-3.5 py-2 rounded-md bg-white/90 hover:bg-white text-slate-800 text-xs font-bold shadow cursor-pointer"
-              >
-                {isEditingPhotos ? 'Close' : 'Settings'}
+        {/* Page header: cover, then the picture overlapping its bottom edge; name and info below on white */}
+        <div className="overflow-hidden rounded-lg border border-[#DADDE1] bg-white">
+          <div className="relative h-40 w-full bg-[#E4E6EB] sm:h-56">
+            {activePage.cover ? <img src={activePage.cover} alt="" className="h-full w-full object-cover" /> : <PageCoverFallback name={activePage.name} />}
+            {canModerate && (
+              <button type="button" onClick={() => setSettingsOpen(true)} className="absolute right-3 top-3 inline-flex h-9 items-center gap-1.5 rounded-md bg-white px-3 text-sm font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5]">
+                <SettingsIcon size={16} />Settings
               </button>
             )}
           </div>
-
-          {isEditingPhotos && (
-            <div className="px-6 pt-4 pb-2 border-b border-slate-200 bg-slate-50 grid gap-4 sm:grid-cols-2">
-              <ImagePicker label="Cover photo" variant="cover" value={editCover} onChange={setEditCover} fallbackName={activePage.name} />
-              <ImagePicker label="Profile picture / logo" variant="avatar" value={editAvatar} onChange={setEditAvatar} fallbackName={activePage.name} />
-              <div className="sm:col-span-2"><ApprovalToggle place="page" value={editApproval} onChange={setEditApproval} disabled={isSavingPhotos} /></div>
-              {!activePage.isVerified && user?.id === activePage.ownerId && (
-                <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#DADDE1] bg-white p-3">
-                  <div className="min-w-0"><p className="text-sm font-semibold text-[#1A1A1A]">Verification</p><p className="text-xs text-[#65676B]">{activePage.verificationRequestedAt ? 'Pending: the Echat admin will check your request.' : 'Ask Echat for the blue badge.'}</p></div>
-                  {!activePage.verificationRequestedAt && <button type="button" disabled={requestingBadge} onClick={() => void requestBadge()} className="rounded-md bg-[#F0F2F5] px-3 py-2 text-xs font-semibold text-[#1A1A1A] hover:bg-[#E4E6EB] disabled:opacity-60">Request verification</button>}
-                </div>
-              )}
-              <div className="sm:col-span-2 flex justify-end pb-3">
-                <button
-                  onClick={handleSavePhotos}
-                  disabled={isSavingPhotos}
-                  className="px-5 py-2 rounded-md bg-[#0B5C3F] hover:bg-[#094A33] disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
-                >
-                  {isSavingPhotos ? 'Saving...' : 'Save settings'}
-                </button>
+          <div className="px-4 pb-4 sm:px-6">
+            <img src={activePage.avatar || initialsAvatar(activePage.name)} alt="" className="relative -mt-12 h-24 w-24 rounded-lg border-4 border-white bg-white object-cover sm:-mt-14 sm:h-28 sm:w-28" />
+            <div className="mt-2">
+              <h1 className="break-words text-2xl font-bold leading-tight text-[#1A1A1A]">
+                {activePage.name}
+                {activePage.isVerified && <span className="ml-1.5 inline-block align-[-3px]"><VerifiedBadge size={20} title="Verified Page" /></span>}
+              </h1>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                {activePage.category && <span className="rounded-full bg-[#E7F1EC] px-2.5 py-0.5 text-xs font-semibold text-[#0B5C3F]">{activePage.category}</span>}
+                {activePage.hidden && canManage && <span className="rounded-full bg-[#F0F2F5] px-2.5 py-0.5 text-xs font-semibold text-[#65676B]">Hidden from Search</span>}
               </div>
             </div>
-          )}
-
-          <div className="px-6 pb-6 pt-3 relative">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-16 sm:-mt-20 mb-4">
-              <div className="flex items-end gap-4">
-                <img
-                  src={activePage.avatar || initialsAvatar(activePage.name)}
-                  alt={activePage.name}
-                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-lg object-cover border-4 border-white bg-white"
-                />
-                <div className="pb-1">
-                  <div className="flex items-center gap-2">
-                    <h1 className="text-xl sm:text-2xl font-bold text-slate-900">{activePage.name}</h1>
-                    {activePage.isVerified && <VerifiedBadge size={20} title="Verified Page" />}
-                  </div>
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-[#E7F1EC] text-[#0B5C3F]">
-                    {activePage.category}
-                  </span>
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  onClick={() => handleToggleLike(activePage.id)}
-                  className={`px-4 py-2 rounded-md text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
-                    isLiked
-                      ? 'bg-[#0B5C3F] text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  <ThumbsUp size={16} className={isLiked ? 'fill-white' : ''} />
-                  {isLiked ? 'Liked' : 'Like'} ({activePage.likes?.length || 0})
-                </button>
-
-                <button
-                  onClick={() => handleToggleFollow(activePage.id)}
-                  className={`px-4 py-2 rounded-md text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
-                    isFollowing
-                      ? 'bg-[#0B5C3F] text-white'
-                      : 'bg-[#0B5C3F] text-white hover:bg-[#094A33]'
-                  }`}
-                >
-                  {isFollowing ? <UserCheck size={16} /> : <UserPlus size={16} />}
-                  {isFollowing ? 'Following' : 'Follow'} ({activePage.followers?.length || 0})
-                </button>
-              </div>
-            </div>
-
-            {/* Bio */}
-            {activePage.bio && (
-              <p className="text-sm text-slate-600 mt-2 max-w-2xl leading-relaxed">
-                {activePage.bio}
-              </p>
+            {activePage.bio && <p className="mt-3 whitespace-pre-wrap break-words text-[15px] leading-relaxed text-[#1A1A1A]">{activePage.bio}</p>}
+            {(activePage.website || activePage.email || activePage.phone || activePage.location) && (
+              <ul className="mt-3 space-y-1.5 text-sm text-[#1A1A1A]">
+                {activePage.location && <li className="flex items-center gap-2"><MapPin size={16} className="shrink-0 text-[#65676B]" /><span className="min-w-0 break-words">{activePage.location}</span></li>}
+                {activePage.website && <li className="flex items-center gap-2"><Globe size={16} className="shrink-0 text-[#65676B]" /><a href={activePage.website} target="_blank" rel="noopener noreferrer nofollow" className="min-w-0 break-all font-semibold text-[#0B5C3F] hover:underline">{activePage.website.replace(/^https?:\/\//, '')}</a></li>}
+                {activePage.email && <li className="flex items-center gap-2"><Mail size={16} className="shrink-0 text-[#65676B]" /><a href={`mailto:${activePage.email}`} className="min-w-0 break-all hover:underline">{activePage.email}</a></li>}
+                {activePage.phone && <li className="flex items-center gap-2"><Phone size={16} className="shrink-0 text-[#65676B]" /><a href={`tel:${activePage.phone.replace(/\s+/g, '')}`} className="hover:underline">{activePage.phone}</a></li>}
+              </ul>
             )}
-
-            <div className="flex items-center gap-6 mt-4 pt-4 border-t border-slate-100 text-xs font-semibold text-slate-500">
-              <div>
-                <strong className="text-slate-900 font-bold">{activePage.followers?.length || 0}</strong> Followers
-              </div>
-              <div>
-                <strong className="text-slate-900 font-bold">{activePage.likes?.length || 0}</strong> Likes
-              </div>
-              <div>
-                <strong className="text-slate-900 font-bold">{activePage.posts?.length || 0}</strong> Posts
-              </div>
-              <div>
-                Created by <span className="text-slate-800 font-bold">{activePage.ownerName || 'Admin'}</span>
-              </div>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => handleToggleLike(activePage.id)} className={`inline-flex h-10 items-center gap-2 rounded-md px-4 text-sm font-semibold ${isLiked ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#E4E6EB] text-[#1A1A1A] hover:bg-[#D8DADF]'}`}>
+                <ThumbsUp size={16} className={isLiked ? 'fill-[#0B5C3F]' : ''} />{isLiked ? 'Liked' : 'Like'}
+              </button>
+              <button type="button" onClick={() => handleToggleFollow(activePage.id)} className={`inline-flex h-10 items-center gap-2 rounded-md px-4 text-sm font-semibold ${isFollowing ? 'bg-[#E4E6EB] text-[#1A1A1A] hover:bg-[#D8DADF]' : 'bg-[#0B5C3F] text-white hover:bg-[#094A33]'}`}>
+                {isFollowing ? <UserCheck size={16} /> : <UserPlus size={16} />}{isFollowing ? 'Following' : 'Follow'}
+              </button>
+              {user && activePage.ownerId !== user.id && (
+                <button type="button" onClick={() => setReportOpen(true)} aria-label={`Report ${activePage.name}`} className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[#E4E6EB] px-3 text-sm font-semibold text-[#1A1A1A] hover:bg-[#D8DADF]"><Flag size={16} />Report</button>
+              )}
+            </div>
+            <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 border-t border-[#E4E6EB] pt-3 text-sm text-[#65676B]">
+              <span><strong className="text-[#1A1A1A]">{activePage.followers?.length || 0}</strong> {(activePage.followers?.length || 0) === 1 ? 'follower' : 'followers'}</span>
+              <span><strong className="text-[#1A1A1A]">{activePage.likes?.length || 0}</strong> {(activePage.likes?.length || 0) === 1 ? 'like' : 'likes'}</span>
+              <span><strong className="text-[#1A1A1A]">{feedPosts.length}</strong> {feedPosts.length === 1 ? 'post' : 'posts'}</span>
             </div>
           </div>
         </div>
+
+        {settingsOpen && (
+          <PlaceSettings kind="pages" place={activePage} onClose={() => setSettingsOpen(false)}
+            onSaved={updated => setPages(prev => prev.map(item => item.id === updated.id ? { ...item, ...updated, posts: item.posts } as Page : item))}
+            onDeleted={() => { setSettingsOpen(false); setPages(prev => prev.filter(item => item.id !== activePage.id)); setSelectedPageId(null); }} />
+        )}
+        {reportOpen && <ReportPlaceDialog kind="pages" place={activePage} onClose={() => setReportOpen(false)} />}
 
         {/* Admin: Posts / Pending Posts */}
         {isOwner && <ModerationTabs active={feedTab} pendingCount={pendingPosts.length} onChange={setFeedTab} />}
@@ -393,12 +320,12 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
           <div className="bg-white rounded-lg border border-[#DADDE1] p-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-[#65676B] mb-2">
               <PenSquare size={14} />
-              {isOwner ? `Post as ${activePage.name}` : `Write a post on ${activePage.name}`}
+              {canPostAsPage ? `Post as ${activePage.name}` : `Write a post on ${activePage.name}`}
             </div>
             <textarea
               value={pagePostContent}
               onChange={(e) => setPagePostContent(e.target.value)}
-              placeholder={isOwner ? `Write something as ${activePage.name}...` : 'Write something…'}
+              placeholder={canPostAsPage ? `Write something as ${activePage.name}...` : 'Write something…'}
               rows={3}
               className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30 resize-none"
             />
@@ -433,7 +360,8 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
           ) : (
             feedPosts.map(post => (
               <PlacePostCard key={post.id} kind="pages" placeId={activePage.id} placeName={activePage.name} placeAvatar={activePage.avatar} placeVerified={activePage.isVerified}
-                post={post} isAdmin={isOwner}
+                post={post} isAdmin={isOwner} pinned={post.id === activePage.pinnedPostId} canPin={canManage}
+                onPinChange={pin => setPages(prev => prev.map(pg => pg.id === activePage.id ? { ...pg, pinnedPostId: pin ? post.id : undefined } : pg))}
                 onChange={next => setPages(prev => prev.map(pg => pg.id === activePage.id ? { ...pg, posts: (pg.posts || []).map(item => item.id === next.id ? next as PagePost : item) } : pg))}
                 onRemoved={postId => setPages(prev => prev.map(pg => pg.id === activePage.id ? { ...pg, posts: (pg.posts || []).filter(item => item.id !== postId) } : pg))} />
             ))

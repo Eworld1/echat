@@ -68,7 +68,35 @@ export interface PagePost {
   comments: Comment[];
 }
 
-export interface Page {
+
+/** Page / Group team roles (the owner is ownerId). Editors (Pages) can only post. */
+export type PlaceRole = 'admin' | 'moderator' | 'editor';
+/** One line of a Page / Group activity log (owner + admins see it; it can't be deleted). */
+export interface PlaceActivity { id: string; actorId: string; actorName: string; action: string; detail?: string; at: number }
+/** Settings shared by Pages and Groups. */
+export interface PlaceControls {
+  roles?: Record<string, PlaceRole>;
+  /** Can't see, follow / join, like or comment. */
+  blocked?: string[];
+  /** Removed for good (also from members / followers). */
+  banned?: string[];
+  /** userId -> muted until (ms): can't post or comment. */
+  muted?: Record<string, number>;
+  profanityFilter?: boolean;
+  /** Owner hid it from lists and Search for now. */
+  hidden?: boolean;
+  pinnedPostId?: string;
+  activity?: PlaceActivity[];
+  /** userId -> device ids that already managed it (new device = login alert). */
+  knownDevices?: Record<string, string[]>;
+  /** Owner's notifications from this Page / Group. */
+  notify?: { enabled: boolean; post: boolean; comment: boolean; follower: boolean; message: boolean };
+}
+
+export interface PlaceTrashItem { id: string; kind: 'page' | 'group'; place: Record<string, unknown>; placeName: string; ownerId: string; deletedAt: number; deletedBy: string; reason: string; note: string }
+export interface PlaceReport { id: string; kind: 'page' | 'group'; placeId: string; placeName: string; reporterId: string; reporterName: string; reason: string; note: string; targetUserId?: string; targetUserName?: string; createdAt: number; status: 'open' | 'closed' }
+
+export interface Page extends PlaceControls {
   id: string;
   name: string;
   category: string;
@@ -89,6 +117,15 @@ export interface Page {
   /** The owner asked for the badge (status "Pending" until the admin decides). */
   verificationRequestedAt?: number;
   postApproval?: boolean;
+  website?: string;
+  email?: string;
+  phone?: string;
+  location?: string;
+  whoCanPost?: 'everyone' | 'admins' | 'followers';
+  whoCanComment?: 'everyone' | 'followers' | 'admins';
+  whoCanMessage?: 'everyone' | 'none';
+  whoCanTag?: 'everyone' | 'none';
+  whoCanShare?: 'everyone' | 'none';
   createdAt: number;
 }
 
@@ -112,10 +149,10 @@ export interface GroupPost {
   createdAt: number;
 }
 
-export interface Group {
+export interface Group extends PlaceControls {
   id: string;
   name: string;
-  privacy: 'public' | 'private';
+  privacy: 'public' | 'private' | 'hidden';
   cover: string;
   description: string;
   avatar?: string;
@@ -132,6 +169,18 @@ export interface Group {
   /** The owner asked for the badge (status "Pending" until the admin decides). */
   verificationRequestedAt?: number;
   postApproval?: boolean;
+  category?: string;
+  whoCanJoin?: 'everyone' | 'approval' | 'invite';
+  whoCanInvite?: 'admins' | 'members';
+  whoCanPost?: 'admins' | 'members';
+  whoCanComment?: 'members' | 'admins';
+  /** Join requests waiting for an admin. */
+  pendingMembers?: string[];
+  /** Invited people (Hidden / Invite-only groups). */
+  invited?: string[];
+  blockLinks?: boolean;
+  /** Members' posts with photos wait for an admin. */
+  imageApproval?: boolean;
   createdAt: number;
 }
 

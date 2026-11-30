@@ -15,6 +15,7 @@ import { deleteExpiredStoryViews } from './server/storyViewCleanup.js';
 import { createCheckout, flutterwaveEnabled, isFlutterwaveWebhook, verifyFlutterwavePayment } from './server/flutterwave.js';
 import { verifyFirebaseIdToken } from './server/firebase-token.js';
 import { cleanNotificationText, isStoryReactionText, messagePreview } from './server/messagePreview.js';
+import { canManage, canModerateLevel, canPostAsPage, contentProblem, deviceName, isOwner, isShutOut, levelOf, logActivity, mutedUntil } from './server/placeRules.js';
 import type { DirectMessageRecord } from './server/persistence.js';
 import type { Comment, Group, GroupPost, Message, Page, PagePost } from './server/types.js';
 import { isValidPushToken, pushReady, removePushToken, savePushToken, sendPush, type PushPayload } from './server/push.js';
@@ -771,12 +772,12 @@ app.get('/api/push/status', (_req: Request, res: Response) => res.json({ ready: 
 // ----------------- VERIFIED SESSIONS (private data) -----------------
 // x-user-id alone can be typed by anyone, so private routes (DMs, notifications, unread counts) and the
 // live socket also need the Firebase ID token of that same account. DMs stay between the 2 people.
-const verifiedTokens = new Map<string, { uid: string; email?: string; emailVerified: boolean; exp: number }>();
+const verifiedTokens = new Map<string, { uid: string; email?: string; emailVerified: boolean; exp: number; authTime: number }>();
 async function verifyIdTokenCached(token: string) {
   const hit = verifiedTokens.get(token);
   if (hit && hit.exp > Date.now()) return hit;
   const decoded = await verifyFirebaseIdToken(token, firebaseProjectId);
-  const value = { uid: String(decoded.uid), email: typeof decoded.email === 'string' ? decoded.email : undefined, emailVerified: decoded.email_verified === true, exp: Math.min(Number(decoded.exp || 0) * 1000, Date.now() + 30 * 60 * 1000) };
+  const value = { uid: String(decoded.uid), email: typeof decoded.email === 'string' ? decoded.email : undefined, emailVerified: decoded.email_verified === true, exp: Math.min(Number(decoded.exp || 0) * 1000, Date.now() + 30 * 60 * 1000), authTime: Number((decoded as { auth_time?: number }).auth_time || 0) * 1000 };
   if (verifiedTokens.size > 5000) verifiedTokens.clear();
   verifiedTokens.set(token, value);
   return value;
@@ -795,10 +796,27 @@ async function tokenOwnsUser(userId: string, token: string): Promise<boolean> {
   }
   return false;
 }
+/**
+ * Two-step check for dangerous actions (delete a Page / Group, remove an admin, transfer ownership,
+ * remove verification): the person must have logged in again (password / Google / SMS) in the last
+ * 10 minutes. Firebase puts that login time in the token (auth_time).
+ */
+const RECENT_LOGIN_MS = 10 * 60 * 1000;
+async function hasRecentLogin(req: Request, user: { id: string; firebaseUid?: string } | null): Promise<boolean> {
+  const token = String(req.get('x-firebase-id-token') || '');
+  if (!user || !token) return false;
+  try {
+    const decoded = await verifyIdTokenCached(token);
+    if (decoded.uid !== user.id && decoded.uid !== user.firebaseUid) return false;
+    return decoded.authTime > Date.now() - RECENT_LOGIN_MS;
+  } catch { return false; }
+}
+const REAUTH_ERROR = { error: 'Please confirm it\'s you first.', code: 'reauth-required' };
+
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
 // '/api/stories': stories (and voice status) are for signed-in members only, never for guests.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/upload-relay', '/api/stories'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -3205,15 +3223,51 @@ app.get('/api/my-pages', (req: Request, res: Response) => {
 // ----- Post approval (Groups + Pages): members' posts wait for the owner when it is ON (the default) -----
 const approvalOn = (place: { postApproval?: boolean }) => place.postApproval !== false;
 /** Only the owner (or the app developer) approves / declines. There are no group moderators yet. */
-const canModerate = (place: { ownerId: string }, user: { id: string } | null | undefined) => Boolean(user && (place.ownerId === user.id || isDeveloperUser(user)));
+/** Owner, admins and moderators (and the app developer) approve / decline / delete posts and comments. */
+const canModerate = (place: Page | Group, user: { id: string; role?: string } | null | undefined) => canModerateLevel(place, user);
 /** Feed rule: approved posts for everyone; pending only for the owner and the person who posted it. */
-function visiblePlacePosts<T extends { status?: string; authorId: string }>(posts: T[] | undefined, place: { ownerId: string }, viewer: { id: string } | null | undefined): T[] {
+function visiblePlacePosts<T extends { status?: string; authorId: string }>(posts: T[] | undefined, place: Page | Group, viewer: { id: string; role?: string } | null | undefined): T[] {
   return (posts || []).filter(post => {
     const status = post.status || 'approved';
     if (status === 'approved') return true;
     if (status === 'pending') return Boolean(viewer && (post.authorId === viewer.id || canModerate(place, viewer)));
     return false;
   });
+}
+/**
+ * What a viewer receives for a Page / Group: posts they may see, and team-only data (activity log,
+ * block lists, devices, join requests, notification switches) only for the people who manage it.
+ * Private groups show their name and members count to everyone, but posts only to members.
+ */
+function placeOut<T extends Page | Group>(place: T, viewer: { id: string; role?: string } | null | undefined): T {
+  const { activity: _activity, knownDevices: _devices, notify: _notify, blocked: _blocked, banned: _banned, muted: _muted, ...rest } = place as T & { pendingMembers?: string[]; invited?: string[] };
+  void _activity; void _devices; void _notify; void _blocked; void _banned; void _muted;
+  const isGroup = 'members' in place;
+  const memberOrTeam = !isGroup || (place as Group).privacy === 'public' || Boolean(viewer && ((place as Group).members.includes(viewer.id) || canModerate(place, viewer)));
+  const out = { ...rest, posts: memberOrTeam ? visiblePlacePosts(place.posts as { status?: string; authorId: string }[], place, viewer) : [] } as unknown as T & Record<string, unknown>;
+  if (isGroup && !canModerate(place, viewer)) {
+    delete out.pendingMembers;
+    delete out.invited;
+    if (viewer && (place as Group).pendingMembers?.includes(viewer.id)) out.requested = true;
+    if (viewer && (place as Group).invited?.includes(viewer.id)) out.invitedMe = true;
+  }
+  if (canManage(place, viewer)) Object.assign(out, { notify: place.notify });
+  if (canModerate(place, viewer)) Object.assign(out, { blocked: place.blocked || [], banned: place.banned || [], muted: place.muted || {} });
+  return out;
+}
+/** Lists and Search: hidden ones only for their team (and members / followers), never for blocked people. */
+function placeListed(place: Page | Group, viewer: { id: string; role?: string } | null | undefined): boolean {
+  if (isShutOut(place, viewer?.id)) return false;
+  const insider = Boolean(viewer && (canModerate(place, viewer) || ('members' in place ? place.members.includes(viewer.id) || (place.invited || []).includes(viewer.id) : place.followers.includes(viewer.id))));
+  if (place.hidden && !insider) return false;
+  if ('members' in place && place.privacy === 'hidden' && !insider) return false;
+  return true;
+}
+
+/** The owner's notification switches for this Page / Group (missing = all ON). */
+function ownerWants(place: Page | Group, what: 'post' | 'comment' | 'follower' | 'message'): boolean {
+  const prefs = place.notify;
+  return !prefs || (prefs.enabled !== false && prefs[what] !== false);
 }
 function notifyPostApproval(userId: string, actorId: string, message: string, link: string) {
   if (!userId) return;
@@ -3226,7 +3280,7 @@ const pageLink = (id: string) => `/pages?page=${encodeURIComponent(id)}`;
 app.get('/api/pages', (req: Request, res: Response) => {
   try {
     const viewer = getAuthUser(req);
-    res.json(db.getPages().map(page => ({ ...page, posts: visiblePlacePosts(page.posts, page, viewer) })));
+    res.json(db.getPages().filter(page => placeListed(page, viewer)).map(page => placeOut(page, viewer)));
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3235,8 +3289,9 @@ app.get('/api/pages', (req: Request, res: Response) => {
 app.get('/api/pages/:id', (req: Request, res: Response) => {
   try {
     const page = db.getPageById(req.params.id);
-    if (!page) return res.status(404).json({ error: 'Page not found' });
-    res.json({ ...page, posts: visiblePlacePosts(page.posts, page, getAuthUser(req)) });
+    const viewer = getAuthUser(req);
+    if (!page || isShutOut(page, viewer?.id)) return res.status(404).json({ error: 'Page not found' });
+    res.json(placeOut(page, viewer));
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3256,8 +3311,8 @@ app.put('/api/pages/:id', (req: Request, res: Response) => {
     if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
     const page = db.getPageById(req.params.id);
     if (!page) return res.status(404).json({ error: 'Page not found' });
-    if (page.ownerId !== authUser.id && !isDeveloperUser(authUser)) {
-      return res.status(403).json({ error: 'Only the page owner can edit this page' });
+    if (!canManage(page, authUser)) {
+      return res.status(403).json({ error: 'Only the page owner or an admin can change settings' });
     }
     const { name, category, bio, avatar, cover, postApproval } = req.body as Record<string, unknown>;
     const cleanName = typeof name === 'string' ? name.trim() : undefined;
@@ -3273,8 +3328,8 @@ app.put('/api/pages/:id', (req: Request, res: Response) => {
       ...(typeof postApproval === 'boolean' && { postApproval })
     });
     if (!updated) return res.status(404).json({ error: 'Page not found' });
-    socketManager.broadcast({ type: 'page_updated', page: { ...updated, posts: visiblePlacePosts(updated.posts, updated, null) } });
-    res.json({ ...updated, posts: visiblePlacePosts(updated.posts, updated, authUser) });
+    socketManager.broadcast({ type: 'page_updated', page: placeOut(updated, null) });
+    res.json(placeOut(updated, authUser));
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3286,8 +3341,8 @@ app.put('/api/groups/:id', (req: Request, res: Response) => {
     if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
     const group = db.getGroupById(req.params.id);
     if (!group) return res.status(404).json({ error: 'Group not found' });
-    if (group.ownerId !== authUser.id && !isDeveloperUser(authUser)) {
-      return res.status(403).json({ error: 'Only the group owner can edit this group' });
+    if (!canManage(group, authUser)) {
+      return res.status(403).json({ error: 'Only the group owner or an admin can change settings' });
     }
     const { name, description, privacy, avatar, cover, postApproval } = req.body as Record<string, unknown>;
     const cleanName = typeof name === 'string' ? name.trim() : undefined;
@@ -3303,8 +3358,8 @@ app.put('/api/groups/:id', (req: Request, res: Response) => {
       ...(typeof postApproval === 'boolean' && { postApproval })
     });
     if (!updated) return res.status(404).json({ error: 'Group not found' });
-    socketManager.broadcast({ type: 'group_updated', group: { ...updated, posts: visiblePlacePosts(updated.posts, updated, null) } });
-    res.json({ ...updated, posts: visiblePlacePosts(updated.posts, updated, authUser) });
+    socketManager.broadcast({ type: 'group_updated', group: placeOut(updated, null) });
+    res.json(placeOut(updated, authUser));
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3341,16 +3396,17 @@ app.post('/api/pages/:id/follow', (req: Request, res: Response) => {
     if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
 
     const pageBefore = db.getPageById(req.params.id);
+    if (pageBefore && isShutOut(pageBefore, authUser.id)) return res.status(403).json({ error: 'You can\'t follow this page' });
     const wasFollowing = Boolean(pageBefore?.followers.includes(authUser.id));
     const updated = db.togglePageFollow(req.params.id, authUser.id);
     if (!updated) return res.status(404).json({ error: 'Page not found' });
 
-    if (updated) socketManager.broadcast({ type: 'page_updated', page: { ...updated, posts: visiblePlacePosts(updated.posts, updated, null) } });
-    if (!wasFollowing && updated.ownerId !== authUser.id) {
+    if (updated) socketManager.broadcast({ type: 'page_updated', page: placeOut(updated, null) });
+    if (!wasFollowing && updated.ownerId !== authUser.id && ownerWants(updated, 'follower')) {
       const notification = db.addNotification({ userId: updated.ownerId, actorId: authUser.id, type: 'page_follow', message: `${authUser.name} followed your page`, targetId: updated.id, read: false });
       socketManager.sendToUser(updated.ownerId, { type: 'new_notification', notification: populateNotification(notification) });
     }
-    res.json(updated ? { ...updated, posts: visiblePlacePosts(updated.posts, updated, authUser) } : updated);
+    res.json(updated ? placeOut(updated, authUser) : updated);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3364,8 +3420,8 @@ app.post('/api/pages/:id/like', (req: Request, res: Response) => {
     const updated = db.togglePageLike(req.params.id, authUser.id);
     if (!updated) return res.status(404).json({ error: 'Page not found' });
 
-    if (updated) socketManager.broadcast({ type: 'page_updated', page: { ...updated, posts: visiblePlacePosts(updated.posts, updated, null) } });
-    res.json(updated ? { ...updated, posts: visiblePlacePosts(updated.posts, updated, authUser) } : updated);
+    if (updated) socketManager.broadcast({ type: 'page_updated', page: placeOut(updated, null) });
+    res.json(updated ? placeOut(updated, authUser) : updated);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3391,10 +3447,16 @@ app.post('/api/pages/:id/posts', (req: Request, res: Response) => {
     const page = db.getPageById(req.params.id);
     if (!page) return res.status(404).json({ error: 'Page not found' });
 
-    const pageAdmin = canModerate(page, authUser);
-    if (!pageAdmin && !(page.followers || []).includes(authUser.id)) {
-      return res.status(403).json({ error: 'Follow this page to post on it' });
+    const pageAdmin = canPostAsPage(page, authUser);
+    if (isShutOut(page, authUser.id)) return res.status(403).json({ error: 'You can\'t post on this page' });
+    if (!pageAdmin) {
+      // Who can post on the Page: everyone / only followers (default) / only admins.
+      const who = page.whoCanPost || 'followers';
+      if (who === 'admins') return res.status(403).json({ error: 'Only page admins can post here' });
+      if (who === 'followers' && !(page.followers || []).includes(authUser.id)) return res.status(403).json({ error: 'Follow this page to post on it' });
     }
+    const pageProblem = contentProblem(page, authUser, String(req.body?.content || ''), 'page');
+    if (pageProblem) return res.status(400).json({ error: pageProblem });
 
     const { content } = req.body;
     const { images, error: imagesError } = readPostImages(req.body);
@@ -3420,7 +3482,7 @@ app.post('/api/pages/:id/posts', (req: Request, res: Response) => {
     if (!newPost) return res.status(404).json({ error: 'Page not found' });
 
     if (status === 'approved') socketManager.broadcast({ type: 'page_post_created', pageId: req.params.id, post: newPost });
-    else notifyPostApproval(page.ownerId, authUser.id, `New post waiting for approval in ${page.name}`, pageLink(page.id));
+    else if (ownerWants(page, 'post')) notifyPostApproval(page.ownerId, authUser.id, `New post waiting for approval in ${page.name}`, pageLink(page.id));
     res.status(201).json(newPost);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -3431,12 +3493,8 @@ app.post('/api/pages/:id/posts', (req: Request, res: Response) => {
 app.get('/api/groups', (req: Request, res: Response) => {
   try {
     const viewer = getAuthUser(req);
-    const groups = db.getGroups()
-      .filter(group => group.privacy !== 'private' || Boolean(viewer && (group.members.includes(viewer.id) || group.ownerId === viewer.id || isDeveloperUser(viewer))))
-      .map(group => ({
-        ...group,
-        posts: visiblePlacePosts(group.posts, group, viewer)
-      }));
+    // Public and Private groups are listed (Private: posts only for members); Hidden ones only for members / invited.
+    const groups = db.getGroups().filter(group => placeListed(group, viewer)).map(group => placeOut(group, viewer));
     res.json(groups);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -3448,13 +3506,11 @@ app.get('/api/groups/:id', (req: Request, res: Response) => {
     const viewer = getAuthUser(req);
     const group = db.getGroupById(req.params.id);
     if (!group) return res.status(404).json({ error: 'Group not found' });
-    if (group.privacy === 'private' && (!viewer || (!group.members.includes(viewer.id) && group.ownerId !== viewer.id && !isDeveloperUser(viewer)))) {
+    const insider = Boolean(viewer && (group.members.includes(viewer.id) || (group.invited || []).includes(viewer.id) || canModerate(group, viewer)));
+    if (isShutOut(group, viewer?.id) || (group.privacy === 'hidden' && !insider)) {
       return res.status(404).json({ error: 'Group not found' });
     }
-    res.json({
-      ...group,
-      posts: visiblePlacePosts(group.posts, group, viewer)
-    });
+    res.json(placeOut(group, viewer));
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3490,11 +3546,29 @@ app.post('/api/groups/:id/join', (req: Request, res: Response) => {
     const authUser = getAuthUser(req);
     if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
 
+    const group = db.getGroupById(req.params.id);
+    if (!group || isShutOut(group, authUser.id)) return res.status(group ? 403 : 404).json({ error: group ? 'You can\'t join this group' : 'Group not found' });
+    if (!group.members.includes(authUser.id)) {
+      const invitedMe = (group.invited || []).includes(authUser.id);
+      const team = canModerate(group, authUser);
+      if ((group.privacy === 'hidden' || group.whoCanJoin === 'invite') && !invitedMe && !team) return res.status(403).json({ error: 'This group is invite only' });
+      if (!invitedMe && !team && (group.privacy === 'private' || group.whoCanJoin === 'approval')) {
+        // Private / Approval needed: the request waits in Pending Members.
+        if (!(group.pendingMembers || []).includes(authUser.id)) {
+          group.pendingMembers = [...(group.pendingMembers || []), authUser.id];
+          db.savePlaceChanges();
+          notifyPostApproval(group.ownerId, authUser.id, `${authUser.name} wants to join ${group.name}`, groupLink(group.id));
+        }
+        return res.json({ ...placeOut(group, authUser), requested: true });
+      }
+      group.invited = (group.invited || []).filter(id => id !== authUser.id);
+      group.pendingMembers = (group.pendingMembers || []).filter(id => id !== authUser.id);
+    }
     const updated = db.joinGroup(req.params.id, authUser.id);
     if (!updated) return res.status(404).json({ error: 'Group not found' });
 
-    if (updated) socketManager.broadcast({ type: 'group_updated', group: { ...updated, posts: visiblePlacePosts(updated.posts, updated, null) } });
-    res.json(updated ? { ...updated, posts: visiblePlacePosts(updated.posts, updated, authUser) } : updated);
+    if (updated) socketManager.broadcast({ type: 'group_updated', group: placeOut(updated, null) });
+    res.json(updated ? placeOut(updated, authUser) : updated);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3505,11 +3579,13 @@ app.post('/api/groups/:id/leave', (req: Request, res: Response) => {
     const authUser = getAuthUser(req);
     if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
 
+    const leaving = db.getGroupById(req.params.id);
+    if (leaving?.pendingMembers?.includes(authUser.id)) leaving.pendingMembers = leaving.pendingMembers.filter(id => id !== authUser.id);
     const updated = db.leaveGroup(req.params.id, authUser.id);
     if (!updated) return res.status(404).json({ error: 'Group not found' });
 
-    if (updated) socketManager.broadcast({ type: 'group_updated', group: { ...updated, posts: visiblePlacePosts(updated.posts, updated, null) } });
-    res.json(updated ? { ...updated, posts: visiblePlacePosts(updated.posts, updated, authUser) } : updated);
+    if (updated) socketManager.broadcast({ type: 'group_updated', group: placeOut(updated, null) });
+    res.json(updated ? placeOut(updated, authUser) : updated);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3533,6 +3609,12 @@ app.post('/api/groups/:id/posts', (req: Request, res: Response) => {
     if (!group.members.includes(authUser.id) && !isDeveloperUser(authUser)) {
       return res.status(403).json({ error: 'You must join this group before posting' });
     }
+    if (isShutOut(group, authUser.id)) return res.status(403).json({ error: 'You can\'t post in this group' });
+    const groupMutedUntil = mutedUntil(group, authUser.id);
+    if (groupMutedUntil) return res.status(403).json({ error: `You are muted in this group until ${new Date(groupMutedUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` });
+    if ((group.whoCanPost || 'members') === 'admins' && !canModerate(group, authUser)) return res.status(403).json({ error: 'Only group admins can post here' });
+    const groupProblem = contentProblem(group, authUser, String(req.body?.content || ''), 'group');
+    if (groupProblem) return res.status(400).json({ error: groupProblem });
 
     const { content } = req.body;
     const { images, error: imagesError } = readPostImages(req.body);
@@ -3553,7 +3635,8 @@ app.post('/api/groups/:id/posts', (req: Request, res: Response) => {
       mediaType,
       images,
       // Owner / admin posts are live at once; members' posts wait when Post approval is ON (the default).
-      status: canModerate(group, authUser) || !approvalOn(group) ? 'approved' : 'pending'
+      // + "Require admin to approve images": members' posts with photos wait too.
+      status: canModerate(group, authUser) || (!approvalOn(group) && !(group.imageApproval && images.length > 0)) ? 'approved' : 'pending'
     });
     if (!newPost) return res.status(404).json({ error: 'Group not found' });
 
@@ -3561,7 +3644,7 @@ app.post('/api/groups/:id/posts', (req: Request, res: Response) => {
       socketManager.broadcast({ type: 'group_post_created', groupId: req.params.id, post: newPost });
       pushGroupPost(group, newPost);
     } else {
-      notifyPostApproval(group.ownerId, authUser.id, `New post waiting for approval in ${group.name}`, groupLink(group.id));
+      if (ownerWants(group, 'post')) notifyPostApproval(group.ownerId, authUser.id, `New post waiting for approval in ${group.name}`, groupLink(group.id));
     }
     res.status(201).json(newPost);
   } catch (e: any) {
@@ -3580,11 +3663,12 @@ app.post('/api/groups/:id/posts/:postId/approve', (req: Request, res: Response) 
     const group = db.getGroupById(req.params.id);
     const approved = group?.posts?.find(post => post.id === req.params.postId);
     if (group && approved) {
+      logActivity(group, authUser, 'Approved a post', approved.authorName);
       pushGroupPost(group, approved);
       if (approved.authorId !== authUser.id) notifyPostApproval(approved.authorId, authUser.id, `Your post was approved in ${group.name}`, groupLink(group.id));
     }
-    if (group) socketManager.broadcast({ type: 'group_updated', group: { ...group, posts: visiblePlacePosts(group.posts, group, null) } });
-    res.json({ success: true, group: group ? { ...group, posts: visiblePlacePosts(group.posts, group, authUser) } : group });
+    if (group) socketManager.broadcast({ type: 'group_updated', group: placeOut(group, null) });
+    res.json({ success: true, group: group ? placeOut(group, authUser) : group });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3599,8 +3683,10 @@ app.post('/api/groups/:id/posts/:postId/decline', (req: Request, res: Response) 
     if (!canModerate(group, authUser)) return res.status(403).json({ error: 'Only the group admin can decline posts' });
     const declined = db.declineGroupPost(group.id, req.params.postId);
     if (!declined) return res.status(404).json({ error: 'This post is no longer waiting for approval' });
+    logActivity(group, authUser, 'Declined a post', declined.authorName);
+    db.savePlaceChanges();
     if (declined.authorId !== authUser.id) notifyPostApproval(declined.authorId, authUser.id, `Your post was declined by admin in ${group.name}`, groupLink(group.id));
-    res.json({ success: true, post: declined, group: { ...group, posts: visiblePlacePosts(group.posts, group, authUser) } });
+    res.json({ success: true, post: declined, group: placeOut(group, authUser) });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : 'Server error' });
   }
@@ -3617,11 +3703,13 @@ app.post('/api/pages/:id/posts/:postId/:action(approve|decline)', (req: Request,
     if (!canModerate(page, authUser)) return res.status(403).json({ error: 'Only the page admin can approve or decline posts' });
     const post = action === 'approve' ? db.approvePagePost(page.id, req.params.postId) : db.declinePagePost(page.id, req.params.postId);
     if (!post) return res.status(404).json({ error: 'This post is no longer waiting for approval' });
+    logActivity(page, authUser, action === 'approve' ? 'Approved a post' : 'Declined a post', post.authorName);
+    db.savePlaceChanges();
     if (post.authorId !== authUser.id) {
       notifyPostApproval(post.authorId, authUser.id, action === 'approve' ? `Your post was approved in ${page.name}` : `Your post was declined by admin in ${page.name}`, pageLink(page.id));
     }
     if (action === 'approve') socketManager.broadcast({ type: 'page_post_created', pageId: page.id, post });
-    res.json({ success: true, post, page: { ...page, posts: visiblePlacePosts(page.posts, page, authUser) } });
+    res.json({ success: true, post, page: placeOut(page, authUser) });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : 'Server error' });
   }
@@ -3636,9 +3724,10 @@ const kindOf = (param: string): PlaceKind => (param === 'pages' ? 'page' : 'grou
 const placeLink = (kind: PlaceKind, placeId: string, postId?: string) => `${kind === 'page' ? pageLink(placeId) : groupLink(placeId)}${postId ? `&post=${encodeURIComponent(postId)}` : ''}`;
 /** Who may see (and so like / comment on) a place's posts: private groups only for members. */
 function canSeePlace(kind: PlaceKind, place: Page | Group, user: { id: string } | null): boolean {
+  if (isShutOut(place, user?.id)) return false;
   if (kind === 'page') return true;
   const group = place as Group;
-  return group.privacy !== 'private' || Boolean(user && (group.members.includes(user.id) || canModerate(group, user)));
+  return group.privacy === 'public' || Boolean(user && (group.members.includes(user.id) || canModerate(group, user)));
 }
 function findPlacePost(req: Request, res: Response, opts: { approvedOnly?: boolean } = {}) {
   const authUser = getAuthUser(req);
@@ -3656,6 +3745,8 @@ function findPlacePost(req: Request, res: Response, opts: { approvedOnly?: boole
 const placePostOut = (post: PlacePostRecord) => post;
 function notifyPlaceActivity(kind: PlaceKind, place: Page | Group, post: PlacePostRecord, actor: { id: string; name: string; avatar?: string }, type: 'post_reaction' | 'post_comment', message: string) {
   if (post.authorId === actor.id || db.isBlockedBetween(post.authorId, actor.id)) return;
+  // The owner's own posts follow the owner's switches for this Page / Group (New comment).
+  if (post.authorId === place.ownerId && type === 'post_comment' && !ownerWants(place, 'comment')) return;
   const notification = db.addNotification({ userId: post.authorId, actorId: actor.id, type, message, link: placeLink(kind, place.id, post.id), read: false });
   socketManager.sendToUser(post.authorId, { type: 'new_notification', notification: populateNotification(notification) });
 }
@@ -3670,6 +3761,8 @@ app.patch('/api/:kind(pages|groups)/:id/posts/:postId', (req: Request, res: Resp
   const { images, error } = req.body?.images === undefined ? { images: post.images || (post.mediaUrl && post.mediaType !== 'video' ? [post.mediaUrl] : []), error: undefined } : readPostImages(req.body);
   if (error) return res.status(400).json({ error });
   if (!content && images.length === 0 && !(post.mediaType === 'video' && post.mediaUrl)) return res.status(400).json({ error: 'Post content or media required' });
+  const postProblem = contentProblem(place, authUser, content, kind);
+  if (postProblem) return res.status(400).json({ error: postProblem });
   post.content = content;
   if (req.body?.images !== undefined) {
     if (images.length) { post.images = images; post.mediaUrl = images[0]; post.mediaType = 'image'; }
@@ -3693,6 +3786,8 @@ app.delete('/api/:kind(pages|groups)/:id/posts/:postId', (req: Request, res: Res
   const { authUser, place, post } = found;
   if (post.authorId !== authUser.id && !canModerate(place, authUser)) return res.status(403).json({ error: 'You cannot delete this post' });
   (place as { posts: PlacePostRecord[] }).posts = (place.posts as PlacePostRecord[]).filter(item => item.id !== post.id);
+  if (post.authorId !== authUser.id) logActivity(place, authUser, 'Deleted a post', post.authorName || place.name);
+  if (place.pinnedPostId === post.id) delete place.pinnedPostId;
   db.savePlaceChanges();
   res.json({ success: true });
 });
@@ -3727,6 +3822,22 @@ app.post('/api/:kind(pages|groups)/:id/posts/:postId/comments', (req: Request, r
   const { authUser, kind, place, post } = found;
   const content = typeof req.body?.content === 'string' ? req.body.content.trim().slice(0, 2000) : '';
   if (!content) return res.status(400).json({ error: 'Write a comment first' });
+  // Who can comment: Pages everyone / followers / admins, Groups members / admins. Muted people wait.
+  if (!canModerate(place, authUser)) {
+    if (kind === 'page') {
+      const who = (place as Page).whoCanComment || 'everyone';
+      if (who === 'admins') return res.status(403).json({ error: 'Only page admins can comment here' });
+      if (who === 'followers' && !((place as Page).followers || []).includes(authUser.id)) return res.status(403).json({ error: 'Follow this page to comment' });
+    } else {
+      const group = place as Group;
+      if ((group.whoCanComment || 'members') === 'admins') return res.status(403).json({ error: 'Only group admins can comment here' });
+      if (!group.members.includes(authUser.id)) return res.status(403).json({ error: 'Join this group to comment' });
+    }
+    const until = mutedUntil(place, authUser.id);
+    if (until) return res.status(403).json({ error: `You are muted until ${new Date(until).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` });
+  }
+  const commentProblem = contentProblem(place, authUser, content, kind);
+  if (commentProblem) return res.status(400).json({ error: commentProblem });
   const parentId = typeof req.body?.parentId === 'string' && post.comments.some(comment => comment.id === req.body.parentId && !comment.parentId) ? req.body.parentId : undefined;
   const comment: Comment = { id: 'pc_' + crypto.randomBytes(6).toString('hex'), postId: post.id, authorId: authUser.id, author: { id: authUser.id, name: authUser.name, avatar: authUser.avatar || '' }, content, createdAt: Date.now(), likes: [], ...(parentId ? { parentId } : {}) };
   post.comments.push(comment);
@@ -3743,6 +3854,8 @@ app.patch('/api/:kind(pages|groups)/:id/posts/:postId/comments/:commentId', (req
   if (comment.authorId !== found.authUser.id) return res.status(403).json({ error: 'You can only edit your own comment' });
   const content = typeof req.body?.content === 'string' ? req.body.content.trim().slice(0, 2000) : '';
   if (!content) return res.status(400).json({ error: 'Write a comment first' });
+  const editProblem = contentProblem(found.place, found.authUser, content, found.kind);
+  if (editProblem) return res.status(400).json({ error: editProblem });
   comment.content = content;
   comment.editedAt = Date.now();
   db.savePlaceChanges();
@@ -3758,6 +3871,7 @@ app.delete('/api/:kind(pages|groups)/:id/posts/:postId/comments/:commentId', (re
   if (!comment) return res.status(404).json({ error: 'Comment not found' });
   if (comment.authorId !== authUser.id && post.authorId !== authUser.id && !canModerate(place, authUser)) return res.status(403).json({ error: 'You cannot delete this comment' });
   post.comments = post.comments.filter(item => item.id !== comment.id && item.parentId !== comment.id);
+  if (comment.authorId !== authUser.id && post.authorId !== authUser.id) logActivity(place, authUser, 'Deleted a comment', comment.author?.name);
   db.savePlaceChanges();
   res.json({ success: true });
 });
@@ -3784,6 +3898,7 @@ app.post('/api/:kind(pages|groups)/:id/posts/:postId/share', (req: Request, res:
   const { authUser, kind, place, post } = found;
   const to = String(req.body?.to || '');
   const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 2000) : '';
+  if (kind === 'page' && (place as Page).whoCanShare === 'none' && !canModerate(place, authUser)) return res.status(403).json({ error: 'This page\'s posts can\'t be shared' });
   const shared = {
     kind, placeId: place.id, placeName: place.name, postId: post.id,
     authorName: kind === 'page' && !post.authorName ? place.name : String(post.authorName || 'Echat member'),
@@ -3797,7 +3912,7 @@ app.post('/api/:kind(pages|groups)/:id/posts/:postId/share', (req: Request, res:
     const targetId = String(req.body?.targetId || '');
     const target = to === 'page' ? db.getPageById(targetId) : db.getGroupById(targetId);
     if (!target) return res.status(404).json({ error: to === 'page' ? 'Page not found' : 'Group not found' });
-    if (to === 'page' && !canModerate(target, authUser)) return res.status(403).json({ error: 'You can only share to your own page' });
+    if (to === 'page' && !canPostAsPage(target, authUser)) return res.status(403).json({ error: 'You can only share to your own page' });
     if (to === 'group' && !(target as Group).members.includes(authUser.id) && !canModerate(target, authUser)) return res.status(403).json({ error: 'Join this group to share in it' });
     result = to === 'page'
       ? db.addPagePost(target.id, { authorId: authUser.id, content: text, sharedFrom: shared, status: 'approved' })
@@ -3810,16 +3925,328 @@ app.post('/api/:kind(pages|groups)/:id/posts/:postId/share', (req: Request, res:
   res.json({ sharesCount: post.sharesCount, post: result, link: placeLink(kind, place.id, post.id) });
 });
 
+
+// ----- Page / Group settings, team roles, members, security, pinned post (Settings screen) -----
+type PlaceUser = { id: string; name: string; avatar: string };
+const userBrief = (id: string): PlaceUser => { const user = db.getUserById(id); return { id, name: user?.name || 'Echat member', avatar: user?.avatar || '' }; };
+function loadPlace(req: Request, res: Response) {
+  const authUser = getAuthUser(req);
+  if (!authUser) { res.status(401).json({ error: 'Not authenticated' }); return null; }
+  const kind = kindOf(req.params.kind);
+  const place = kind === 'page' ? db.getPageById(req.params.id) : db.getGroupById(req.params.id);
+  if (!place) { res.status(404).json({ error: kind === 'page' ? 'Page not found' : 'Group not found' }); return null; }
+  return { authUser, kind, place, noun: kind === 'page' ? 'page' : 'group' };
+}
+const placeVerificationStatus = (place: Page | Group) => place.isVerified ? (place.verifiedBy === 'paid' ? 'paid' : 'verified') : place.verificationRequestedAt ? 'pending' : 'not_verified';
+function notifyPlaceUser(userId: string, actorId: string, message: string, link: string) {
+  const notification = db.addNotification({ userId, actorId, type: 'announcement', message, link, read: false });
+  socketManager.sendToUser(userId, { type: 'new_notification', notification: populateNotification(notification) });
+}
+
+/** Settings screen data for the team. Also the login alert: a new device (or a new admin) managing it tells the owner. */
+app.get('/api/:kind(pages|groups)/:id/manage', (req: Request, res: Response) => {
+  const found = loadPlace(req, res);
+  if (!found) return;
+  const { authUser, kind, place } = found;
+  const level = levelOf(place, authUser);
+  if (!canModerate(place, authUser)) return res.status(403).json({ error: `Only the ${found.noun} team can open settings` });
+  const deviceId = String(req.get('x-device-id') || '').slice(0, 80);
+  if (deviceId) {
+    const known = place.knownDevices?.[authUser.id] || [];
+    if (!known.includes(deviceId)) {
+      place.knownDevices = { ...(place.knownDevices || {}), [authUser.id]: [...known, deviceId].slice(-20) };
+      const device = deviceName(String(req.get('user-agent') || ''));
+      const firstEver = known.length === 0 && place.ownerId === authUser.id;
+      if (!firstEver) {
+        logActivity(place, authUser, 'New login to manage', device);
+        notifyPlaceUser(place.ownerId, authUser.id, place.ownerId === authUser.id ? `New login to your ${found.noun} ${place.name} from ${device}` : `${authUser.name} opened ${place.name} settings from ${device}`, placeLink(kind, place.id));
+      }
+      db.savePlaceChanges();
+    }
+  }
+  const group = kind === 'group' ? place as Group : null;
+  res.json({
+    level,
+    roles: Object.entries(place.roles || {}).map(([id, role]) => ({ ...userBrief(id), role })),
+    blocked: (place.blocked || []).map(userBrief),
+    banned: (place.banned || []).map(userBrief),
+    muted: Object.entries(place.muted || {}).filter(([, until]) => until > Date.now()).map(([id, until]) => ({ ...userBrief(id), until })),
+    pendingMembers: (group?.pendingMembers || []).map(userBrief),
+    activity: canManage(place, authUser) ? (place.activity || []).slice(0, 200) : [],
+    verificationStatus: placeVerificationStatus(place)
+  });
+});
+
+const PAGE_CHOICES = { whoCanPost: ['everyone', 'admins', 'followers'], whoCanComment: ['everyone', 'followers', 'admins'], whoCanMessage: ['everyone', 'none'], whoCanTag: ['everyone', 'none'], whoCanShare: ['everyone', 'none'] } as const;
+const GROUP_CHOICES = { privacy: ['public', 'private', 'hidden'], whoCanJoin: ['everyone', 'approval', 'invite'], whoCanInvite: ['admins', 'members'], whoCanPost: ['admins', 'members'], whoCanComment: ['members', 'admins'] } as const;
+const SWITCHES = { page: ['postApproval', 'profanityFilter'], group: ['postApproval', 'profanityFilter', 'blockLinks', 'imageApproval'] } as const;
+
+/** Save the settings (owner / admins). Only known fields with allowed values are saved. */
+app.patch('/api/:kind(pages|groups)/:id/settings', (req: Request, res: Response) => {
+  const found = loadPlace(req, res);
+  if (!found) return;
+  const { authUser, kind, place } = found;
+  if (!canManage(place, authUser)) return res.status(403).json({ error: `Only the ${found.noun} owner or an admin can change settings` });
+  const body = (req.body || {}) as Record<string, unknown>;
+  const changed: string[] = [];
+  const target = place as unknown as Record<string, unknown>;
+  const set = (key: string, value: unknown) => { if (value !== undefined && JSON.stringify(target[key]) !== JSON.stringify(value)) { target[key] = value; changed.push(key); } };
+  const text = (key: string, max: number) => typeof body[key] === 'string' ? (body[key] as string).trim().slice(0, max) : undefined;
+  const name = text('name', 80);
+  if (name !== undefined && name.length < 2) return res.status(400).json({ error: 'Name must be 2 to 80 characters' });
+  set('name', name);
+  set(kind === 'page' ? 'bio' : 'description', text(kind === 'page' ? 'bio' : 'description', 1000));
+  set('category', text('category', 60));
+  if (body.avatar !== undefined) set('avatar', cleanImageValue(body.avatar));
+  if (body.cover !== undefined) set('cover', cleanImageValue(body.cover));
+  if (kind === 'page') {
+    const website = text('website', 200);
+    if (website && !/^https?:\/\/[^\s.]+\.[^\s]+$/i.test(website)) return res.status(400).json({ error: 'Website must start with http:// or https://' });
+    const email = text('email', 120);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email' });
+    const phone = text('phone', 30);
+    if (phone && !/^\+?[0-9 ()-]{6,20}$/.test(phone)) return res.status(400).json({ error: 'Enter a valid phone number' });
+    set('website', website); set('email', email); set('phone', phone); set('location', text('location', 120));
+  }
+  const choices = kind === 'page' ? PAGE_CHOICES : GROUP_CHOICES;
+  for (const [key, allowed] of Object.entries(choices)) {
+    if (typeof body[key] === 'string' && (allowed as readonly string[]).includes(body[key] as string)) set(key, body[key]);
+  }
+  for (const key of SWITCHES[kind]) if (typeof body[key] === 'boolean') set(key, body[key]);
+  if (body.notify && typeof body.notify === 'object') {
+    const n = body.notify as Record<string, unknown>;
+    set('notify', { enabled: n.enabled !== false, post: n.post !== false, comment: n.comment !== false, follower: n.follower !== false, message: n.message !== false });
+  }
+  if (changed.length) {
+    logActivity(place, authUser, 'Changed settings', changed.join(', '));
+    db.savePlaceChanges();
+    socketManager.broadcast(kind === 'page' ? { type: 'page_updated', page: placeOut(place as Page, null) } : { type: 'group_updated', group: placeOut(place as Group, null) });
+  }
+  res.json(placeOut(place, authUser));
+});
+
+/** Members: block / unblock and remove (admins), ban / unban, mute / unmute, approve / decline join requests (moderators too). */
+app.post('/api/:kind(pages|groups)/:id/members/:userId/:action(block|unblock|ban|unban|mute|unmute|approve|decline|remove)', (req: Request, res: Response) => {
+  const found = loadPlace(req, res);
+  if (!found) return;
+  const { authUser, kind, place } = found;
+  const { userId, action } = req.params;
+  const adminOnly = ['block', 'unblock', 'remove'].includes(action);
+  if (adminOnly ? !canManage(place, authUser) : !canModerate(place, authUser)) return res.status(403).json({ error: 'You can\'t do this' });
+  if (!db.getUserById(userId)) return res.status(404).json({ error: 'User not found' });
+  if (userId === place.ownerId || userId === authUser.id) return res.status(400).json({ error: 'You can\'t do this to yourself or the owner' });
+  const rank = { owner: 4, admin: 3, moderator: 2, editor: 1, none: 0 } as const;
+  if (rank[levelOf(place, { id: userId })] >= rank[levelOf(place, authUser)]) return res.status(403).json({ error: 'You can\'t do this to someone with the same or a higher role' });
+  const group = kind === 'group' ? place as Group : null;
+  const page = kind === 'page' ? place as Page : null;
+  const pushOut = () => {
+    if (group) { group.members = group.members.filter(id => id !== userId); group.pendingMembers = (group.pendingMembers || []).filter(id => id !== userId); }
+    if (page) page.followers = page.followers.filter(id => id !== userId);
+    if (place.roles?.[userId]) { const roles = { ...place.roles }; delete roles[userId]; place.roles = roles; }
+  };
+  const who = userBrief(userId).name;
+  if (action === 'block') { place.blocked = [...new Set([...(place.blocked || []), userId])]; pushOut(); logActivity(place, authUser, 'Blocked', who); }
+  if (action === 'unblock') { place.blocked = (place.blocked || []).filter(id => id !== userId); logActivity(place, authUser, 'Unblocked', who); }
+  if (action === 'ban') { place.banned = [...new Set([...(place.banned || []), userId])]; pushOut(); logActivity(place, authUser, 'Banned', who); }
+  if (action === 'unban') { place.banned = (place.banned || []).filter(id => id !== userId); logActivity(place, authUser, 'Unbanned', who); }
+  if (action === 'remove') { pushOut(); logActivity(place, authUser, kind === 'group' ? 'Removed from group' : 'Removed follower', who); }
+  if (action === 'mute') {
+    const days = [1, 7, 30].includes(Number(req.body?.days)) ? Number(req.body.days) : 1;
+    place.muted = { ...(place.muted || {}), [userId]: Date.now() + days * 24 * 60 * 60 * 1000 };
+    logActivity(place, authUser, `Muted for ${days} day${days === 1 ? '' : 's'}`, who);
+  }
+  if (action === 'unmute') { const muted = { ...(place.muted || {}) }; delete muted[userId]; place.muted = muted; logActivity(place, authUser, 'Unmuted', who); }
+  if (action === 'approve' || action === 'decline') {
+    if (!group || !(group.pendingMembers || []).includes(userId)) return res.status(404).json({ error: 'No join request from this person' });
+    group.pendingMembers = group.pendingMembers!.filter(id => id !== userId);
+    if (action === 'approve' && !group.members.includes(userId)) group.members.push(userId);
+    logActivity(place, authUser, action === 'approve' ? 'Approved member' : 'Declined member', who);
+    notifyPlaceUser(userId, authUser.id, action === 'approve' ? `You are now a member of ${group.name}` : `Your request to join ${group.name} was declined`, groupLink(group.id));
+  }
+  db.savePlaceChanges();
+  res.json({ success: true });
+});
+
+/** Give / remove a role. The owner manages admins; admins manage moderators and editors. Removing an admin needs the two-step check. */
+app.post('/api/:kind(pages|groups)/:id/roles', async (req: Request, res: Response) => {
+  const found = loadPlace(req, res);
+  if (!found) return;
+  const { authUser, kind, place } = found;
+  const userId = String(req.body?.userId || '');
+  const role = req.body?.role === null || req.body?.role === '' ? null : String(req.body?.role);
+  const allowed = kind === 'page' ? ['admin', 'moderator', 'editor'] : ['admin', 'moderator'];
+  if (role !== null && !allowed.includes(role)) return res.status(400).json({ error: 'Unknown role' });
+  if (!db.getUserById(userId) || userId === place.ownerId) return res.status(400).json({ error: 'Choose someone else' });
+  const current = place.roles?.[userId];
+  const touchesAdmin = role === 'admin' || current === 'admin';
+  if (touchesAdmin ? !isOwner(place, authUser) && !isDeveloperUser(authUser) : !canManage(place, authUser)) return res.status(403).json({ error: touchesAdmin ? 'Only the owner can add or remove admins' : 'Only the owner or an admin can change roles' });
+  if (current === 'admin' && role !== 'admin' && !(await hasRecentLogin(req, authUser))) return res.status(401).json(REAUTH_ERROR);
+  if ((place.blocked || []).includes(userId) || (place.banned || []).includes(userId)) return res.status(400).json({ error: 'Unblock this person first' });
+  const roles = { ...(place.roles || {}) };
+  if (role) roles[userId] = role as 'admin' | 'moderator' | 'editor'; else delete roles[userId];
+  place.roles = roles;
+  const who = userBrief(userId).name;
+  logActivity(place, authUser, role ? `Made ${role}` : `Removed ${current || 'role'}`, who);
+  if (role) notifyPlaceUser(userId, authUser.id, `You are now ${role === 'admin' ? 'an admin' : `a ${role}`} of ${place.name}`, placeLink(kind, place.id));
+  db.savePlaceChanges();
+  res.json({ success: true, roles: Object.entries(place.roles).map(([id, value]) => ({ ...userBrief(id), role: value })) });
+});
+
+/** Transfer ownership (owner only, two-step check). The old owner stays as an admin. */
+app.post('/api/:kind(pages|groups)/:id/transfer', async (req: Request, res: Response) => {
+  const found = loadPlace(req, res);
+  if (!found) return;
+  const { authUser, kind, place } = found;
+  if (!isOwner(place, authUser)) return res.status(403).json({ error: 'Only the owner can transfer ownership' });
+  if (!(await hasRecentLogin(req, authUser))) return res.status(401).json(REAUTH_ERROR);
+  const newOwner = db.getUserById(String(req.body?.userId || ''));
+  if (!newOwner || newOwner.id === authUser.id) return res.status(400).json({ error: 'Choose the new owner' });
+  const roles = { ...(place.roles || {}) };
+  delete roles[newOwner.id];
+  roles[authUser.id] = 'admin';
+  place.roles = roles;
+  place.ownerId = newOwner.id;
+  place.ownerName = newOwner.name;
+  if (kind === 'group' && !(place as Group).members.includes(newOwner.id)) (place as Group).members.push(newOwner.id);
+  logActivity(place, authUser, 'Transferred ownership', newOwner.name);
+  notifyPlaceUser(newOwner.id, authUser.id, `You are now the owner of ${place.name}`, placeLink(kind, place.id));
+  db.savePlaceChanges();
+  res.json(placeOut(place, authUser));
+});
+
+/** Danger zone: the owner deletes it (type the name + two-step check). Posts and followers / members go with it. */
+app.delete('/api/:kind(pages|groups)/:id', async (req: Request, res: Response) => {
+  const found = loadPlace(req, res);
+  if (!found) return;
+  const { authUser, kind, place } = found;
+  if (!isOwner(place, authUser)) return res.status(403).json({ error: `Only the owner can delete this ${found.noun}` });
+  if (String(req.body?.confirmName || '').trim().toLowerCase() !== place.name.trim().toLowerCase()) return res.status(400).json({ error: `Type the ${found.noun} name exactly to confirm` });
+  if (!(await hasRecentLogin(req, authUser))) return res.status(401).json(REAUTH_ERROR);
+  db.removePlace(kind, place.id);
+  db.addAuditLog({ actorId: authUser.id, actorName: authUser.name, action: `${kind}.delete`, targetType: kind, targetId: place.id, targetName: place.name });
+  socketManager.broadcast(kind === 'page' ? { type: 'page_deleted', pageId: place.id } : { type: 'group_deleted', groupId: place.id });
+  res.json({ success: true });
+});
+
+/** Pin one post to the top (owner / admins). Pinning a new one replaces the old one. */
+app.post('/api/:kind(pages|groups)/:id/posts/:postId/pin', (req: Request, res: Response) => {
+  const found = loadPlace(req, res);
+  if (!found) return;
+  const { authUser, place } = found;
+  if (!canManage(place, authUser)) return res.status(403).json({ error: 'Only the owner or an admin can pin posts' });
+  const post = (place.posts as { id: string; status?: string }[]).find(item => item.id === req.params.postId);
+  if (!post || (post.status || 'approved') !== 'approved') return res.status(404).json({ error: 'Post not found' });
+  const pinned = req.body?.pinned !== false;
+  if (pinned) place.pinnedPostId = post.id; else if (place.pinnedPostId === post.id) delete place.pinnedPostId;
+  logActivity(place, authUser, pinned ? 'Pinned a post' : 'Unpinned a post');
+  db.savePlaceChanges();
+  res.json({ pinnedPostId: place.pinnedPostId || null });
+});
+
+/** Owner hides it from lists and Search for now (people with the link, members and followers still see it). */
+app.post('/api/:kind(pages|groups)/:id/hide', (req: Request, res: Response) => {
+  const found = loadPlace(req, res);
+  if (!found) return;
+  const { authUser, place } = found;
+  if (!isOwner(place, authUser)) return res.status(403).json({ error: `Only the owner can hide this ${found.noun}` });
+  place.hidden = req.body?.hidden === true;
+  logActivity(place, authUser, place.hidden ? 'Hid from Search' : 'Showed in Search again');
+  db.savePlaceChanges();
+  res.json({ hidden: place.hidden });
+});
+
+/** Invite someone (Hidden / Invite-only groups need it). Who can invite: admins only or all members. */
+app.post('/api/groups/:id/invite', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+  const group = db.getGroupById(req.params.id);
+  if (!group) return res.status(404).json({ error: 'Group not found' });
+  const allowed = canModerate(group, authUser) || ((group.whoCanInvite || 'members') === 'members' && group.members.includes(authUser.id));
+  if (!allowed) return res.status(403).json({ error: 'Only group admins can invite people' });
+  const invitee = db.getUserById(String(req.body?.userId || ''));
+  if (!invitee) return res.status(404).json({ error: 'User not found' });
+  if (isShutOut(group, invitee.id)) return res.status(400).json({ error: 'This person is blocked from the group' });
+  if (group.members.includes(invitee.id)) return res.json({ success: true, already: true });
+  group.invited = [...new Set([...(group.invited || []), invitee.id])];
+  db.savePlaceChanges();
+  notifyPlaceUser(invitee.id, authUser.id, `${authUser.name} invited you to join ${group.name}`, groupLink(group.id));
+  res.json({ success: true });
+});
+
+/** Report a Page / Group (or one of its members) to the Echat admin. */
+const PLACE_REPORT_REASONS = ['spam', 'fake', 'hate', 'scam', 'adult', 'other'];
+app.post('/api/:kind(pages|groups)/:id/report', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+  const kind = kindOf(req.params.kind);
+  const place = kind === 'page' ? db.getPageById(req.params.id) : db.getGroupById(req.params.id);
+  if (!place) return res.status(404).json({ error: kind === 'page' ? 'Page not found' : 'Group not found' });
+  const reason = String(req.body?.reason || '');
+  if (!PLACE_REPORT_REASONS.includes(reason)) return res.status(400).json({ error: 'Choose a reason' });
+  const target = typeof req.body?.targetUserId === 'string' ? db.getUserById(req.body.targetUserId) : undefined;
+  const already = db.listPlaceReports().some(item => item.status === 'open' && item.placeId === place.id && item.reporterId === authUser.id && (item.targetUserId || '') === (target?.id || ''));
+  if (!already) db.addPlaceReport({ kind, placeId: place.id, placeName: place.name, reporterId: authUser.id, reporterName: authUser.name, reason, note: String(req.body?.note || '').trim().slice(0, 500), ...(target ? { targetUserId: target.id, targetUserName: target.name } : {}) });
+  res.json({ success: true });
+});
+
+// ----- Echat admin (super admin): reports, warn, delete to Trash (30 days), restore -----
+app.get('/api/admin/place-reports', (req: Request, res: Response) => {
+  if (!requireDeveloper(req, res)) return;
+  res.json(db.listPlaceReports().slice(0, 500));
+});
+app.post('/api/admin/place-reports/:id/close', (req: Request, res: Response) => {
+  if (!requireDeveloper(req, res)) return;
+  res.json({ success: db.closePlaceReport(req.params.id) });
+});
+app.post('/api/admin/place-moderation/:kind(pages|groups)/:id/:action(warn|delete)', (req: Request, res: Response) => {
+  const admin = requireDeveloper(req, res);
+  if (!admin) return;
+  const kind = kindOf(req.params.kind);
+  const place = kind === 'page' ? db.getPageById(req.params.id) : db.getGroupById(req.params.id);
+  if (!place) return res.status(404).json({ error: kind === 'page' ? 'Page not found' : 'Group not found' });
+  const note = String(req.body?.note || '').trim().slice(0, 500);
+  const Noun = kind === 'page' ? 'Page' : 'Group';
+  if (req.params.action === 'warn') {
+    if (!note) return res.status(400).json({ error: 'Write the warning' });
+    notifyPlaceUser(place.ownerId, admin.id, `Warning from Echat about your ${Noun} ${place.name}: ${note}`, placeLink(kind, place.id));
+    db.addAuditLog({ actorId: admin.id, actorName: admin.name, action: `${kind}.warn`, targetType: kind, targetId: place.id, targetName: place.name, details: note });
+    return res.json({ success: true });
+  }
+  const reasons: Record<string, string> = { spam: 'Spam', scam: 'Scam', fake: `Fake ${Noun}`, hate: 'Hate Speech', adult: 'Adult Content', other: 'Other' };
+  const reason = reasons[String(req.body?.reason || '')];
+  if (!reason) return res.status(400).json({ error: 'Choose a reason' });
+  const item = db.trashPlace(kind, place.id, admin.id, reason, note);
+  if (!item) return res.status(404).json({ error: 'Not found' });
+  notifyPlaceUser(place.ownerId, admin.id, `Your ${Noun} ${place.name} was deleted by Echat Admin for ${reason}${note ? `: ${note}` : ''}`, kind === 'page' ? '/pages' : '/groups');
+  db.addAuditLog({ actorId: admin.id, actorName: admin.name, action: `${kind}.trash`, targetType: kind, targetId: place.id, targetName: place.name, details: `${reason}${note ? `: ${note}` : ''}` });
+  socketManager.broadcast(kind === 'page' ? { type: 'page_deleted', pageId: place.id } : { type: 'group_deleted', groupId: place.id });
+  res.json({ success: true, trash: { id: item.id, kind: item.kind, placeName: item.placeName, deletedAt: item.deletedAt, reason: item.reason, note: item.note } });
+});
+app.get('/api/admin/place-trash', (req: Request, res: Response) => {
+  if (!requireDeveloper(req, res)) return;
+  res.json(db.listPlaceTrash().map(item => ({ id: item.id, kind: item.kind, placeName: item.placeName, ownerId: item.ownerId, ownerName: userBrief(item.ownerId).name, deletedAt: item.deletedAt, reason: item.reason, note: item.note, avatar: (item.place as { avatar?: string }).avatar || '' })));
+});
+app.post('/api/admin/place-trash/:id/restore', (req: Request, res: Response) => {
+  const admin = requireDeveloper(req, res);
+  if (!admin) return;
+  const item = db.restorePlace(req.params.id);
+  if (!item) return res.status(404).json({ error: 'Not in Trash (or older than 30 days)' });
+  notifyPlaceUser(item.ownerId, admin.id, `Your ${item.kind === 'page' ? 'Page' : 'Group'} ${item.placeName} was restored by Echat Admin`, item.kind === 'page' ? pageLink(String((item.place as { id: string }).id)) : groupLink(String((item.place as { id: string }).id)));
+  db.addAuditLog({ actorId: admin.id, actorName: admin.name, action: `${item.kind}.restore`, targetType: item.kind, targetId: String((item.place as { id: string }).id), targetName: item.placeName });
+  res.json({ success: true });
+});
+
 // ----- Page / Group verification (blue badge): only the main admin verifies or removes it -----
-app.post('/api/admin/place-verification/:kind/:id', (req: Request, res: Response) => {
+app.post('/api/admin/place-verification/:kind/:id', async (req: Request, res: Response) => {
   const admin = requireDeveloper(req, res);
   if (!admin) return;
   const kind = req.params.kind === 'pages' ? 'page' : req.params.kind === 'groups' ? 'group' : null;
   if (!kind) return res.status(404).json({ error: 'Not found' });
   if (typeof req.body?.verified !== 'boolean') return res.status(400).json({ error: 'verified must be true or false' });
+  if (req.body.verified === false && !(await hasRecentLogin(req, admin))) return res.status(401).json(REAUTH_ERROR);
   const place = db.setPlaceVerified(kind, req.params.id, req.body.verified, admin.id);
   if (!place) return res.status(404).json({ error: kind === 'page' ? 'Page not found' : 'Group not found' });
-  const forAll = { ...place, posts: visiblePlacePosts(place.posts as { status?: string; authorId: string }[], place, null) };
+  const forAll = placeOut(place, null);
   socketManager.broadcast(kind === 'page' ? { type: 'page_updated', page: forAll } : { type: 'group_updated', group: forAll });
   if (req.body.verified && place.ownerId !== admin.id) {
     const notification = db.addNotification({ userId: place.ownerId, actorId: admin.id, type: 'announcement', message: `Your ${kind} ${place.name} is now verified`, link: kind === 'page' ? pageLink(place.id) : groupLink(place.id), read: false });
@@ -3839,7 +4266,7 @@ app.post('/api/:kind/:id/request-verification', (req: Request, res: Response, ne
   if (!current) return res.status(404).json({ error: kind === 'page' ? 'Page not found' : 'Group not found' });
   if (current.ownerId !== authUser.id) return res.status(403).json({ error: `Only the ${kind} owner can ask for verification` });
   const place = db.requestPlaceVerification(kind, current.id)!;
-  res.json({ ...place, posts: visiblePlacePosts(place.posts as { status?: string; authorId: string }[], place, authUser) });
+  res.json(placeOut(place, authUser));
 });
 
 // ----------------- LISTING IMAGE UPLOADS (Jobs + Events) -----------------

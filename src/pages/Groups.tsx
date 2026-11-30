@@ -1,6 +1,7 @@
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { PostPhotosButton, PostPhotosPreview, usePostPhotos } from '../components/PostPhotos';
-import { APPROVAL_MESSAGES, ApprovalToggle, ModerationTabs, PendingPostCard } from '../components/PostApproval';
+import { APPROVAL_MESSAGES, ModerationTabs, PendingPostCard } from '../components/PostApproval';
+import { InviteToGroupDialog, PlaceSettings, ReportPlaceDialog, isManager, isModerator, placeLevel } from '../components/PlaceSettings';
 import { ImagePicker } from '../components/ImagePicker';
 import { initialsAvatar, initialsOf } from '../utils/avatar';
 import React, { useState, useEffect } from 'react';
@@ -20,7 +21,11 @@ import {
   ArrowLeft,
   Search,
   PenSquare,
-  AlertCircle
+  AlertCircle,
+  Clock,
+  EyeOff,
+  Flag,
+  Settings as SettingsIcon
 } from 'lucide-react';
 
 interface GroupsProps {
@@ -52,11 +57,10 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
   const [isCreating, setIsCreating] = useState(false);
 
   // Owner: change group photos
-  const [isEditingPhotos, setIsEditingPhotos] = useState(false);
-  const [editAvatar, setEditAvatar] = useState('');
-  const [editCover, setEditCover] = useState('');
-  const [isSavingPhotos, setIsSavingPhotos] = useState(false);
-  const [editApproval, setEditApproval] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [joinNotice, setJoinNotice] = useState('');
 
   // Post approval: admin's Posts / Pending Posts tabs, member's "waiting" note
   const [feedTab, setFeedTab] = useState<'posts' | 'pending'>('posts');
@@ -98,19 +102,6 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
     }
   };
 
-  const handleSavePhotos = async () => {
-    if (!selectedGroupId) return;
-    setIsSavingPhotos(true);
-    try {
-      const updated = await api.updateGroup(selectedGroupId, { avatar: editAvatar, cover: editCover, postApproval: editApproval });
-      setGroups(prev => prev.map(g => (g.id === updated.id ? { ...g, ...updated } : g)));
-      setIsEditingPhotos(false);
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Could not save the settings. Please try again.');
-    } finally {
-      setIsSavingPhotos(false);
-    }
-  };
 
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,8 +131,9 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
 
   const handleJoinGroup = async (groupId: string) => {
     try {
-      const updated = await api.joinGroup(groupId);
+      const updated = await api.joinGroup(groupId) as Group & { requested?: boolean };
       setGroups(prev => prev.map(g => g.id === groupId ? updated : g));
+      setJoinNotice(updated.requested ? 'Request sent. An admin will let you in.' : '');
     } catch (e: any) {
       console.error(e);
     }
@@ -186,20 +178,6 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
     }
   };
 
-  // Owner asks Echat for the blue badge (Admin Dashboard shows it as Pending).
-  const [requestingBadge, setRequestingBadge] = useState(false);
-  const requestBadge = async () => {
-    if (!selectedGroupId) return;
-    setRequestingBadge(true);
-    try {
-      const updated = await api.requestPlaceVerification('groups', selectedGroupId) as Group;
-      setGroups(prev => prev.map(g => g.id === updated.id ? { ...g, verificationRequestedAt: updated.verificationRequestedAt } : g));
-    } catch (e) {
-      alert(e instanceof Error ? e.message : 'Could not send the request');
-    } finally {
-      setRequestingBadge(false);
-    }
-  };
 
   const handleDeclinePost = async (groupId: string, postId: string) => {
     setModeratingId(postId);
@@ -245,12 +223,31 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
 
   // GROUP DETAIL VIEW
   if (activeGroup) {
-    const isOwner = activeGroup.ownerId === user?.id || isDeveloper;
+    const level = placeLevel(activeGroup, user?.id, isDeveloper);
+    const canManage = isManager(level);
+    const canModerate = isModerator(level);
+    // isOwner = the team that approves and deletes (owner, admins, moderators).
+    const isOwner = canModerate;
     const isMember = user ? (activeGroup.members && activeGroup.members.includes(user.id)) : false;
+    const extra = activeGroup as Group & { requested?: boolean; invitedMe?: boolean };
+    const inviteOnly = activeGroup.privacy === 'hidden' || activeGroup.whoCanJoin === 'invite';
+    const needsApproval = activeGroup.privacy === 'private' || activeGroup.whoCanJoin === 'approval';
+    const canInvite = canModerate || (activeGroup.whoCanInvite || 'members') === 'members';
+    const canPostHere = isMember && ((activeGroup.whoCanPost || 'members') === 'members' || canModerate);
+    const joinBtn = 'inline-flex h-10 items-center gap-1.5 rounded-md px-4 text-sm font-semibold';
+    const joinButton = isMember
+      ? <button type="button" onClick={() => void handleLeaveGroup(activeGroup.id)} className={`${joinBtn} bg-[#E4E6EB] text-[#1A1A1A] hover:bg-[#D8DADF]`}><LogOut size={16} />Leave group</button>
+      : extra.requested
+        ? <button type="button" onClick={() => void handleLeaveGroup(activeGroup.id)} className={`${joinBtn} bg-[#E4E6EB] text-[#1A1A1A] hover:bg-[#D8DADF]`} title="Cancel request"><Clock size={16} />Requested</button>
+        : inviteOnly && !extra.invitedMe && !canModerate
+          ? <span className={`${joinBtn} bg-[#F0F2F5] text-[#65676B]`}><Lock size={16} />Invite only</span>
+          : <button type="button" onClick={() => void handleJoinGroup(activeGroup.id)} className={`${joinBtn} bg-[#0B5C3F] text-white hover:bg-[#094A33]`}><UserPlus size={16} />{needsApproval && !extra.invitedMe && !canModerate ? 'Ask to join' : 'Join group'}</button>;
     const approvedPosts = (activeGroup.posts || []).filter(p => p.status === 'approved');
     const pendingPosts = (activeGroup.posts || []).filter(p => p.status === 'pending');
     // Feed: approved posts, plus my own posts still waiting (only I can see them; the admin sees all in Pending Posts).
-    const feedPosts = (activeGroup.posts || []).filter(p => p.status === 'approved' || (!isOwner && p.status === 'pending' && p.authorId === user?.id));
+    const feedPosts = (activeGroup.posts || []).filter(p => p.status === 'approved' || (!isOwner && p.status === 'pending' && p.authorId === user?.id))
+      // The pinned post stays at the top.
+      .sort((a, b) => Number(b.id === activeGroup.pinnedPostId) - Number(a.id === activeGroup.pinnedPostId));
 
     return (
       <div className="ec-human space-y-4 pb-12">
@@ -263,103 +260,48 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
           Back to all Groups
         </button>
 
-        {/* Group Banner & Header */}
-        <div className="bg-white rounded-lg border border-[#DADDE1] overflow-hidden">
-          <div className="h-44 sm:h-56 w-full bg-slate-800 relative">
-            {activeGroup.cover ? <img src={activeGroup.cover} alt={activeGroup.name} className="w-full h-full object-cover" /> : <GroupCoverFallback name={activeGroup.name} />}
-            {activeGroup.cover && <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />}
-            {user && (user.id === activeGroup.ownerId || isDeveloper) && (
-              <button
-                onClick={() => {
-                  setEditAvatar(activeGroup.avatar || '');
-                  setEditCover(activeGroup.cover || '');
-                  setEditApproval(activeGroup.postApproval !== false);
-                  setIsEditingPhotos(v => !v);
-                }}
-                className="absolute top-3 right-3 px-3.5 py-2 rounded-md bg-white/90 hover:bg-white text-slate-800 text-xs font-bold shadow cursor-pointer"
-              >
-                {isEditingPhotos ? 'Close' : 'Settings'}
+        {/* Group header: cover, picture overlapping its bottom edge, name and info below on white */}
+        <div className="overflow-hidden rounded-lg border border-[#DADDE1] bg-white">
+          <div className="relative h-40 w-full bg-[#E4E6EB] sm:h-56">
+            {activeGroup.cover ? <img src={activeGroup.cover} alt="" className="h-full w-full object-cover" /> : <GroupCoverFallback name={activeGroup.name} />}
+            {canModerate && (
+              <button type="button" onClick={() => setSettingsOpen(true)} className="absolute right-3 top-3 inline-flex h-9 items-center gap-1.5 rounded-md bg-white px-3 text-sm font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5]">
+                <SettingsIcon size={16} />Settings
               </button>
             )}
           </div>
-
-          {isEditingPhotos && (
-            <div className="px-6 pt-4 pb-2 border-b border-slate-200 bg-slate-50 grid gap-4 sm:grid-cols-2">
-              <ImagePicker label="Cover photo" variant="cover" value={editCover} onChange={setEditCover} fallbackName={activeGroup.name} />
-              <ImagePicker label="Group profile picture" variant="avatar" value={editAvatar} onChange={setEditAvatar} fallbackName={activeGroup.name} />
-              <div className="sm:col-span-2"><ApprovalToggle place="group" value={editApproval} onChange={setEditApproval} disabled={isSavingPhotos} /></div>
-              {!activeGroup.isVerified && user?.id === activeGroup.ownerId && (
-                <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#DADDE1] bg-white p-3">
-                  <div className="min-w-0"><p className="text-sm font-semibold text-[#1A1A1A]">Verification</p><p className="text-xs text-[#65676B]">{activeGroup.verificationRequestedAt ? 'Pending: the Echat admin will check your request.' : 'Ask Echat for the blue badge.'}</p></div>
-                  {!activeGroup.verificationRequestedAt && <button type="button" disabled={requestingBadge} onClick={() => void requestBadge()} className="rounded-md bg-[#F0F2F5] px-3 py-2 text-xs font-semibold text-[#1A1A1A] hover:bg-[#E4E6EB] disabled:opacity-60">Request verification</button>}
-                </div>
-              )}
-              <div className="sm:col-span-2 flex justify-end pb-3">
-                <button
-                  onClick={handleSavePhotos}
-                  disabled={isSavingPhotos}
-                  className="px-5 py-2 rounded-md bg-[#0B5C3F] hover:bg-[#094A33] disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
-                >
-                  {isSavingPhotos ? 'Saving...' : 'Save settings'}
-                </button>
-              </div>
+          <div className="px-4 pb-4 sm:px-6">
+            <img src={activeGroup.avatar || initialsAvatar(activeGroup.name)} alt="" className="relative -mt-10 h-20 w-20 rounded-lg border-4 border-white bg-white object-cover sm:-mt-12 sm:h-24 sm:w-24" />
+            <h1 className="mt-2 break-words text-2xl font-bold leading-tight text-[#1A1A1A]">
+              {activeGroup.name}
+              {activeGroup.isVerified && <span className="ml-1.5 inline-block align-[-3px]"><VerifiedBadge size={20} title="Verified Group" /></span>}
+            </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-[#65676B]">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#F0F2F5] px-2.5 py-0.5 text-xs font-semibold text-[#1A1A1A]">
+                {activeGroup.privacy === 'public' ? <Globe size={12} /> : activeGroup.privacy === 'hidden' ? <EyeOff size={12} /> : <Lock size={12} />}
+                {activeGroup.privacy === 'public' ? 'Public group' : activeGroup.privacy === 'hidden' ? 'Hidden group' : 'Private group'}
+              </span>
+              {activeGroup.category && <span className="rounded-full bg-[#E7F1EC] px-2.5 py-0.5 text-xs font-semibold text-[#0B5C3F]">{activeGroup.category}</span>}
+              {activeGroup.hidden && canManage && <span className="rounded-full bg-[#F0F2F5] px-2.5 py-0.5 text-xs font-semibold text-[#65676B]">Hidden from Search</span>}
+              <span>{activeGroup.members?.length || 0} {(activeGroup.members?.length || 0) === 1 ? 'member' : 'members'}</span>
             </div>
-          )}
-
-          <div className="p-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-start gap-3 sm:items-center sm:gap-4">
-                <img
-                  src={activeGroup.avatar || initialsAvatar(activeGroup.name)}
-                  alt={activeGroup.name}
-                  className="w-14 h-14 rounded-lg object-cover border border-[#DADDE1] bg-slate-100 shrink-0 sm:w-16 sm:h-16"
-                />
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <h1 className="min-w-0 break-words text-xl sm:text-2xl font-black leading-tight text-slate-900">{activeGroup.name}{activeGroup.isVerified && <span className="ml-1.5 inline-block align-[-3px]"><VerifiedBadge size={20} title="Verified Group" /></span>}</h1>
-                  <span className={`shrink-0 whitespace-nowrap text-xs font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${
-                    activeGroup.privacy === 'private' ? 'bg-[#E4E6EB] text-[#1A1A1A]' : 'bg-[#E7F1EC] text-[#0B5C3F]'
-                  }`}>
-                    {activeGroup.privacy === 'private' ? <Lock size={12} /> : <Globe size={12} />}
-                    {activeGroup.privacy === 'private' ? 'Private Group' : 'Public Group'}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  {activeGroup.members?.length || 0} {(activeGroup.members?.length || 0) === 1 ? 'member' : 'members'} • Managed by <strong className="text-slate-700">{activeGroup.ownerName || 'Admin'}</strong>
-                </p>
-              </div>
-              </div>
-
-              {/* Join / Leave Buttons */}
-              <div className="flex items-center gap-2">
-                {isMember ? (
-                  <button
-                    onClick={() => handleLeaveGroup(activeGroup.id)}
-                    className="px-4 py-2 rounded-md text-sm font-bold bg-slate-100 text-slate-700 hover:bg-red-50 hover:text-red-600 transition flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <LogOut size={16} />
-                    Leave Group
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => handleJoinGroup(activeGroup.id)}
-                    className="px-5 py-2 rounded-md text-sm font-bold bg-[#0B5C3F] text-white hover:bg-[#094A33] transition flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <UserPlus size={16} />
-                    Join Group
-                  </button>
-                )}
-              </div>
+            {activeGroup.description && <p className="mt-3 whitespace-pre-wrap break-words text-[15px] leading-relaxed text-[#1A1A1A]">{activeGroup.description}</p>}
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {joinButton}
+              {isMember && canInvite && <button type="button" onClick={() => setInviteOpen(true)} className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[#E4E6EB] px-4 text-sm font-semibold text-[#1A1A1A] hover:bg-[#D8DADF]"><UserPlus size={16} />Invite</button>}
+              {user && activeGroup.ownerId !== user.id && <button type="button" onClick={() => setReportOpen(true)} aria-label={`Report ${activeGroup.name}`} className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[#E4E6EB] px-3 text-sm font-semibold text-[#1A1A1A] hover:bg-[#D8DADF]"><Flag size={16} />Report</button>}
             </div>
-
-            {/* Description */}
-            {activeGroup.description && (
-              <p className="text-sm text-slate-600 mt-3 pt-3 border-t border-slate-100 leading-relaxed">
-                {activeGroup.description}
-              </p>
-            )}
+            {joinNotice && <p role="status" className="mt-3 rounded-md bg-[#E7F1EC] px-3 py-2 text-sm font-semibold text-[#0B5C3F]">{joinNotice}</p>}
           </div>
         </div>
+
+        {settingsOpen && (
+          <PlaceSettings kind="groups" place={activeGroup} onClose={() => setSettingsOpen(false)}
+            onSaved={updated => setGroups(prev => prev.map(item => item.id === updated.id ? { ...item, ...updated, posts: item.posts } as Group : item))}
+            onDeleted={() => { setSettingsOpen(false); setGroups(prev => prev.filter(item => item.id !== activeGroup.id)); setSelectedGroupId(null); }} />
+        )}
+        {reportOpen && <ReportPlaceDialog kind="groups" place={activeGroup} onClose={() => setReportOpen(false)} />}
+        {inviteOpen && <InviteToGroupDialog group={activeGroup} onClose={() => setInviteOpen(false)} />}
 
         {/* Admin: Posts / Pending Posts */}
         {isOwner && <ModerationTabs active={feedTab} pendingCount={pendingPosts.length} onChange={setFeedTab} />}
@@ -372,7 +314,9 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
           </div>
         ) : <>
         {/* Member Post Composer */}
-        {isMember ? (
+        {isMember && !canPostHere ? (
+          <div className="rounded-lg border border-[#DADDE1] bg-white p-4 text-center text-sm font-semibold text-[#65676B]">Only group admins can post here.</div>
+        ) : isMember ? (
           <div className="bg-white rounded-lg border border-[#DADDE1] p-4">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-2">
               <PenSquare size={14} className="text-[#65676B]" />
@@ -402,13 +346,8 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
         ) : (
           <div className="bg-[#F0F2F5] rounded-lg border border-[#DADDE1] p-4 text-center">
             <AlertCircle size={24} className="mx-auto text-[#0B5C3F] mb-1" />
-            <p className="text-xs font-bold text-[#1A1A1A]">Join this group to post and participate in discussions</p>
-            <button
-              onClick={() => handleJoinGroup(activeGroup.id)}
-              className="mt-2 px-4 py-1.5 bg-[#0B5C3F] text-white rounded-md text-xs font-bold hover:bg-[#094A33] cursor-pointer"
-            >
-              Join group
-            </button>
+            <p className="text-xs font-bold text-[#1A1A1A]">Join this group to post and take part</p>
+            <div className="mt-2 flex justify-center">{joinButton}</div>
           </div>
         )}
 
@@ -427,7 +366,8 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
           ) : (
             feedPosts.map(post => (
               <PlacePostCard key={post.id} kind="groups" placeId={activeGroup.id} placeName={activeGroup.name} placeAvatar={activeGroup.avatar} placeVerified={activeGroup.isVerified}
-                post={post} isAdmin={isOwner}
+                post={post} isAdmin={isOwner} pinned={post.id === activeGroup.pinnedPostId} canPin={canManage}
+                onPinChange={pin => setGroups(prev => prev.map(g => g.id === activeGroup.id ? { ...g, pinnedPostId: pin ? post.id : undefined } : g))}
                 onChange={next => setGroups(prev => prev.map(g => g.id === activeGroup.id ? { ...g, posts: (g.posts || []).map(item => item.id === next.id ? next as GroupPost : item) } : g))}
                 onRemoved={postId => setGroups(prev => prev.map(g => g.id === activeGroup.id ? { ...g, posts: (g.posts || []).filter(item => item.id !== postId) } : g))} />
             ))
@@ -525,6 +465,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {filteredGroups.map(group => {
             const isMember = user ? (group.members && group.members.includes(user.id)) : false;
+            const requested = Boolean((group as Group & { requested?: boolean }).requested);
 
             return (
               <div
@@ -564,15 +505,15 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
 
                 <div className="p-4 pt-2 border-t border-slate-100 flex items-center gap-2">
                   <button
-                    onClick={() => isMember ? handleLeaveGroup(group.id) : handleJoinGroup(group.id)}
+                    onClick={() => isMember || requested ? handleLeaveGroup(group.id) : handleJoinGroup(group.id)}
                     className={`flex-1 py-1.5 rounded-md text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                      isMember
+                      isMember || requested
                         ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                         : 'bg-[#0B5C3F] text-white hover:bg-[#094A33]'
                     }`}
                   >
-                    {isMember ? <UserCheck size={14} /> : <UserPlus size={14} />}
-                    {isMember ? 'Joined' : 'Join'}
+                    {isMember ? <UserCheck size={14} /> : requested ? <Clock size={14} /> : <UserPlus size={14} />}
+                    {isMember ? 'Joined' : requested ? 'Requested' : group.privacy !== 'public' || group.whoCanJoin === 'approval' ? 'Ask to join' : 'Join'}
                   </button>
 
                   <button

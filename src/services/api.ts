@@ -24,7 +24,8 @@ import type {
   GroupPost,
   EventItem,
   JobItem,
-  Comment
+  Comment,
+  PlaceReport
 } from '../types';
 import { auth } from './firebase';
 import { withoutStoryReactions } from './chatCache';
@@ -297,6 +298,26 @@ async function getLegacyLiveHeaders(forceRefresh = false): Promise<Record<string
 }
 
 export type PlaceKindPath = 'pages' | 'groups';
+type PlaceUser = { id: string; name: string; avatar: string };
+export interface PlaceManageData {
+  level: 'owner' | 'admin' | 'moderator' | 'editor' | 'none';
+  roles: (PlaceUser & { role: 'admin' | 'moderator' | 'editor' })[];
+  blocked: PlaceUser[];
+  banned: PlaceUser[];
+  muted: (PlaceUser & { until: number })[];
+  pendingMembers: PlaceUser[];
+  activity: { id: string; actorId: string; actorName: string; action: string; detail?: string; at: number }[];
+  verificationStatus: 'not_verified' | 'pending' | 'verified' | 'paid';
+}
+export interface PlaceTrashEntry { id: string; kind: 'page' | 'group'; placeName: string; ownerId: string; ownerName: string; deletedAt: number; reason: string; note: string; avatar: string }
+/** This phone / browser (for "New login to your Page from …" alerts). */
+function deviceId(): string {
+  try {
+    let id = localStorage.getItem('echat_device_id');
+    if (!id) { id = `dev_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`; localStorage.setItem('echat_device_id', id); }
+    return id;
+  } catch { return 'dev_unknown'; }
+}
 const placePostPath = (kind: PlaceKindPath, placeId: string, postId: string) => `/api/${kind}/${encodeURIComponent(placeId)}/posts/${encodeURIComponent(postId)}`;
 
 export const api = {
@@ -1285,6 +1306,70 @@ export const api = {
       headers: getHeaders()
     });
     return readResponse<{ success: boolean; group: Group }>(res, 'Failed to approve post');
+  },
+
+  // ----- Page / Group settings, roles, members, security, pin (Settings screen) -----
+  async getPlaceManage(kind: PlaceKindPath, id: string): Promise<PlaceManageData> {
+    const res = await fetch(apiUrl(`/api/${kind}/${encodeURIComponent(id)}/manage`), { headers: getHeaders({ 'x-device-id': deviceId() }) });
+    return readResponse<PlaceManageData>(res, 'Could not load settings');
+  },
+  async savePlaceSettings(kind: PlaceKindPath, id: string, data: Record<string, unknown>): Promise<Page & Group> {
+    const res = await fetch(apiUrl(`/api/${kind}/${encodeURIComponent(id)}/settings`), { method: 'PATCH', headers: getHeaders(), body: JSON.stringify(data) });
+    return readResponse<Page & Group>(res, 'Could not save settings');
+  },
+  async placeMemberAction(kind: PlaceKindPath, id: string, userId: string, action: 'block' | 'unblock' | 'ban' | 'unban' | 'mute' | 'unmute' | 'approve' | 'decline' | 'remove', days?: number): Promise<void> {
+    const res = await fetch(apiUrl(`/api/${kind}/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}/${action}`), { method: 'POST', headers: getHeaders(), body: JSON.stringify(days ? { days } : {}) });
+    await readResponse(res, 'Could not do that');
+  },
+  /** Two-step check: removing an admin needs a fresh login (sent with the Firebase token). */
+  async setPlaceRole(kind: PlaceKindPath, id: string, userId: string, role: 'admin' | 'moderator' | 'editor' | null): Promise<{ roles: PlaceManageData['roles'] }> {
+    const res = await fetch(apiUrl(`/api/${kind}/${encodeURIComponent(id)}/roles`), { method: 'POST', headers: await privateHeaders(), body: JSON.stringify({ userId, role }) });
+    return readResponse(res, 'Could not change the role');
+  },
+  async transferPlace(kind: PlaceKindPath, id: string, userId: string): Promise<Page & Group> {
+    const res = await fetch(apiUrl(`/api/${kind}/${encodeURIComponent(id)}/transfer`), { method: 'POST', headers: await privateHeaders(), body: JSON.stringify({ userId }) });
+    return readResponse<Page & Group>(res, 'Could not transfer ownership');
+  },
+  async deletePlace(kind: PlaceKindPath, id: string, confirmName: string): Promise<void> {
+    const res = await fetch(apiUrl(`/api/${kind}/${encodeURIComponent(id)}`), { method: 'DELETE', headers: await privateHeaders(), body: JSON.stringify({ confirmName }) });
+    await readResponse(res, 'Could not delete');
+  },
+  async pinPlacePost(kind: PlaceKindPath, id: string, postId: string, pinned: boolean): Promise<{ pinnedPostId: string | null }> {
+    const res = await fetch(apiUrl(`/api/${kind}/${encodeURIComponent(id)}/posts/${encodeURIComponent(postId)}/pin`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ pinned }) });
+    return readResponse(res, pinned ? 'Could not pin the post' : 'Could not unpin the post');
+  },
+  async hidePlace(kind: PlaceKindPath, id: string, hidden: boolean): Promise<{ hidden: boolean }> {
+    const res = await fetch(apiUrl(`/api/${kind}/${encodeURIComponent(id)}/hide`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ hidden }) });
+    return readResponse(res, 'Could not change this');
+  },
+  async inviteToGroup(groupId: string, userId: string): Promise<void> {
+    const res = await fetch(apiUrl(`/api/groups/${encodeURIComponent(groupId)}/invite`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ userId }) });
+    await readResponse(res, 'Could not send the invite');
+  },
+  async reportPlace(kind: PlaceKindPath, id: string, data: { reason: string; note?: string; targetUserId?: string }): Promise<void> {
+    const res = await fetch(apiUrl(`/api/${kind}/${encodeURIComponent(id)}/report`), { method: 'POST', headers: getHeaders(), body: JSON.stringify(data) });
+    await readResponse(res, 'Could not send the report');
+  },
+  // Echat admin (super admin)
+  async getPlaceReports(): Promise<PlaceReport[]> {
+    const res = await fetch(apiUrl('/api/admin/place-reports'), { headers: await privateHeaders() });
+    return readResponse<PlaceReport[]>(res, 'Could not load reports');
+  },
+  async closePlaceReport(id: string): Promise<void> {
+    const res = await fetch(apiUrl(`/api/admin/place-reports/${encodeURIComponent(id)}/close`), { method: 'POST', headers: await privateHeaders() });
+    await readResponse(res, 'Could not close the report');
+  },
+  async moderatePlace(kind: PlaceKindPath, id: string, action: 'warn' | 'delete', data: { reason?: string; note: string }): Promise<void> {
+    const res = await fetch(apiUrl(`/api/admin/place-moderation/${kind}/${encodeURIComponent(id)}/${action}`), { method: 'POST', headers: await privateHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(data) });
+    await readResponse(res, action === 'warn' ? 'Could not send the warning' : 'Could not delete');
+  },
+  async getPlaceTrash(): Promise<PlaceTrashEntry[]> {
+    const res = await fetch(apiUrl('/api/admin/place-trash'), { headers: await privateHeaders() });
+    return readResponse<PlaceTrashEntry[]>(res, 'Could not load Trash');
+  },
+  async restorePlace(trashId: string): Promise<void> {
+    const res = await fetch(apiUrl(`/api/admin/place-trash/${encodeURIComponent(trashId)}/restore`), { method: 'POST', headers: await privateHeaders() });
+    await readResponse(res, 'Could not restore');
   },
 
   // ----- Page / Group posts: edit, delete, like, comments, share (kind = 'pages' | 'groups') -----

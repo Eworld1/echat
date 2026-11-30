@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Copy, Flag, Images, Loader2, MessageCircle, MessageSquare, MoreHorizontal, Pencil, Plus, RefreshCw, Send, Share2, ThumbsUp, Trash2, User as UserIcon, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Copy, Flag, Images, Loader2, MessageCircle, MessageSquare, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Send, Share2, ThumbsUp, Trash2, User as UserIcon, Users, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api, type PlaceKindPath } from '../services/api';
 import { initialsAvatar } from '../utils/avatar';
@@ -8,6 +8,7 @@ import { VerifiedBadge } from './VerifiedBadge';
 import { ChatMediaViewer, type ChatMediaItem } from './ChatMediaViewer';
 import { MAX_POST_IMAGES, PHOTO_MESSAGES, PostPhotosView, photoFileProblem, uploadPostPhoto } from './PostPhotos';
 import { WaitingBadge } from './PostApproval';
+import { OnTop } from './PlaceSettings';
 import type { Comment, Group, GroupPost, PagePost, SharedPlacePost, User } from '../types';
 
 /**
@@ -31,6 +32,11 @@ interface PlacePostCardProps {
   isAdmin: boolean;
   onChange: (post: PlacePost) => void;
   onRemoved: (postId: string) => void;
+  /** Pinned at the top of the feed (one per Page / Group). */
+  pinned?: boolean;
+  /** Owner / admins: Pin / Unpin in the ⋯ menu. */
+  canPin?: boolean;
+  onPinChange?: (pinned: boolean) => void;
 }
 
 const GREEN = '#0B5C3F';
@@ -48,7 +54,7 @@ export const placePostLink = (kind: PlaceKindPath, placeId: string, postId: stri
 
 let tempId = 0;
 
-export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, placeName, placeAvatar, placeVerified, post, isAdmin, onChange, onRemoved }) => {
+export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, placeName, placeAvatar, placeVerified, post, isAdmin, onChange, onRemoved, pinned = false, canPin = false, onPinChange }) => {
   const { user } = useAuth();
   const uid = user?.id || '';
   const [p, setP] = useState<PlacePost>(post);
@@ -113,6 +119,15 @@ export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, pla
   const commentsRef = useRef(comments);
   commentsRef.current = comments;
 
+  /** Pin moves it to the top at once (the old pin comes off); goes back if saving fails. */
+  const togglePin = async () => {
+    setMenuOpen(false);
+    const want = !pinned;
+    onPinChange?.(want);
+    try { await api.pinPlacePost(kind, placeId, p.id, want); flash(want ? 'Post pinned' : 'Post unpinned'); }
+    catch (e) { onPinChange?.(!want); flash(e instanceof Error ? e.message : 'Could not pin the post'); }
+  };
+
   const deletePost = async () => {
     setMenuOpen(false);
     if (!window.confirm('Delete this post?')) return;
@@ -122,6 +137,7 @@ export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, pla
 
   return (
     <article id={`post-${p.id}`} className="rounded-lg border border-[#DADDE1] bg-white">
+      {pinned && <p className="flex items-center gap-1.5 border-b border-[#E4E6EB] px-4 py-2 text-[13px] font-semibold text-[#0B5C3F]"><Pin size={14} className="fill-[#0B5C3F]" />Pinned Post</p>}
       {/* header */}
       <div className="flex items-start gap-3 px-4 pt-3">
         {pageIdentity
@@ -134,14 +150,15 @@ export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, pla
           </p>
           <p className="text-xs text-[#65676B]">{when(p.createdAt)}{p.editedAt ? ' · Edited' : ''}</p>
         </div>
-        {(isMine || isAdmin) && (
+        {(isMine || isAdmin || (canPin && !pending)) && (
           <div className="relative">
             <button type="button" onClick={() => setMenuOpen(open => !open)} aria-label="Post options" aria-expanded={menuOpen} className="grid h-9 w-9 place-items-center rounded-full text-[#65676B] hover:bg-[#F0F2F5]"><MoreHorizontal size={20} /></button>
             {menuOpen && <>
               <button type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} className="fixed inset-0 z-10 cursor-default" />
               <div role="menu" className="absolute right-0 top-10 z-20 w-44 overflow-hidden rounded-lg border border-[#DADDE1] bg-white py-1 text-sm font-semibold text-[#1A1A1A]">
+                {canPin && !pending && <button type="button" role="menuitem" onClick={() => void togglePin()} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left hover:bg-[#F0F2F5]"><Pin size={16} />{pinned ? 'Unpin Post' : 'Pin Post'}</button>}
                 {isMine && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setEditOpen(true); }} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left hover:bg-[#F0F2F5]"><Pencil size={16} />Edit Post</button>}
-                <button type="button" role="menuitem" onClick={() => void deletePost()} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[#E41E3F] hover:bg-[#F0F2F5]"><Trash2 size={16} />Delete Post</button>
+                {(isMine || isAdmin) && <button type="button" role="menuitem" onClick={() => void deletePost()} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[#E41E3F] hover:bg-[#F0F2F5]"><Trash2 size={16} />Delete Post</button>}
               </div>
             </>}
           </div>
@@ -349,7 +366,7 @@ const CommentsBlock: React.FC<{
 /* ------------------------------------------------------------------ who liked */
 
 const Sheet: React.FC<{ title: string; onClose: () => void; children: React.ReactNode }> = ({ title, onClose, children }) => (
-  <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/50 sm:items-center sm:p-4" onClick={onClose}>
+  <OnTop><div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/50 sm:items-center sm:p-4" onClick={onClose}>
     <section role="dialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()} className="flex max-h-[80dvh] w-full max-w-md flex-col overflow-hidden rounded-t-lg bg-white sm:rounded-lg">
       <header className="flex items-center justify-between border-b border-[#E4E6EB] px-4 py-3">
         <h2 className="text-[17px] font-bold text-[#1A1A1A]">{title}</h2>
@@ -357,7 +374,7 @@ const Sheet: React.FC<{ title: string; onClose: () => void; children: React.Reac
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(0.75rem,env(safe-area-inset-bottom))]">{children}</div>
     </section>
-  </div>
+  </div></OnTop>
 );
 
 const LikersSheet: React.FC<{ kind: PlaceKindPath; placeId: string; postId: string; count: number; onClose: () => void }> = ({ kind, placeId, postId, count, onClose }) => {
@@ -534,6 +551,7 @@ const EditPostModal: React.FC<{ kind: PlaceKindPath; placeId: string; post: Plac
   const small = 'grid h-7 w-7 place-items-center rounded-full bg-white/90 text-[#1A1A1A] shadow-sm hover:bg-white disabled:opacity-40';
 
   return (
+    <OnTop>
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/50 sm:items-center sm:p-4" onClick={() => { if (!saving) onClose(); }}>
       <section role="dialog" aria-modal="true" aria-label="Edit post" onClick={event => event.stopPropagation()} className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-lg bg-white sm:rounded-lg">
         <header className="flex items-center justify-between border-b border-[#E4E6EB] px-4 py-3">
@@ -574,5 +592,6 @@ const EditPostModal: React.FC<{ kind: PlaceKindPath; placeId: string; post: Plac
       </section>
       {viewing !== null && items[viewing] && <ChatMediaViewer previewOnly label="Photo preview" items={items} index={viewing} onIndexChange={setViewing} onClose={() => setViewing(null)} />}
     </div>
+    </OnTop>
   );
 };
