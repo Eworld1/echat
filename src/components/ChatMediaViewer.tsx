@@ -18,6 +18,10 @@ interface Props {
   index: number;
   onIndexChange: (index: number) => void;
   onClose: () => void;
+  /** Photos not posted yet (Group / Page "Create post" preview): "2 / 10" counter, no download / share. */
+  previewOnly?: boolean;
+  /** Dialog name for screen readers. */
+  label?: string;
 }
 
 const distance = (a: React.Touch, b: React.Touch) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -78,7 +82,7 @@ export async function shareChatAttachment(item: ChatAttachmentItem): Promise<'sh
   return 'copied';
 }
 
-export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, onClose }) => {
+export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, onClose, previewOnly = false, label = 'Chat media viewer' }) => {
   const [zoom, setZoom] = useState(1);
   const [status, setStatus] = useState('');
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -131,19 +135,21 @@ export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, 
       className="fixed inset-0 z-[130] flex h-[100dvh] w-full flex-col bg-black/95 text-white"
       role="dialog"
       aria-modal="true"
-      aria-label="Chat media viewer"
+      aria-label={label}
       onClick={event => { if (event.target === event.currentTarget) onClose(); }}
     >
       <header className="z-10 flex min-h-14 shrink-0 items-center justify-between gap-3 bg-black/60 px-3 py-2 sm:px-5">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{index + 1} of {items.length}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{previewOnly ? `${index + 1} / ${items.length}` : `${index + 1} of ${items.length}`}</span>
         <div className="flex shrink-0 items-center gap-1.5">
           {item.kind === 'image' && <>
             <button type="button" onClick={() => changeZoom(-0.5)} disabled={zoom <= 1} aria-label="Zoom out" className="grid h-10 w-10 place-items-center rounded-full bg-white/10 disabled:opacity-40"><ZoomOut size={19}/></button>
             <button type="button" onClick={() => changeZoom(0.5)} disabled={zoom >= 4} aria-label="Zoom in" className="grid h-10 w-10 place-items-center rounded-full bg-white/10 disabled:opacity-40"><ZoomIn size={19}/></button>
           </>}
           {item.kind === 'video' && <button type="button" onClick={() => { void videoRef.current?.requestFullscreen().catch(error => setStatus(error instanceof Error ? error.message : 'Fullscreen is unavailable.')); }} aria-label="Fullscreen video" className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><Maximize size={19}/></button>}
-          <button type="button" onClick={download} aria-label="Download media" className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><Download size={19}/></button>
-          <button type="button" onClick={() => void share()} aria-label="Share media" className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><Share2 size={19}/></button>
+          {!previewOnly && <>
+            <button type="button" onClick={download} aria-label="Download media" className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><Download size={19}/></button>
+            <button type="button" onClick={() => void share()} aria-label="Share media" className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><Share2 size={19}/></button>
+          </>}
           <button type="button" onClick={onClose} aria-label="Close media viewer" className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><X size={20}/></button>
         </div>
       </header>

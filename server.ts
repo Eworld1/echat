@@ -16,7 +16,7 @@ import { createCheckout, flutterwaveEnabled, isFlutterwaveWebhook, verifyFlutter
 import { verifyFirebaseIdToken } from './server/firebase-token.js';
 import { cleanNotificationText, isStoryReactionText, messagePreview } from './server/messagePreview.js';
 import type { DirectMessageRecord } from './server/persistence.js';
-import type { Message } from './server/types.js';
+import type { Comment, Group, GroupPost, Message, Page, PagePost } from './server/types.js';
 import { isValidPushToken, pushReady, removePushToken, savePushToken, sendPush, type PushPayload } from './server/push.js';
 import { RESPONSE_TIMING, VerificationError, completeReset, completeSignup, completeVerify, normalizeEmail, sendResetCode, sendSignupCode, sendVerifyCode, verificationStatus } from './server/verification.js';
 import { startLiveNotifier } from './server/liveNotifier.js';
@@ -3606,7 +3606,7 @@ app.post('/api/groups/:id/posts/:postId/decline', (req: Request, res: Response) 
   }
 });
 
-app.post('/api/pages/:id/posts/:postId/:action', (req: Request, res: Response) => {
+app.post('/api/pages/:id/posts/:postId/:action(approve|decline)', (req: Request, res: Response) => {
   try {
     const authUser = getAuthUser(req);
     if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
@@ -3627,6 +3627,188 @@ app.post('/api/pages/:id/posts/:postId/:action', (req: Request, res: Response) =
   }
 });
 
+
+
+// ----- Page / Group posts like Facebook: edit, delete, like, comment (replies, likes, edit, delete), share -----
+type PlaceKind = 'page' | 'group';
+type PlacePostRecord = (PagePost | GroupPost) & { comments: Comment[]; likes: string[] };
+const kindOf = (param: string): PlaceKind => (param === 'pages' ? 'page' : 'group');
+const placeLink = (kind: PlaceKind, placeId: string, postId?: string) => `${kind === 'page' ? pageLink(placeId) : groupLink(placeId)}${postId ? `&post=${encodeURIComponent(postId)}` : ''}`;
+/** Who may see (and so like / comment on) a place's posts: private groups only for members. */
+function canSeePlace(kind: PlaceKind, place: Page | Group, user: { id: string } | null): boolean {
+  if (kind === 'page') return true;
+  const group = place as Group;
+  return group.privacy !== 'private' || Boolean(user && (group.members.includes(user.id) || canModerate(group, user)));
+}
+function findPlacePost(req: Request, res: Response, opts: { approvedOnly?: boolean } = {}) {
+  const authUser = getAuthUser(req);
+  if (!authUser) { res.status(401).json({ error: 'Not authenticated' }); return null; }
+  const kind = kindOf(req.params.kind);
+  const place = kind === 'page' ? db.getPageById(req.params.id) : db.getGroupById(req.params.id);
+  if (!place || !canSeePlace(kind, place, authUser)) { res.status(404).json({ error: kind === 'page' ? 'Page not found' : 'Group not found' }); return null; }
+  const post = (place.posts as PlacePostRecord[] | undefined)?.find(item => item.id === req.params.postId);
+  const visible = post && ((post.status || 'approved') === 'approved' || (!opts.approvedOnly && (post.authorId === authUser.id || canModerate(place, authUser))));
+  if (!post || !visible) { res.status(404).json({ error: 'Post not found' }); return null; }
+  post.likes = Array.isArray(post.likes) ? post.likes : [];
+  post.comments = Array.isArray(post.comments) ? post.comments : [];
+  return { authUser, kind, place, post };
+}
+const placePostOut = (post: PlacePostRecord) => post;
+function notifyPlaceActivity(kind: PlaceKind, place: Page | Group, post: PlacePostRecord, actor: { id: string; name: string; avatar?: string }, type: 'post_reaction' | 'post_comment', message: string) {
+  if (post.authorId === actor.id || db.isBlockedBetween(post.authorId, actor.id)) return;
+  const notification = db.addNotification({ userId: post.authorId, actorId: actor.id, type, message, link: placeLink(kind, place.id, post.id), read: false });
+  socketManager.sendToUser(post.authorId, { type: 'new_notification', notification: populateNotification(notification) });
+}
+
+/** Edit my own post: text and photos (up to 10). Goes back to Pending when Post approval applies. The admin cannot edit. */
+app.patch('/api/:kind(pages|groups)/:id/posts/:postId', (req: Request, res: Response) => {
+  const found = findPlacePost(req, res);
+  if (!found) return;
+  const { authUser, kind, place, post } = found;
+  if (post.authorId !== authUser.id) return res.status(403).json({ error: 'Only the person who posted can edit this post' });
+  const content = typeof req.body?.content === 'string' ? req.body.content.trim().slice(0, 5000) : post.content;
+  const { images, error } = req.body?.images === undefined ? { images: post.images || (post.mediaUrl && post.mediaType !== 'video' ? [post.mediaUrl] : []), error: undefined } : readPostImages(req.body);
+  if (error) return res.status(400).json({ error });
+  if (!content && images.length === 0 && !(post.mediaType === 'video' && post.mediaUrl)) return res.status(400).json({ error: 'Post content or media required' });
+  post.content = content;
+  if (req.body?.images !== undefined) {
+    if (images.length) { post.images = images; post.mediaUrl = images[0]; post.mediaType = 'image'; }
+    else { delete post.images; if (post.mediaType !== 'video') { delete post.mediaUrl; delete post.mediaType; } }
+  }
+  post.editedAt = Date.now();
+  // Owner / admin and posts in places with approval OFF update at once; members' edits wait again.
+  const needsApproval = !canModerate(place, authUser) && approvalOn(place) && !(kind === 'page' && !post.authorName);
+  if (needsApproval && post.status !== 'pending') {
+    post.status = 'pending';
+    notifyPostApproval(place.ownerId, authUser.id, `Edited post waiting for approval in ${place.name}`, placeLink(kind, place.id));
+  }
+  db.savePlaceChanges();
+  res.json(placePostOut(post));
+});
+
+/** Delete: the person who posted, or the page / group admin. */
+app.delete('/api/:kind(pages|groups)/:id/posts/:postId', (req: Request, res: Response) => {
+  const found = findPlacePost(req, res);
+  if (!found) return;
+  const { authUser, place, post } = found;
+  if (post.authorId !== authUser.id && !canModerate(place, authUser)) return res.status(403).json({ error: 'You cannot delete this post' });
+  (place as { posts: PlacePostRecord[] }).posts = (place.posts as PlacePostRecord[]).filter(item => item.id !== post.id);
+  db.savePlaceChanges();
+  res.json({ success: true });
+});
+
+/** Like / unlike (sends the wanted state, so a retry never double-counts). */
+app.post('/api/:kind(pages|groups)/:id/posts/:postId/like', (req: Request, res: Response) => {
+  const found = findPlacePost(req, res, { approvedOnly: true });
+  if (!found) return;
+  const { authUser, kind, place, post } = found;
+  const liked = typeof req.body?.liked === 'boolean' ? req.body.liked : !post.likes.includes(authUser.id);
+  const had = post.likes.includes(authUser.id);
+  if (liked && !had) post.likes.push(authUser.id);
+  if (!liked && had) post.likes = post.likes.filter(id => id !== authUser.id);
+  if (liked !== had) {
+    db.savePlaceChanges();
+    if (liked) notifyPlaceActivity(kind, place, post, authUser, 'post_reaction', `${authUser.name} liked your post in ${place.name}`);
+  }
+  res.json({ liked, likes: post.likes });
+});
+
+/** Who liked a post. */
+app.get('/api/:kind(pages|groups)/:id/posts/:postId/likes', (req: Request, res: Response) => {
+  const found = findPlacePost(req, res, { approvedOnly: true });
+  if (!found) return;
+  res.json(found.post.likes.map(id => db.getUserById(id)).filter(Boolean).map(user => ({ id: user!.id, name: user!.name, avatar: user!.avatar })));
+});
+
+/** Comment or reply (parentId = the comment being answered). */
+app.post('/api/:kind(pages|groups)/:id/posts/:postId/comments', (req: Request, res: Response) => {
+  const found = findPlacePost(req, res, { approvedOnly: true });
+  if (!found) return;
+  const { authUser, kind, place, post } = found;
+  const content = typeof req.body?.content === 'string' ? req.body.content.trim().slice(0, 2000) : '';
+  if (!content) return res.status(400).json({ error: 'Write a comment first' });
+  const parentId = typeof req.body?.parentId === 'string' && post.comments.some(comment => comment.id === req.body.parentId && !comment.parentId) ? req.body.parentId : undefined;
+  const comment: Comment = { id: 'pc_' + crypto.randomBytes(6).toString('hex'), postId: post.id, authorId: authUser.id, author: { id: authUser.id, name: authUser.name, avatar: authUser.avatar || '' }, content, createdAt: Date.now(), likes: [], ...(parentId ? { parentId } : {}) };
+  post.comments.push(comment);
+  db.savePlaceChanges();
+  notifyPlaceActivity(kind, place, post, authUser, 'post_comment', `${authUser.name} commented on your post in ${place.name}`);
+  res.status(201).json(comment);
+});
+
+app.patch('/api/:kind(pages|groups)/:id/posts/:postId/comments/:commentId', (req: Request, res: Response) => {
+  const found = findPlacePost(req, res, { approvedOnly: true });
+  if (!found) return;
+  const comment = found.post.comments.find(item => item.id === req.params.commentId);
+  if (!comment) return res.status(404).json({ error: 'Comment not found' });
+  if (comment.authorId !== found.authUser.id) return res.status(403).json({ error: 'You can only edit your own comment' });
+  const content = typeof req.body?.content === 'string' ? req.body.content.trim().slice(0, 2000) : '';
+  if (!content) return res.status(400).json({ error: 'Write a comment first' });
+  comment.content = content;
+  comment.editedAt = Date.now();
+  db.savePlaceChanges();
+  res.json(comment);
+});
+
+/** Delete a comment: its writer, the post's owner, or the page / group admin. Replies go with it. */
+app.delete('/api/:kind(pages|groups)/:id/posts/:postId/comments/:commentId', (req: Request, res: Response) => {
+  const found = findPlacePost(req, res, { approvedOnly: true });
+  if (!found) return;
+  const { authUser, place, post } = found;
+  const comment = post.comments.find(item => item.id === req.params.commentId);
+  if (!comment) return res.status(404).json({ error: 'Comment not found' });
+  if (comment.authorId !== authUser.id && post.authorId !== authUser.id && !canModerate(place, authUser)) return res.status(403).json({ error: 'You cannot delete this comment' });
+  post.comments = post.comments.filter(item => item.id !== comment.id && item.parentId !== comment.id);
+  db.savePlaceChanges();
+  res.json({ success: true });
+});
+
+app.post('/api/:kind(pages|groups)/:id/posts/:postId/comments/:commentId/like', (req: Request, res: Response) => {
+  const found = findPlacePost(req, res, { approvedOnly: true });
+  if (!found) return;
+  const comment = found.post.comments.find(item => item.id === req.params.commentId);
+  if (!comment) return res.status(404).json({ error: 'Comment not found' });
+  comment.likes = Array.isArray(comment.likes) ? comment.likes : [];
+  const userId = found.authUser.id;
+  const liked = typeof req.body?.liked === 'boolean' ? req.body.liked : !comment.likes.includes(userId);
+  const had = comment.likes.includes(userId);
+  if (liked && !had) comment.likes.push(userId);
+  if (!liked && had) comment.likes = comment.likes.filter(id => id !== userId);
+  if (liked !== had) db.savePlaceChanges();
+  res.json({ liked, likes: comment.likes });
+});
+
+/** Share to my profile / my page / a group I belong to (a copy "Shared from …"), or just count it (chat, copy link). */
+app.post('/api/:kind(pages|groups)/:id/posts/:postId/share', (req: Request, res: Response) => {
+  const found = findPlacePost(req, res, { approvedOnly: true });
+  if (!found) return;
+  const { authUser, kind, place, post } = found;
+  const to = String(req.body?.to || '');
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 2000) : '';
+  const shared = {
+    kind, placeId: place.id, placeName: place.name, postId: post.id,
+    authorName: kind === 'page' && !post.authorName ? place.name : String(post.authorName || 'Echat member'),
+    authorAvatar: kind === 'page' && !post.authorName ? String(place.avatar || '') : String(post.authorAvatar || ''),
+    content: post.content || '', images: (post.images?.length ? post.images : post.mediaUrl && post.mediaType !== 'video' ? [post.mediaUrl] : []).slice(0, 10), createdAt: post.createdAt
+  };
+  let result: unknown = null;
+  if (to === 'profile') {
+    result = db.createPost(authUser.id, text, undefined, undefined, undefined, 'public', { sharedFrom: shared });
+  } else if (to === 'page' || to === 'group') {
+    const targetId = String(req.body?.targetId || '');
+    const target = to === 'page' ? db.getPageById(targetId) : db.getGroupById(targetId);
+    if (!target) return res.status(404).json({ error: to === 'page' ? 'Page not found' : 'Group not found' });
+    if (to === 'page' && !canModerate(target, authUser)) return res.status(403).json({ error: 'You can only share to your own page' });
+    if (to === 'group' && !(target as Group).members.includes(authUser.id) && !canModerate(target, authUser)) return res.status(403).json({ error: 'Join this group to share in it' });
+    result = to === 'page'
+      ? db.addPagePost(target.id, { authorId: authUser.id, content: text, sharedFrom: shared, status: 'approved' })
+      : db.addGroupPost(target.id, { authorId: authUser.id, authorName: authUser.name, authorAvatar: authUser.avatar, content: text, sharedFrom: shared, status: canModerate(target, authUser) || !approvalOn(target) ? 'approved' : 'pending' });
+  } else if (to !== 'chat' && to !== 'link') {
+    return res.status(400).json({ error: 'Choose where to share' });
+  }
+  post.sharesCount = (post.sharesCount || 0) + 1;
+  db.savePlaceChanges();
+  res.json({ sharesCount: post.sharesCount, post: result, link: placeLink(kind, place.id, post.id) });
+});
 
 // ----- Page / Group verification (blue badge): only the main admin verifies or removes it -----
 app.post('/api/admin/place-verification/:kind/:id', (req: Request, res: Response) => {

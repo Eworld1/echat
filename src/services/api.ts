@@ -23,7 +23,8 @@ import type {
   Group,
   GroupPost,
   EventItem,
-  JobItem
+  JobItem,
+  Comment
 } from '../types';
 import { auth } from './firebase';
 import { withoutStoryReactions } from './chatCache';
@@ -294,6 +295,9 @@ async function getLegacyLiveHeaders(forceRefresh = false): Promise<Record<string
   }
   return getHeaders(proof ? { 'x-live-auth-token': proof } : {});
 }
+
+export type PlaceKindPath = 'pages' | 'groups';
+const placePostPath = (kind: PlaceKindPath, placeId: string, postId: string) => `/api/${kind}/${encodeURIComponent(placeId)}/posts/${encodeURIComponent(postId)}`;
 
 export const api = {
   async getCallIceConfig(signal?: AbortSignal, userId?: string): Promise<RTCConfiguration & { provider?: string; hasTurn?: boolean; ttlSeconds?: number }> {
@@ -1281,6 +1285,44 @@ export const api = {
       headers: getHeaders()
     });
     return readResponse<{ success: boolean; group: Group }>(res, 'Failed to approve post');
+  },
+
+  // ----- Page / Group posts: edit, delete, like, comments, share (kind = 'pages' | 'groups') -----
+  async editPlacePost(kind: PlaceKindPath, placeId: string, postId: string, data: { content: string; images: string[] }): Promise<PagePost & GroupPost> {
+    const res = await fetch(apiUrl(placePostPath(kind, placeId, postId)), { method: 'PATCH', headers: getHeaders(), body: JSON.stringify(data) });
+    return readResponse<PagePost & GroupPost>(res, 'Could not save your changes');
+  },
+  async deletePlacePost(kind: PlaceKindPath, placeId: string, postId: string): Promise<void> {
+    const res = await fetch(apiUrl(placePostPath(kind, placeId, postId)), { method: 'DELETE', headers: getHeaders() });
+    await readResponse(res, 'Could not delete the post');
+  },
+  async likePlacePost(kind: PlaceKindPath, placeId: string, postId: string, liked: boolean): Promise<{ liked: boolean; likes: string[] }> {
+    const res = await fetch(apiUrl(`${placePostPath(kind, placeId, postId)}/like`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ liked }) });
+    return readResponse(res, 'Like failed, try again');
+  },
+  async getPlacePostLikers(kind: PlaceKindPath, placeId: string, postId: string): Promise<{ id: string; name: string; avatar: string }[]> {
+    const res = await fetch(apiUrl(`${placePostPath(kind, placeId, postId)}/likes`), { headers: getHeaders() });
+    return readResponse(res, 'Could not load likes');
+  },
+  async addPlaceComment(kind: PlaceKindPath, placeId: string, postId: string, content: string, parentId?: string): Promise<Comment> {
+    const res = await fetch(apiUrl(`${placePostPath(kind, placeId, postId)}/comments`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ content, ...(parentId ? { parentId } : {}) }) });
+    return readResponse<Comment>(res, 'Comment failed, try again');
+  },
+  async editPlaceComment(kind: PlaceKindPath, placeId: string, postId: string, commentId: string, content: string): Promise<Comment> {
+    const res = await fetch(apiUrl(`${placePostPath(kind, placeId, postId)}/comments/${encodeURIComponent(commentId)}`), { method: 'PATCH', headers: getHeaders(), body: JSON.stringify({ content }) });
+    return readResponse<Comment>(res, 'Could not save the comment');
+  },
+  async deletePlaceComment(kind: PlaceKindPath, placeId: string, postId: string, commentId: string): Promise<void> {
+    const res = await fetch(apiUrl(`${placePostPath(kind, placeId, postId)}/comments/${encodeURIComponent(commentId)}`), { method: 'DELETE', headers: getHeaders() });
+    await readResponse(res, 'Could not delete the comment');
+  },
+  async likePlaceComment(kind: PlaceKindPath, placeId: string, postId: string, commentId: string, liked: boolean): Promise<{ liked: boolean; likes: string[] }> {
+    const res = await fetch(apiUrl(`${placePostPath(kind, placeId, postId)}/comments/${encodeURIComponent(commentId)}/like`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ liked }) });
+    return readResponse(res, 'Like failed, try again');
+  },
+  async sharePlacePost(kind: PlaceKindPath, placeId: string, postId: string, data: { to: 'profile' | 'page' | 'group' | 'chat' | 'link'; targetId?: string; text?: string }): Promise<{ sharesCount: number; link: string }> {
+    const res = await fetch(apiUrl(`${placePostPath(kind, placeId, postId)}/share`), { method: 'POST', headers: getHeaders(), body: JSON.stringify(data) });
+    return readResponse(res, 'Share failed, try again');
   },
 
   /** Admin declines a pending group post (it is deleted, the member is told). */

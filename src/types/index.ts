@@ -31,7 +31,12 @@ export interface Comment {
   content: string; createdAt: number; likes: string[];
   /** Voice comment (Cloudinary URL) and its length in seconds. */
   audioUrl?: string; audioDuration?: number;
+  /** Reply to another comment (one level, like Facebook). */
+  parentId?: string; editedAt?: number;
 }
+
+/** A Page / Group post shared somewhere else (profile, page, group): a copy shown as "Shared from …". */
+export interface SharedPlacePost { kind: 'page' | 'group'; placeId: string; placeName: string; postId: string; authorName: string; authorAvatar: string; content: string; images: string[]; createdAt: number }
 
 export interface Post {
   id: string; authorId: string; author?: User; // FIX: optional
@@ -49,6 +54,8 @@ export interface Post {
   sharedPostId?: string;
   /** Embedded original when this post is a re-share (null when the original was deleted/private). */
   sharedPost?: { id: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video' | 'audio'; createdAt: number; author: { id?: string; name: string; avatar: string } } | null;
+  /** Copy of a Page / Group post this post shares. */
+  sharedFrom?: SharedPlacePost;
 }
 
 export interface Story {
@@ -98,6 +105,9 @@ export interface PagePost {
   status?: 'approved' | 'pending' | 'declined';
   authorName?: string;
   authorAvatar?: string;
+  editedAt?: number;
+  sharesCount?: number;
+  sharedFrom?: SharedPlacePost;
   createdAt: number;
   likes: string[];
   comments: Comment[];
@@ -141,6 +151,9 @@ export interface GroupPost {
   status: 'approved' | 'pending' | 'declined';
   likes: string[];
   comments: Comment[];
+  editedAt?: number;
+  sharesCount?: number;
+  sharedFrom?: SharedPlacePost;
   createdAt: number;
 }
 

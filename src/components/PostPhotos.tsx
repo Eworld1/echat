@@ -22,6 +22,25 @@ export const PHOTO_MESSAGES = {
   uploadFailed: 'Upload failed, try again'
 } as const;
 
+/** Same rules as posting: JPG / PNG / WEBP, 5 MB max. Returns the message to show, or ''. */
+export function photoFileProblem(file: File): string {
+  const okType = ALLOWED_TYPES.includes(file.type) || (!file.type && ALLOWED_EXT.test(file.name));
+  if (!okType) return PHOTO_MESSAGES.wrongType;
+  if (file.size > MAX_POST_IMAGE_BYTES) return PHOTO_MESSAGES.tooLarge;
+  return '';
+}
+
+/** Uploads one photo (shrunk to 2048 px, sharp but fast) and returns its link. */
+export async function uploadPostPhoto(file: File, folder: string): Promise<string> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error(PHOTO_MESSAGES.uploadFailed);
+  try {
+    const small = await compressImage(file, 2048, 0.86);
+    return await uploadToCloudinary(small, { folder }).promise;
+  } catch {
+    throw new Error(PHOTO_MESSAGES.uploadFailed);
+  }
+}
+
 export interface PickedPhoto { id: string; file: File; preview: string }
 
 let nextId = 0;
@@ -124,14 +143,19 @@ export const PostPhotosButton: React.FC<{ state: PostPhotosState; disabled?: boo
 /** Thumbnails of the chosen photos (X to remove one, + to add more), plus any photo message. */
 export const PostPhotosPreview: React.FC<{ state: PostPhotosState; disabled?: boolean }> = ({ state, disabled }) => {
   const { photos, message, uploading } = state;
+  // Tap a thumbnail: see every chosen photo full screen, one by one ("2 / 10"), before posting.
+  const [viewing, setViewing] = useState<number | null>(null);
   if (!photos.length && !message && !uploading) return null;
+  const items: ChatMediaItem[] = photos.map((photo, index) => ({ id: photo.id, url: photo.preview, name: `Photo ${index + 1}`, mimeType: photo.file.type || 'image/jpeg', size: photo.file.size, kind: 'image' }));
   return (
     <div className="mt-2 space-y-1.5">
       {photos.length > 0 && (
         <ul className="grid grid-cols-4 gap-1.5 sm:grid-cols-5" aria-label="Selected photos">
           {photos.map((photo, index) => (
             <li key={photo.id} className="relative aspect-square overflow-hidden rounded-md border border-[#DADDE1] bg-[#F0F2F5]">
-              <img src={photo.preview} alt={`Selected photo ${index + 1}`} className="h-full w-full object-cover" />
+              <button type="button" onClick={() => setViewing(index)} aria-label={`View photo ${index + 1} of ${photos.length}`} className="block h-full w-full">
+                <img src={photo.preview} alt={`Selected photo ${index + 1}`} className="h-full w-full object-cover" />
+              </button>
               <button type="button" disabled={disabled} onClick={() => state.remove(photo.id)} aria-label={`Remove photo ${index + 1}`}
                 className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-[#1A1A1A]/75 text-white hover:bg-[#1A1A1A] disabled:opacity-50">
                 <X size={14} />
@@ -150,6 +174,7 @@ export const PostPhotosPreview: React.FC<{ state: PostPhotosState; disabled?: bo
       )}
       {uploading && <p role="status" className="text-xs font-semibold text-[#0B5C3F]">{uploading}</p>}
       {message && <p role="alert" className="text-xs font-semibold text-[#65676B]">{message}</p>}
+      {viewing !== null && items[viewing] && <ChatMediaViewer previewOnly label="Photo preview" items={items} index={viewing} onIndexChange={setViewing} onClose={() => setViewing(null)} />}
     </div>
   );
 };

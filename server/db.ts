@@ -870,7 +870,7 @@ class Database {
     mediaType?: 'image' | 'video' | 'audio',
     feeling?: string,
     privacy: 'public' | 'friends' | 'only_me' = 'public',
-    extras: { taggedUserIds?: string[]; sharedPostId?: string; mediaUrls?: string[]; images?: string[]; imagesCount?: number; v2?: Post['v2']; type?: 'post' | 'reel' | 'story'; isReel?: boolean; thumbnailUrl?: string; mediaDuration?: number; mediaSize?: number } = {}
+    extras: { taggedUserIds?: string[]; sharedPostId?: string; sharedFrom?: Post['sharedFrom']; mediaUrls?: string[]; images?: string[]; imagesCount?: number; v2?: Post['v2']; type?: 'post' | 'reel' | 'story'; isReel?: boolean; thumbnailUrl?: string; mediaDuration?: number; mediaSize?: number } = {}
   ): Post {
     const newPost: Post = {
       id: 'post_' + crypto.randomBytes(6).toString('hex'),
@@ -897,7 +897,8 @@ class Database {
       isReported: false,
       createdAt: Date.now(),
       ...(extras.taggedUserIds && extras.taggedUserIds.length > 0 && { taggedUserIds: extras.taggedUserIds }),
-      ...(extras.sharedPostId && { sharedPostId: extras.sharedPostId })
+      ...(extras.sharedPostId && { sharedPostId: extras.sharedPostId }),
+      ...(extras.sharedFrom && { sharedFrom: extras.sharedFrom })
     };
     this.data.posts.unshift(newPost);
     this.save();
@@ -1447,7 +1448,7 @@ class Database {
     return page;
   }
 
-  addPagePost(pageId: string, postData: { authorId: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[]; status?: 'approved' | 'pending'; authorName?: string; authorAvatar?: string }): PagePost | null {
+  addPagePost(pageId: string, postData: { authorId: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[]; status?: 'approved' | 'pending'; authorName?: string; authorAvatar?: string; sharedFrom?: PagePost['sharedFrom'] }): PagePost | null {
     const page = this.getPageById(pageId);
     if (!page) return null;
     if (!page.posts) page.posts = [];
@@ -1461,6 +1462,7 @@ class Database {
       mediaUrl: postData.mediaUrl,
       mediaType: postData.mediaType,
       ...(postData.images?.length ? { images: postData.images } : {}),
+      ...(postData.sharedFrom ? { sharedFrom: postData.sharedFrom } : {}),
       likes: [],
       comments: [],
       createdAt: Date.now()
@@ -1520,7 +1522,7 @@ class Database {
     return group;
   }
 
-  addGroupPost(groupId: string, postData: { authorId: string; authorName: string; authorAvatar: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[]; status?: 'approved' | 'pending' }): GroupPost | null {
+  addGroupPost(groupId: string, postData: { authorId: string; authorName: string; authorAvatar: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[]; status?: 'approved' | 'pending'; sharedFrom?: GroupPost['sharedFrom'] }): GroupPost | null {
     const group = this.getGroupById(groupId);
     if (!group) return null;
     if (!group.posts) group.posts = [];
@@ -1536,6 +1538,7 @@ class Database {
       mediaUrl: postData.mediaUrl,
       mediaType: postData.mediaType,
       ...(postData.images?.length ? { images: postData.images } : {}),
+      ...(postData.sharedFrom ? { sharedFrom: postData.sharedFrom } : {}),
       status,
       likes: [],
       comments: [],
@@ -1557,6 +1560,11 @@ class Database {
     post.status = 'approved';
     this.save();
     return true;
+  }
+
+  /** Save after changing a Page / Group post in place (edit, like, comment, share). */
+  savePlaceChanges(): void {
+    this.save();
   }
 
   /** Main admin sets / removes the blue badge on a page or group. */

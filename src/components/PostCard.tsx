@@ -14,6 +14,7 @@ import { VideoLinkCard } from './VideoLinkCard';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import confetti from 'canvas-confetti';
 import { useBackButton } from '../hooks/useBackButton';
+import { SharedFromBox } from './PlacePostCard';
 import { PhotoViewer } from './PhotoViewer';
 import { PostPhotoGrid } from './PostPhotoGrid';
 import { HoldToRecordButton, VoicePlayer, type VoiceClip } from './VoicePost';
@@ -683,6 +684,9 @@ export const PostCard: React.FC<PostCardProps> = ({
       )}
       {!reelMode && !isEditing && post.content && <VideoLinkCard text={post.content} />}
       {!reelMode && !isEditing && post.content && <LinkPreviewCard text={post.content} />}
+
+      {/* Shared from a Page / Group (a copy of that post) */}
+      {post.sharedFrom && !reelMode && <div className="mb-3"><SharedFromBox shared={post.sharedFrom} /></div>}
 
       {/* Re-shared post: the original is embedded */}
       {post.sharedPostId && !reelMode && (

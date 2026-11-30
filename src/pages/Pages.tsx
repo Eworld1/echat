@@ -1,13 +1,13 @@
 import { VerifiedBadge } from '../components/VerifiedBadge';
-import { PostPhotosButton, PostPhotosPreview, PostPhotosView, usePostPhotos } from '../components/PostPhotos';
-import { APPROVAL_MESSAGES, ApprovalToggle, ModerationTabs, PendingPostCard, WaitingBadge } from '../components/PostApproval';
-import { UserAvatar } from '../components/UserAvatar';
+import { PostPhotosButton, PostPhotosPreview, usePostPhotos } from '../components/PostPhotos';
+import { APPROVAL_MESSAGES, ApprovalToggle, ModerationTabs, PendingPostCard } from '../components/PostApproval';
 import { ImagePicker } from '../components/ImagePicker';
 import { initialsAvatar, initialsOf } from '../utils/avatar';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { Page, PagePost } from '../types';
+import { PlacePostCard } from '../components/PlacePostCard';
 import {
   Flag,
   Plus,
@@ -79,6 +79,14 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
   const [pagePostContent, setPagePostContent] = useState('');
   const postPhotos = usePostPhotos();
   const [isPosting, setIsPosting] = useState(false);
+
+  // Shared links (?post=<id>): scroll to that post once it is on screen.
+  useEffect(() => {
+    const postId = new URLSearchParams(window.location.search).get('post');
+    if (!postId || !selectedPageId) return;
+    const timer = window.setTimeout(() => document.getElementById(`post-${postId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300);
+    return () => window.clearTimeout(timer);
+  }, [selectedPageId, pages.length]);
 
   useEffect(() => {
     loadPages();
@@ -424,33 +432,10 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
             </div>
           ) : (
             feedPosts.map(post => (
-              <div key={post.id} className="bg-white rounded-lg border border-[#DADDE1] p-4 space-y-3">
-                <div className="flex items-center gap-3">
-                  {post.authorName
-                    ? <UserAvatar src={post.authorAvatar} name={post.authorName} size={40} />
-                    : <img
-                        src={activePage.avatar || initialsAvatar(activePage.name)}
-                        alt={activePage.name}
-                        className="w-10 h-10 rounded-md object-cover border border-[#DADDE1]"
-                      />}
-                  <div className="min-w-0">
-                    <h4 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                      {post.authorName ? <span className="truncate">{post.authorName}</span> : <>{activePage.name}
-                      {activePage.isVerified && <VerifiedBadge size={14} title="Verified Page" />}</>}
-                    </h4>
-                    <span className="text-[11px] text-slate-400">
-                      {new Date(post.createdAt).toLocaleDateString()} at {new Date(post.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </div>
-                </div>
-
-                <p className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
-                  {post.content}
-                </p>
-
-                <PostPhotosView images={post.images} mediaUrl={post.mediaUrl} mediaType={post.mediaType} alt={`Photo from ${post.authorName || activePage.name}`} />
-                {post.status === 'pending' && <WaitingBadge />}
-              </div>
+              <PlacePostCard key={post.id} kind="pages" placeId={activePage.id} placeName={activePage.name} placeAvatar={activePage.avatar} placeVerified={activePage.isVerified}
+                post={post} isAdmin={isOwner}
+                onChange={next => setPages(prev => prev.map(pg => pg.id === activePage.id ? { ...pg, posts: (pg.posts || []).map(item => item.id === next.id ? next as PagePost : item) } : pg))}
+                onRemoved={postId => setPages(prev => prev.map(pg => pg.id === activePage.id ? { ...pg, posts: (pg.posts || []).filter(item => item.id !== postId) } : pg))} />
             ))
           )}
         </div>

@@ -22,8 +22,10 @@ export interface User {
   friends: string[]; friendRequestsSent: string[]; friendRequestsReceived: string[];
   blockedUsers?: string[]; privacySettings?: any; savedPosts?: string[];
 }
-export interface Comment { id: string; postId: string; authorId: string; author?: { id: string; name: string; avatar: string; }; content: string; createdAt: number; likes: string[]; audioUrl?: string; audioDuration?: number; }
-export interface Post { id: string; authorId: string; pageId?: string; author?: any; type?: 'post' | 'reel' | 'story'; isReel?: boolean; videoType?: string; aspectRatio?: number | string; content: string; mediaUrl?: string; mediaUrls?: string[]; image?: string; images?: string[] | string | { url: string; id?: string; order?: number }[]; imagesCount?: number; v2?: { feeling?: string; privacy?: 'public' | 'friends' | 'only_me'; [key: string]: unknown }; mediaType?: 'image' | 'video' | 'audio'; thumbnailUrl?: string; mediaDuration?: number; mediaSize?: number; feeling?: string; privacy: 'public' | 'friends' | 'only_me'; reactions: Reaction[]; comments: Comment[]; sharesCount: number; viewsCount?: number; views?: string[]; viewRecords?: { userId: string; viewedAt: number }[]; isReported: boolean; reportReason?: string; createdAt: number; editedAt?: number; taggedUserIds?: string[]; sharedPostId?: string; }
+export interface Comment { id: string; postId: string; authorId: string; author?: { id: string; name: string; avatar: string; }; content: string; createdAt: number; likes: string[]; audioUrl?: string; audioDuration?: number; /** Reply to another comment (one level, like Facebook). */ parentId?: string; editedAt?: number; }
+/** A Page / Group post shared somewhere else (profile, page, group): a copy of the original, shown as "Shared from …". */
+export interface SharedPlacePost { kind: 'page' | 'group'; placeId: string; placeName: string; postId: string; authorName: string; authorAvatar: string; content: string; images: string[]; createdAt: number; }
+export interface Post { id: string; authorId: string; pageId?: string; author?: any; type?: 'post' | 'reel' | 'story'; isReel?: boolean; videoType?: string; aspectRatio?: number | string; content: string; mediaUrl?: string; mediaUrls?: string[]; image?: string; images?: string[] | string | { url: string; id?: string; order?: number }[]; imagesCount?: number; v2?: { feeling?: string; privacy?: 'public' | 'friends' | 'only_me'; [key: string]: unknown }; mediaType?: 'image' | 'video' | 'audio'; thumbnailUrl?: string; mediaDuration?: number; mediaSize?: number; feeling?: string; privacy: 'public' | 'friends' | 'only_me'; reactions: Reaction[]; comments: Comment[]; sharesCount: number; viewsCount?: number; views?: string[]; viewRecords?: { userId: string; viewedAt: number }[]; isReported: boolean; reportReason?: string; createdAt: number; editedAt?: number; taggedUserIds?: string[]; sharedPostId?: string; sharedFrom?: SharedPlacePost; }
 export interface Story { id: string; authorId: string; author?: any; type: 'text' | 'image' | 'video'; mediaUrl?: string; text?: string; backgroundGradient?: string; viewers: { userId: string; viewedAt: number }[]; createdAt: number; expiresAt: number; }
 export interface MessageAttachment { url: string; name: string; mimeType: string; size: number; }
 export interface Message { id: string; conversationId?: string; senderId: string; receiverId: string; text?: string; mediaUrl?: string; mediaType?: 'image' | 'video' | 'audio'; v2_market_order?: { orderId?:string; listingId:string; buyerId:string; sellerId:string; status:string; createdAt:number; source?:'echat'|'whatsapp' }; audioDuration?: number; attachments?: MessageAttachment[]; status: 'sent' | 'delivered' | 'seen'; createdAt: number; editedAt?: number; deletedForEveryone?: boolean; replyTo?: { id: string; senderId: string; senderName: string; preview: string }; editHistory?: { text: string; editedAt: number }[]; deletedFor?: string[]; }
@@ -58,6 +60,9 @@ export interface PagePost {
   status?: 'approved' | 'pending' | 'declined';
   authorName?: string;
   authorAvatar?: string;
+  editedAt?: number;
+  sharesCount?: number;
+  sharedFrom?: SharedPlacePost;
   createdAt: number;
   likes: string[];
   comments: Comment[];
@@ -101,6 +106,9 @@ export interface GroupPost {
   status: 'approved' | 'pending' | 'declined';
   likes: string[];
   comments: Comment[];
+  editedAt?: number;
+  sharesCount?: number;
+  sharedFrom?: SharedPlacePost;
   createdAt: number;
 }
 
