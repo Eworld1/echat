@@ -15,7 +15,7 @@ import { AUTH_GREEN, AUTH_LIGHT, CheckEmailStep, SmsCodeStep, authGoldButton, au
 interface AuthModalProps {
   isOpen: boolean;
   onClose?: () => void;
-  /** Kept for callers; the guest preview is no longer offered on this screen. */
+  /** Opens the read-only guest preview (shown as a link under the login card). */
   onContinueAsGuest?: () => void;
   /** Open straight on "Sign up" (e.g. from the guest preview). */
   initialMode?: 'login' | 'register';
@@ -56,7 +56,7 @@ export const EChatWordmark: React.FC<{ className?: string }> = ({ className = ''
   </span>
 );
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialMode = 'login' }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinueAsGuest, initialMode = 'login' }) => {
   const { login, startEmailSignup, loginWithProvider, pendingSocialSignup, completeSocialSignup, cancelSocialSignup, pendingVerification, confirmSmsCode, checkEmailVerified, resendVerificationEmail, resendSmsCode, cancelVerification, startPhoneSignIn, clearRecaptcha } = useAuth();
   const [phone, setPhone] = useState('+232 ');
   const [phoneFrom, setPhoneFrom] = useState<'login' | 'register'>('login');
@@ -347,6 +347,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialMo
             className={`rounded-lg border border-[#DADDE1] bg-[#ffffff] px-4 pb-5 pt-6 shadow-[0_2px_4px_rgba(0,0,0,0.08)] sm:px-6 ${error ? 'ec-shake' : ''}`}>
             {content}
           </div>
+          {onContinueAsGuest && mode === 'login' && !pendingVerification && !pendingSocialSignup && (
+            <button type="button" onClick={onContinueAsGuest} className="mx-auto mt-4 block text-center text-[14px] font-semibold text-[#0B5C3F] hover:underline">See what's on eChat first</button>
+          )}
           <p className="mt-5 text-center text-[12px] text-[#65676B]">from <b className="font-semibold text-[#1A1A1A]">Eworld (LEK GOD)</b></p>
         </div>
       </main>
