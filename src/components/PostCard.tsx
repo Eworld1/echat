@@ -849,7 +849,7 @@ export const PostCard: React.FC<PostCardProps> = ({
           onMouseEnter={() => setShowReactionsBar(true)}
           onClick={() => { setLikePop(value => value + 1); handleReact(myReaction ? myReaction.type : 'like'); }}
           aria-pressed={Boolean(myReaction)}
-          className={`flex-1 py-2 flex items-center justify-center gap-2 rounded-xl transition cursor-pointer ${reelMode ? 'hover:bg-white/15' : 'hover:bg-slate-50'} ${
+          className={`min-w-0 flex-1 py-2 flex items-center justify-center gap-1.5 rounded-xl transition cursor-pointer ${reelMode ? 'hover:bg-white/15' : 'hover:bg-slate-50'} ${
             currentReactionMeta ? `${currentReactionMeta.color} font-bold` : reelMode ? 'text-white' : 'text-slate-600'
           }`}
         >
@@ -866,7 +866,7 @@ export const PostCard: React.FC<PostCardProps> = ({
         {/* Comment Button */}
         <button
           onClick={() => setShowComments(!showComments)}
-          className={`flex-1 py-2 flex items-center justify-center gap-2 rounded-xl transition cursor-pointer ${reelMode ? 'text-white hover:bg-white/15' : 'text-slate-600 hover:bg-slate-50'}`}
+          className={`min-w-0 flex-1 py-2 flex items-center justify-center gap-1.5 rounded-xl transition cursor-pointer ${reelMode ? 'text-white hover:bg-white/15' : 'text-slate-600 hover:bg-slate-50'}`}
         >
           <MessageCircle size={18} />
           <span>{t('comment')}</span>
@@ -875,7 +875,7 @@ export const PostCard: React.FC<PostCardProps> = ({
         {/* Share Button */}
         <button
           onClick={() => setShowShareModal(true)}
-          className={`flex-1 py-2 flex items-center justify-center gap-2 rounded-xl transition cursor-pointer ${reelMode ? 'text-white hover:bg-white/15' : 'text-slate-600 hover:bg-slate-50'}`}
+          className={`min-w-0 flex-1 py-2 flex items-center justify-center gap-1.5 rounded-xl transition cursor-pointer ${reelMode ? 'text-white hover:bg-white/15' : 'text-slate-600 hover:bg-slate-50'}`}
         >
           <Share2 size={18} />
           <span>{t('share')}</span>
@@ -903,7 +903,7 @@ export const PostCard: React.FC<PostCardProps> = ({
             onClick={() => void handleDownloadMedia()}
             aria-label={post.mediaType === 'video' ? 'Download video' : 'Download photo'}
             title={post.mediaType === 'video' ? 'Download video' : 'Download photo'}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-slate-600 transition hover:bg-slate-50"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-slate-600 transition hover:bg-slate-50 max-[359px]:hidden"
           >
             <Download size={18} />
           </button>

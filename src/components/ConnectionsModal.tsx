@@ -11,7 +11,7 @@ import { useBackButton } from '../hooks/useBackButton';
 /**
  * Facebook-style "Friends | Following | Followers" list for a profile.
  * Friends come from the EChat server profile; following / followers from Firestore `followers` docs
- * (followerId → followingId). Full page on phones, gold-bordered popup on desktop.
+ * (followerId → followingId). Full page on phones, popup on desktop.
  */
 
 export type ConnectionsTab = 'friends' | 'following' | 'followers';
@@ -216,12 +216,12 @@ export const ConnectionsModal: React.FC<ConnectionsModalProps> = ({ profileUser,
           {loading ? (
             <div className="grid place-items-center py-14 text-[#6b7280]" role="status"><Loader2 size={26} className="animate-spin" /><span className="mt-2 text-sm">Loading {TAB_LABEL[tab].toLowerCase()}…</span></div>
           ) : visible.length === 0 ? (
-            <div className="grid place-items-center px-6 py-14 text-center text-[#6b7280]"><Users size={34} className="mb-2 text-[#d6aa4c]" /><p className="text-sm font-semibold">{emptyText}</p>{listError && tab !== 'friends' && <p className="mt-1 text-xs text-[#b91c1c]">{listError}</p>}</div>
+            <div className="grid place-items-center px-6 py-14 text-center text-[#6b7280]"><Users size={34} className="mb-2 text-[#BCC0C4]" /><p className="text-sm font-semibold">{emptyText}</p>{listError && tab !== 'friends' && <p className="mt-1 text-xs text-[#65676B]">{listError}</p>}</div>
           ) : (
             <ul className="divide-y divide-[#f1f2f4]">
               {visible.map(person => (
-                <li key={person.id} className="flex items-center gap-3 rounded-2xl px-2 py-2.5 hover:bg-[#fafafa]">
-                  <button type="button" onClick={() => openProfile(person.id)} aria-label={`Open ${person.name}'s profile`} className="shrink-0 rounded-full ring-2 ring-[#f0dca6] transition hover:ring-[#d6aa4c]">
+                <li key={person.id} className="flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-[#F0F2F5]">
+                  <button type="button" onClick={() => openProfile(person.id)} aria-label={`Open ${person.name}'s profile`} className="shrink-0 rounded-full">
                     <UserAvatar src={person.avatar} name={person.name} size={48} />
                   </button>
                   <button type="button" onClick={() => openProfile(person.id)} className="min-w-0 flex-1 text-left">
@@ -231,8 +231,8 @@ export const ConnectionsModal: React.FC<ConnectionsModalProps> = ({ profileUser,
                   <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                     {tab === 'friends' ? (
                       <>
-                        <button type="button" onClick={() => openProfile(person.id)} className="inline-flex h-9 items-center rounded-md border border-[#d4d7db] bg-[#ffffff] px-2.5 text-[13px] font-bold text-[#1f2937] hover:bg-[#f1f2f4] sm:px-3">View Profile</button>
-                        {isOwn && <button type="button" disabled={busyId === person.id} onClick={() => void unfriend(person)} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#f3c4c4] bg-[#fff5f5] px-2.5 text-[13px] font-bold text-[#b91c1c] hover:bg-[#fee2e2] disabled:opacity-60 sm:px-3">{busyId === person.id ? <Loader2 size={14} className="animate-spin" /> : <UserMinus size={15} />}Unfriend</button>}
+                        <button type="button" onClick={() => openProfile(person.id)} className={`h-9 items-center rounded-md bg-[#E4E6EB] px-2.5 text-[13px] font-semibold text-[#1A1A1A] hover:bg-[#D8DADF] sm:px-3 ${isOwn ? 'hidden sm:inline-flex' : 'inline-flex'}`}>View Profile</button>
+                        {isOwn && <button type="button" disabled={busyId === person.id} onClick={() => void unfriend(person)} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#E4E6EB] px-2.5 text-[13px] font-semibold text-[#1A1A1A] hover:bg-[#D8DADF] disabled:opacity-60 sm:px-3">{busyId === person.id ? <Loader2 size={14} className="animate-spin" /> : <UserMinus size={15} />}Unfriend</button>}
                       </>
                     ) : followButton(person)}
                   </div>

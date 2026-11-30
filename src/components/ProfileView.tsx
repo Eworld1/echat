@@ -266,10 +266,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               type="button"
               onClick={() => photoUpload.choose('cover')}
               disabled={photoUpload.uploading !== null}
-              className="absolute bottom-3 right-3 bg-white hover:bg-[#F0F2F5] text-[#1A1A1A] px-3 py-1.5 rounded-md text-sm font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-70"
+              aria-label="Edit cover photo"
+              className="absolute bottom-3 right-3 bg-white hover:bg-[#F0F2F5] text-[#1A1A1A] px-3 py-1.5 rounded-md text-sm font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-70 max-sm:px-2.5"
             >
               {photoUpload.uploading === 'cover' ? <span className="h-[15px] w-[15px] animate-spin rounded-full border-2 border-slate-400 border-t-slate-800" /> : <Camera size={15} />}
-              {photoUpload.uploading === 'cover' ? 'Uploading…' : 'Edit Cover Photo'}
+              <span className="max-sm:hidden">{photoUpload.uploading === 'cover' ? 'Uploading…' : 'Edit Cover Photo'}</span>
             </button>
           )}
         </div>
@@ -321,13 +322,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <>
                     <div className="min-w-0 sm:mb-3">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h1 className="text-2xl sm:text-[32px] font-bold text-[#1A1A1A] leading-tight flex items-center gap-2 dark:text-white">
-                          <span>{user.name}</span>
-                          {(user.isVerified || isDevProfile) && <VerifiedBadge size={22} />}
+                        <h1 className="text-2xl sm:text-[32px] font-bold text-[#1A1A1A] leading-tight break-words dark:text-white">
+                          {user.name}
+                          {(user.isVerified || isDevProfile) && <span className="ml-1.5 inline-block align-[-3px]"><VerifiedBadge size={22} /></span>}
                         </h1>
                         {isDevProfile && (
                           <span className="rounded bg-[#E7F1EC] px-2 py-0.5 text-xs font-semibold text-[#0B5C3F] dark:bg-white/10 dark:text-[#6fcf9f]">
-                            EChat Official Developer
+                            eChat Official Developer
                           </span>
                         )}
                         {!isDevProfile && user.role === 'admin' && (
@@ -405,7 +406,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         <button type="button" onClick={openMyVerification}
                           className={`${BTN} ${BTN_GREEN}`}>
                           <BadgeCheck size={16} />
-                          {currentUser?.isVerified ? 'My Verification' : 'Get Verified - Buy Blue Tick - Le 150/month'}
+                          {currentUser?.isVerified ? 'My Verification' : <>Get Verified<span className="max-sm:hidden"> - Buy Blue Tick</span> · Le 150/month</>}
                         </button>
                       )}
                       </>
@@ -486,26 +487,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           {/* Details Row */}
           <div className="flex items-center gap-x-5 gap-y-2 flex-wrap mt-3 text-sm text-[#65676B] pt-3 border-t border-[#DADDE1] dark:border-white/10 dark:text-slate-400">
             {user.location && (
-              <span className="flex items-center gap-1.5">
-                <MapPin size={15} className="text-slate-400" />
-                Lives in <strong className="text-slate-700 font-semibold">{user.location}</strong>
+              <span className="flex items-start gap-1.5">
+                <MapPin size={15} className="mt-0.5 shrink-0 text-slate-400" />
+                <span>Lives in <strong className="text-slate-700 font-semibold">{user.location}</strong></span>
               </span>
             )}
             {user.work && (
-              <span className="flex items-center gap-1.5">
-                <Briefcase size={15} className="text-slate-400" />
-                Works at <strong className="text-slate-700 font-semibold">{user.work}</strong>
+              <span className="flex items-start gap-1.5">
+                <Briefcase size={15} className="mt-0.5 shrink-0 text-slate-400" />
+                <span>Works at <strong className="text-slate-700 font-semibold">{user.work}</strong></span>
               </span>
             )}
             {user.education && (
-              <span className="flex items-center gap-1.5">
-                <GraduationCap size={15} className="text-slate-400" />
-                Studied at <strong className="text-slate-700 font-semibold">{user.education}</strong>
+              <span className="flex items-start gap-1.5">
+                <GraduationCap size={15} className="mt-0.5 shrink-0 text-slate-400" />
+                <span>Studied at <strong className="text-slate-700 font-semibold">{user.education}</strong></span>
               </span>
             )}
             {dobLabel && (
-              <span className="flex items-center gap-1.5">
-                <Calendar size={15} className="text-slate-400" />
+              <span className="flex items-start gap-1.5">
+                <Calendar size={15} className="mt-0.5 shrink-0 text-slate-400" />
                 <span>{dobLabel.startsWith('Born on ') ? dobLabel : <>Born <strong className="text-slate-700 font-semibold">{dobLabel}</strong></>}</span>
               </span>
             )}
@@ -584,7 +585,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         )}
 
         {activeTab === 'reels' && (
-          reels.length ? <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          reels.length ? <div className="grid grid-cols-3 items-start gap-2 sm:gap-3">
             {reels.map(reel => <ReelThumbnail key={reel.id} post={reel} onClick={() => setSelectedReel(reel)} />)}
           </div> : <div className="rounded-lg border border-[#DADDE1] bg-white p-10 text-center text-[#65676B] dark:border-white/10"><Film size={32} className="mx-auto mb-2 text-[#65676B]" /><p className="font-semibold text-[#1A1A1A] dark:text-white">No reels yet</p>{isOwnProfile && <><p className="mt-1 text-sm">Create a short video Reel to share it here.</p><button type="button" onClick={() => setIsCreateReelOpen(true)} className="mt-3 rounded-md bg-[#0B5C3F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#094A33]">Create Reel</button></>}</div>
         )}
@@ -616,19 +617,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {friends.length === 0 ? (
               <p className="text-sm text-slate-400">No friends added yet.</p>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-3 items-start gap-2 sm:gap-3">
                 {friends.map(f => (
-                  <div
+                  <button
+                    type="button"
                     key={f.id}
                     onClick={() => onViewProfile(f.id)}
-                    className="p-2 hover:bg-[#F0F2F5] rounded-lg border border-[#DADDE1] cursor-pointer flex items-center gap-3 transition-colors dark:border-white/10 dark:hover:bg-white/5"
+                    className="min-w-0 rounded-lg p-1 text-left transition-colors hover:bg-[#F0F2F5] dark:hover:bg-white/5"
                   >
-                    <UserAvatar src={f.avatar} name={f.name} size={48} shape="rounded" />
-                    <div className="min-w-0">
-                      <p className="text-[15px] font-semibold text-[#1A1A1A] truncate dark:text-white">{f.name}</p>
-                      <p className="text-xs text-[#65676B] truncate">{f.location || f.email}</p>
-                    </div>
-                  </div>
+                    <span className="block aspect-square w-full overflow-hidden rounded-lg border border-[#DADDE1] dark:border-white/10">
+                      <UserAvatar src={f.avatar} name={f.name} fill shape="square" />
+                    </span>
+                    <span className="mt-1.5 line-clamp-2 break-words text-[13px] font-semibold leading-tight text-[#1A1A1A] dark:text-white">{f.name}</span>
+                    {f.location && <span className="mt-0.5 block truncate text-xs text-[#65676B]">{f.location}</span>}
+                  </button>
                 ))}
               </div>
             )}
