@@ -960,6 +960,16 @@ export const api = {
     const res = await fetch(apiUrl('/api/admin/verification-requests'), { headers: await privateHeaders(), cache: 'no-store' });
     return readResponse(res, 'Could not load verification requests');
   },
+  /** Main admin: give / remove the blue badge on a page or group. */
+  async setPlaceVerified(kind: 'pages' | 'groups', id: string, verified: boolean): Promise<Page | Group> {
+    const res = await fetch(apiUrl(`/api/admin/place-verification/${kind}/${encodeURIComponent(id)}`), { method: 'POST', headers: await privateHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ verified }) });
+    return readResponse<Page | Group>(res, verified ? 'Could not verify' : 'Could not remove verification');
+  },
+  /** Owner: ask the admin for the blue badge. */
+  async requestPlaceVerification(kind: 'pages' | 'groups', id: string): Promise<Page | Group> {
+    const res = await fetch(apiUrl(`/api/${kind}/${encodeURIComponent(id)}/request-verification`), { method: 'POST', headers: getHeaders() });
+    return readResponse<Page | Group>(res, 'Could not send the request');
+  },
   async reviewVerificationRequest(id: string, decision: 'approved' | 'rejected'): Promise<void> {
     const res = await fetch(apiUrl(`/api/admin/verification-requests/${encodeURIComponent(id)}/review`), { method: 'POST', headers: await privateHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ decision }) });
     await readResponse(res, 'Could not save the decision');

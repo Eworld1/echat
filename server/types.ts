@@ -76,6 +76,13 @@ export interface Page {
   likes: string[];
   posts: PagePost[];
   /** Post approval: members' posts wait for the owner. Missing = ON (default). */
+  /** Blue badge, set only by the main admin (Admin Dashboard > Verification). */
+  isVerified?: boolean;
+  verifiedAt?: number;
+  /** Admin user id who verified it. */
+  verifiedBy?: string;
+  /** The owner asked for the badge (status "Pending" until the admin decides). */
+  verificationRequestedAt?: number;
   postApproval?: boolean;
   createdAt: number;
 }
@@ -109,6 +116,13 @@ export interface Group {
   members: string[];
   posts: GroupPost[];
   /** Post approval: members' posts wait for the owner. Missing = ON (default). */
+  /** Blue badge, set only by the main admin (Admin Dashboard > Verification). */
+  isVerified?: boolean;
+  verifiedAt?: number;
+  /** Admin user id who verified it. */
+  verifiedBy?: string;
+  /** The owner asked for the badge (status "Pending" until the admin decides). */
+  verificationRequestedAt?: number;
   postApproval?: boolean;
   createdAt: number;
 }

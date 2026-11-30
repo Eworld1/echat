@@ -1,5 +1,6 @@
 import { AdminOverview } from './admin/AdminOverview';
 import { VerificationRequestsAdmin } from './admin/VerificationRequestsAdmin';
+import { PlaceVerificationAdmin } from './admin/PlaceVerificationAdmin';
 import { readAdminCache, writeAdminCache } from './admin/adminCache';
 import { AdminUsers } from './admin/AdminUsers';
 import { AdminAnnouncements } from './admin/AdminAnnouncements';
@@ -55,6 +56,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
   const [liveReports, setLiveReports] = useState<Array<{ id: string; reporterId: string; targetUserId: string; streamId?: string; reason: string; createdAt: number; status: string }>>([]);
   const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'reports' | 'announce' | 'activity' | 'profile' | 'welcome' | 'liveAccess' | 'verification' | 'ai'>('overview');
   const [pendingLiveRequests, setPendingLiveRequests] = useState(0);
+  const [verifyTab, setVerifyTab] = useState<'users' | 'pages' | 'groups'>('users');
   const [userSearch, setUserSearch] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -333,7 +335,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
             ['profile', 'My profile', <Shield key="p" size={15} />],
             ['welcome', 'Welcome page', <Edit3 key="w" size={15} />],
             ['liveAccess', 'Live access', <Radio key="live" size={15} />],
-            ['verification', 'Verification requests', <BadgeCheck key="vr" size={15} />],
+            ['verification', 'Verification', <BadgeCheck key="vr" size={15} />],
             ['ai', 'eChat AI', <Bot key="ai" size={15} />]
           ] as const).filter(([id]) => (id !== 'liveAccess' && id !== 'ai' && id !== 'verification') || (id === 'ai' ? canSuperAdmin : isDeveloper)).map(([id, label, icon]) => (
             <button
@@ -635,7 +637,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
 
       {activeTab === 'activity' && <AdminActivity />}
       {activeTab === 'liveAccess' && isDeveloper && <LiveAccessAdmin onPendingCount={setPendingLiveRequests} />}
-      {activeTab === 'verification' && isDeveloper && <VerificationRequestsAdmin />}
+      {activeTab === 'verification' && isDeveloper && (
+        <section className="space-y-3">
+          <div className="rounded-lg border border-[#DADDE1] bg-white p-4">
+            <h2 className="text-lg font-bold text-[#1A1A1A]">Verification Management</h2>
+            <p className="text-xs text-[#65676B]">Blue badge for people, Pages and Groups. Only the main admin can verify or remove it.</p>
+            <div role="tablist" aria-label="Verification" className="mt-3 flex gap-1 rounded-lg bg-[#F0F2F5] p-1">
+              {([['users', 'Users'], ['pages', 'Pages'], ['groups', 'Groups']] as const).map(([id, label]) => (
+                <button key={id} type="button" role="tab" aria-selected={verifyTab === id} onClick={() => setVerifyTab(id)}
+                  className={`h-9 flex-1 rounded-md text-sm font-semibold transition ${verifyTab === id ? 'bg-white text-[#0B5C3F]' : 'text-[#65676B] hover:text-[#1A1A1A]'}`}>{label}</button>
+              ))}
+            </div>
+          </div>
+          {verifyTab === 'users' && <VerificationRequestsAdmin />}
+          {verifyTab !== 'users' && <div className="rounded-lg border border-[#DADDE1] bg-white p-3 sm:p-4"><PlaceVerificationAdmin key={verifyTab} kind={verifyTab} users={usersList} /></div>}
+        </section>
+      )}
       {activeTab === 'ai' && canSuperAdmin && <EchatAISettings />}
     </div>
   );

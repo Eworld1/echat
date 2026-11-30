@@ -1,3 +1,4 @@
+import { VerifiedBadge } from '../components/VerifiedBadge';
 import { PostPhotosButton, PostPhotosPreview, PostPhotosView, usePostPhotos } from '../components/PostPhotos';
 import { APPROVAL_MESSAGES, ApprovalToggle, ModerationTabs, PendingPostCard, WaitingBadge } from '../components/PostApproval';
 import { ImagePicker } from '../components/ImagePicker';
@@ -177,6 +178,21 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
     }
   };
 
+  // Owner asks Echat for the blue badge (Admin Dashboard shows it as Pending).
+  const [requestingBadge, setRequestingBadge] = useState(false);
+  const requestBadge = async () => {
+    if (!selectedGroupId) return;
+    setRequestingBadge(true);
+    try {
+      const updated = await api.requestPlaceVerification('groups', selectedGroupId) as Group;
+      setGroups(prev => prev.map(g => g.id === updated.id ? { ...g, verificationRequestedAt: updated.verificationRequestedAt } : g));
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Could not send the request');
+    } finally {
+      setRequestingBadge(false);
+    }
+  };
+
   const handleDeclinePost = async (groupId: string, postId: string) => {
     setModeratingId(postId);
     try {
@@ -264,6 +280,12 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
               <ImagePicker label="Cover photo" variant="cover" value={editCover} onChange={setEditCover} fallbackName={activeGroup.name} />
               <ImagePicker label="Group profile picture" variant="avatar" value={editAvatar} onChange={setEditAvatar} fallbackName={activeGroup.name} />
               <div className="sm:col-span-2"><ApprovalToggle place="group" value={editApproval} onChange={setEditApproval} disabled={isSavingPhotos} /></div>
+              {!activeGroup.isVerified && user?.id === activeGroup.ownerId && (
+                <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#DADDE1] bg-white p-3">
+                  <div className="min-w-0"><p className="text-sm font-semibold text-[#1A1A1A]">Verification</p><p className="text-xs text-[#65676B]">{activeGroup.verificationRequestedAt ? 'Pending: the Echat admin will check your request.' : 'Ask Echat for the blue badge.'}</p></div>
+                  {!activeGroup.verificationRequestedAt && <button type="button" disabled={requestingBadge} onClick={() => void requestBadge()} className="rounded-md bg-[#F0F2F5] px-3 py-2 text-xs font-semibold text-[#1A1A1A] hover:bg-[#E4E6EB] disabled:opacity-60">Request verification</button>}
+                </div>
+              )}
               <div className="sm:col-span-2 flex justify-end pb-3">
                 <button
                   onClick={handleSavePhotos}
@@ -286,7 +308,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                 />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <h1 className="min-w-0 break-words text-xl sm:text-2xl font-black leading-tight text-slate-900">{activeGroup.name}</h1>
+                  <h1 className="min-w-0 break-words text-xl sm:text-2xl font-black leading-tight text-slate-900">{activeGroup.name}{activeGroup.isVerified && <span className="ml-1.5 inline-block align-[-3px]"><VerifiedBadge size={20} title="Verified Group" /></span>}</h1>
                   <span className={`shrink-0 whitespace-nowrap text-xs font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${
                     activeGroup.privacy === 'private' ? 'bg-[#E4E6EB] text-[#1A1A1A]' : 'bg-[#E7F1EC] text-[#0B5C3F]'
                   }`}>
@@ -531,9 +553,10 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                   <div className="p-4 pt-3">
                     <h3
                       onClick={() => setSelectedGroupId(group.id)}
-                      className="text-sm font-bold text-slate-900 truncate hover:text-[#0B5C3F] cursor-pointer"
+                      className="flex min-w-0 items-center gap-1 text-sm font-bold text-slate-900 hover:text-[#0B5C3F] cursor-pointer"
                     >
-                      {group.name}
+                      <span className="truncate">{group.name}</span>
+                      {group.isVerified && <VerifiedBadge size={14} title="Verified Group" />}
                     </h3>
                     <p className="text-[11px] text-slate-400 mt-0.5">
                       {group.members?.length || 0} {(group.members?.length || 0) === 1 ? 'member' : 'members'}

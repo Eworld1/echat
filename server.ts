@@ -798,7 +798,7 @@ async function tokenOwnsUser(userId: string, token: string): Promise<boolean> {
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
 // '/api/stories': stories (and voice status) are for signed-in members only, never for guests.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/upload-relay', '/api/stories'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/upload-relay', '/api/stories'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -1276,7 +1276,7 @@ function populatePost(post: any) {
   const { views: _viewerIds, ...publicPost } = post;
   return {
     ...publicPost,
-    author: pageIdentity ? { id: post.authorId, name: pageIdentity.name, avatar: pageIdentity.avatar || '', isVerified: true, isPage: true, pageId: pageIdentity.id } : author ? db.sanitizeUser(author) : { name: 'Former User', avatar: '' },
+    author: pageIdentity ? { id: post.authorId, name: pageIdentity.name, avatar: pageIdentity.avatar || '', isVerified: pageIdentity.isVerified === true, isPage: true, pageId: pageIdentity.id } : author ? db.sanitizeUser(author) : { name: 'Former User', avatar: '' },
     comments: populatedComments,
     taggedUsers,
     sharedPost
@@ -3625,6 +3625,39 @@ app.post('/api/pages/:id/posts/:postId/:action', (req: Request, res: Response) =
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : 'Server error' });
   }
+});
+
+
+// ----- Page / Group verification (blue badge): only the main admin verifies or removes it -----
+app.post('/api/admin/place-verification/:kind/:id', (req: Request, res: Response) => {
+  const admin = requireDeveloper(req, res);
+  if (!admin) return;
+  const kind = req.params.kind === 'pages' ? 'page' : req.params.kind === 'groups' ? 'group' : null;
+  if (!kind) return res.status(404).json({ error: 'Not found' });
+  if (typeof req.body?.verified !== 'boolean') return res.status(400).json({ error: 'verified must be true or false' });
+  const place = db.setPlaceVerified(kind, req.params.id, req.body.verified, admin.id);
+  if (!place) return res.status(404).json({ error: kind === 'page' ? 'Page not found' : 'Group not found' });
+  const forAll = { ...place, posts: visiblePlacePosts(place.posts as { status?: string; authorId: string }[], place, null) };
+  socketManager.broadcast(kind === 'page' ? { type: 'page_updated', page: forAll } : { type: 'group_updated', group: forAll });
+  if (req.body.verified && place.ownerId !== admin.id) {
+    const notification = db.addNotification({ userId: place.ownerId, actorId: admin.id, type: 'announcement', message: `Your ${kind} ${place.name} is now verified`, link: kind === 'page' ? pageLink(place.id) : groupLink(place.id), read: false });
+    socketManager.sendToUser(place.ownerId, { type: 'new_notification', notification: populateNotification(notification) });
+  }
+  db.addAuditLog({ actorId: admin.id, actorName: admin.name, action: req.body.verified ? `verified ${kind}` : `removed ${kind} verification`, targetType: kind, targetId: place.id, targetName: place.name });
+  res.json(forAll);
+});
+
+/** The owner asks the admin for the blue badge (status "Pending" in the Admin Dashboard). */
+app.post('/api/:kind/:id/request-verification', (req: Request, res: Response, next: express.NextFunction) => {
+  const kind = req.params.kind === 'pages' ? 'page' : req.params.kind === 'groups' ? 'group' : null;
+  if (!kind) return next();
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+  const current = kind === 'page' ? db.getPageById(req.params.id) : db.getGroupById(req.params.id);
+  if (!current) return res.status(404).json({ error: kind === 'page' ? 'Page not found' : 'Group not found' });
+  if (current.ownerId !== authUser.id) return res.status(403).json({ error: `Only the ${kind} owner can ask for verification` });
+  const place = db.requestPlaceVerification(kind, current.id)!;
+  res.json({ ...place, posts: visiblePlacePosts(place.posts as { status?: string; authorId: string }[], place, authUser) });
 });
 
 // ----------------- LISTING IMAGE UPLOADS (Jobs + Events) -----------------

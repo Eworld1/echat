@@ -1559,6 +1559,33 @@ class Database {
     return true;
   }
 
+  /** Main admin sets / removes the blue badge on a page or group. */
+  setPlaceVerified(kind: 'page' | 'group', id: string, verified: boolean, adminId: string): Page | Group | null {
+    const place = kind === 'page' ? this.getPageById(id) : this.getGroupById(id);
+    if (!place) return null;
+    if (verified) {
+      place.isVerified = true;
+      place.verifiedAt = Date.now();
+      place.verifiedBy = adminId;
+    } else {
+      delete place.isVerified;
+      delete place.verifiedAt;
+      delete place.verifiedBy;
+    }
+    delete place.verificationRequestedAt;
+    this.save();
+    return place;
+  }
+
+  /** The owner asks for the badge. */
+  requestPlaceVerification(kind: 'page' | 'group', id: string): Page | Group | null {
+    const place = kind === 'page' ? this.getPageById(id) : this.getGroupById(id);
+    if (!place) return null;
+    if (!place.isVerified) place.verificationRequestedAt = Date.now();
+    this.save();
+    return place;
+  }
+
   /** Decline = the pending post is deleted. Returns the removed post (to tell its author). */
   declineGroupPost(groupId: string, postId: string): GroupPost | null {
     const group = this.getGroupById(groupId);
