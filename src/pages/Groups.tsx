@@ -1,3 +1,4 @@
+import { PostPhotosButton, PostPhotosPreview, PostPhotosView, usePostPhotos } from '../components/PostPhotos';
 import { ImagePicker } from '../components/ImagePicker';
 import { UserAvatar } from '../components/UserAvatar';
 import { initialsAvatar, initialsOf } from '../utils/avatar';
@@ -14,7 +15,6 @@ import {
   UserPlus,
   LogOut,
   Send,
-  Image as ImageIcon,
   ArrowLeft,
   Search,
   ShieldCheck,
@@ -59,7 +59,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
 
   // Group Post creation
   const [groupPostContent, setGroupPostContent] = useState('');
-  const [groupPostMedia, setGroupPostMedia] = useState('');
+  const postPhotos = usePostPhotos();
   const [isPosting, setIsPosting] = useState(false);
 
   useEffect(() => {
@@ -143,13 +143,14 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
   };
 
   const handleCreateGroupPost = async (groupId: string) => {
-    if (!groupPostContent.trim() && !groupPostMedia.trim()) return;
+    if (!groupPostContent.trim() && postPhotos.photos.length === 0) return;
     setIsPosting(true);
     try {
+      // Photos go to cloud storage first; the post keeps all their links: images: [url1, url2, ...].
+      const images = await postPhotos.uploadAll('echat/groups');
       const newPost = await api.createGroupPost(groupId, {
         content: groupPostContent.trim(),
-        mediaUrl: groupPostMedia.trim() || undefined,
-        mediaType: groupPostMedia.trim() ? 'image' : undefined
+        ...(images.length ? { images } : {})
       });
       setGroups(prev => prev.map(g => {
         if (g.id === groupId) {
@@ -161,9 +162,9 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
         return g;
       }));
       setGroupPostContent('');
-      setGroupPostMedia('');
+      postPhotos.clear();
     } catch (e: any) {
-      alert(e.message || 'Failed to post to group');
+      postPhotos.setMessage(e?.message || 'Could not post to the group. Try again.');
     } finally {
       setIsPosting(false);
     }
@@ -349,24 +350,16 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
               rows={3}
               className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30 resize-none"
             />
+            <PostPhotosPreview state={postPhotos} disabled={isPosting} />
             <div className="mt-2 flex flex-col sm:flex-row gap-2 items-center justify-between">
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                <ImageIcon size={16} className="text-slate-400" />
-                <input
-                  type="url"
-                  value={groupPostMedia}
-                  onChange={(e) => setGroupPostMedia(e.target.value)}
-                  placeholder="Optional image URL..."
-                  className="text-xs p-2 bg-slate-50 rounded-lg border border-[#DADDE1] focus:outline-none flex-1 sm:w-64"
-                />
-              </div>
+              <PostPhotosButton state={postPhotos} disabled={isPosting} className="w-full justify-center sm:w-auto" />
               <button
                 onClick={() => handleCreateGroupPost(activeGroup.id)}
-                disabled={isPosting || (!groupPostContent.trim() && !groupPostMedia.trim())}
+                disabled={isPosting || (!groupPostContent.trim() && postPhotos.photos.length === 0)}
                 className="w-full sm:w-auto px-4 py-2 bg-[#0B5C3F] text-white rounded-md text-xs font-bold hover:bg-[#094A33] transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 <Send size={14} />
-                {isPosting ? 'Posting...' : 'Post to Group'}
+                {isPosting ? (postPhotos.uploading ? 'Uploading…' : 'Posting...') : 'Post to Group'}
               </button>
             </div>
           </div>
@@ -412,11 +405,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                   {post.content}
                 </p>
 
-                {post.mediaUrl && (
-                  <div className="rounded-md overflow-hidden max-h-96 bg-black">
-                    <img src={post.mediaUrl} alt="Group post media" className="w-full h-full object-cover" />
-                  </div>
-                )}
+                <PostPhotosView images={post.images} mediaUrl={post.mediaUrl} mediaType={post.mediaType} alt={`Photo by ${post.authorName}`} />
               </div>
             ))
           )}

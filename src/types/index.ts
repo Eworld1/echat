@@ -91,6 +91,8 @@ export interface PagePost {
   authorId: string;
   content: string;
   mediaUrl?: string;
+  /** All photos of the post (up to 10). mediaUrl stays the first one for older app versions. */
+  images?: string[];
   mediaType?: 'image' | 'video';
   createdAt: number;
   likes: string[];
@@ -120,6 +122,8 @@ export interface GroupPost {
   authorAvatar: string;
   content: string;
   mediaUrl?: string;
+  /** All photos of the post (up to 10). mediaUrl stays the first one for older app versions. */
+  images?: string[];
   mediaType?: 'image' | 'video';
   status: 'approved' | 'pending';
   likes: string[];

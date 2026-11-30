@@ -1205,7 +1205,7 @@ export const api = {
     return readResponse<Page>(res, 'Failed to toggle like');
   },
 
-  async createPagePost(pageId: string, data: { content: string; mediaUrl?: string; mediaType?: 'image' | 'video' }): Promise<PagePost> {
+  async createPagePost(pageId: string, data: { content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[] }): Promise<PagePost> {
     const res = await fetch(apiUrl(`/api/pages/${pageId}/posts`), {
       method: 'POST',
       headers: getHeaders(),
@@ -1256,7 +1256,7 @@ export const api = {
     return readResponse<Group>(res, 'Failed to leave group');
   },
 
-  async createGroupPost(groupId: string, data: { content: string; mediaUrl?: string; mediaType?: 'image' | 'video' }): Promise<GroupPost> {
+  async createGroupPost(groupId: string, data: { content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[] }): Promise<GroupPost> {
     const res = await fetch(apiUrl(`/api/groups/${groupId}/posts`), {
       method: 'POST',
       headers: getHeaders(),

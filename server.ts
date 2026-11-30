@@ -3345,6 +3345,18 @@ app.post('/api/pages/:id/like', (req: Request, res: Response) => {
   }
 });
 
+
+/** Group / Page post photos: up to 10 uploaded image links (https or /uploads/). */
+const MAX_POST_IMAGES = 10;
+function readPostImages(body: unknown): { images: string[]; error?: string } {
+  const raw = (body as { images?: unknown })?.images;
+  if (raw === undefined || raw === null) return { images: [] };
+  if (!Array.isArray(raw)) return { images: [], error: 'images must be a list of photo links' };
+  if (raw.length > MAX_POST_IMAGES) return { images: [], error: 'You can only select up to 10 images' };
+  const images = raw.filter((url): url is string => typeof url === 'string' && url.length <= 2000 && (/^https:\/\//i.test(url) || url.startsWith('/uploads/')));
+  if (images.length !== raw.length) return { images: [], error: 'Upload failed, try again' };
+  return { images };
+}
 app.post('/api/pages/:id/posts', (req: Request, res: Response) => {
   try {
     const authUser = getAuthUser(req);
@@ -3357,7 +3369,12 @@ app.post('/api/pages/:id/posts', (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Only the page creator can post as this page' });
     }
 
-    const { content, mediaUrl, mediaType } = req.body;
+    const { content } = req.body;
+    const { images, error: imagesError } = readPostImages(req.body);
+    if (imagesError) return res.status(400).json({ error: imagesError });
+    // Older app versions send one mediaUrl; new ones send images: [url1, url2, ...] (mediaUrl = first photo).
+    const mediaUrl = images[0] || req.body.mediaUrl;
+    const mediaType = images.length ? 'image' : req.body.mediaType;
     if (!content && !mediaUrl) {
       return res.status(400).json({ error: 'Post content or media required' });
     }
@@ -3366,7 +3383,8 @@ app.post('/api/pages/:id/posts', (req: Request, res: Response) => {
       authorId: authUser.id,
       content: content || '',
       mediaUrl,
-      mediaType
+      mediaType,
+      images
     });
 
     socketManager.broadcast({ type: 'page_post_created', pageId: req.params.id, post: newPost });
@@ -3483,7 +3501,12 @@ app.post('/api/groups/:id/posts', (req: Request, res: Response) => {
       return res.status(403).json({ error: 'You must join this group before posting' });
     }
 
-    const { content, mediaUrl, mediaType } = req.body;
+    const { content } = req.body;
+    const { images, error: imagesError } = readPostImages(req.body);
+    if (imagesError) return res.status(400).json({ error: imagesError });
+    // Older app versions send one mediaUrl; new ones send images: [url1, url2, ...] (mediaUrl = first photo).
+    const mediaUrl = images[0] || req.body.mediaUrl;
+    const mediaType = images.length ? 'image' : req.body.mediaType;
     if (!content && !mediaUrl) {
       return res.status(400).json({ error: 'Post content or media required' });
     }
@@ -3494,7 +3517,8 @@ app.post('/api/groups/:id/posts', (req: Request, res: Response) => {
       authorAvatar: authUser.avatar,
       content: content || '',
       mediaUrl,
-      mediaType
+      mediaType,
+      images
     });
 
     socketManager.broadcast({ type: 'group_post_created', groupId: req.params.id, post: newPost });

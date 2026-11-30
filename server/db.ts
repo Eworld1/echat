@@ -1445,7 +1445,7 @@ class Database {
     return page;
   }
 
-  addPagePost(pageId: string, postData: { authorId: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video' }): PagePost | null {
+  addPagePost(pageId: string, postData: { authorId: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[] }): PagePost | null {
     const page = this.getPageById(pageId);
     if (!page) return null;
     if (!page.posts) page.posts = [];
@@ -1456,6 +1456,7 @@ class Database {
       content: postData.content,
       mediaUrl: postData.mediaUrl,
       mediaType: postData.mediaType,
+      ...(postData.images?.length ? { images: postData.images } : {}),
       likes: [],
       comments: [],
       createdAt: Date.now()
@@ -1515,7 +1516,7 @@ class Database {
     return group;
   }
 
-  addGroupPost(groupId: string, postData: { authorId: string; authorName: string; authorAvatar: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video' }): GroupPost | null {
+  addGroupPost(groupId: string, postData: { authorId: string; authorName: string; authorAvatar: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[] }): GroupPost | null {
     const group = this.getGroupById(groupId);
     if (!group) return null;
     if (!group.posts) group.posts = [];
@@ -1531,6 +1532,7 @@ class Database {
       content: postData.content,
       mediaUrl: postData.mediaUrl,
       mediaType: postData.mediaType,
+      ...(postData.images?.length ? { images: postData.images } : {}),
       status,
       likes: [],
       comments: [],

@@ -1,3 +1,4 @@
+import { PostPhotosButton, PostPhotosPreview, PostPhotosView, usePostPhotos } from '../components/PostPhotos';
 import { ImagePicker } from '../components/ImagePicker';
 import { initialsAvatar, initialsOf } from '../utils/avatar';
 import React, { useState, useEffect } from 'react';
@@ -11,7 +12,6 @@ import {
   UserPlus,
   UserCheck,
   Share2,
-  Image as ImageIcon,
   Send,
   ArrowLeft,
   Search,
@@ -69,7 +69,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
 
   // Post as page
   const [pagePostContent, setPagePostContent] = useState('');
-  const [pagePostMedia, setPagePostMedia] = useState('');
+  const postPhotos = usePostPhotos();
   const [isPosting, setIsPosting] = useState(false);
 
   useEffect(() => {
@@ -153,13 +153,14 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
   };
 
   const handleCreatePagePost = async (pageId: string) => {
-    if (!pagePostContent.trim() && !pagePostMedia.trim()) return;
+    if (!pagePostContent.trim() && postPhotos.photos.length === 0) return;
     setIsPosting(true);
     try {
+      // Photos go to cloud storage first; the post keeps all their links: images: [url1, url2, ...].
+      const images = await postPhotos.uploadAll('echat/pages');
       const newPost = await api.createPagePost(pageId, {
         content: pagePostContent.trim(),
-        mediaUrl: pagePostMedia.trim() || undefined,
-        mediaType: pagePostMedia.trim() ? 'image' : undefined
+        ...(images.length ? { images } : {})
       });
       setPages(prev => prev.map(p => {
         if (p.id === pageId) {
@@ -171,9 +172,9 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
         return p;
       }));
       setPagePostContent('');
-      setPagePostMedia('');
+      postPhotos.clear();
     } catch (e: any) {
-      alert(e.message || 'Failed to publish post as page');
+      postPhotos.setMessage(e?.message || 'Could not publish the post. Try again.');
     } finally {
       setIsPosting(false);
     }
@@ -328,24 +329,16 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
               rows={3}
               className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30 resize-none"
             />
+            <PostPhotosPreview state={postPhotos} disabled={isPosting} />
             <div className="mt-2 flex flex-col sm:flex-row gap-2 items-center justify-between">
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                <ImageIcon size={16} className="text-slate-400" />
-                <input
-                  type="url"
-                  value={pagePostMedia}
-                  onChange={(e) => setPagePostMedia(e.target.value)}
-                  placeholder="Optional image URL..."
-                  className="text-xs p-2 bg-slate-50 rounded-lg border border-[#DADDE1] focus:outline-none flex-1 sm:w-64"
-                />
-              </div>
+              <PostPhotosButton state={postPhotos} disabled={isPosting} className="w-full justify-center sm:w-auto" />
               <button
                 onClick={() => handleCreatePagePost(activePage.id)}
-                disabled={isPosting || (!pagePostContent.trim() && !pagePostMedia.trim())}
+                disabled={isPosting || (!pagePostContent.trim() && postPhotos.photos.length === 0)}
                 className="w-full sm:w-auto px-4 py-2 bg-[#0B5C3F] text-white rounded-md text-xs font-bold hover:bg-[#094A33] transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 <Send size={14} />
-                {isPosting ? 'Publishing...' : 'Publish Post'}
+                {isPosting ? (postPhotos.uploading ? 'Uploading…' : 'Publishing...') : 'Publish Post'}
               </button>
             </div>
           </div>
@@ -387,11 +380,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                   {post.content}
                 </p>
 
-                {post.mediaUrl && (
-                  <div className="rounded-md overflow-hidden max-h-96 bg-black">
-                    <img src={post.mediaUrl} alt="Post media" className="w-full h-full object-cover" />
-                  </div>
-                )}
+                <PostPhotosView images={post.images} mediaUrl={post.mediaUrl} mediaType={post.mediaType} alt={`Photo from ${activePage.name}`} />
               </div>
             ))
           )}
