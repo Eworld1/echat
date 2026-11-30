@@ -1,4 +1,6 @@
 import { PostPhotosButton, PostPhotosPreview, PostPhotosView, usePostPhotos } from '../components/PostPhotos';
+import { APPROVAL_MESSAGES, ApprovalToggle, ModerationTabs, PendingPostCard, WaitingBadge } from '../components/PostApproval';
+import { UserAvatar } from '../components/UserAvatar';
 import { ImagePicker } from '../components/ImagePicker';
 import { initialsAvatar, initialsOf } from '../utils/avatar';
 import React, { useState, useEffect } from 'react';
@@ -66,6 +68,12 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
   const [editAvatar, setEditAvatar] = useState('');
   const [editCover, setEditCover] = useState('');
   const [isSavingPhotos, setIsSavingPhotos] = useState(false);
+  const [editApproval, setEditApproval] = useState(true);
+
+  // Post approval: admin's Posts / Pending Posts tabs, follower's "waiting" note
+  const [feedTab, setFeedTab] = useState<'posts' | 'pending'>('posts');
+  const [moderatingId, setModeratingId] = useState('');
+  const [postNotice, setPostNotice] = useState('');
 
   // Post as page
   const [pagePostContent, setPagePostContent] = useState('');
@@ -98,13 +106,30 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
     if (!selectedPageId) return;
     setIsSavingPhotos(true);
     try {
-      const updated = await api.updatePage(selectedPageId, { avatar: editAvatar, cover: editCover });
+      const updated = await api.updatePage(selectedPageId, { avatar: editAvatar, cover: editCover, postApproval: editApproval });
       setPages(prev => prev.map(p => (p.id === updated.id ? { ...p, ...updated } : p)));
       setIsEditingPhotos(false);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Could not save the photos. Please try again.');
+      alert(err instanceof Error ? err.message : 'Could not save the settings. Please try again.');
     } finally {
       setIsSavingPhotos(false);
+    }
+  };
+
+  const handleModeratePost = async (pageId: string, postId: string, action: 'approve' | 'decline') => {
+    setModeratingId(postId);
+    try {
+      await api.moderatePagePost(pageId, postId, action);
+      setPages(prev => prev.map(p => p.id !== pageId ? p : {
+        ...p,
+        posts: action === 'approve'
+          ? (p.posts || []).map(post => post.id === postId ? { ...post, status: 'approved' as const } : post)
+          : (p.posts || []).filter(post => post.id !== postId)
+      }));
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Could not update this post');
+    } finally {
+      setModeratingId('');
     }
   };
 
@@ -155,6 +180,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
   const handleCreatePagePost = async (pageId: string) => {
     if (!pagePostContent.trim() && postPhotos.photos.length === 0) return;
     setIsPosting(true);
+    setPostNotice('');
     try {
       // Photos go to cloud storage first; the post keeps all their links: images: [url1, url2, ...].
       const images = await postPhotos.uploadAll('echat/pages');
@@ -173,6 +199,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
       }));
       setPagePostContent('');
       postPhotos.clear();
+      setPostNotice(newPost.status === 'pending' ? APPROVAL_MESSAGES.waiting : '');
     } catch (e: any) {
       postPhotos.setMessage(e?.message || 'Could not publish the post. Try again.');
     } finally {
@@ -197,6 +224,11 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
     const isOwner = activePage.ownerId === user?.id || isDeveloper;
     const isFollowing = user ? activePage.followers?.includes(user.id) : false;
     const isLiked = user ? activePage.likes?.includes(user.id) : false;
+    const pagePosts = activePage.posts || [];
+    const pendingPosts = pagePosts.filter(post => post.status === 'pending');
+    // Feed: approved posts, plus my own posts still waiting (the admin sees all of them in Pending Posts).
+    const feedPosts = pagePosts.filter(post => (post.status || 'approved') === 'approved' || (!isOwner && post.status === 'pending' && post.authorId === user?.id));
+    const canPost = isOwner || Boolean(isFollowing);
 
     return (
       <div className="ec-human space-y-4 pb-12">
@@ -219,11 +251,12 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                 onClick={() => {
                   setEditAvatar(activePage.avatar || '');
                   setEditCover(activePage.cover || '');
+                  setEditApproval(activePage.postApproval !== false);
                   setIsEditingPhotos(v => !v);
                 }}
                 className="absolute top-3 right-3 px-3.5 py-2 rounded-md bg-white/90 hover:bg-white text-slate-800 text-xs font-bold shadow cursor-pointer"
               >
-                {isEditingPhotos ? 'Close' : 'Change photos'}
+                {isEditingPhotos ? 'Close' : 'Settings'}
               </button>
             )}
           </div>
@@ -232,13 +265,14 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
             <div className="px-6 pt-4 pb-2 border-b border-slate-200 bg-slate-50 grid gap-4 sm:grid-cols-2">
               <ImagePicker label="Cover photo" variant="cover" value={editCover} onChange={setEditCover} fallbackName={activePage.name} />
               <ImagePicker label="Profile picture / logo" variant="avatar" value={editAvatar} onChange={setEditAvatar} fallbackName={activePage.name} />
+              <div className="sm:col-span-2"><ApprovalToggle place="page" value={editApproval} onChange={setEditApproval} disabled={isSavingPhotos} /></div>
               <div className="sm:col-span-2 flex justify-end pb-3">
                 <button
                   onClick={handleSavePhotos}
                   disabled={isSavingPhotos}
                   className="px-5 py-2 rounded-md bg-[#0B5C3F] hover:bg-[#094A33] disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
                 >
-                  {isSavingPhotos ? 'Saving...' : 'Save photos'}
+                  {isSavingPhotos ? 'Saving...' : 'Save settings'}
                 </button>
               </div>
             </div>
@@ -315,17 +349,27 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
           </div>
         </div>
 
-        {/* Post as Page (If owner or developer) */}
-        {isOwner && (
+        {/* Admin: Posts / Pending Posts */}
+        {isOwner && <ModerationTabs active={feedTab} pendingCount={pendingPosts.length} onChange={setFeedTab} />}
+
+        {isOwner && feedTab === 'pending' ? (
+          <div className="space-y-3">
+            {pendingPosts.length === 0
+              ? <div className="rounded-lg border border-[#DADDE1] bg-white p-8 text-center text-sm font-semibold text-[#65676B]">No posts waiting for approval.</div>
+              : pendingPosts.map(post => <PendingPostCard key={post.id} post={post} busy={moderatingId === post.id} onApprove={() => void handleModeratePost(activePage.id, post.id, 'approve')} onDecline={() => void handleModeratePost(activePage.id, post.id, 'decline')} />)}
+          </div>
+        ) : <>
+        {/* Post as the Page (owner) or as yourself (followers) */}
+        {canPost && (
           <div className="bg-white rounded-lg border border-[#DADDE1] p-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-[#65676B] mb-2">
               <PenSquare size={14} />
-              Post as {activePage.name}
+              {isOwner ? `Post as ${activePage.name}` : `Write a post on ${activePage.name}`}
             </div>
             <textarea
               value={pagePostContent}
               onChange={(e) => setPagePostContent(e.target.value)}
-              placeholder={`Write something as ${activePage.name}...`}
+              placeholder={isOwner ? `Write something as ${activePage.name}...` : 'Write something…'}
               rows={3}
               className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30 resize-none"
             />
@@ -341,34 +385,37 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                 {isPosting ? (postPhotos.uploading ? 'Uploading…' : 'Publishing...') : 'Publish Post'}
               </button>
             </div>
+            {postNotice && <p role="status" className="mt-2 rounded-md bg-[#E7F1EC] px-3 py-2 text-xs font-semibold text-[#0B5C3F]">{postNotice}</p>}
           </div>
         )}
 
         {/* Page Posts Feed */}
         <div className="space-y-4">
           <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider px-1">
-            Posts ({activePage.posts?.length || 0})
+            Posts ({feedPosts.filter(post => post.status !== 'pending').length})
           </h3>
 
-          {(!activePage.posts || activePage.posts.length === 0) ? (
+          {feedPosts.length === 0 ? (
             <div className="bg-white rounded-lg p-8 text-center border border-[#DADDE1] text-slate-500">
               <Flag size={32} className="mx-auto text-slate-300 mb-2" />
               <p className="text-sm font-semibold">No posts on this page yet.</p>
               {isOwner && <p className="text-xs text-slate-400 mt-1">Use the publisher above to share your first announcement!</p>}
             </div>
           ) : (
-            activePage.posts.map(post => (
+            feedPosts.map(post => (
               <div key={post.id} className="bg-white rounded-lg border border-[#DADDE1] p-4 space-y-3">
                 <div className="flex items-center gap-3">
-                  <img
-                    src={activePage.avatar || initialsAvatar(activePage.name)}
-                    alt={activePage.name}
-                    className="w-10 h-10 rounded-md object-cover border border-[#DADDE1]"
-                  />
-                  <div>
+                  {post.authorName
+                    ? <UserAvatar src={post.authorAvatar} name={post.authorName} size={40} />
+                    : <img
+                        src={activePage.avatar || initialsAvatar(activePage.name)}
+                        alt={activePage.name}
+                        className="w-10 h-10 rounded-md object-cover border border-[#DADDE1]"
+                      />}
+                  <div className="min-w-0">
                     <h4 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                      {activePage.name}
-                      <CheckCircle size={14} className="text-[#1D9BF0] fill-white" />
+                      {post.authorName ? <span className="truncate">{post.authorName}</span> : <>{activePage.name}
+                      <CheckCircle size={14} className="text-[#1D9BF0] fill-white" /></>}
                     </h4>
                     <span className="text-[11px] text-slate-400">
                       {new Date(post.createdAt).toLocaleDateString()} at {new Date(post.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -380,11 +427,13 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                   {post.content}
                 </p>
 
-                <PostPhotosView images={post.images} mediaUrl={post.mediaUrl} mediaType={post.mediaType} alt={`Photo from ${activePage.name}`} />
+                <PostPhotosView images={post.images} mediaUrl={post.mediaUrl} mediaType={post.mediaType} alt={`Photo from ${post.authorName || activePage.name}`} />
+                {post.status === 'pending' && <WaitingBadge />}
               </div>
             ))
           )}
         </div>
+        </>}
       </div>
     );
   }

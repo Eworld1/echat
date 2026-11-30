@@ -1,11 +1,12 @@
 import { PostPhotosButton, PostPhotosPreview, PostPhotosView, usePostPhotos } from '../components/PostPhotos';
+import { APPROVAL_MESSAGES, ApprovalToggle, ModerationTabs, PendingPostCard, WaitingBadge } from '../components/PostApproval';
 import { ImagePicker } from '../components/ImagePicker';
 import { UserAvatar } from '../components/UserAvatar';
 import { initialsAvatar, initialsOf } from '../utils/avatar';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
-import { Group, GroupPost } from '../types';
+import { Group } from '../types';
 import {
   Users2,
   Plus,
@@ -17,8 +18,6 @@ import {
   Send,
   ArrowLeft,
   Search,
-  ShieldCheck,
-  Check,
   PenSquare,
   AlertCircle
 } from 'lucide-react';
@@ -56,6 +55,12 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
   const [editAvatar, setEditAvatar] = useState('');
   const [editCover, setEditCover] = useState('');
   const [isSavingPhotos, setIsSavingPhotos] = useState(false);
+  const [editApproval, setEditApproval] = useState(true);
+
+  // Post approval: admin's Posts / Pending Posts tabs, member's "waiting" note
+  const [feedTab, setFeedTab] = useState<'posts' | 'pending'>('posts');
+  const [moderatingId, setModeratingId] = useState('');
+  const [postNotice, setPostNotice] = useState('');
 
   // Group Post creation
   const [groupPostContent, setGroupPostContent] = useState('');
@@ -88,11 +93,11 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
     if (!selectedGroupId) return;
     setIsSavingPhotos(true);
     try {
-      const updated = await api.updateGroup(selectedGroupId, { avatar: editAvatar, cover: editCover });
+      const updated = await api.updateGroup(selectedGroupId, { avatar: editAvatar, cover: editCover, postApproval: editApproval });
       setGroups(prev => prev.map(g => (g.id === updated.id ? { ...g, ...updated } : g)));
       setIsEditingPhotos(false);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Could not save the photos. Please try again.');
+      alert(err instanceof Error ? err.message : 'Could not save the settings. Please try again.');
     } finally {
       setIsSavingPhotos(false);
     }
@@ -145,6 +150,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
   const handleCreateGroupPost = async (groupId: string) => {
     if (!groupPostContent.trim() && postPhotos.photos.length === 0) return;
     setIsPosting(true);
+    setPostNotice('');
     try {
       // Photos go to cloud storage first; the post keeps all their links: images: [url1, url2, ...].
       const images = await postPhotos.uploadAll('echat/groups');
@@ -163,6 +169,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
       }));
       setGroupPostContent('');
       postPhotos.clear();
+      setPostNotice(newPost.status === 'pending' ? APPROVAL_MESSAGES.waiting : '');
     } catch (e: any) {
       postPhotos.setMessage(e?.message || 'Could not post to the group. Try again.');
     } finally {
@@ -170,7 +177,20 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
     }
   };
 
+  const handleDeclinePost = async (groupId: string, postId: string) => {
+    setModeratingId(postId);
+    try {
+      await api.declineGroupPost(groupId, postId);
+      setGroups(prev => prev.map(g => g.id === groupId ? { ...g, posts: (g.posts || []).filter(p => p.id !== postId) } : g));
+    } catch (e: any) {
+      alert(e.message || 'Could not decline this post');
+    } finally {
+      setModeratingId('');
+    }
+  };
+
   const handleApprovePost = async (groupId: string, postId: string) => {
+    setModeratingId(postId);
     try {
       await api.approveGroupPost(groupId, postId);
       setGroups(prev => prev.map(g => {
@@ -184,6 +204,8 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
       }));
     } catch (e: any) {
       alert(e.message || 'Failed to approve post');
+    } finally {
+      setModeratingId('');
     }
   };
 
@@ -203,6 +225,8 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
     const isMember = user ? (activeGroup.members && activeGroup.members.includes(user.id)) : false;
     const approvedPosts = (activeGroup.posts || []).filter(p => p.status === 'approved');
     const pendingPosts = (activeGroup.posts || []).filter(p => p.status === 'pending');
+    // Feed: approved posts, plus my own posts still waiting (only I can see them; the admin sees all in Pending Posts).
+    const feedPosts = (activeGroup.posts || []).filter(p => p.status === 'approved' || (!isOwner && p.status === 'pending' && p.authorId === user?.id));
 
     return (
       <div className="ec-human space-y-4 pb-12">
@@ -225,11 +249,12 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                 onClick={() => {
                   setEditAvatar(activeGroup.avatar || '');
                   setEditCover(activeGroup.cover || '');
+                  setEditApproval(activeGroup.postApproval !== false);
                   setIsEditingPhotos(v => !v);
                 }}
                 className="absolute top-3 right-3 px-3.5 py-2 rounded-md bg-white/90 hover:bg-white text-slate-800 text-xs font-bold shadow cursor-pointer"
               >
-                {isEditingPhotos ? 'Close' : 'Change photos'}
+                {isEditingPhotos ? 'Close' : 'Settings'}
               </button>
             )}
           </div>
@@ -238,13 +263,14 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
             <div className="px-6 pt-4 pb-2 border-b border-slate-200 bg-slate-50 grid gap-4 sm:grid-cols-2">
               <ImagePicker label="Cover photo" variant="cover" value={editCover} onChange={setEditCover} fallbackName={activeGroup.name} />
               <ImagePicker label="Group profile picture" variant="avatar" value={editAvatar} onChange={setEditAvatar} fallbackName={activeGroup.name} />
+              <div className="sm:col-span-2"><ApprovalToggle place="group" value={editApproval} onChange={setEditApproval} disabled={isSavingPhotos} /></div>
               <div className="sm:col-span-2 flex justify-end pb-3">
                 <button
                   onClick={handleSavePhotos}
                   disabled={isSavingPhotos}
                   className="px-5 py-2 rounded-md bg-[#0B5C3F] hover:bg-[#094A33] disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
                 >
-                  {isSavingPhotos ? 'Saving...' : 'Save photos'}
+                  {isSavingPhotos ? 'Saving...' : 'Save settings'}
                 </button>
               </div>
             </div>
@@ -305,37 +331,16 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
           </div>
         </div>
 
-        {/* Admin Post Approval Panel */}
-        {isOwner && pendingPosts.length > 0 && (
-          <div className="bg-[#F0F2F5] rounded-lg border border-[#DADDE1] p-4 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-[#1A1A1A] uppercase tracking-wider">
-              <ShieldCheck size={16} />
-              Admin Moderation: Pending Post Approvals ({pendingPosts.length})
-            </div>
+        {/* Admin: Posts / Pending Posts */}
+        {isOwner && <ModerationTabs active={feedTab} pendingCount={pendingPosts.length} onChange={setFeedTab} />}
 
-            <div className="space-y-2">
-              {pendingPosts.map(p => (
-                <div key={p.id} className="bg-white rounded-md p-3 border border-[#DADDE1] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <UserAvatar src={p.authorAvatar} name={p.authorName || 'eChat member'} size={32} />
-                    <div className="min-w-0">
-                      <h4 className="text-xs font-bold text-slate-900">{p.authorName}</h4>
-                      <p className="text-xs text-slate-700 mt-0.5">{p.content}</p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => handleApprovePost(activeGroup.id, p.id)}
-                    className="px-3 py-1.5 bg-[#0B5C3F] text-white rounded-lg text-xs font-bold hover:bg-[#094A33] transition flex items-center justify-center gap-1 cursor-pointer shrink-0"
-                  >
-                    <Check size={14} />
-                    Approve Post
-                  </button>
-                </div>
-              ))}
-            </div>
+        {isOwner && feedTab === 'pending' ? (
+          <div className="space-y-3">
+            {pendingPosts.length === 0
+              ? <div className="rounded-lg border border-[#DADDE1] bg-white p-8 text-center text-sm font-semibold text-[#65676B]">No posts waiting for approval.</div>
+              : pendingPosts.map(p => <PendingPostCard key={p.id} post={p} busy={moderatingId === p.id} onApprove={() => void handleApprovePost(activeGroup.id, p.id)} onDecline={() => void handleDeclinePost(activeGroup.id, p.id)} />)}
           </div>
-        )}
-
+        ) : <>
         {/* Member Post Composer */}
         {isMember ? (
           <div className="bg-white rounded-lg border border-[#DADDE1] p-4">
@@ -362,6 +367,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                 {isPosting ? (postPhotos.uploading ? 'Uploading…' : 'Posting...') : 'Post to Group'}
               </button>
             </div>
+            {postNotice && <p role="status" className="mt-2 rounded-md bg-[#E7F1EC] px-3 py-2 text-xs font-semibold text-[#0B5C3F]">{postNotice}</p>}
           </div>
         ) : (
           <div className="bg-[#F0F2F5] rounded-lg border border-[#DADDE1] p-4 text-center">
@@ -382,14 +388,14 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
             Group Feed ({approvedPosts.length})
           </h3>
 
-          {approvedPosts.length === 0 ? (
+          {feedPosts.length === 0 ? (
             <div className="bg-white rounded-lg p-8 text-center border border-[#DADDE1] text-slate-500">
               <Users2 size={32} className="mx-auto text-slate-300 mb-2" />
               <p className="text-sm font-semibold">No posts yet.</p>
               
             </div>
           ) : (
-            approvedPosts.map(post => (
+            feedPosts.map(post => (
               <div key={post.id} className="bg-white rounded-lg border border-[#DADDE1] p-4 space-y-3">
                 <div className="flex items-center gap-3">
                   <UserAvatar src={post.authorAvatar} name={post.authorName || 'eChat member'} size={40} />
@@ -406,10 +412,12 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
                 </p>
 
                 <PostPhotosView images={post.images} mediaUrl={post.mediaUrl} mediaType={post.mediaType} alt={`Photo by ${post.authorName}`} />
+                {post.status === 'pending' && <WaitingBadge />}
               </div>
             ))
           )}
         </div>
+        </>}
       </div>
     );
   }

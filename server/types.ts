@@ -27,7 +27,7 @@ export interface Post { id: string; authorId: string; pageId?: string; author?: 
 export interface Story { id: string; authorId: string; author?: any; type: 'text' | 'image' | 'video'; mediaUrl?: string; text?: string; backgroundGradient?: string; viewers: { userId: string; viewedAt: number }[]; createdAt: number; expiresAt: number; }
 export interface MessageAttachment { url: string; name: string; mimeType: string; size: number; }
 export interface Message { id: string; conversationId?: string; senderId: string; receiverId: string; text?: string; mediaUrl?: string; mediaType?: 'image' | 'video' | 'audio'; v2_market_order?: { orderId?:string; listingId:string; buyerId:string; sellerId:string; status:string; createdAt:number; source?:'echat'|'whatsapp' }; audioDuration?: number; attachments?: MessageAttachment[]; status: 'sent' | 'delivered' | 'seen'; createdAt: number; editedAt?: number; deletedForEveryone?: boolean; replyTo?: { id: string; senderId: string; senderName: string; preview: string }; editHistory?: { text: string; editedAt: number }[]; deletedFor?: string[]; }
-export interface Notification { id: string; userId: string; actorId: string; actor?: any; type: 'friend_request' | 'friend_accept' | 'post_reaction' | 'post_comment' | 'message' | 'missed_call' | 'call' | 'post_tag' | 'post_share' | 'post_new' | 'live_stream' | 'page_follow' | 'announcement' | 'birthday' | 'birthday_reminder' | 'birthday_today' | 'market_like'; targetId?: string; /** Where tapping it goes (e.g. /marketplace/item/<id>), when not derivable from type. */ link?: string; message: string; read: boolean; createdAt: number; callType?: 'audio' | 'video'; }
+export interface Notification { id: string; userId: string; actorId: string; actor?: any; type: 'friend_request' | 'friend_accept' | 'post_reaction' | 'post_comment' | 'message' | 'missed_call' | 'call' | 'post_tag' | 'post_share' | 'post_new' | 'live_stream' | 'page_follow' | 'announcement' | 'birthday' | 'birthday_reminder' | 'birthday_today' | 'market_like' | 'post_approval'; targetId?: string; /** Where tapping it goes (e.g. /marketplace/item/<id>), when not derivable from type. */ link?: string; message: string; read: boolean; createdAt: number; callType?: 'audio' | 'video'; }
 export interface AuditLog { id: string; actorId: string; actorName: string; action: string; targetType?: string; targetId?: string; targetName?: string; details?: string; createdAt: number; }
 export interface AdminStats { totalUsers: number; onlineUsers: number; blockedUsers: number; totalPosts: number; totalMessages: number; totalStories: number; pendingReports: number; activeSockets: number; uptimeSeconds: number; }
 export interface GlobalSearchResults { users: User[]; posts: Post[]; }
@@ -54,6 +54,10 @@ export interface PagePost {
   /** All photos of the post (up to 10). mediaUrl stays the first one for older app versions. */
   images?: string[];
   mediaType?: 'image' | 'video';
+  /** Followers' posts wait for the owner when Post approval is ON. Missing = approved (older posts). */
+  status?: 'approved' | 'pending' | 'declined';
+  authorName?: string;
+  authorAvatar?: string;
   createdAt: number;
   likes: string[];
   comments: Comment[];
@@ -71,6 +75,8 @@ export interface Page {
   followers: string[];
   likes: string[];
   posts: PagePost[];
+  /** Post approval: members' posts wait for the owner. Missing = ON (default). */
+  postApproval?: boolean;
   createdAt: number;
 }
 
@@ -85,7 +91,7 @@ export interface GroupPost {
   /** All photos of the post (up to 10). mediaUrl stays the first one for older app versions. */
   images?: string[];
   mediaType?: 'image' | 'video';
-  status: 'approved' | 'pending';
+  status: 'approved' | 'pending' | 'declined';
   likes: string[];
   comments: Comment[];
   createdAt: number;
@@ -102,6 +108,8 @@ export interface Group {
   ownerName?: string;
   members: string[];
   posts: GroupPost[];
+  /** Post approval: members' posts wait for the owner. Missing = ON (default). */
+  postApproval?: boolean;
   createdAt: number;
 }
 

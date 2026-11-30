@@ -68,7 +68,7 @@ export interface Message {
 
 export interface Notification {
   id: string; userId: string; actorId: string; actor?: User | null;
-  type: 'friend_request' | 'friend_accept' | 'post_reaction' | 'post_comment' | 'message' | 'missed_call' | 'call' | 'post_tag' | 'post_share' | 'post_new' | 'live_stream' | 'page_follow' | 'announcement' | 'birthday' | 'birthday_reminder' | 'birthday_today' | 'market_like'; // FIX: Added
+  type: 'friend_request' | 'friend_accept' | 'post_reaction' | 'post_comment' | 'message' | 'missed_call' | 'call' | 'post_tag' | 'post_share' | 'post_new' | 'live_stream' | 'page_follow' | 'announcement' | 'birthday' | 'birthday_reminder' | 'birthday_today' | 'market_like' | 'post_approval'; // FIX: Added
   targetId?: string; message: string; read: boolean; createdAt: number;
   /** Where tapping it goes, when not derivable from type (Marketplace item, profile picture post). */
   link?: string;
@@ -94,6 +94,10 @@ export interface PagePost {
   /** All photos of the post (up to 10). mediaUrl stays the first one for older app versions. */
   images?: string[];
   mediaType?: 'image' | 'video';
+  /** Followers' posts wait for the owner when Post approval is ON. Missing = approved (older posts). */
+  status?: 'approved' | 'pending' | 'declined';
+  authorName?: string;
+  authorAvatar?: string;
   createdAt: number;
   likes: string[];
   comments: Comment[];
@@ -111,6 +115,8 @@ export interface Page {
   followers: string[];
   likes: string[];
   posts: PagePost[];
+  /** Post approval: members' posts wait for the owner. Missing = ON (default). */
+  postApproval?: boolean;
   createdAt: number;
 }
 
@@ -125,7 +131,7 @@ export interface GroupPost {
   /** All photos of the post (up to 10). mediaUrl stays the first one for older app versions. */
   images?: string[];
   mediaType?: 'image' | 'video';
-  status: 'approved' | 'pending';
+  status: 'approved' | 'pending' | 'declined';
   likes: string[];
   comments: Comment[];
   createdAt: number;
@@ -142,6 +148,8 @@ export interface Group {
   ownerName?: string;
   members: string[];
   posts: GroupPost[];
+  /** Post approval: members' posts wait for the owner. Missing = ON (default). */
+  postApproval?: boolean;
   createdAt: number;
 }
 

@@ -1181,11 +1181,11 @@ export const api = {
     return readResponse<Page>(res, 'Failed to create page');
   },
 
-  async updatePage(pageId: string, data: { name?: string; category?: string; bio?: string; avatar?: string; cover?: string }): Promise<Page> {
+  async updatePage(pageId: string, data: { name?: string; category?: string; bio?: string; avatar?: string; cover?: string; postApproval?: boolean }): Promise<Page> {
     const res = await fetch(apiUrl(`/api/pages/${pageId}`), { method: 'PUT', headers: getHeaders(), body: JSON.stringify(data) });
     return readResponse<Page>(res, 'Could not update the page');
   },
-  async updateGroup(groupId: string, data: { name?: string; description?: string; privacy?: 'public' | 'private'; avatar?: string; cover?: string }): Promise<Group> {
+  async updateGroup(groupId: string, data: { name?: string; description?: string; privacy?: 'public' | 'private'; avatar?: string; cover?: string; postApproval?: boolean }): Promise<Group> {
     const res = await fetch(apiUrl(`/api/groups/${groupId}`), { method: 'PUT', headers: getHeaders(), body: JSON.stringify(data) });
     return readResponse<Group>(res, 'Could not update the group');
   },
@@ -1271,6 +1271,18 @@ export const api = {
       headers: getHeaders()
     });
     return readResponse<{ success: boolean; group: Group }>(res, 'Failed to approve post');
+  },
+
+  /** Admin declines a pending group post (it is deleted, the member is told). */
+  async declineGroupPost(groupId: string, postId: string): Promise<{ success: boolean; group: Group }> {
+    const res = await fetch(apiUrl(`/api/groups/${groupId}/posts/${postId}/decline`), { method: 'POST', headers: getHeaders() });
+    return readResponse<{ success: boolean; group: Group }>(res, 'Could not decline this post');
+  },
+
+  /** Page admin approves or declines a follower's post. */
+  async moderatePagePost(pageId: string, postId: string, action: 'approve' | 'decline'): Promise<{ success: boolean; page: Page }> {
+    const res = await fetch(apiUrl(`/api/pages/${pageId}/posts/${postId}/${action}`), { method: 'POST', headers: getHeaders() });
+    return readResponse<{ success: boolean; page: Page }>(res, action === 'approve' ? 'Could not approve this post' : 'Could not decline this post');
   },
 
   // Events

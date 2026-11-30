@@ -3201,10 +3201,32 @@ app.get('/api/my-pages', (req: Request, res: Response) => {
   res.json(db.getPages().filter(page => page.ownerId === authUser.id));
 });
 
-app.get('/api/pages', (_req: Request, res: Response) => {
+
+// ----- Post approval (Groups + Pages): members' posts wait for the owner when it is ON (the default) -----
+const approvalOn = (place: { postApproval?: boolean }) => place.postApproval !== false;
+/** Only the owner (or the app developer) approves / declines. There are no group moderators yet. */
+const canModerate = (place: { ownerId: string }, user: { id: string } | null | undefined) => Boolean(user && (place.ownerId === user.id || isDeveloperUser(user)));
+/** Feed rule: approved posts for everyone; pending only for the owner and the person who posted it. */
+function visiblePlacePosts<T extends { status?: string; authorId: string }>(posts: T[] | undefined, place: { ownerId: string }, viewer: { id: string } | null | undefined): T[] {
+  return (posts || []).filter(post => {
+    const status = post.status || 'approved';
+    if (status === 'approved') return true;
+    if (status === 'pending') return Boolean(viewer && (post.authorId === viewer.id || canModerate(place, viewer)));
+    return false;
+  });
+}
+function notifyPostApproval(userId: string, actorId: string, message: string, link: string) {
+  if (!userId) return;
+  const notification = db.addNotification({ userId, actorId, type: 'post_approval', message, link, read: false });
+  socketManager.sendToUser(userId, { type: 'new_notification', notification: populateNotification(notification) });
+  pushTo([userId], { kind: 'activity', title: 'Echat', body: message, url: link, tag: `approval-${link}` });
+}
+const groupLink = (id: string) => `/groups?group=${encodeURIComponent(id)}`;
+const pageLink = (id: string) => `/pages?page=${encodeURIComponent(id)}`;
+app.get('/api/pages', (req: Request, res: Response) => {
   try {
-    const pages = db.getPages();
-    res.json(pages);
+    const viewer = getAuthUser(req);
+    res.json(db.getPages().map(page => ({ ...page, posts: visiblePlacePosts(page.posts, page, viewer) })));
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3214,7 +3236,7 @@ app.get('/api/pages/:id', (req: Request, res: Response) => {
   try {
     const page = db.getPageById(req.params.id);
     if (!page) return res.status(404).json({ error: 'Page not found' });
-    res.json(page);
+    res.json({ ...page, posts: visiblePlacePosts(page.posts, page, getAuthUser(req)) });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3237,7 +3259,7 @@ app.put('/api/pages/:id', (req: Request, res: Response) => {
     if (page.ownerId !== authUser.id && !isDeveloperUser(authUser)) {
       return res.status(403).json({ error: 'Only the page owner can edit this page' });
     }
-    const { name, category, bio, avatar, cover } = req.body as Record<string, unknown>;
+    const { name, category, bio, avatar, cover, postApproval } = req.body as Record<string, unknown>;
     const cleanName = typeof name === 'string' ? name.trim() : undefined;
     if (cleanName !== undefined && (cleanName.length < 2 || cleanName.length > 80)) {
       return res.status(400).json({ error: 'Page name must be 2 to 80 characters' });
@@ -3247,10 +3269,12 @@ app.put('/api/pages/:id', (req: Request, res: Response) => {
       ...(typeof category === 'string' && { category: category.trim().slice(0, 60) }),
       ...(typeof bio === 'string' && { bio: bio.trim().slice(0, 500) }),
       ...(cleanImageValue(avatar) !== undefined && { avatar: cleanImageValue(avatar) }),
-      ...(cleanImageValue(cover) !== undefined && { cover: cleanImageValue(cover) })
+      ...(cleanImageValue(cover) !== undefined && { cover: cleanImageValue(cover) }),
+      ...(typeof postApproval === 'boolean' && { postApproval })
     });
-    socketManager.broadcast({ type: 'page_updated', page: updated });
-    res.json(updated);
+    if (!updated) return res.status(404).json({ error: 'Page not found' });
+    socketManager.broadcast({ type: 'page_updated', page: { ...updated, posts: visiblePlacePosts(updated.posts, updated, null) } });
+    res.json({ ...updated, posts: visiblePlacePosts(updated.posts, updated, authUser) });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3265,7 +3289,7 @@ app.put('/api/groups/:id', (req: Request, res: Response) => {
     if (group.ownerId !== authUser.id && !isDeveloperUser(authUser)) {
       return res.status(403).json({ error: 'Only the group owner can edit this group' });
     }
-    const { name, description, privacy, avatar, cover } = req.body as Record<string, unknown>;
+    const { name, description, privacy, avatar, cover, postApproval } = req.body as Record<string, unknown>;
     const cleanName = typeof name === 'string' ? name.trim() : undefined;
     if (cleanName !== undefined && (cleanName.length < 2 || cleanName.length > 80)) {
       return res.status(400).json({ error: 'Group name must be 2 to 80 characters' });
@@ -3275,10 +3299,12 @@ app.put('/api/groups/:id', (req: Request, res: Response) => {
       ...(typeof description === 'string' && { description: description.trim().slice(0, 500) }),
       ...((privacy === 'public' || privacy === 'private') && { privacy }),
       ...(cleanImageValue(avatar) !== undefined && { avatar: cleanImageValue(avatar) }),
-      ...(cleanImageValue(cover) !== undefined && { cover: cleanImageValue(cover) })
+      ...(cleanImageValue(cover) !== undefined && { cover: cleanImageValue(cover) }),
+      ...(typeof postApproval === 'boolean' && { postApproval })
     });
-    socketManager.broadcast({ type: 'group_updated', group: updated });
-    res.json(updated);
+    if (!updated) return res.status(404).json({ error: 'Group not found' });
+    socketManager.broadcast({ type: 'group_updated', group: { ...updated, posts: visiblePlacePosts(updated.posts, updated, null) } });
+    res.json({ ...updated, posts: visiblePlacePosts(updated.posts, updated, authUser) });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3319,12 +3345,12 @@ app.post('/api/pages/:id/follow', (req: Request, res: Response) => {
     const updated = db.togglePageFollow(req.params.id, authUser.id);
     if (!updated) return res.status(404).json({ error: 'Page not found' });
 
-    socketManager.broadcast({ type: 'page_updated', page: updated });
+    if (updated) socketManager.broadcast({ type: 'page_updated', page: { ...updated, posts: visiblePlacePosts(updated.posts, updated, null) } });
     if (!wasFollowing && updated.ownerId !== authUser.id) {
       const notification = db.addNotification({ userId: updated.ownerId, actorId: authUser.id, type: 'page_follow', message: `${authUser.name} followed your page`, targetId: updated.id, read: false });
       socketManager.sendToUser(updated.ownerId, { type: 'new_notification', notification: populateNotification(notification) });
     }
-    res.json(updated);
+    res.json(updated ? { ...updated, posts: visiblePlacePosts(updated.posts, updated, authUser) } : updated);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3338,8 +3364,8 @@ app.post('/api/pages/:id/like', (req: Request, res: Response) => {
     const updated = db.togglePageLike(req.params.id, authUser.id);
     if (!updated) return res.status(404).json({ error: 'Page not found' });
 
-    socketManager.broadcast({ type: 'page_updated', page: updated });
-    res.json(updated);
+    if (updated) socketManager.broadcast({ type: 'page_updated', page: { ...updated, posts: visiblePlacePosts(updated.posts, updated, null) } });
+    res.json(updated ? { ...updated, posts: visiblePlacePosts(updated.posts, updated, authUser) } : updated);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3365,8 +3391,9 @@ app.post('/api/pages/:id/posts', (req: Request, res: Response) => {
     const page = db.getPageById(req.params.id);
     if (!page) return res.status(404).json({ error: 'Page not found' });
 
-    if (page.ownerId !== authUser.id && !isDeveloperUser(authUser)) {
-      return res.status(403).json({ error: 'Only the page creator can post as this page' });
+    const pageAdmin = canModerate(page, authUser);
+    if (!pageAdmin && !(page.followers || []).includes(authUser.id)) {
+      return res.status(403).json({ error: 'Follow this page to post on it' });
     }
 
     const { content } = req.body;
@@ -3379,15 +3406,21 @@ app.post('/api/pages/:id/posts', (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Post content or media required' });
     }
 
+    // The owner posts as the page (live at once). Followers post as themselves: they wait for approval when it is ON.
+    const status = pageAdmin || !approvalOn(page) ? 'approved' : 'pending';
     const newPost = db.addPagePost(req.params.id, {
       authorId: authUser.id,
       content: content || '',
       mediaUrl,
       mediaType,
-      images
+      images,
+      status,
+      ...(pageAdmin ? {} : { authorName: authUser.name, authorAvatar: authUser.avatar })
     });
+    if (!newPost) return res.status(404).json({ error: 'Page not found' });
 
-    socketManager.broadcast({ type: 'page_post_created', pageId: req.params.id, post: newPost });
+    if (status === 'approved') socketManager.broadcast({ type: 'page_post_created', pageId: req.params.id, post: newPost });
+    else notifyPostApproval(page.ownerId, authUser.id, `New post waiting for approval in ${page.name}`, pageLink(page.id));
     res.status(201).json(newPost);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -3402,7 +3435,7 @@ app.get('/api/groups', (req: Request, res: Response) => {
       .filter(group => group.privacy !== 'private' || Boolean(viewer && (group.members.includes(viewer.id) || group.ownerId === viewer.id || isDeveloperUser(viewer))))
       .map(group => ({
         ...group,
-        posts: (group.posts || []).filter(post => post.status === 'approved' || Boolean(viewer && (post.authorId === viewer.id || group.ownerId === viewer.id || isDeveloperUser(viewer))))
+        posts: visiblePlacePosts(group.posts, group, viewer)
       }));
     res.json(groups);
   } catch (e: any) {
@@ -3420,7 +3453,7 @@ app.get('/api/groups/:id', (req: Request, res: Response) => {
     }
     res.json({
       ...group,
-      posts: (group.posts || []).filter(post => post.status === 'approved' || Boolean(viewer && (post.authorId === viewer.id || group.ownerId === viewer.id || isDeveloperUser(viewer))))
+      posts: visiblePlacePosts(group.posts, group, viewer)
     });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -3460,8 +3493,8 @@ app.post('/api/groups/:id/join', (req: Request, res: Response) => {
     const updated = db.joinGroup(req.params.id, authUser.id);
     if (!updated) return res.status(404).json({ error: 'Group not found' });
 
-    socketManager.broadcast({ type: 'group_updated', group: updated });
-    res.json(updated);
+    if (updated) socketManager.broadcast({ type: 'group_updated', group: { ...updated, posts: visiblePlacePosts(updated.posts, updated, null) } });
+    res.json(updated ? { ...updated, posts: visiblePlacePosts(updated.posts, updated, authUser) } : updated);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3475,8 +3508,8 @@ app.post('/api/groups/:id/leave', (req: Request, res: Response) => {
     const updated = db.leaveGroup(req.params.id, authUser.id);
     if (!updated) return res.status(404).json({ error: 'Group not found' });
 
-    socketManager.broadcast({ type: 'group_updated', group: updated });
-    res.json(updated);
+    if (updated) socketManager.broadcast({ type: 'group_updated', group: { ...updated, posts: visiblePlacePosts(updated.posts, updated, null) } });
+    res.json(updated ? { ...updated, posts: visiblePlacePosts(updated.posts, updated, authUser) } : updated);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -3518,11 +3551,18 @@ app.post('/api/groups/:id/posts', (req: Request, res: Response) => {
       content: content || '',
       mediaUrl,
       mediaType,
-      images
+      images,
+      // Owner / admin posts are live at once; members' posts wait when Post approval is ON (the default).
+      status: canModerate(group, authUser) || !approvalOn(group) ? 'approved' : 'pending'
     });
+    if (!newPost) return res.status(404).json({ error: 'Group not found' });
 
-    socketManager.broadcast({ type: 'group_post_created', groupId: req.params.id, post: newPost });
-    if (newPost.status === 'approved') pushGroupPost(group, newPost);
+    if (newPost.status === 'approved') {
+      socketManager.broadcast({ type: 'group_post_created', groupId: req.params.id, post: newPost });
+      pushGroupPost(group, newPost);
+    } else {
+      notifyPostApproval(group.ownerId, authUser.id, `New post waiting for approval in ${group.name}`, groupLink(group.id));
+    }
     res.status(201).json(newPost);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -3539,11 +3579,51 @@ app.post('/api/groups/:id/posts/:postId/approve', (req: Request, res: Response) 
 
     const group = db.getGroupById(req.params.id);
     const approved = group?.posts?.find(post => post.id === req.params.postId);
-    if (group && approved) pushGroupPost(group, approved);
-    socketManager.broadcast({ type: 'group_updated', group });
-    res.json({ success: true, group });
+    if (group && approved) {
+      pushGroupPost(group, approved);
+      if (approved.authorId !== authUser.id) notifyPostApproval(approved.authorId, authUser.id, `Your post was approved in ${group.name}`, groupLink(group.id));
+    }
+    if (group) socketManager.broadcast({ type: 'group_updated', group: { ...group, posts: visiblePlacePosts(group.posts, group, null) } });
+    res.json({ success: true, group: group ? { ...group, posts: visiblePlacePosts(group.posts, group, authUser) } : group });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/groups/:id/posts/:postId/decline', (req: Request, res: Response) => {
+  try {
+    const authUser = getAuthUser(req);
+    if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+    const group = db.getGroupById(req.params.id);
+    if (!group) return res.status(404).json({ error: 'Group not found' });
+    if (!canModerate(group, authUser)) return res.status(403).json({ error: 'Only the group admin can decline posts' });
+    const declined = db.declineGroupPost(group.id, req.params.postId);
+    if (!declined) return res.status(404).json({ error: 'This post is no longer waiting for approval' });
+    if (declined.authorId !== authUser.id) notifyPostApproval(declined.authorId, authUser.id, `Your post was declined by admin in ${group.name}`, groupLink(group.id));
+    res.json({ success: true, post: declined, group: { ...group, posts: visiblePlacePosts(group.posts, group, authUser) } });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : 'Server error' });
+  }
+});
+
+app.post('/api/pages/:id/posts/:postId/:action', (req: Request, res: Response) => {
+  try {
+    const authUser = getAuthUser(req);
+    if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+    const action = req.params.action;
+    if (action !== 'approve' && action !== 'decline') return res.status(404).json({ error: 'Not found' });
+    const page = db.getPageById(req.params.id);
+    if (!page) return res.status(404).json({ error: 'Page not found' });
+    if (!canModerate(page, authUser)) return res.status(403).json({ error: 'Only the page admin can approve or decline posts' });
+    const post = action === 'approve' ? db.approvePagePost(page.id, req.params.postId) : db.declinePagePost(page.id, req.params.postId);
+    if (!post) return res.status(404).json({ error: 'This post is no longer waiting for approval' });
+    if (post.authorId !== authUser.id) {
+      notifyPostApproval(post.authorId, authUser.id, action === 'approve' ? `Your post was approved in ${page.name}` : `Your post was declined by admin in ${page.name}`, pageLink(page.id));
+    }
+    if (action === 'approve') socketManager.broadcast({ type: 'page_post_created', pageId: page.id, post });
+    res.json({ success: true, post, page: { ...page, posts: visiblePlacePosts(page.posts, page, authUser) } });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : 'Server error' });
   }
 });
 

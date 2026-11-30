@@ -1391,7 +1391,7 @@ class Database {
 
   updatePage(
     pageId: string,
-    updates: { name?: string; category?: string; bio?: string; avatar?: string; cover?: string }
+    updates: { name?: string; category?: string; bio?: string; avatar?: string; cover?: string; postApproval?: boolean }
   ): Page | null {
     const page = this.getPageById(pageId);
     if (!page) return null;
@@ -1400,13 +1400,14 @@ class Database {
     if (updates.bio !== undefined) page.bio = updates.bio;
     if (updates.avatar !== undefined) page.avatar = updates.avatar;
     if (updates.cover !== undefined) page.cover = updates.cover;
+    if (updates.postApproval !== undefined) page.postApproval = updates.postApproval;
     this.save();
     return page;
   }
 
   updateGroup(
     groupId: string,
-    updates: { name?: string; description?: string; privacy?: 'public' | 'private'; avatar?: string; cover?: string }
+    updates: { name?: string; description?: string; privacy?: 'public' | 'private'; avatar?: string; cover?: string; postApproval?: boolean }
   ): Group | null {
     const group = this.getGroupById(groupId);
     if (!group) return null;
@@ -1415,6 +1416,7 @@ class Database {
     if (updates.privacy !== undefined) group.privacy = updates.privacy;
     if (updates.avatar !== undefined) group.avatar = updates.avatar;
     if (updates.cover !== undefined) group.cover = updates.cover;
+    if (updates.postApproval !== undefined) group.postApproval = updates.postApproval;
     this.save();
     return group;
   }
@@ -1445,7 +1447,7 @@ class Database {
     return page;
   }
 
-  addPagePost(pageId: string, postData: { authorId: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[] }): PagePost | null {
+  addPagePost(pageId: string, postData: { authorId: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[]; status?: 'approved' | 'pending'; authorName?: string; authorAvatar?: string }): PagePost | null {
     const page = this.getPageById(pageId);
     if (!page) return null;
     if (!page.posts) page.posts = [];
@@ -1453,6 +1455,8 @@ class Database {
       id: 'ppost_' + crypto.randomBytes(6).toString('hex'),
       pageId,
       authorId: postData.authorId,
+      ...(postData.authorName ? { authorName: postData.authorName, authorAvatar: postData.authorAvatar || '' } : {}),
+      status: postData.status || 'approved',
       content: postData.content,
       mediaUrl: postData.mediaUrl,
       mediaType: postData.mediaType,
@@ -1516,13 +1520,12 @@ class Database {
     return group;
   }
 
-  addGroupPost(groupId: string, postData: { authorId: string; authorName: string; authorAvatar: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[] }): GroupPost | null {
+  addGroupPost(groupId: string, postData: { authorId: string; authorName: string; authorAvatar: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[]; status?: 'approved' | 'pending' }): GroupPost | null {
     const group = this.getGroupById(groupId);
     if (!group) return null;
     if (!group.posts) group.posts = [];
-    // If owner or public group without strict moderation, auto-approved
-    const isOwner = group.ownerId === postData.authorId;
-    const status: 'approved' | 'pending' = isOwner ? 'approved' : (group.privacy === 'public' ? 'approved' : 'pending');
+    // The route decides (Post approval ON: members' posts wait for the owner). Owner posts are always live.
+    const status: 'approved' | 'pending' = group.ownerId === postData.authorId ? 'approved' : (postData.status || 'pending');
     const newPost: GroupPost = {
       id: 'gpost_' + crypto.randomBytes(6).toString('hex'),
       groupId,
@@ -1554,6 +1557,33 @@ class Database {
     post.status = 'approved';
     this.save();
     return true;
+  }
+
+  /** Decline = the pending post is deleted. Returns the removed post (to tell its author). */
+  declineGroupPost(groupId: string, postId: string): GroupPost | null {
+    const group = this.getGroupById(groupId);
+    const post = group?.posts?.find(p => p.id === postId && p.status === 'pending');
+    if (!group || !post) return null;
+    group.posts = group.posts.filter(p => p.id !== postId);
+    this.save();
+    return { ...post, status: 'declined' };
+  }
+
+  approvePagePost(pageId: string, postId: string): PagePost | null {
+    const post = this.getPageById(pageId)?.posts?.find(p => p.id === postId && p.status === 'pending');
+    if (!post) return null;
+    post.status = 'approved';
+    this.save();
+    return post;
+  }
+
+  declinePagePost(pageId: string, postId: string): PagePost | null {
+    const page = this.getPageById(pageId);
+    const post = page?.posts?.find(p => p.id === postId && p.status === 'pending');
+    if (!page || !post) return null;
+    page.posts = page.posts.filter(p => p.id !== postId);
+    this.save();
+    return { ...post, status: 'declined' };
   }
 
   // --- EVENTS ---

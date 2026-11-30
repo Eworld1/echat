@@ -63,6 +63,9 @@ export function MainApp() {
   const canAdmin = Boolean(user && (user.role === 'admin' || user.role === 'super_admin' || isDeveloper || (user as User & {isAdmin?:boolean}).isAdmin));
   const { onLiveStarted, onLiveStopped, onLiveStreamUpdated } = useSocket();
   const [splashElapsed, setSplashElapsed] = useState(false);
+  // ?group=<id> / ?page=<id> in the address: notification and push links open that group or page.
+  const [routeSearch, setRouteSearch] = useState(() => window.location.search);
+  const linkParam = (name: string): string | null => new URLSearchParams(routeSearch).get(name);
   const [splashHidden, setSplashHidden] = useState(false);
   useEffect(() => { const timer = window.setTimeout(() => setSplashElapsed(true), 2000); return () => window.clearTimeout(timer); }, []);
   useEffect(() => { if (!splashElapsed || isLoading) return; const timer = window.setTimeout(() => setSplashHidden(true), 500); return () => window.clearTimeout(timer); }, [splashElapsed, isLoading]);
@@ -90,6 +93,7 @@ export function MainApp() {
   currentViewRef.current = currentView;
   useEffect(() => {
     const syncRoute = () => {
+      setRouteSearch(window.location.search);
       // Shared links: /post/<id> → the post in the feed; /u/<id> → that person's profile.
       const shared = window.location.pathname.match(/^\/(post|u)\/([^/]+)\/?$/);
       if (shared) {
@@ -440,10 +444,10 @@ export function MainApp() {
           )}
 
           {currentView === 'pages' && (
-            <Pages onNavigateBack={() => handleNavigate('feed')} onOpenChat={handleOpenChat} />
+            <Pages key={linkParam('page') || 'pages'} initialPageId={linkParam('page')} onNavigateBack={() => handleNavigate('feed')} onOpenChat={handleOpenChat} />
           )}
 
-          {currentView === 'groups' && <Groups />}
+          {currentView === 'groups' && <Groups key={linkParam('group') || 'groups'} initialGroupId={linkParam('group') || undefined} />}
 
           {currentView === 'jobs' && <Jobs />}
 
