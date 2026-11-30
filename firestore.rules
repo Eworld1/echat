@@ -538,7 +538,7 @@ service cloud.firestore {
         commentId is string && commentId.size() > 0 &&
         !exists(commentPath) && existsAfter(commentPath) &&
         getAfter(commentPath).data.storyId == storyId &&
-        getAfter(commentPath).data.authorId == request.auth.uid &&
+        getAfter(commentPath).data.get('userId', getAfter(commentPath).data.get('authorId', '')) == request.auth.uid &&
         request.resource.data.commentsCount == resource.data.get('commentsCount', 0) + 1;
     }
 
@@ -624,12 +624,19 @@ service cloud.firestore {
 
     match /storyComments/{commentId} {
       allow read: if signedIn();
-      allow create: if verifiedUser() && request.resource.data.authorId == request.auth.uid &&
-        request.resource.data.keys().hasOnly(['storyId', 'authorId', 'authorName', 'authorAvatar', 'text', 'createdAt']) &&
+      // New comments: storyId, userId, userName, userPhoto, text, createdAt (older authorId/authorName/authorAvatar still work).
+      allow create: if verifiedUser() && (
+          (request.resource.data.keys().hasOnly(['storyId', 'authorId', 'authorName', 'authorAvatar', 'text', 'createdAt']) &&
+           request.resource.data.authorId == request.auth.uid) ||
+          (request.resource.data.keys().hasOnly(['storyId', 'userId', 'userName', 'userPhoto', 'text', 'createdAt']) &&
+           request.resource.data.userId == request.auth.uid &&
+           request.resource.data.userName is string && request.resource.data.userName.size() <= 100 &&
+           request.resource.data.userPhoto is string && request.resource.data.userPhoto.size() <= 1000 &&
+           request.resource.data.createdAt is int)) &&
         request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500 &&
         getAfter(storyPath(request.resource.data.storyId)).data.get('lastCommentId', '') == commentId;
       allow update: if false;
-      allow delete: if signedIn() && (resource.data.authorId == request.auth.uid ||
+      allow delete: if signedIn() && (resource.data.get('userId', resource.data.get('authorId', '')) == request.auth.uid ||
         get(storyPath(resource.data.storyId)).data.get('userId', '') == request.auth.uid || isAdmin());
     }
 

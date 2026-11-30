@@ -403,6 +403,23 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
   useEffect(() => { if (!group && list.length > 0) onClose(); }, [group, list.length, onClose]);
 
   const [reply, setReply] = useState('');
+  /* ---- story comment ("Reply to Story..."): saved on the story, never sent to DM ---- */
+  const [commentOpen, setCommentOpen] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const [commentBusy, setCommentBusy] = useState(false);
+  useEffect(() => { setCommentOpen(false); setCommentText(''); }, [story?.id]);
+  const sendComment = async () => {
+    const text = commentText.trim();
+    if (!story || !text || commentBusy || !user) return;
+    setCommentBusy(true);
+    try {
+      await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, text);
+      setCommentText(''); setCommentOpen(false); setTyping(false);
+      setToast('Comment added');
+    } catch (err) {
+      setToast(/permission/i.test(String((err as Error)?.message)) ? 'Verify your account to comment.' : 'Could not add your comment.');
+    } finally { setCommentBusy(false); }
+  };
   const send = async (text: string, message: string) => {
     if (!story) return;
     try { await onReply(story, text); setToast(message); }
@@ -570,7 +587,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
               <RailButton label={liked ? 'Unlike' : 'Like'} count={likeCount} onClick={() => setLike(!liked)} active={liked}>
                 <Heart size={30} fill={liked ? LIKE_GREEN : 'none'} color="white" strokeWidth={liked ? 1.5 : 2} className={liked ? 'ec-like-bump' : ''} />
               </RailButton>
-              <RailButton label="Comments" count={story.commentsCount || 0} onClick={() => setSheet('comments')}><MessageCircle size={29} /></RailButton>
+              <RailButton label={isOwn ? 'Comments' : 'Comment'} count={story.commentsCount || 0} onClick={() => isOwn ? setSheet('comments') : setCommentOpen(true)} active={commentOpen}><MessageCircle size={29} /></RailButton>
               <RailButton label="Share" count={story.sharesCount || 0} onClick={() => setSheet('share')}><Share2 size={28} /></RailButton>
               <RailButton label={saved ? 'Unsave' : 'Save'} count={saveCount} onClick={() => setSave(!saved)} active={saved}>
                 <Bookmark size={28} fill={saved ? 'white' : 'none'} color="white" />
@@ -592,7 +609,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
           <div className="max-w-[calc(100%-4.5rem)] space-y-1.5">
             <div className="flex items-center gap-2">
               <button type="button" disabled={preview} onClick={() => { onClose(); openUserProfile(group.authorId); }} aria-label={`View ${group.authorName}'s profile`} className="flex min-w-0 items-center gap-2 text-left">
-                <UserAvatar src={group.authorAvatar} name={group.authorName || 'Echat user'} size={36} className="border-2" />
+                <UserAvatar src={group.authorAvatar} name={group.authorName || 'eChat member'} size={36} className="border-2" />
                 <span className="min-w-0 truncate text-[15px] font-bold hover:underline">{group.authorName}</span>
               </button>
               <span className="shrink-0 text-xs text-white/70">· {timeAgo(story.createdAt)}</span>
@@ -617,7 +634,20 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
             )}
           </div>
 
-          {!isOwn && !preview && (
+          {!isOwn && !preview && commentOpen && interactive && (
+            <form onSubmit={event => { event.preventDefault(); void sendComment(); }} aria-label="Comment on this story" className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-semibold text-white/85">
+                <span>Comment on story · stays on the story</span>
+                <button type="button" onClick={() => setSheet('comments')} className="underline">See comments{story.commentsCount ? ` (${compact(story.commentsCount)})` : ''}</button>
+              </div>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => { setCommentOpen(false); setCommentText(''); setTyping(false); }} aria-label="Cancel comment" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-black/40 text-white"><X size={18} /></button>
+                <input autoFocus value={commentText} onChange={event => setCommentText(event.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} maxLength={500} placeholder="Reply to Story..." aria-label="Reply to Story" className="min-h-11 min-w-0 flex-1 rounded-full border border-white bg-white px-4 text-sm text-[#1A1A1A] placeholder:text-[#65676B] focus:outline-none" />
+                <button type="submit" disabled={!commentText.trim() || commentBusy} aria-label="Post comment" className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-white disabled:opacity-40" style={{ background: ECHAT_GREEN }}>{commentBusy ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}</button>
+              </div>
+            </form>
+          )}
+          {!isOwn && !preview && !commentOpen && (
             <>
               {legacyReactions && <div className="flex justify-center gap-3">{['❤️', '🔥', '😂', '😮', '😢'].map(emoji => <button key={emoji} type="button" onClick={() => void send(`Reacted ${emoji} to your story`, `Sent ${emoji}`)} aria-label={`React ${emoji}`} className="text-3xl transition active:scale-125">{emoji}</button>)}</div>}
               <form onSubmit={event => { event.preventDefault(); const text = reply.trim(); if (!text) return; setReply(''); (document.activeElement as HTMLElement | null)?.blur(); void send(`Replying to your story: "${text}"`, 'Reply sent'); }} className="flex gap-2">
@@ -706,7 +736,7 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
     event.preventDefault();
     if (!text.trim() || busy || !user) return;
     setBusy(true);
-    try { await addStoryComment(story.id, { id: uid, name: user.name || 'EChat user', avatar: user.avatar || '' }, text); setText(''); }
+    try { await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, text); setText(''); }
     catch (err) { setError(/permission/i.test(String((err as Error)?.message)) ? 'Verify your account to comment.' : 'Could not post your comment.'); }
     finally { setBusy(false); }
   };

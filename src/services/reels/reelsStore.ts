@@ -596,18 +596,33 @@ export function listenStoryComments(storyId: string, onComments: (comments: Stor
   return onSnapshot(query(collection(db, 'storyComments'), where('storyId', '==', storyId)), snapshot => {
     onComments(snapshot.docs.map(item => {
       const data = item.data();
-      return { id: item.id, storyId: str(data.storyId), authorId: str(data.authorId), authorName: str(data.authorName) || 'EChat user', authorAvatar: str(data.authorAvatar), text: str(data.text), createdAt: num(data.createdAt) };
+      // New comments use userId / userName / userPhoto; older ones authorId / authorName / authorAvatar.
+      return { id: item.id, storyId: str(data.storyId), authorId: str(data.userId) || str(data.authorId), authorName: str(data.userName) || str(data.authorName) || 'eChat member', authorAvatar: str(data.userPhoto) || str(data.authorAvatar), text: str(data.text), createdAt: num(data.createdAt) };
     }).sort((a, b) => a.createdAt - b.createdAt));
   }, onError);
 }
+/**
+ * Comment on a story. The comment stays on the story (storyComments), it never goes to DM / Messages.
+ * Saved as: storyId, userId, userName, userPhoto, text, createdAt.
+ */
 export async function addStoryComment(storyId: string, author: { id: string; name: string; avatar: string }, text: string): Promise<void> {
   const body = text.trim().slice(0, 500);
   if (!body) throw new Error('Write a comment first.');
-  const commentRef = doc(collection(db, 'storyComments'));
-  const batch = writeBatch(db);
-  batch.set(commentRef, { storyId, authorId: author.id, authorName: author.name.slice(0, 120), authorAvatar: author.avatar.slice(0, 1000), text: body, createdAt: Date.now() });
-  batch.update(doc(db, 'stories', storyId), { commentsCount: increment(1), lastCommentId: commentRef.id });
-  await batch.commit();
+  const now = Date.now();
+  const write = async (data: Record<string, unknown>) => {
+    const commentRef = doc(collection(db, 'storyComments'));
+    const batch = writeBatch(db);
+    batch.set(commentRef, data);
+    batch.update(doc(db, 'stories', storyId), { commentsCount: increment(1), lastCommentId: commentRef.id });
+    await batch.commit();
+  };
+  try {
+    await write({ storyId, userId: author.id, userName: author.name.slice(0, 100), userPhoto: author.avatar.slice(0, 1000), text: body, createdAt: now });
+  } catch (error) {
+    // Until the new firestore.rules are deployed, the server only accepts the older comment shape.
+    if ((error as { code?: string })?.code !== 'permission-denied') throw error;
+    await write({ storyId, authorId: author.id, authorName: author.name.slice(0, 120), authorAvatar: author.avatar.slice(0, 1000), text: body, createdAt: now });
+  }
 }
 export async function deleteStoryComment(commentId: string): Promise<void> {
   await deleteDoc(doc(db, 'storyComments', commentId));
