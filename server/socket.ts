@@ -2,6 +2,17 @@ import { Server as HttpServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { db } from './db.js';
 
+interface GroupMember { id: string; name: string; avatar: string; muted: boolean; video: boolean; ws: WebSocket | null; awayTimer?: ReturnType<typeof setTimeout> }
+interface GroupRoom {
+  id: string;
+  hostId: string;
+  /** The two people of the 1-to-1 call this room grew from: they keep their own connection. */
+  linked: [string, string] | null;
+  members: Map<string, GroupMember>;
+  /** Invited and still ringing: userId -> { inviterId, timer }. */
+  pending: Map<string, { inviterId: string; timer: ReturnType<typeof setTimeout> }>;
+}
+
 interface ClientConnection {
   ws: WebSocket;
   userId?: string;
@@ -22,6 +33,13 @@ export class SocketManager {
   // Calls that are ringing and have not been answered, declined or cancelled yet.
   private pendingCalls = new Map<string, { callerId: string; receiverId: string; callType: 'audio' | 'video'; timer: ReturnType<typeof setTimeout> }>();
   private static readonly RING_TIMEOUT_MS = 45_000;
+
+  /**
+   * Group (conference) calls: a mesh of WebRTC connections, max 8 people. This server only passes
+   * signalling between members of the same room and keeps who is in it (and their mic / camera state).
+   */
+  private rooms = new Map<string, GroupRoom>();
+  private static readonly GROUP_MAX = 8;
 
   /**
    * Checks that the Firebase ID token sent with "auth" belongs to this user. Without it anyone could
@@ -102,6 +120,7 @@ export class SocketManager {
 
       ws.on('close', () => {
         this.leaveRelay(ws);
+        this.groupSocketClosed(ws);
         if (currentUserId) {
           const set = this.userSockets.get(currentUserId);
           if (set) {
@@ -153,6 +172,203 @@ export class SocketManager {
     const partner = this.relayPartnerSocket(ws);
     this.relayOf.delete(ws);
     if (partner) partner.send(JSON.stringify({ type: 'call_relay_peer', callId: me.callId, present: false }));
+  }
+
+
+  // ---------------- Group calls ----------------
+  private memberOut(member: GroupMember) {
+    return { id: member.id, name: member.name, avatar: member.avatar, muted: member.muted, video: member.video, away: !member.ws };
+  }
+  private roomOut(room: GroupRoom) {
+    return { roomId: room.id, hostId: room.hostId, linked: room.linked, members: [...room.members.values()].map(m => this.memberOut(m)), pending: [...room.pending.keys()].map(id => { const user = db.getUserById(id); return { id, name: user?.name || 'Echat user', avatar: user?.avatar || '' }; }) };
+  }
+  private sendRoom(room: GroupRoom, extra: Record<string, unknown> = {}) {
+    const data = JSON.stringify({ type: 'conf_room', ...this.roomOut(room), ...extra });
+    for (const member of room.members.values()) if (member.ws?.readyState === WebSocket.OPEN) member.ws.send(data);
+  }
+  private roomOfUser(userId: string): GroupRoom | undefined {
+    for (const room of this.rooms.values()) if (room.members.has(userId)) return room;
+    return undefined;
+  }
+  private makeMember(userId: string, ws: WebSocket | null, state?: { muted?: unknown; video?: unknown }): GroupMember {
+    const user = db.getUserById(userId);
+    return { id: userId, name: user?.name || 'Echat user', avatar: user?.avatar || '', muted: state?.muted === true, video: state?.video === true, ws };
+  }
+  private canCall(fromId: string, toId: string): boolean {
+    const target = db.getUserById(toId);
+    if (!target || !db.getUserById(fromId) || db.isBlockedBetween(fromId, toId)) return false;
+    const policy = target.privacySettings?.whoCanCallMe ?? 'everyone';
+    if (policy === 'nobody') return false;
+    if (policy === 'friends' && !target.friends?.includes(fromId)) return false;
+    return true;
+  }
+  /** Members + people ringing + my 1-to-1 partner who is still joining. */
+  private seatsTaken(room: GroupRoom): number {
+    const partnerJoining = room.linked ? room.linked.filter(id => !room.members.has(id)).length : 0;
+    return room.members.size + room.pending.size + partnerJoining;
+  }
+  private endRoom(room: GroupRoom, reason: string) {
+    for (const p of room.pending.values()) clearTimeout(p.timer);
+    for (const userId of room.pending.keys()) this.sendToUser(userId, { type: 'conf_invite_cancelled', roomId: room.id });
+    for (const member of room.members.values()) {
+      if (member.awayTimer) clearTimeout(member.awayTimer);
+      if (member.ws?.readyState === WebSocket.OPEN) member.ws.send(JSON.stringify({ type: 'conf_ended', roomId: room.id, reason }));
+    }
+    this.rooms.delete(room.id);
+  }
+  private removeMember(room: GroupRoom, userId: string, why: 'left' | 'removed' | 'lost') {
+    const member = room.members.get(userId);
+    if (!member) return;
+    if (member.awayTimer) clearTimeout(member.awayTimer);
+    room.members.delete(userId);
+    if (why === 'removed' && member.ws?.readyState === WebSocket.OPEN) member.ws.send(JSON.stringify({ type: 'conf_removed', roomId: room.id }));
+    // The call only ends when the last person leaves (or the host ends it).
+    if (room.members.size === 0 || (room.members.size === 1 && room.pending.size === 0)) { this.endRoom(room, 'everyone_left'); return; }
+    if (room.hostId === userId) room.hostId = room.members.keys().next().value as string;
+    this.sendRoom(room, { event: why === 'removed' ? 'removed' : 'left', userId, name: member.name });
+  }
+  /** Connection dropped: keep the seat for 20s so a phone that reconnects stays in the call. */
+  private groupSocketClosed(ws: WebSocket) {
+    for (const room of this.rooms.values()) {
+      for (const member of room.members.values()) {
+        if (member.ws !== ws) continue;
+        member.ws = null;
+        member.awayTimer = setTimeout(() => this.removeMember(room, member.id, 'lost'), 20_000);
+        (member.awayTimer as { unref?: () => void }).unref?.();
+        this.sendRoom(room);
+      }
+    }
+  }
+
+  private handleGroup(ws: WebSocket, payload: Record<string, unknown>) {
+    const userId = this.userIdOf(ws);
+    if (!userId) return;
+    const roomId = typeof payload.roomId === 'string' ? payload.roomId.slice(0, 80) : '';
+    const reply = (data: Record<string, unknown>) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); };
+    switch (payload.type) {
+      // Turn a 1-to-1 call into a group call (I become the host) and invite people.
+      case 'conf_create': {
+        const partnerId = typeof payload.partnerId === 'string' ? payload.partnerId : '';
+        if (!roomId || this.rooms.has(roomId) || this.roomOfUser(userId)) { reply({ type: 'conf_error', roomId, error: 'Already in a group call.' }); return; }
+        const room: GroupRoom = { id: roomId, hostId: userId, linked: partnerId && partnerId !== userId ? [userId, partnerId] : null, members: new Map(), pending: new Map() };
+        room.members.set(userId, this.makeMember(userId, ws, payload));
+        this.rooms.set(roomId, room);
+        // The 1-to-1 partner joins the room straight away (no ringing: they are already in the call).
+        if (room.linked) this.sendToUser(partnerId, { type: 'conf_started', roomId, hostId: userId });
+        reply({ type: 'conf_joined', ...this.roomOut(room) });
+        break;
+      }
+      case 'conf_invite': {
+        const room = this.rooms.get(roomId);
+        if (!room || !room.members.has(userId)) return;
+        const inviter = room.members.get(userId)!;
+        const ids: string[] = Array.isArray(payload.userIds) ? (payload.userIds.filter((id: unknown) => typeof id === 'string') as string[]).slice(0, SocketManager.GROUP_MAX) : [];
+        for (const targetId of ids) {
+          if (targetId === userId || room.members.has(targetId) || room.pending.has(targetId)) continue;
+          if (this.seatsTaken(room) >= SocketManager.GROUP_MAX) { reply({ type: 'conf_invite_failed', roomId, userId: targetId, reason: 'full' }); continue; }
+          if (!this.canCall(userId, targetId)) { reply({ type: 'conf_invite_failed', roomId, userId: targetId, reason: 'not_allowed' }); continue; }
+          if (!this.userSockets.get(targetId)?.size) { reply({ type: 'conf_invite_failed', roomId, userId: targetId, reason: 'offline' }); continue; }
+          if (this.roomOfUser(targetId)) { reply({ type: 'conf_invite_failed', roomId, userId: targetId, reason: 'busy' }); continue; }
+          const timer = setTimeout(() => {
+            if (!room.pending.delete(targetId)) return;
+            this.sendToUser(targetId, { type: 'conf_invite_cancelled', roomId });
+            if (this.rooms.has(roomId)) this.sendRoom(room, { event: 'no_answer', userId: targetId, name: db.getUserById(targetId)?.name || '' });
+          }, SocketManager.RING_TIMEOUT_MS);
+          (timer as { unref?: () => void }).unref?.();
+          room.pending.set(targetId, { inviterId: userId, timer });
+          const host = room.members.get(room.hostId);
+          this.sendToUser(targetId, {
+            type: 'conf_invite', roomId, fromId: userId, fromName: inviter.name, fromAvatar: inviter.avatar,
+            hostName: host?.name || inviter.name, members: [...room.members.values()].map(m => ({ id: m.id, name: m.name, avatar: m.avatar }))
+          });
+        }
+        this.sendRoom(room);
+        break;
+      }
+      case 'conf_join': {
+        const room = this.rooms.get(roomId);
+        if (!room) { reply({ type: 'conf_ended', roomId, reason: 'gone' }); return; }
+        const existing = room.members.get(userId);
+        if (existing) {
+          // Reconnected (or another tab of mine): take the seat back.
+          if (existing.awayTimer) { clearTimeout(existing.awayTimer); existing.awayTimer = undefined; }
+          existing.ws = ws;
+          reply({ type: 'conf_joined', rejoin: true, ...this.roomOut(room) });
+          this.sendRoom(room);
+          return;
+        }
+        const invited = room.pending.get(userId);
+        const isLinkedPartner = Boolean(room.linked?.includes(userId));
+        if (!invited && !isLinkedPartner) { reply({ type: 'conf_ended', roomId, reason: 'not_invited' }); return; }
+        if (room.members.size >= SocketManager.GROUP_MAX) { reply({ type: 'conf_ended', roomId, reason: 'full' }); return; }
+        if (invited) { clearTimeout(invited.timer); room.pending.delete(userId); }
+        const others = this.roomOfUser(userId);
+        if (others && others !== room) this.removeMember(others, userId, 'left');
+        room.members.set(userId, this.makeMember(userId, ws, payload));
+        reply({ type: 'conf_joined', ...this.roomOut(room) });
+        this.sendRoom(room, { event: 'joined', userId, name: room.members.get(userId)!.name });
+        break;
+      }
+      case 'conf_decline': {
+        const room = this.rooms.get(roomId);
+        const invited = room?.pending.get(userId);
+        if (!room || !invited) return;
+        clearTimeout(invited.timer);
+        room.pending.delete(userId);
+        this.sendRoom(room, { event: payload.busy ? 'busy' : 'declined', userId, name: db.getUserById(userId)?.name || '' });
+        if (room.members.size <= 1 && room.pending.size === 0) this.endRoom(room, 'everyone_left');
+        break;
+      }
+      case 'conf_signal': {
+        const room = this.rooms.get(roomId);
+        const to = typeof payload.to === 'string' ? payload.to : '';
+        if (!room || !room.members.has(userId) || !room.members.has(to) || !payload.signal || typeof payload.signal !== 'object') return;
+        const target = room.members.get(to)!;
+        const data = { type: 'conf_signal', roomId, from: userId, signal: payload.signal };
+        if (target.ws?.readyState === WebSocket.OPEN) target.ws.send(JSON.stringify(data));
+        else this.sendToUser(to, data);
+        break;
+      }
+      case 'conf_state': {
+        const room = this.rooms.get(roomId);
+        const member = room?.members.get(userId);
+        if (!room || !member) return;
+        if (typeof payload.muted === 'boolean') member.muted = payload.muted;
+        if (typeof payload.video === 'boolean') member.video = payload.video;
+        this.sendRoom(room);
+        break;
+      }
+      case 'conf_leave': {
+        const room = this.rooms.get(roomId);
+        if (room) this.removeMember(room, userId, 'left');
+        break;
+      }
+      // Host only: end for everyone, remove someone, mute someone.
+      case 'conf_end': {
+        const room = this.rooms.get(roomId);
+        if (room && room.hostId === userId) this.endRoom(room, 'host_ended');
+        break;
+      }
+      case 'conf_kick': {
+        const room = this.rooms.get(roomId);
+        const target = typeof payload.userId === 'string' ? payload.userId : '';
+        if (room && room.hostId === userId && target !== userId) this.removeMember(room, target, 'removed');
+        break;
+      }
+      case 'conf_mute': {
+        const room = this.rooms.get(roomId);
+        const target = typeof payload.userId === 'string' ? room?.members.get(payload.userId) : undefined;
+        if (!room || room.hostId !== userId || !target || target.id === userId) return;
+        target.muted = true;
+        if (target.ws?.readyState === WebSocket.OPEN) target.ws.send(JSON.stringify({ type: 'conf_force_mute', roomId, byName: room.members.get(userId)?.name || 'The host' }));
+        this.sendRoom(room);
+        break;
+      }
+    }
+  }
+
+  public groupStats() {
+    return { groupRooms: this.rooms.size };
   }
 
   public relayStats() {
@@ -267,6 +483,28 @@ export class SocketManager {
         const { streamId, text } = payload;
         if (!fromUserId || typeof streamId !== 'string' || this.liveHosts.get(streamId) !== fromUserId || typeof text !== 'string') break;
         this.broadcast({ type: 'live_caption', streamId, text: text.slice(0, 300), createdAt: Date.now() });
+        break;
+      }
+
+      case 'conf_create':
+      case 'conf_invite':
+      case 'conf_join':
+      case 'conf_decline':
+      case 'conf_signal':
+      case 'conf_state':
+      case 'conf_leave':
+      case 'conf_end':
+      case 'conf_kick':
+      case 'conf_mute':
+        this.handleGroup(ws, payload);
+        break;
+
+      // 1-to-1 call: my mic / camera state, so the other side shows it at once.
+      case 'call_peer_state': {
+        const fromUserId = this.userIdOf(ws);
+        const targetUserId = payload.targetUserId;
+        if (!fromUserId || typeof targetUserId !== 'string' || targetUserId === fromUserId) break;
+        this.sendToUser(targetUserId, { type: 'call_peer_state', fromUserId, callId: typeof payload.callId === 'string' ? payload.callId.slice(0, 128) : '', muted: payload.muted === true, video: payload.video === true });
         break;
       }
 

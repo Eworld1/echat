@@ -24,12 +24,37 @@ import {
   CALL_RING_MAX_AGE_MS,
   type CallDoc,
   callMediaErrorMessage,
+  callOutputVolume,
   getCallMedia,
+  listCallCameras,
+  openCallCamera,
+  routeCallAudio,
   remoteCandidates,
   unavailableMessage
 } from '../services/calls';
 import { callDiagnostics, describeIceServers, explainIceError, testTurnRelay } from '../services/callDiagnostics';
 import { createWsAudioRelay, TYPE_ECHO, type WsAudioRelay } from '../services/wsAudioRelay';
+import { GroupMesh, type GroupSignal } from '../services/groupCall';
+
+export interface GroupMemberState { id: string; name: string; avatar: string; muted: boolean; video: boolean; away?: boolean }
+export interface GroupRoomState { roomId: string; hostId: string; linked: [string, string] | null; members: GroupMemberState[]; pending: { id: string; name: string; avatar: string }[] }
+export interface GroupPeerView { id: string; stream: MediaStream; state: RTCPeerConnectionState }
+export interface GroupInvite { roomId: string; fromId: string; fromName: string; fromAvatar: string; hostName: string; members: { id: string; name: string; avatar: string }[] }
+
+/** The 1-to-1 connection's video slot (one is always negotiated, so the camera can start mid-call). */
+function directVideoSlot(pc: RTCPeerConnection): RTCRtpTransceiver | undefined {
+  const video = pc.getTransceivers().filter(item => item.receiver.track.kind === 'video' && item.currentDirection !== 'stopped');
+  return video.find(item => item.mid !== null) || video[0];
+}
+/** Answering: let my side send video on the caller's video slot too (otherwise it is receive-only). */
+function openVideoSlot(pc: RTCPeerConnection) {
+  for (const item of pc.getTransceivers()) if (item.receiver.track.kind === 'video' && item.direction === 'recvonly') item.direction = 'sendrecv';
+}
+function wsSend(ws: WebSocket | null, payload: Record<string, unknown>): boolean {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+  ws.send(JSON.stringify(payload));
+  return true;
+}
 export interface IncomingCall {
   id: string; // Firestore document ID
   callerId: string;
@@ -48,6 +73,8 @@ export interface ActiveCall {
   callType: 'audio' | 'video';
   isCaller: boolean;
   status: 'calling' | 'ringing' | 'connecting' | 'connected' | 'ended' | 'offline';
+  /** Joined from a group-call invite (no 1-to-1 connection). */
+  group?: boolean;
 }
 
 interface SocketContextType {
@@ -92,6 +119,29 @@ interface SocketContextType {
   onLiveCaption: (cb: (data: { streamId: string; text: string; createdAt: number }) => void) => () => void;
   sendLiveCaption: (streamId: string, text: string) => void;
   switchCallType: (callType: 'audio' | 'video') => void;
+  // In-call controls (work the same in 1-to-1 and group calls)
+  micMuted: boolean;
+  setMicMuted: (muted: boolean) => void;
+  cameraOn: boolean;
+  setCamera: (on: boolean) => Promise<void>;
+  facingMode: 'user' | 'environment';
+  /** Flip front <-> back camera. Returns the camera now in use. */
+  flipCamera: (deviceId?: string) => Promise<'user' | 'environment'>;
+  /** Changes whenever my camera track changes (re-attach the preview). */
+  localVersion: number;
+  partnerMedia: { muted: boolean; video: boolean };
+  /** The 1-to-1 partner left but the group call goes on. */
+  directGone: boolean;
+  sendDtmf: (digit: string) => void;
+  // Group calls
+  group: GroupRoomState | null;
+  groupPeers: GroupPeerView[];
+  groupInvite: GroupInvite | null;
+  inviteToCall: (people: { id: string; name: string }[]) => void;
+  acceptGroupInvite: () => Promise<void>;
+  declineGroupInvite: () => void;
+  groupKick: (userId: string) => void;
+  groupMute: (userId: string) => void;
 }
 
 const SocketContext = createContext<SocketContextType | undefined>(undefined);
@@ -318,20 +368,53 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [speakerEnabled, setSpeakerEnabledState] = useState(true);
   const remoteTracksRef = useRef<Map<string, MediaStreamTrack>>(new Map());
+  const [micMuted, setMicMutedState] = useState(false);
+  const [cameraOn, setCameraOnState] = useState(false);
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [localVersion, setLocalVersion] = useState(0);
+  const [partnerMedia, setPartnerMediaState] = useState({ muted: false, video: false });
+  const [directGone, setDirectGone] = useState(false);
+  const [group, setGroup] = useState<GroupRoomState | null>(null);
+  const [groupPeers, setGroupPeers] = useState<GroupPeerView[]>([]);
+  const [groupInvite, setGroupInviteState] = useState<GroupInvite | null>(null);
+  const micMutedRef = useRef(false);
+  const cameraOnRef = useRef(false);
+  const facingRef = useRef<'user' | 'environment'>('user');
+  const partnerMediaRef = useRef({ muted: false, video: false });
+  const lastCurrentTypeRef = useRef('');
+  const directGoneRef = useRef(false);
+  const meshRef = useRef<GroupMesh | null>(null);
+  const meshStartRef = useRef<Promise<GroupMesh> | null>(null);
+  const meshQueueRef = useRef<{ roomId: string; from: string; signal: GroupSignal }[]>([]);
+  const groupRef = useRef<GroupRoomState | null>(null);
+  const groupInviteRef = useRef<GroupInvite | null>(null);
+  const inviteNamesRef = useRef(new Map<string, string>());
+  const groupEventRef = useRef<(data: Record<string, unknown>) => void>(() => {});
+  const dropDirectPeerRef = useRef<() => void>(() => {});
+  const setPartnerMedia = useCallback((next: { muted: boolean; video: boolean }) => {
+    partnerMediaRef.current = next;
+    setPartnerMediaState(next);
+  }, []);
+  const setGroupInvite = useCallback((invite: GroupInvite | null) => {
+    groupInviteRef.current = invite;
+    setGroupInviteState(invite);
+  }, []);
   const callAudioElementRef = useRef<HTMLAudioElement | null>(null);
   const registerCallAudioElement = useCallback((element: HTMLAudioElement | null) => {
     callAudioElementRef.current = element;
     if (element && remoteStream) {
       element.srcObject = remoteStream;
-      element.muted = !speakerEnabled;
-      element.volume = speakerEnabled ? 1 : 0;
+      element.muted = false;
+      element.volume = callOutputVolume(speakerEnabled);
       void element.play().catch(() => {});
     }
   }, [remoteStream, speakerEnabled]);
   const setSpeakerEnabled = useCallback((enabled:boolean) => {
     setSpeakerEnabledState(enabled);
     const element=callAudioElementRef.current;
-    if(element){element.muted=!enabled;element.volume=enabled?1:0;if(enabled)void element.play().catch(()=>{});}
+    const elements = [element, ...document.querySelectorAll<HTMLAudioElement>('audio[data-group-call-audio]')].filter(Boolean) as HTMLMediaElement[];
+    void routeCallAudio(elements, enabled);
+    if (element) void element.play().catch(() => {});
   },[]);
 
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
@@ -397,8 +480,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const relayAudio = callAudioElementRef.current;
       if (relayAudio && relayStream.getAudioTracks().length) {
         relayAudio.srcObject = relayStream;
-        relayAudio.muted = !speakerEnabled;
-        relayAudio.volume = speakerEnabled ? 1 : 0;
+        relayAudio.muted = false;
+        relayAudio.volume = callOutputVolume(speakerEnabled);
         void relayAudio.play().catch(() => {});
       }
       return;
@@ -415,8 +498,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const audio = callAudioElementRef.current;
     if (audio && stream.getAudioTracks().length) {
       audio.srcObject = stream;
-      audio.muted = !speakerEnabled;
-      audio.volume = speakerEnabled ? 1 : 0;
+      audio.muted = false;
+      audio.volume = callOutputVolume(speakerEnabled);
       void audio.play().catch(() => {});
     }
   }, [speakerEnabled]);
@@ -459,6 +542,24 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // WebRTC teardown helper
   const cleanUpCallMedia = useCallback(() => {
     isSettingUpCallRef.current = false;
+    meshRef.current?.close();
+    meshRef.current = null;
+    meshStartRef.current = null;
+    meshQueueRef.current = [];
+    groupRef.current = null;
+    setGroup(null);
+    setGroupPeers([]);
+    micMutedRef.current = false;
+    setMicMutedState(false);
+    cameraOnRef.current = false;
+    setCameraOnState(false);
+    facingRef.current = 'user';
+    setFacingMode('user');
+    partnerMediaRef.current = { muted: false, video: false };
+    setPartnerMediaState({ muted: false, video: false });
+    lastCurrentTypeRef.current = '';
+    directGoneRef.current = false;
+    setDirectGone(false);
     if (stopRingtoneRef.current) {
       stopRingtoneRef.current();
       stopRingtoneRef.current = null;
@@ -607,6 +708,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       try {
         const data = JSON.parse(event.data);
         if (typeof data?.type === 'string' && data.type.startsWith('call_relay_')) { relayEventRef.current({ json: data }); return; }
+        if (typeof data?.type === 'string' && (data.type.startsWith('conf_') || data.type === 'call_peer_state' || data.type === 'call-switch-type')) { groupEventRef.current(data); return; }
+        // Signed in again after a reconnect: take my seat in the group call back.
+        if (data?.type === 'online_users_list' && groupRef.current && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'conf_join', roomId: groupRef.current.roomId, muted: micMutedRef.current, video: cameraOnRef.current }));
+        }
         // Signed in again after a reconnect: rejoin the voice relay of the call in progress.
         if (data?.type === 'online_users_list' && relayJoinRef.current && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'call_relay_join', ...relayJoinRef.current }));
@@ -801,8 +907,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         .catch(error => logCallSetupError('Publishing ICE candidate', error));
     };
     stream.getTracks().forEach(track => { track.enabled = true; pc.addTrack(track, stream); });
-    // Audio calls keep a video slot so "Switch to video" works without renegotiating.
-    if (callType === 'audio' || !stream.getVideoTracks().length) pc.addTransceiver('video', { direction: 'sendrecv' });
+    // Audio calls keep a video slot so the camera can start mid-call without renegotiating. Only the
+    // caller adds it: the receiver uses the slot from the caller's offer (openVideoSlot), because an
+    // extra one added before the offer would never be connected (that was the "no video" bug).
+    if (role === 'caller' && (callType === 'audio' || !stream.getVideoTracks().length)) pc.addTransceiver('video', { direction: 'sendrecv' });
     pc.ontrack = event => {
       event.track.enabled = true;
       event.track.onunmute = () => publishRemoteTracks(event.track);
@@ -947,6 +1055,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         if (data.endedAt || data.status === 'declined' || data.status === 'missed') {
           const byMe = data.endedBy === user?.id;
+          // Group call: the 1-to-1 partner left, but other people are still in the call.
+          if (!byMe && groupRef.current?.members.some(member => member.id !== user?.id && member.id !== current.partnerId)) {
+            setCallNotice(`${current.partnerName} left the call.`);
+            dropDirectPeerRef.current();
+            return;
+          }
           if (!byMe) {
             if (data.status === 'declined') setCallNotice(data.reason === 'no_permission' ? `${current.partnerName} could not use their microphone/camera.` : `${current.partnerName} declined the call.`);
             else if (data.status === 'missed' && role === 'caller') {
@@ -975,17 +1089,17 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           await updateDoc(doc(firestore, 'calls', callId), { answer: { type: answer.type, sdp: answer.sdp } });
         }
         await applyRemoteCandidates(pc, remoteCandidates(data, role));
-        if (data.currentType && data.currentTypeBy !== user?.id && data.currentType !== activeCallRef.current?.callType) {
-          if (data.currentType === 'audio') {
-            const videoSender = pc.getTransceivers().find(item => item.receiver.track.kind === 'video')?.sender;
-            if (videoSender) await videoSender.replaceTrack(null).catch(() => {});
-            localStreamRef.current?.getVideoTracks().forEach(track => { track.enabled = false; });
-          }
-          updateActiveCall({ callType: data.currentType });
+        // The other person turned their camera on / off (also sent over the WebSocket; whichever comes first).
+        const theirType = data.currentType && data.currentTypeBy !== user?.id ? `${data.currentType}:${data.currentTypeBy}` : '';
+        if (theirType && theirType !== lastCurrentTypeRef.current) {
+          lastCurrentTypeRef.current = theirType;
+          const video = data.currentType === 'video';
+          if (partnerMediaRef.current.video !== video) setPartnerMedia({ ...partnerMediaRef.current, video });
+          if (video && activeCallRef.current?.callType !== 'video') updateActiveCall({ callType: 'video' });
         }
       }).catch(error => console.warn('Call update failed:', error));
     }, error => console.warn('Call listener failed:', error));
-  }, [user?.id, applyRemoteCandidates, cleanUpCallMedia, logMissedCall, updateActiveCall]);
+  }, [user?.id, applyRemoteCandidates, cleanUpCallMedia, logMissedCall, updateActiveCall, setPartnerMedia]);
 
   /** Hang up / cancel and write the final call-history fields. */
   const hangUp = useCallback(async (missedReason?: string) => {
@@ -994,8 +1108,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const call = activeCallRef.current;
     const callId = call?.id;
     const now = Date.now();
+    const room = groupRef.current;
+    // Host ends the group call for everyone; anyone else just leaves it.
+    if (room) wsSend(socketRef.current, { type: room.hostId === user?.id ? 'conf_end' : 'conf_leave', roomId: room.roomId });
+    const directAlreadyEnded = directGoneRef.current;
     cleanUpCallMedia();
-    if (!call || !callId || !user) return;
+    if (!call || !callId || !user || call.group || directAlreadyEnded) return;
     const connectedAt = call.startedAt && call.status === 'connected' ? call.startedAt : null;
     const update = connectedAt
       ? { endedAt: now, endedBy: user.id, duration: Math.max(0, Math.round((now - connectedAt) / 1000)) }
@@ -1007,6 +1125,373 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [user?.id, cleanUpCallMedia, logMissedCall]);
   const hangUpRef = useRef(hangUp);
   hangUpRef.current = hangUp;
+
+  // ---------------- In-call controls: mic, camera, flip, speaker, keypad ----------------
+  const initMediaState = (stream: MediaStream, callType: 'audio' | 'video') => {
+    const video = stream.getVideoTracks().some(track => track.readyState === 'live');
+    cameraOnRef.current = video;
+    setCameraOnState(video);
+    micMutedRef.current = false;
+    setMicMutedState(false);
+    facingRef.current = 'user';
+    setFacingMode('user');
+    setPartnerMedia({ muted: false, video: callType === 'video' });
+    setLocalVersion(version => version + 1);
+  };
+
+  /** Tell the other side(s) my mic / camera state at once. */
+  const broadcastMediaState = useCallback((videoChanged: boolean) => {
+    const call = activeCallRef.current;
+    if (!call) return;
+    const muted = micMutedRef.current;
+    const video = cameraOnRef.current;
+    if (!call.group && !directGoneRef.current) {
+      wsSend(socketRef.current, { type: 'call_peer_state', targetUserId: call.partnerId, callId: call.id || '', muted, video });
+      if (videoChanged && call.id && user?.id) updateDoc(doc(firestore, 'calls', call.id), { currentType: video ? 'video' : 'audio', currentTypeBy: user.id }).catch(() => {});
+    }
+    const room = groupRef.current;
+    if (room) wsSend(socketRef.current, { type: 'conf_state', roomId: room.roomId, muted, video });
+  }, [user?.id]);
+
+  /** Put my camera track (or nothing) on the 1-to-1 connection and every group connection. */
+  const sendVideoEverywhere = async (track: MediaStreamTrack | null) => {
+    const pc = peerConnectionRef.current;
+    const slot = pc && pc.signalingState !== 'closed' ? directVideoSlot(pc) : undefined;
+    if (slot) await slot.sender.replaceTrack(track).catch(error => console.warn('[Call] video replaceTrack failed', error));
+    meshRef.current?.updateLocalTracks();
+  };
+
+  const setMicMuted = useCallback((muted: boolean) => {
+    localStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = !muted; });
+    micMutedRef.current = muted;
+    setMicMutedState(muted);
+    broadcastMediaState(false);
+  }, [broadcastMediaState]);
+
+  /** Video button: audio -> video and back, during the call (no hang-up, no new offer). */
+  const setCamera = useCallback(async (on: boolean) => {
+    const stream = localStreamRef.current;
+    if (!stream || !activeCallRef.current) return;
+    if (on) {
+      let track = stream.getVideoTracks().find(item => item.readyState === 'live');
+      if (!track) {
+        track = await openCallCamera(facingRef.current);
+        stream.getVideoTracks().forEach(old => { stream.removeTrack(old); old.stop(); });
+        stream.addTrack(track);
+      }
+      track.enabled = true;
+      cameraOnRef.current = true;
+      await sendVideoEverywhere(track);
+      const facing = track.getSettings().facingMode;
+      if (facing === 'user' || facing === 'environment') { facingRef.current = facing; setFacingMode(facing); }
+      if (relayActiveRef.current) setCallNotice('This network only carries voice, so the other person may not see your video.');
+    } else {
+      cameraOnRef.current = false;
+      await sendVideoEverywhere(null);
+      // Turn the camera off for real (light off, saves battery).
+      stream.getVideoTracks().forEach(track => { stream.removeTrack(track); track.stop(); });
+    }
+    setCameraOnState(cameraOnRef.current);
+    setLocalVersion(version => version + 1);
+    const nextType = cameraOnRef.current || partnerMediaRef.current.video ? 'video' : 'audio';
+    if (activeCallRef.current?.callType !== nextType) updateActiveCall({ callType: nextType });
+    broadcastMediaState(true);
+  }, [broadcastMediaState, updateActiveCall]);
+
+  /** Front <-> back camera during the call. With a deviceId: use that exact camera. */
+  const flipCamera = useCallback(async (deviceId?: string): Promise<'user' | 'environment'> => {
+    const stream = localStreamRef.current;
+    if (!stream || !cameraOnRef.current) throw Object.assign(new Error('Turn on video first'), { name: 'CameraOff' });
+    const old = stream.getVideoTracks().find(track => track.readyState === 'live');
+    const oldDevice = old?.getSettings().deviceId;
+    const next: 'user' | 'environment' = facingRef.current === 'user' ? 'environment' : 'user';
+    let track: MediaStreamTrack;
+    try {
+      track = await openCallCamera(next, deviceId);
+    } catch (error) {
+      if ((error as DOMException)?.name === 'NotAllowedError') throw error;
+      // Many phones can't open two cameras at once: free the current one, then open the other.
+      old?.stop();
+      try {
+        track = await openCallCamera(next, deviceId);
+      } catch (second) {
+        const back = await openCallCamera(facingRef.current).catch(() => null);
+        if (back) { stream.getVideoTracks().forEach(item => { stream.removeTrack(item); item.stop(); }); stream.addTrack(back); await sendVideoEverywhere(back); setLocalVersion(version => version + 1); }
+        throw second;
+      }
+    }
+    // Same camera again (only one, or the browser ignored the request): try the next camera in the list.
+    if (!deviceId && oldDevice && track.getSettings().deviceId === oldDevice) {
+      const cameras = await listCallCameras();
+      const other = cameras.find(camera => camera.deviceId && camera.deviceId !== oldDevice);
+      if (!other) {
+        if (track !== old) track.stop();
+        throw Object.assign(new Error('Only one camera on this device'), { name: 'OneCamera' });
+      }
+      track.stop();
+      old?.stop();
+      track = await openCallCamera(next, other.deviceId);
+    }
+    stream.getVideoTracks().forEach(item => { if (item !== track) { stream.removeTrack(item); item.stop(); } });
+    if (!stream.getTrackById(track.id)) stream.addTrack(track);
+    await sendVideoEverywhere(track);
+    const actual = track.getSettings().facingMode;
+    const label = track.label || '';
+    const facing: 'user' | 'environment' = actual === 'user' || actual === 'environment' ? actual : /back|rear|environment/i.test(label) ? 'environment' : /front|user|facetime/i.test(label) ? 'user' : next;
+    facingRef.current = facing;
+    setFacingMode(facing);
+    setLocalVersion(version => version + 1);
+    return facing;
+  }, []);
+
+  const sendDtmf = useCallback((digit: string) => {
+    const pc = peerConnectionRef.current;
+    const sender = pc?.getSenders().find(item => item.track?.kind === 'audio');
+    try { sender?.dtmf?.insertDTMF(digit, 120, 60); } catch { /* the other side does not take tones */ }
+  }, []);
+
+  // Tell the other side my real mic / camera state once connected (e.g. no camera found).
+  useEffect(() => {
+    if (activeCall?.status === 'connected') broadcastMediaState(false);
+  }, [activeCall?.status, activeCall?.id, broadcastMediaState]);
+
+  /** The 1-to-1 partner left a group call: close only that connection, keep everyone else. */
+  dropDirectPeerRef.current = () => {
+    callUnsubscribeRef.current?.();
+    callUnsubscribeRef.current = null;
+    if (disconnectTimerRef.current) { clearTimeout(disconnectTimerRef.current); disconnectTimerRef.current = null; }
+    relayRef.current?.leave();
+    relayRef.current = null;
+    relayActiveRef.current = false;
+    relayTracksRef.current.clear();
+    const pc = peerConnectionRef.current;
+    peerConnectionRef.current = null;
+    if (pc) {
+      pc.ontrack = null;
+      pc.onicecandidate = null;
+      pc.onconnectionstatechange = null;
+      pc.oniceconnectionstatechange = null;
+      try { pc.close(); } catch { /* ignore */ }
+    }
+    remoteTracksRef.current.clear();
+    setRemoteStream(null);
+    directGoneRef.current = true;
+    setDirectGone(true);
+  };
+
+  // ---------------- Group calls (max 8 people) ----------------
+  const applyRoom = (data: Record<string, unknown>) => {
+    const room: GroupRoomState = {
+      roomId: String(data.roomId),
+      hostId: String(data.hostId || ''),
+      linked: Array.isArray(data.linked) ? [String(data.linked[0]), String(data.linked[1])] : null,
+      members: Array.isArray(data.members) ? data.members as GroupMemberState[] : [],
+      pending: Array.isArray(data.pending) ? data.pending as GroupRoomState['pending'] : []
+    };
+    groupRef.current = room;
+    setGroup(room);
+    for (const peer of meshRef.current?.list() || []) if (!room.members.some(member => member.id === peer.id)) meshRef.current?.drop(peer.id);
+    return room;
+  };
+
+  const startMesh = (roomId: string): Promise<GroupMesh> => {
+    if (meshRef.current?.roomId === roomId) return Promise.resolve(meshRef.current);
+    if (meshStartRef.current) return meshStartRef.current;
+    meshStartRef.current = getCallIceConfig(user?.id || '').then(async config => {
+      meshRef.current?.close();
+      const mesh: GroupMesh = new GroupMesh({
+        roomId,
+        config,
+        send: (to, signal) => { wsSend(socketRef.current, { type: 'conf_signal', roomId, to, signal }); },
+        getLocal: () => {
+          const stream = localStreamRef.current;
+          return { stream, audio: stream?.getAudioTracks()[0] || null, video: cameraOnRef.current ? stream?.getVideoTracks().find(track => track.readyState === 'live') || null : null };
+        },
+        onChange: () => { if (meshRef.current === mesh) setGroupPeers(mesh.list().map(peer => ({ id: peer.id, stream: peer.stream, state: peer.state }))); }
+      });
+      meshRef.current = mesh;
+      meshStartRef.current = null;
+      const queued = meshQueueRef.current.filter(item => item.roomId === roomId);
+      meshQueueRef.current = [];
+      for (const item of queued) await mesh.handle(item.from, item.signal).catch(error => console.warn('[Group call] signal failed', error));
+      return mesh;
+    });
+    return meshStartRef.current;
+  };
+
+  /** The other person of my 1-to-1 call already has a connection with me: no second one. */
+  const isLinkedPartner = (memberId: string) => {
+    const call = activeCallRef.current;
+    const linked = groupRef.current?.linked;
+    return Boolean(call && !call.group && !directGoneRef.current && peerConnectionRef.current && call.partnerId === memberId && linked?.includes(memberId) && linked.includes(user?.id || ''));
+  };
+
+  const groupNotice = (event: string, name: string) => {
+    const who = name || 'Someone';
+    const text = event === 'joined' ? `${who} joined the call.` : event === 'left' ? `${who} left the call.` : event === 'removed' ? `${who} was removed from the call.`
+      : event === 'declined' ? `${who} declined.` : event === 'no_answer' ? `${who} didn't answer.` : event === 'busy' ? `${who} is on another call.` : '';
+    if (text) setCallNotice(text);
+  };
+
+  groupEventRef.current = data => {
+    const type = String(data.type);
+    const call = activeCallRef.current;
+    if (type === 'call_peer_state' || type === 'call-switch-type') {
+      if (!call || call.partnerId !== data.fromUserId || call.group) return;
+      const video = type === 'call-switch-type' ? data.callType === 'video' : data.video === true;
+      setPartnerMedia({ muted: type === 'call_peer_state' ? data.muted === true : partnerMediaRef.current.muted, video });
+      if (video && call.callType !== 'video') updateActiveCall({ callType: 'video' });
+      return;
+    }
+    const roomId = String(data.roomId || '');
+    switch (type) {
+      case 'conf_started':
+        // My 1-to-1 partner started a group call: I'm in it too (no ringing).
+        if (call && !call.group && call.partnerId === data.hostId && !groupRef.current) {
+          groupRef.current = { roomId, hostId: String(data.hostId), linked: [String(data.hostId), user?.id || ''], members: [], pending: [] };
+          wsSend(socketRef.current, { type: 'conf_join', roomId, muted: micMutedRef.current, video: cameraOnRef.current });
+        }
+        break;
+      case 'conf_joined': {
+        if (!call || (groupRef.current && groupRef.current.roomId !== roomId)) { wsSend(socketRef.current, { type: 'conf_leave', roomId }); return; }
+        const room = applyRoom(data);
+        // I'm the one who joined: I call everyone already here.
+        void startMesh(roomId).then(mesh => {
+          for (const member of room.members) {
+            if (member.id === user?.id || mesh.has(member.id) || isLinkedPartner(member.id)) continue;
+            void mesh.offer(member.id).catch(error => console.warn('[Group call] offer failed', error));
+          }
+        });
+        break;
+      }
+      case 'conf_room':
+        if (groupRef.current?.roomId !== roomId) return;
+        applyRoom(data);
+        if (data.event) groupNotice(String(data.event), String(data.name || ''));
+        break;
+      case 'conf_signal': {
+        if (groupRef.current?.roomId !== roomId) return;
+        const signal = data.signal as GroupSignal;
+        const from = String(data.from);
+        if (meshRef.current?.roomId === roomId) void meshRef.current.handle(from, signal).catch(error => console.warn('[Group call] signal failed', error));
+        else { meshQueueRef.current.push({ roomId, from, signal }); void startMesh(roomId); }
+        break;
+      }
+      case 'conf_invite': {
+        if (activeCallRef.current || incomingCallRef.current || groupInviteRef.current || isSettingUpCallRef.current) {
+          wsSend(socketRef.current, { type: 'conf_decline', roomId, busy: true });
+          return;
+        }
+        setGroupInvite({ roomId, fromId: String(data.fromId), fromName: String(data.fromName || ''), fromAvatar: String(data.fromAvatar || ''), hostName: String(data.hostName || data.fromName || ''), members: Array.isArray(data.members) ? data.members as GroupInvite['members'] : [] });
+        if (!stopRingtoneRef.current) stopRingtoneRef.current = startCallTone('incoming');
+        break;
+      }
+      case 'conf_invite_cancelled':
+        if (groupInviteRef.current?.roomId !== roomId) return;
+        setGroupInvite(null);
+        if (!activeCallRef.current) { stopRingtoneRef.current?.(); stopRingtoneRef.current = null; }
+        setCallNotice('Missed group call.');
+        break;
+      case 'conf_invite_failed': {
+        const name = inviteNamesRef.current.get(String(data.userId)) || 'This person';
+        const reason = String(data.reason);
+        setCallNotice(reason === 'offline' ? `${name} is not online right now.` : reason === 'busy' ? `${name} is on another call.` : reason === 'full' ? 'The call is full (8 people max).' : `${name} can't be added to calls.`);
+        break;
+      }
+      case 'conf_force_mute':
+        if (groupRef.current?.roomId !== roomId) return;
+        setMicMuted(true);
+        setCallNotice(`${String(data.byName || 'The host')} muted you. Tap Mute to talk again.`);
+        break;
+      case 'conf_removed':
+        if (groupRef.current?.roomId !== roomId) return;
+        groupRef.current = null;
+        setCallNotice('You were removed from the call.');
+        void hangUpRef.current();
+        break;
+      case 'conf_ended': {
+        if (groupRef.current?.roomId !== roomId) return;
+        groupRef.current = null;
+        setGroup(null);
+        meshRef.current?.close();
+        meshRef.current = null;
+        setGroupPeers([]);
+        const directAlive = Boolean(call && !call.group && !directGoneRef.current && peerConnectionRef.current);
+        if (data.reason === 'host_ended') { setCallNotice('The host ended the call.'); void hangUpRef.current(); }
+        else if (!directAlive) { setCallNotice('Everyone left the call.'); void hangUpRef.current(); }
+        break;
+      }
+      case 'conf_error':
+        setCallNotice(String(data.error || 'Could not start the group call.'));
+        break;
+    }
+  };
+
+  /** [+ Add person]: turn this call into a group call (I'm the host) and invite people. */
+  const inviteToCall = useCallback((people: { id: string; name: string }[]) => {
+    const call = activeCallRef.current;
+    if (!call || !user || people.length === 0) return;
+    people.forEach(person => inviteNamesRef.current.set(person.id, person.name));
+    let room = groupRef.current;
+    if (!room) {
+      const roomId = `gc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      const partnerId = call.group || directGoneRef.current ? '' : call.partnerId;
+      if (!wsSend(socketRef.current, { type: 'conf_create', roomId, partnerId, muted: micMutedRef.current, video: cameraOnRef.current })) {
+        setCallNotice('No connection to the eChat server. Check your internet and try again.');
+        return;
+      }
+      room = { roomId, hostId: user.id, linked: partnerId ? [user.id, partnerId] : null, members: [], pending: [] };
+      groupRef.current = room;
+    }
+    if (!wsSend(socketRef.current, { type: 'conf_invite', roomId: room.roomId, userIds: people.map(person => person.id) })) {
+      setCallNotice('No connection to the eChat server. Check your internet and try again.');
+      return;
+    }
+    setCallNotice(people.length === 1 ? `Calling ${people[0].name}…` : `Calling ${people.length} people…`);
+  }, [user]);
+
+  const acceptGroupInvite = async () => {
+    const invite = groupInviteRef.current;
+    if (!invite || !user) return;
+    stopRingtoneRef.current?.();
+    stopRingtoneRef.current = null;
+    setGroupInvite(null);
+    unlockCallAudio();
+    callAudioElementRef.current?.play().catch(() => {});
+    let media: Awaited<ReturnType<typeof getCallMedia>>;
+    try {
+      media = await getCallMedia('audio');
+    } catch (error) {
+      setCallNotice(callMediaErrorMessage(error, 'audio', 'accept'));
+      wsSend(socketRef.current, { type: 'conf_decline', roomId: invite.roomId });
+      return;
+    }
+    cleanUpCallMedia();
+    localStreamRef.current = media.stream;
+    connectedAtRef.current = Date.now();
+    const joined: ActiveCall = { id: `conf:${invite.roomId}`, partnerId: invite.fromId, partnerName: invite.hostName || invite.fromName, partnerAvatar: invite.fromAvatar, callType: 'audio', isCaller: false, status: 'connected', startedAt: connectedAtRef.current, group: true };
+    activeCallRef.current = joined;
+    setActiveCall(joined);
+    initMediaState(media.stream, 'audio');
+    setPartnerMedia({ muted: false, video: false });
+    groupRef.current = { roomId: invite.roomId, hostId: '', linked: null, members: [], pending: [] };
+    if (!wsSend(socketRef.current, { type: 'conf_join', roomId: invite.roomId, muted: false, video: false })) {
+      setCallNotice('No connection to the eChat server. Check your internet and try again.');
+      cleanUpCallMedia();
+    }
+  };
+
+  const declineGroupInvite = () => {
+    const invite = groupInviteRef.current;
+    if (!invite) return;
+    stopRingtoneRef.current?.();
+    stopRingtoneRef.current = null;
+    setGroupInvite(null);
+    wsSend(socketRef.current, { type: 'conf_decline', roomId: invite.roomId });
+  };
+
+  const groupKick = (userId: string) => { const room = groupRef.current; if (room) wsSend(socketRef.current, { type: 'conf_kick', roomId: room.roomId, userId }); };
+  const groupMute = (userId: string) => { const room = groupRef.current; if (room) wsSend(socketRef.current, { type: 'conf_mute', roomId: room.roomId, userId }); };
 
   /** Mark the call connected through the voice relay (first audio from the partner arrived). */
   const activateRelay = (track: MediaStreamTrack) => {
@@ -1164,6 +1649,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const { stream, videoFallback } = await getCallMedia(callType);
       if (activeCallRef.current?.id !== callRef.id) { stream.getTracks().forEach(track => track.stop()); return; }
       if (videoFallback) setCallNotice('No camera found, so this call is starting with audio only.');
+      initMediaState(stream, callType);
       stopRingtoneRef.current = startCallTone('outgoing');
 
       stage = 'creating the call';
@@ -1240,9 +1726,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       if (activeCallRef.current?.id !== call.id) { media.stream.getTracks().forEach(track => track.stop()); return; }
       if (media.videoFallback) setCallNotice('No camera found, so you joined with audio only.');
+      initMediaState(media.stream, call.callType);
       const pc = await createPeer(call.id, 'receiver', media.stream, call.callType);
       appliedOfferSdpRef.current = data.offer.sdp || '';
       await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
+      openVideoSlot(pc);
       await applyRemoteCandidates(pc, remoteCandidates(data, 'receiver'));
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
@@ -1457,7 +1945,25 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         onLiveSignal,
         onLiveCaption,
         sendLiveCaption,
-        switchCallType
+        switchCallType,
+        micMuted,
+        setMicMuted,
+        cameraOn,
+        setCamera,
+        facingMode,
+        flipCamera,
+        localVersion,
+        partnerMedia,
+        directGone,
+        sendDtmf,
+        group,
+        groupPeers,
+        groupInvite,
+        inviteToCall,
+        acceptGroupInvite,
+        declineGroupInvite,
+        groupKick,
+        groupMute
       }}
     >
       {children}

@@ -163,9 +163,18 @@ export function MainApp() {
       window.dispatchEvent(new Event('echat:navigate'));
       openChatFromUrl();
     };
+    // Calls: "Chat" during a call and "back to Chat" after it ends.
+    const onOpenChat = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (typeof id !== 'string' || !id) return;
+      window.history.pushState({ echatApp: true, tab: 'messages' }, '', `/messages?chat=${encodeURIComponent(id)}`);
+      window.dispatchEvent(new Event('echat:navigate'));
+      openChatFromUrl();
+    };
     openChatFromUrl();
+    window.addEventListener('echat:open-chat', onOpenChat);
     navigator.serviceWorker?.addEventListener('message', onWorkerMessage);
-    return () => navigator.serviceWorker?.removeEventListener('message', onWorkerMessage);
+    return () => { window.removeEventListener('echat:open-chat', onOpenChat); navigator.serviceWorker?.removeEventListener('message', onWorkerMessage); };
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useBackButton(Boolean(activeChatPartner), () => setActiveChatPartner(null), 'chat-conversation');
   useEffect(() => {

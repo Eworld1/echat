@@ -91,3 +91,60 @@ export function unavailableMessage(name: string, reason?: string): string {
   if (reason === 'no_answer') return `${who} didn't answer.`;
   return `User is unavailable. ${who} isn't online right now - they'll see a missed call.`;
 }
+
+const CAMERA_QUALITY: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+
+/**
+ * Open one camera during a call. "user" = front (selfie), "environment" = back. Asks for that exact
+ * camera first (phones), then the closest one (laptops with one camera).
+ */
+export async function openCallCamera(facing: 'user' | 'environment', deviceId?: string): Promise<MediaStreamTrack> {
+  if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('This browser cannot use the camera.'), { name: 'NotSupportedError' });
+  const open = async (video: MediaTrackConstraints) => {
+    const track = (await navigator.mediaDevices.getUserMedia({ video, audio: false })).getVideoTracks()[0];
+    if (!track) throw Object.assign(new Error('No camera'), { name: 'NotFoundError' });
+    return track;
+  };
+  if (deviceId) return open({ ...CAMERA_QUALITY, deviceId: { exact: deviceId } });
+  try {
+    return await open({ ...CAMERA_QUALITY, facingMode: { exact: facing } });
+  } catch (error) {
+    const name = (error as DOMException)?.name;
+    if (name === 'NotAllowedError' || name === 'SecurityError') throw error;
+  }
+  return open({ ...CAMERA_QUALITY, facingMode: { ideal: facing } });
+}
+
+export async function listCallCameras(): Promise<MediaDeviceInfo[]> {
+  try {
+    return (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === 'videoinput');
+  } catch {
+    return [];
+  }
+}
+
+/** True when the speaker / earpiece could be picked for real (Android Chrome lists them by name). */
+let outputRouted = false;
+/** Volume for call sound. Speaker OFF without a real earpiece choice = quieter, like holding the phone to your ear. */
+export const callOutputVolume = (speakerOn: boolean) => (speakerOn || outputRouted ? 1 : 0.3);
+
+/** Speaker ON = loudspeaker, OFF = earpiece (where the browser lets us choose the output). */
+export async function routeCallAudio(elements: HTMLMediaElement[], speakerOn: boolean): Promise<void> {
+  let deviceId = '';
+  try {
+    const outputs = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === 'audiooutput' && device.label);
+    deviceId = outputs.find(device => (speakerOn ? /speaker/i : /earpiece|handset|receiver/i).test(device.label))?.deviceId || '';
+  } catch { /* no device list */ }
+  let routed = false;
+  for (const element of elements) {
+    const sinkable = element as HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> };
+    if (deviceId && sinkable.setSinkId) {
+      try { await sinkable.setSinkId(deviceId); routed = true; } catch { /* keep default output */ }
+    }
+  }
+  outputRouted = routed && !speakerOn;
+  for (const element of elements) {
+    element.muted = false;
+    element.volume = callOutputVolume(speakerOn);
+  }
+}
