@@ -60,10 +60,10 @@ export const ImagePicker: React.FC<ImagePickerProps> = ({ label, value, onChange
             type="button"
             disabled={disabled || busy}
             onClick={() => inputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold transition"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 py-2 rounded-md bg-[#0B5C3F] hover:bg-[#094A33] disabled:opacity-60 text-white text-xs font-bold transition"
           >
             {busy ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
-            {busy ? 'Uploading...' : value ? 'Change photo' : 'Choose from gallery'}
+            {busy ? 'Uploading...' : value ? 'Change photo' : 'Choose photo'}
           </button>
           {value && !busy && (
             <button

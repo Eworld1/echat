@@ -1,4 +1,5 @@
 import { ImagePicker } from '../components/ImagePicker';
+import { UserAvatar } from '../components/UserAvatar';
 import { initialsAvatar, initialsOf } from '../utils/avatar';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
@@ -250,16 +251,16 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
 
           <div className="p-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-4">
+              <div className="flex items-start gap-3 sm:items-center sm:gap-4">
                 <img
                   src={activeGroup.avatar || initialsAvatar(activeGroup.name)}
                   alt={activeGroup.name}
-                  className="w-16 h-16 rounded-lg object-cover border border-[#DADDE1] bg-slate-100 shrink-0"
+                  className="w-14 h-14 rounded-lg object-cover border border-[#DADDE1] bg-slate-100 shrink-0 sm:w-16 sm:h-16"
                 />
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-xl sm:text-2xl font-black text-slate-900">{activeGroup.name}</h1>
-                  <span className={`text-xs font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <h1 className="min-w-0 break-words text-xl sm:text-2xl font-black leading-tight text-slate-900">{activeGroup.name}</h1>
+                  <span className={`shrink-0 whitespace-nowrap text-xs font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${
                     activeGroup.privacy === 'private' ? 'bg-[#E4E6EB] text-[#1A1A1A]' : 'bg-[#E7F1EC] text-[#0B5C3F]'
                   }`}>
                     {activeGroup.privacy === 'private' ? <Lock size={12} /> : <Globe size={12} />}
@@ -315,12 +316,8 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
               {pendingPosts.map(p => (
                 <div key={p.id} className="bg-white rounded-md p-3 border border-[#DADDE1] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-start gap-2.5">
-                    <img
-                      src={p.authorAvatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(p.authorName)}`}
-                      alt={p.authorName}
-                      className="w-8 h-8 rounded-full object-cover"
-                    />
-                    <div>
+                    <UserAvatar src={p.authorAvatar} name={p.authorName || 'eChat member'} size={32} />
+                    <div className="min-w-0">
                       <h4 className="text-xs font-bold text-slate-900">{p.authorName}</h4>
                       <p className="text-xs text-slate-700 mt-0.5">{p.content}</p>
                     </div>
@@ -402,12 +399,8 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
             approvedPosts.map(post => (
               <div key={post.id} className="bg-white rounded-lg border border-[#DADDE1] p-4 space-y-3">
                 <div className="flex items-center gap-3">
-                  <img
-                    src={post.authorAvatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(post.authorName)}`}
-                    alt={post.authorName}
-                    className="w-10 h-10 rounded-full object-cover border border-[#DADDE1]"
-                  />
-                  <div>
+                  <UserAvatar src={post.authorAvatar} name={post.authorName || 'eChat member'} size={40} />
+                  <div className="min-w-0">
                     <h4 className="text-sm font-bold text-slate-900">{post.authorName}</h4>
                     <span className="text-[11px] text-slate-400">
                       {new Date(post.createdAt).toLocaleDateString()} at {new Date(post.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
