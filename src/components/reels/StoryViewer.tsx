@@ -81,7 +81,8 @@ interface FlatSlide { key: string; story: ViewerStory; index: number; count: num
 const PHOTO_MS = 5000;
 const TEXT_MS = IMAGE_SECONDS * 1000;
 const ANIM_MS = 280;
-const LIKE_RED = '#E41E3F';
+/** Liked heart: eChat green (stays green until unliked). */
+const LIKE_GREEN = '#0B5C3F';
 const ECHAT_GREEN = '#0B5C3F';
 const VOLUME_KEY = 'echat_story_volume';
 const MUTED_KEY = 'echat_story_muted';
@@ -300,7 +301,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
     if (!story || !interactive || value === liked) return;
     const id = story.id;
     setPending(current => ({ ...current, [id]: { ...current[id], liked: value } }));
-    setStoryLike(id, uid, value)
+    setStoryLike(id, uid, value, { name: user?.name, photo: user?.avatar })
       .catch(() => setToast('Could not update like'))
       .finally(() => setPending(current => { const copy = { ...current }; if (copy[id]) delete copy[id].liked; return copy; }));
   };
@@ -557,7 +558,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
         ))}
 
         {hearts.map(heart => (
-          <Heart key={heart.id} size={96} fill={LIKE_RED} color={LIKE_RED} className="ec-heart-pop pointer-events-none absolute z-40 drop-shadow-[0_4px_16px_rgba(0,0,0,.5)]" style={{ left: heart.x, top: heart.y }} />
+          <Heart key={heart.id} size={96} fill={LIKE_GREEN} color="white" strokeWidth={1.5} className="ec-heart-pop pointer-events-none absolute z-40" style={{ left: heart.x, top: heart.y }} />
         ))}
         {held && <span className="pointer-events-none absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/50 px-3 py-1 text-xs font-bold text-white">Paused</span>}
         {toast && <p role="status" className="absolute left-1/2 top-24 z-40 -translate-x-1/2 rounded-full bg-black/80 px-4 py-2 text-sm font-semibold text-white">{toast}</p>}
@@ -567,7 +568,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
           <div className="absolute bottom-[calc(env(safe-area-inset-bottom)+7.5rem)] right-2 z-30 flex flex-col items-center gap-4 text-white">
             {story.source === 'firestore' && <>
               <RailButton label={liked ? 'Unlike' : 'Like'} count={likeCount} onClick={() => setLike(!liked)} active={liked}>
-                <Heart size={30} fill={liked ? LIKE_RED : 'none'} color={liked ? LIKE_RED : 'white'} className={liked ? 'ec-like-bump' : ''} />
+                <Heart size={30} fill={liked ? LIKE_GREEN : 'none'} color="white" strokeWidth={liked ? 1.5 : 2} className={liked ? 'ec-like-bump' : ''} />
               </RailButton>
               <RailButton label="Comments" count={story.commentsCount || 0} onClick={() => setSheet('comments')}><MessageCircle size={29} /></RailButton>
               <RailButton label="Share" count={story.sharesCount || 0} onClick={() => setSheet('share')}><Share2 size={28} /></RailButton>

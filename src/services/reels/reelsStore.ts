@@ -559,12 +559,27 @@ export function listenMyStoryLikes(uid: string, onIds: (ids: Set<string>) => voi
   if (!uid) { onIds(new Set()); return () => {}; }
   return onSnapshot(query(collection(db, 'storyLikes'), where('userId', '==', uid)), snapshot => onIds(new Set(snapshot.docs.map(item => str(item.data().storyId)))), () => onIds(new Set()));
 }
-export async function setStoryLike(storyId: string, uid: string, liked: boolean): Promise<void> {
-  const batch = writeBatch(db);
+/**
+ * Like / unlike a story. The like stays on the story (it never sends a message or DM).
+ * Saved as storyLikes/{storyId}_{uid}: storyId, userId, userName, userPhoto, likedAt, so the owner can see who liked.
+ */
+export async function setStoryLike(storyId: string, uid: string, liked: boolean, liker: { name?: string; photo?: string } = {}): Promise<void> {
   const likeRef = doc(db, 'storyLikes', `${storyId}_${uid}`);
-  if (liked) batch.set(likeRef, { storyId, userId: uid, createdAt: Date.now() }); else batch.delete(likeRef);
-  batch.update(doc(db, 'stories', storyId), { likesCount: increment(liked ? 1 : -1) });
-  await batch.commit();
+  const write = async (data: Record<string, unknown> | null) => {
+    const batch = writeBatch(db);
+    if (data) batch.set(likeRef, data); else batch.delete(likeRef);
+    batch.update(doc(db, 'stories', storyId), { likesCount: increment(liked ? 1 : -1) });
+    await batch.commit();
+  };
+  if (!liked) { await write(null); return; }
+  const now = Date.now();
+  try {
+    await write({ storyId, userId: uid, userName: String(liker.name || '').slice(0, 100), userPhoto: String(liker.photo || '').slice(0, 1000), likedAt: now });
+  } catch (error) {
+    // Until the new firestore.rules are deployed, the server only accepts the older like shape.
+    if ((error as { code?: string })?.code !== 'permission-denied') throw error;
+    await write({ storyId, userId: uid, createdAt: now });
+  }
 }
 export function listenMyStorySaves(uid: string, onIds: (ids: Set<string>) => void): Unsubscribe {
   if (!uid) { onIds(new Set()); return () => {}; }
