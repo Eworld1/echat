@@ -27,6 +27,8 @@ const stopNav = { onPointerDown: (event: React.PointerEvent) => event.stopPropag
  * Voice story on a coloured background with a WhatsApp-style voice bubble: avatar + mic,
  * play / pause, waveform (fills as it plays, tap to seek), progress and duration. Auto-plays.
  */
+const MAX_BARS = 28;
+
 export const VoiceStoryPlayer: React.FC<VoiceStoryPlayerProps> = ({ url, duration, color, waveform, authorName, authorAvatar, storyKey, active, paused = false, muted = false, onProgress, onEnded }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [userPaused, setUserPaused] = useState(false);
@@ -35,7 +37,16 @@ export const VoiceStoryPlayer: React.FC<VoiceStoryPlayerProps> = ({ url, duratio
   const [failed, setFailed] = useState(false);
   const [position, setPosition] = useState(0);
   const total = Math.min(VOICE_MAX_SECONDS, Math.max(1, duration || 1));
-  const bars = useMemo(() => (waveform && waveform.length >= 8 ? waveform : fallbackWaveform(storyKey)), [waveform, storyKey]);
+  // At most 28 bars (averaged), so the waveform always fits inside the bubble on small phones.
+  const bars = useMemo(() => {
+    const source = waveform && waveform.length >= 8 ? waveform : fallbackWaveform(storyKey);
+    if (source.length <= MAX_BARS) return source;
+    return Array.from({ length: MAX_BARS }, (_, i) => {
+      const from = Math.floor((i * source.length) / MAX_BARS), to = Math.max(from + 1, Math.floor(((i + 1) * source.length) / MAX_BARS));
+      const part = source.slice(from, to);
+      return part.reduce((sum, value) => sum + value, 0) / part.length;
+    });
+  }, [waveform, storyKey]);
   const src = useMemo(() => playableVoiceUrl(url), [url]);
   const fraction = Math.min(1, position / total);
 
@@ -112,9 +123,9 @@ export const VoiceStoryPlayer: React.FC<VoiceStoryPlayerProps> = ({ url, duratio
           </button>
           <div className="min-w-0 flex-1">
             <div onClick={seek} role="slider" aria-label="Voice story position" aria-valuemin={0} aria-valuemax={Math.round(total)} aria-valuenow={Math.round(position)} tabIndex={-1}
-              className="relative flex h-9 cursor-pointer items-center gap-[2px]">
+              className="relative flex h-9 cursor-pointer items-center gap-[2px] overflow-hidden">
               {bars.map((value, index) => (
-                <span key={index} className="min-w-[2px] flex-1 rounded-full" style={{ height: `${Math.round(Math.max(0.12, value) * 100)}%`, background: (index + 0.5) / bars.length <= fraction ? ECHAT_GREEN : '#c3cdc8' }} />
+                <span key={index} className="min-w-0 flex-1 rounded-full" style={{ height: `${Math.round(Math.max(0.12, value) * 100)}%`, background: (index + 0.5) / bars.length <= fraction ? ECHAT_GREEN : '#c3cdc8' }} />
               ))}
               <span className="pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full shadow" style={{ left: `${fraction * 100}%`, background: ECHAT_GREEN }} />
             </div>

@@ -10,7 +10,7 @@ interface CreateStoryModalProps {
 }
 
 /** Flat text-story backgrounds (eChat green first). Saved as a CSS background, like before. */
-const GRADIENTS = ['#0B5C3F', '#1F5FBF', '#E0670B', '#6B3FA0', '#C62828', '#00796B', '#1A1A1A'];
+const GRADIENTS = ['#0B5C3F', '#1F5FBF', '#E0670B', '#C62828', '#00796B', '#1A1A1A'];
 
 
 const formatDuration = (seconds: number) => {

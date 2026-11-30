@@ -9,7 +9,7 @@ export const VOICE_COLORS = [
   { id: 'green', label: 'Green', value: '#0B5C3F' },
   { id: 'blue', label: 'Blue', value: '#1F5FBF' },
   { id: 'orange', label: 'Orange', value: '#E0670B' },
-  { id: 'purple', label: 'Purple', value: '#6B3FA0' }
+  { id: 'dark', label: 'Dark grey', value: '#1A1A1A' }
 ] as const;
 export const DEFAULT_VOICE_COLOR = VOICE_COLORS[0].value;
 export const isVoiceColor = (value: unknown): value is string => VOICE_COLORS.some(color => color.value === value);

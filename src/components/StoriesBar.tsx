@@ -69,7 +69,7 @@ function clearStoryParam() {
 }
 function fromLegacy(story: Story): ViewerStory {
   return {
-    key: `legacy_${story.id}`, source: 'legacy', id: story.id, authorId: story.authorId, authorName: story.author?.name || 'EChat user', authorAvatar: story.author?.avatar || '',
+    key: `legacy_${story.id}`, source: 'legacy', id: story.id, authorId: story.authorId, authorName: story.author?.name || 'eChat member', authorAvatar: story.author?.avatar || '',
     createdAt: story.createdAt, kind: story.type, mediaUrl: story.mediaUrl || '', coverUrl: '', text: story.text, background: story.backgroundGradient,
     edit: { ...DEFAULT_EDIT }, stickers: [], views: story.viewers?.length || 0, legacyAuthor: story.author, legacyViewers: (story.viewers || []).map(view => ({ userId: view.userId, viewedAt: view.viewedAt, name: view.user?.name, avatar: view.user?.avatar }))
   };
@@ -203,9 +203,9 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
         {otherGroups.map(group => {
           const index = groups.indexOf(group);
           return (
-            <button key={group.authorId} type="button" onClick={() => setViewerGroup(index)} className="flex w-[68px] shrink-0 flex-col items-center gap-1.5 text-center sm:w-[76px]">
+            <button key={group.authorId} type="button" onClick={() => setViewerGroup(index)} aria-label={`${group.authorName}'s story`} className="flex w-[68px] shrink-0 flex-col items-center gap-1.5 text-center sm:w-[76px]">
               <span className={`block h-[68px] w-[68px] rounded-full p-[3px] sm:h-[76px] sm:w-[76px] ${ring(group)}`}><UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-white" /></span>
-              <span className="w-full truncate text-xs font-medium text-[#1A1A1A] dark:text-slate-200">{group.authorName}</span>
+              <span className="w-full truncate text-xs font-medium text-[#1A1A1A] dark:text-slate-200" aria-hidden="true">{(group.authorName || 'eChat member').trim().split(/\s+/)[0]}</span>
             </button>
           );
         })}

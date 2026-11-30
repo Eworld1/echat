@@ -533,7 +533,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
         <div className="absolute inset-x-2 top-[calc(max(0.5rem,env(safe-area-inset-top))+10px)] z-30 flex items-center gap-1 text-white">
           {preview ? <span className="rounded-full bg-black/40 px-3 py-1.5 text-xs font-bold">Preview</span> : (
             <div className="relative">
-              <button type="button" onClick={() => setSheet(sheet === 'menu' ? '' : 'menu')} aria-expanded={sheet === 'menu'} className="flex min-h-9 items-center gap-0.5 rounded-full px-2 text-[15px] font-bold">Story<ChevronDown size={16} /></button>
+              <button type="button" onClick={() => setSheet(sheet === 'menu' ? '' : 'menu')} aria-expanded={sheet === 'menu'} className="flex min-h-9 items-center gap-0.5 rounded-full px-2 text-[15px] font-bold max-[359px]:px-1 max-[359px]:text-[14px]">Story<ChevronDown size={16} /></button>
               {sheet === 'menu' && (
                 <div className="absolute left-0 top-10 w-40 overflow-hidden rounded-lg border border-[#DADDE1] bg-white py-1 text-sm font-semibold text-[#1A1A1A]">
                   <button type="button" onClick={() => setSheet('')} className="flex w-full items-center justify-between px-3 py-2.5 text-left hover:bg-slate-100">Stories<Check size={15} className="text-[#0B5C3F]" /></button>
@@ -543,7 +543,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
             </div>
           )}
           {!preview && (
-            <div className="flex min-w-0 flex-1 justify-center gap-3 text-[13px] font-bold sm:gap-4" role="tablist" aria-label="Story feeds">
+            <div className="flex min-w-0 flex-1 justify-center gap-3 overflow-x-auto text-[13px] font-bold scrollbar-none max-[359px]:gap-2 max-[359px]:text-[12px] sm:gap-4" role="tablist" aria-label="Story feeds">
               {([['community', 'Community'], ['following', 'Following'], ['foryou', 'For You']] as [Tab, string][]).map(([id, label]) => (
                 <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => switchTab(id)} className={`relative min-h-9 shrink-0 ${tab === id ? 'text-white' : 'text-white/60'}`}>
                   {label}{tab === id && <span className="absolute inset-x-1 -bottom-0.5 h-[2px] rounded-full bg-white" />}
