@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appName">Echat</string>
+    <string name="launchUrl">https://echat-ivory.vercel.app/home?source=android</string>
+    <string name="assetStatements" translatable="false">[{ \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": { \"namespace\": \"web\", \"site\": \"https://echat-ivory.vercel.app\" } }]</string>
+</resources>

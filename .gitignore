@@ -24,3 +24,13 @@ bun.lock
 .DS_Store
 *.log
 data/
+
+# Android app (TWA): build output and the signing key never go to GitHub
+android/.gradle/
+android/app/build/
+android/local.properties
+android/keystore.properties
+*.jks
+*.keystore
+*.aab
+*.apk

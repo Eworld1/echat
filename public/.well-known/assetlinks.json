@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.echat.app",
+      "sha256_cert_fingerprints": [
+        "7C:4A:E9:FB:3D:E9:E8:8E:6D:70:37:3B:05:0C:90:0B:B6:86:23:C9:32:61:0B:28:44:32:DA:78:61:40:FC:04"
+      ]
+    }
+  }
+]
