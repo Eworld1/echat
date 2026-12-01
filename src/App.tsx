@@ -203,13 +203,9 @@ export function MainApp() {
   }, []);
   const [activeViewerStream, setActiveViewerStream] = useState<LiveStream | null>(null);
 
-  // Only authenticated administrators can access the administration console.
-  useEffect(() => {
-    if (!isLoading && currentView === 'admin' && !canAdmin) {
-      setCurrentView('feed');
-      window.history.replaceState({ echatApp: true, tab: 'feed' }, '', '/home');
-    }
-  }, [currentView, canAdmin, isLoading]);
+  // Only administrators can open /admin and /admin/wallet. Everyone else sees "403 · Admins only"
+  // (the eChat server and database rules refuse their admin requests too).
+  const adminDenied = !isLoading && (currentView === 'admin' || currentView === 'adminWallet') && !canAdmin;
 
   // Load and listen for active live streams
   useEffect(() => {
@@ -488,7 +484,15 @@ export function MainApp() {
 
           {currentView === 'games' && <Games />}
 
-          {currentView === 'adminWallet' && <div className="ec-human"><AdminWallet /></div>}
+          {currentView === 'adminWallet' && canAdmin && <div className="ec-human"><AdminWallet /></div>}
+          {adminDenied && (
+            <section role="alert" className="ec-human mx-auto mt-6 max-w-md rounded-lg border border-[#DADDE1] bg-white p-6 text-center text-[#1A1A1A]">
+              <p className="text-sm font-semibold text-[#65676B]">403</p>
+              <h1 className="mt-1 text-xl font-bold">This page is for eChat admins only</h1>
+              <p className="mt-2 text-[15px] text-[#65676B]">You don't have permission to open it.</p>
+              <button type="button" onClick={() => handleNavigate('feed')} className="mt-5 h-11 w-full rounded-lg bg-[#0B5C3F] text-[15px] font-semibold text-white hover:bg-[#094A33]">Go to Home</button>
+            </section>
+          )}
 
           {currentView === 'dashboard' && <Dashboard />}
 

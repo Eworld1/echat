@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, Check, Copy, LoaderCircle, MessageSquarePlus, Pencil, RefreshCw, Send, Square, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
 import { v2Ai, type V2AiChat, type V2AiMessage } from '../../services/v2Ai';
 import { offlineAnswer } from '../../utils/echatAiFallback';
+import { echatConfirm } from '../../components/EchatDialog';
 
 const starters = ['How do I go live?', 'Write a post for me', 'Help with my account'];
 const timeLabel = (stamp: number) => new Date(stamp).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -86,7 +87,7 @@ export const V2AI: React.FC = () => {
     catch (reason) { setError(friendlyError(reason, 'That chat could not be renamed right now. Please try again.')); }
   };
   const remove = async (chatId: string) => {
-    if (!window.confirm('Delete this eChat AI conversation?')) return;
+    if (!(await echatConfirm({ title: 'Delete conversation?', message: 'This eChat AI conversation will be deleted.', confirmLabel: 'Delete', danger: true }))) return;
     try { await v2Ai.remove(chatId); const remaining = chats.filter(chat => chat.id !== chatId); setChats(remaining); if (active === chatId) setActive(remaining[0]?.id || ''); }
     catch (reason) { setError(friendlyError(reason, 'That chat could not be deleted right now. Please try again.')); }
   };

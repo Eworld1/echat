@@ -27,6 +27,7 @@ import {
   Flag,
   Settings as SettingsIcon
 } from 'lucide-react';
+import { echatAlert } from '../components/EchatDialog';
 
 interface GroupsProps {
   initialGroupId?: string | null;
@@ -123,7 +124,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
       setNewAvatar('');
       setSelectedGroupId(created.id);
     } catch (e: any) {
-      alert(e.message || 'Failed to create group');
+      echatAlert(e.message || 'Failed to create group');
     } finally {
       setIsCreating(false);
     }
@@ -185,7 +186,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
       await api.declineGroupPost(groupId, postId);
       setGroups(prev => prev.map(g => g.id === groupId ? { ...g, posts: (g.posts || []).filter(p => p.id !== postId) } : g));
     } catch (e: any) {
-      alert(e.message || 'Could not decline this post');
+      echatAlert(e.message || 'Could not decline this post');
     } finally {
       setModeratingId('');
     }
@@ -205,7 +206,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
         return g;
       }));
     } catch (e: any) {
-      alert(e.message || 'Failed to approve post');
+      echatAlert(e.message || 'Failed to approve post');
     } finally {
       setModeratingId('');
     }

@@ -37,6 +37,7 @@ import {
   FileText,
   Users,
   TrendingUp, Film, Share2, BadgeCheck } from 'lucide-react';
+import { echatConfirm } from './EchatDialog';
 
 interface ProfileViewProps {
   userId: string;
@@ -195,7 +196,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   const handleUnfriend = async () => {
-    if (!confirm('Unfriend this user?')) return;
+    if (!(await echatConfirm({ title: 'Unfriend?', message: 'You will no longer be friends on eChat.', confirmLabel: 'Unfriend', danger: true }))) return;
     await api.unfriend(userId);
     loadProfile();
   };

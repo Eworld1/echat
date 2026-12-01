@@ -2,6 +2,7 @@ import { gradientCover, initialsAvatar } from './avatar.js';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
 import { isStoryReactionText } from './messagePreview.js';
 import { WriteThroughSync, type DirectMessageRecord, type DirectMessageUpdate, type PersistenceDriver, type Snapshot } from './persistence.js';
 import { AuditLog, User, Post, Story, Message, Notification, Comment, ReactionType, AdminStats, Page, PagePost, Group, GroupPost, EventItem, JobItem, SiteConfig, LiveAccessRequest, LiveAccessMode, VerificationRequest, PlaceTrashItem, PlaceReport } from './types.js';
@@ -37,8 +38,24 @@ export interface DatabaseSchema {
   placeReports: PlaceReport[];
 }
 
+/** Passwords are stored with bcrypt (cost 10, own random salt per password). Never plain text. */
 export function hashPassword(password: string): string {
+  return bcrypt.hashSync(password, 10);
+}
+
+/** Old accounts were saved as SHA-256 with a fixed salt: still accepted once, then upgraded to bcrypt. */
+function legacySha256(password: string): string {
   return crypto.createHash('sha256').update(password + '_echat_salt_2026').digest('hex');
+}
+export const isLegacyPasswordHash = (stored: string | undefined) => Boolean(stored && /^[a-f0-9]{64}$/.test(stored));
+
+/** True when the password matches the stored hash (bcrypt, or an old SHA-256 one). Constant-time. */
+export function verifyPassword(password: unknown, stored: string | undefined): boolean {
+  if (typeof password !== 'string' || !password || !stored) return false;
+  if (isLegacyPasswordHash(stored)) {
+    return crypto.timingSafeEqual(Buffer.from(legacySha256(password), 'hex'), Buffer.from(stored, 'hex'));
+  }
+  try { return bcrypt.compareSync(password, stored); } catch { return false; }
 }
 
 // No built-in accounts. The old demo admin (public id + password) was a backdoor; the real admin
@@ -694,6 +711,12 @@ class Database {
     void _cleared;
     const isOwner = viewerId === user.id;
     const viewer = viewerId ? this.getUserById(viewerId) : undefined;
+    // Email and phone are private: only the person themself (and eChat admins) see them.
+    const viewerIsAdmin = Boolean(viewer && (['developer', 'super_admin', 'admin'].includes(viewer.role) || (viewer as { isAdmin?: boolean }).isAdmin === true));
+    if (!isOwner && !viewerIsAdmin) {
+      delete (safe as { email?: string }).email;
+      delete (safe as { phone?: string }).phone;
+    }
     const isFriend = Boolean(viewer && user.friends.includes(viewer.id) && viewer.friends.includes(user.id));
     if (!dob || isOwner || dobVisibility === 'public' || (dobVisibility === 'friends' && isFriend)) {
       return { ...safe, ...(dob ? { dob } : {}), dobVisibility };

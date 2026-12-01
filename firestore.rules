@@ -63,10 +63,30 @@ service cloud.firestore {
                 profile.get('createdAt', 0) <= request.time.toMillis() - 5184000000))));
     }
 
-    // Preserve the existing access behavior for the app's other collections,
-    // while excluding profile security fields and live streams from this broad rule.
-    match /{document=**} {
-      allow read, write: if document[0] != 'users' && document[0] != 'liveStreams' && document[0] != 'liveRequests' && document[0] != 'followers' && document[0] != 'reports' && document[0] != 'blocks' && document[0] != 'liveTimeouts' && document[0] != 'echat_v2_market_listings' && document[0] != 'echat_v2_market_orders' && document[0] != 'echat_v2_market_reports' && document[0] != 'events' && document[0] != 'tickets' && document[0] != 'eventGoing' && document[0] != 'reels' && document[0] != 'stories' && document[0] != 'sounds' && document[0] != 'reelLikes' && document[0] != 'reelComments' && document[0] != 'reelCommentLikes' && document[0] != 'reelSaves' && document[0] != 'savedSounds' && document[0] != 'storyVotes' && document[0] != 'wallets' && document[0] != 'walletTransactions' && document[0] != 'gameRooms' && document[0] != 'gameStats' && document[0] != 'reelReports' && document[0] != 'marketFavorites' && document[0] != 'calls' && document[0] != 'posts' && document[0] != 'verificationCodes' && document[0] != 'verificationSends' && document[0] != 'storyLikes' && document[0] != 'storySaves' && document[0] != 'storyComments' && document[0] != 'storyViews' && document[0] != 'ai_chats' && document[0] != 'ai_cache' && document[0] != 'ai_usage';
+    // No catch-all: every collection has its own rule below. Anything not listed is closed to the
+    // app (the eChat server uses Firebase Admin, which is not limited by these rules).
+
+    // Notifications: each person reads and marks read only their own. A person can only create a
+    // notification that says it came from them.
+    match /notifications/{notifId} {
+      allow read: if signedIn() && (resource.data.get('userId', '') == request.auth.uid || isAdmin());
+      allow create: if signedIn() &&
+        request.resource.data.get('actorId', '') == request.auth.uid &&
+        request.resource.data.get('userId', '') is string && request.resource.data.get('userId', '').size() > 0 &&
+        request.resource.data.get('message', '') is string && request.resource.data.get('message', '').size() <= 500 &&
+        request.resource.data.get('read', false) == false;
+      allow update: if signedIn() && resource.data.get('userId', '') == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow delete: if signedIn() && resource.data.get('userId', '') == request.auth.uid;
+    }
+
+    // Old Firestore direct messages (chats now go through the eChat server): only the 2 people.
+    match /messages/{messageId} {
+      allow read: if signedIn() && (resource.data.get('senderId', '') == request.auth.uid ||
+        resource.data.get('receiverId', '') == request.auth.uid || isAdmin());
+      allow create: if verifiedUser() && request.resource.data.get('senderId', '') == request.auth.uid &&
+        request.resource.data.get('text', '') is string && request.resource.data.get('text', '').size() <= 5000;
+      allow update, delete: if false;
     }
 
     // ---------------- GAMES HUB ----------------
@@ -797,8 +817,17 @@ service cloud.firestore {
 
     match /echat_v2_market_orders/{orderId} {
       allow read: if signedIn() && (resource.data.get('buyerId', '') == request.auth.uid || resource.data.get('sellerId', '') == request.auth.uid);
-      allow create: if signedIn() && request.resource.data.get('buyerId', '') == request.auth.uid;
-      allow update: if signedIn() && resource.data.get('sellerId', '') == request.auth.uid && request.resource.data.get('sellerId', '') == request.auth.uid;
+      // The price always comes from the listing in the database, never from the phone.
+      allow create: if signedIn() && request.resource.data.get('buyerId', '') == request.auth.uid &&
+        exists(/databases/$(database)/documents/echat_v2_market_listings/$(request.resource.data.get('listingId', '-'))) &&
+        request.resource.data.get('price', -1) == get(/databases/$(database)/documents/echat_v2_market_listings/$(request.resource.data.listingId)).data.get('price', -2) &&
+        request.resource.data.get('sellerId', '') == get(/databases/$(database)/documents/echat_v2_market_listings/$(request.resource.data.listingId)).data.get('sellerId', '-') &&
+        request.resource.data.get('quantity', 0) is int && request.resource.data.quantity >= 1 && request.resource.data.quantity <= 100 &&
+        request.resource.data.get('status', '') == 'pending' &&
+        request.resource.data.get('note', '') is string && request.resource.data.get('note', '').size() <= 1000 &&
+        request.resource.data.get('location', '') is string && request.resource.data.get('location', '').size() <= 300;
+      allow update: if signedIn() && resource.data.get('sellerId', '') == request.auth.uid &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['sellerId', 'buyerId', 'listingId', 'price', 'quantity', 'createdAt']);
       allow delete: if false;
     }
 
@@ -827,14 +856,14 @@ service cloud.firestore {
         (request.resource.data.get('phoneVerified', false) == false || request.auth.token.get('phone_number', null) != null) &&
         request.resource.data.get('createdAt', 0) >= request.time.toMillis() - 300000 &&
         request.resource.data.get('createdAt', 0) <= request.time.toMillis() + 300000;
-      allow update: if request.resource.data.get('role', null) == resource.data.get('role', null) &&
-        request.resource.data.get('liveAccess', null) == resource.data.get('liveAccess', null) &&
-        request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null) &&
-        request.resource.data.get('isOfficialDeveloper', null) == resource.data.get('isOfficialDeveloper', null) &&
-        request.resource.data.get('isBlocked', null) == resource.data.get('isBlocked', null) &&
+      // Only the owner edits their profile, and never their role, access, badge or block status
+      // (those are set by the eChat server / admin only).
+      allow update: if (signedIn() && request.auth.uid == userId &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'liveAccess', 'createdAt',
+          'isOfficialDeveloper', 'isBlocked', 'phoneVerified', 'isVerified', 'verifiedUntil', 'verifiedAt',
+          'verificationPlan', 'isAdmin', 'canApproveLive', 'balance', 'walletBalance']) &&
         (request.resource.data.get('emailVerified', null) == resource.data.get('emailVerified', null) ||
-          (request.resource.data.get('emailVerified', null) == true && request.auth.token.email_verified == true)) &&
-        request.resource.data.get('phoneVerified', null) == resource.data.get('phoneVerified', null) ||
+          (request.resource.data.get('emailVerified', null) == true && request.auth.token.email_verified == true))) ||
         (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isBlocked', 'liveAccess']));
 
       match /marketplaceSellerProfile/{profileId} {
@@ -854,7 +883,7 @@ service cloud.firestore {
       }
 
       match /settings/{settingId} {
-        allow read, write: if true;
+        allow read, write: if signedIn() && request.auth.uid == userId;
       }
     }
 

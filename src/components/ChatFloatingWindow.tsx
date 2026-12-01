@@ -30,6 +30,7 @@ import {
   , Volume2, VolumeX, MoreVertical, Copy, CornerUpLeft, Trash2
 } from 'lucide-react';
 import { playSound, setChatSoundVolume } from '../utils/sounds';
+import { echatAlert } from './EchatDialog';
 
 interface ChatFloatingWindowProps {
   partner: User;
@@ -212,7 +213,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
       console.error('Failed to send message:', err);
       setMessages(prev => prev.filter(message => message.id !== pendingId));
       if (payload.text) setInputText(current => current || payload.text || '');
-      alert(err instanceof Error ? err.message : 'Message could not be sent. Please try again.');
+      echatAlert(err instanceof Error ? err.message : 'Message could not be sent. Please try again.');
     }
   };
 
@@ -232,18 +233,18 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
       setMessages(current => current.map(item => item.id === updated.id ? updated : item));
       setEditingMessageId(null);
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Could not edit this message.');
+      echatAlert(error instanceof Error ? error.message : 'Could not edit this message.');
     }
   };
 
   const startEditing = (message: Message) => {
     setMessageMenuId(null);
     if (!message.text || message.mediaUrl || message.mediaType || message.attachments?.length) {
-      alert('Only text messages can be edited.');
+      echatAlert('Only text messages can be edited.');
       return;
     }
     if (Date.now() - message.createdAt > 15 * 60 * 1000) {
-      alert('You can no longer edit this message.');
+      echatAlert('You can no longer edit this message.');
       return;
     }
     setEditingMessageId(message.id);
@@ -261,7 +262,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
       setMessages(current => current.filter(item => item.id !== messageId));
       setMessageMenuId(null);
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Could not delete this message.');
+      echatAlert(error instanceof Error ? error.message : 'Could not delete this message.');
     }
   };
 
@@ -269,8 +270,8 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     if (!files.length) return;
-    if (files.length > 10) { alert('Choose up to 10 files at a time.'); return; }
-    if (files.some(file => file.size > 15 * 1024 * 1024)) { alert('Each file must be 15 MB or smaller.'); return; }
+    if (files.length > 10) { echatAlert('Choose up to 10 files at a time.'); return; }
+    if (files.some(file => file.size > 15 * 1024 * 1024)) { echatAlert('Each file must be 15 MB or smaller.'); return; }
     setIsUploadingFiles(true);
     setUploadProgress(0);
     try {
@@ -282,7 +283,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
       }
       await handleSend(undefined, attachments);
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Could not upload the selected files.');
+      echatAlert(error instanceof Error ? error.message : 'Could not upload the selected files.');
     } finally {
       setIsUploadingFiles(false);
       setUploadProgress(0);

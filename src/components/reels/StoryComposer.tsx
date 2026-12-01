@@ -13,6 +13,7 @@ import {
 import { StoryViewer, type StoryGroup, type StoryMusic } from './StoryViewer';
 import { VoiceStoryRecorder, type VoiceRecording } from './VoiceStoryRecorder';
 import { api } from '../../services/api';
+import { echatConfirm } from '../EchatDialog';
 
 /**
  * TikTok-style story composer: up to 10 photos (drag to reorder) or 1 video (max 60 s),
@@ -258,7 +259,7 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
   return (
     <div className="fixed inset-0 z-[80] flex flex-col bg-[#0b0b0d] text-white" role="dialog" aria-modal="true" aria-label="New story" style={{ colorScheme: 'dark' }}>
       <header className="flex min-h-14 items-center gap-2 border-b border-white/10 px-3 pt-[env(safe-area-inset-top)]">
-        <button type="button" onClick={() => (items.length && !busy ? (window.confirm('Discard this story?') && onClose()) : onClose())} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10">{items.length ? <ArrowLeft size={20} /> : <X size={20} />}</button>
+        <button type="button" onClick={() => (items.length && !busy ? void echatConfirm({ title: 'Discard story?', message: 'Your story will not be shared.', confirmLabel: 'Discard', danger: true }).then(ok => { if (ok) onClose(); }) : onClose())} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10">{items.length ? <ArrowLeft size={20} /> : <X size={20} />}</button>
         <h2 className="flex-1 text-base font-bold">New Story</h2>
         {items.length > 0 && <button type="button" onClick={() => void publish()} disabled={busy || preparing} className="min-h-10 rounded-full px-5 text-sm font-bold text-white disabled:opacity-60" style={{ background: GREEN }}>{busy ? 'Posting…' : 'Post'}</button>}
       </header>

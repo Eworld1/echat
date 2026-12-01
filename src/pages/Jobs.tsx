@@ -5,6 +5,7 @@ import { api } from "../services/api";
 import type { JobItem, JobType } from "../types";
 import { ListingImage, ListingPhotoPicker, canManageListing, timeAgo, type PhotoSelection } from "../components/ListingPhoto";
 import { APPLY_SECONDARY, ApplyActionsCard, ApplyMethodField, encodeApply, splitApply, validateApply, type ApplyMethod } from "../components/ApplyActions";
+import { echatConfirm, echatAlert } from '../components/EchatDialog';
 
 const JOB_TYPES: JobType[] = ["Full-time", "Part-time", "Remote", "Contract"];
 const COMMON_LOCATIONS = ["Freetown", "Bo", "Kenema", "Makeni", "Koidu", "Remote"];
@@ -120,13 +121,13 @@ export default function Jobs() {
   };
 
   const handleDelete = async (job: JobItem) => {
-    if (!confirm(`Delete "${job.title}"?`)) return;
+    if (!(await echatConfirm({ title: 'Delete job?', message: `"${job.title}" will be removed.`, confirmLabel: 'Delete', danger: true }))) return;
     try {
       await api.deleteJob(job.id);
       setJobs(prev => prev.filter(j => j.id !== job.id));
       if (selectedJobId === job.id) setSelectedJobId(null);
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Could not delete job.");
+      echatAlert(e instanceof Error ? e.message : "Could not delete job.");
     }
   };
 

@@ -17,6 +17,7 @@ import { UserAvatar } from '../UserAvatar';
 import { openUserProfile } from '../../utils/profileNav';
 import type { User } from '../../types';
 import { useLiveList } from '../../services/liveProfiles';
+import { echatCopyLink } from '../EchatDialog';
 const NO_COMMENTS: StoryComment[] = [];
 
 /* ------------------------------------------------------------------ types */
@@ -988,7 +989,7 @@ const ShareSheet: React.FC<{ story: ViewerStory; onClose: () => void; onDone: (m
   }, [user?.friends]);
 
   const copy = async () => {
-    try { await navigator.clipboard.writeText(link); } catch { window.prompt('Copy this link', link); }
+    try { await navigator.clipboard.writeText(link); } catch { void echatCopyLink(link); }
     countStoryShare(story.id);
     onDone('Link copied');
   };

@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import express, { Request, Response } from 'express';
-import { db, hashPassword } from './server/db.js';
+import { db, hashPassword, isLegacyPasswordHash, verifyPassword } from './server/db.js';
 import { SocketManager } from './server/socket.js';
 import { firebaseProjectId, firestore, getFirebaseAdminAuth } from './server/firebase-admin.js';
 import { cloudinaryDeleteConfigured, destroyCloudinaryImage, removeDuplicateProfilePhotoPosts } from './server/photoCleanup.js';
@@ -23,6 +23,7 @@ import { RESPONSE_TIMING, VerificationError, completeReset, completeSignup, comp
 import { startLiveNotifier } from './server/liveNotifier.js';
 import { migrateEmbeddedProfilesOnce, publicProfile, refreshEmbeddedProfile } from './server/profileSync.js';
 import { resolveLiveCreatedAt } from './serverless/live-age.js';
+import { fileMatchesType, hideServerErrors, isDangerousFile, originCheck, rateLimit, securityHeaders, validateForms } from './server/security.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
 
 const isProd = process.env.NODE_ENV === 'production' || process.argv.includes('--production');
@@ -30,6 +31,8 @@ const PORT = Number(process.env.PORT) || 3000;
 
 const app = express();
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.use(securityHeaders); // https only + safe browser headers
 const server = http.createServer(app);
 server.requestTimeout = 10 * 60 * 1000;
 server.headersTimeout = 10 * 60 * 1000 + 10_000;
@@ -57,8 +60,11 @@ app.use((req: Request, res: Response, next) => {
   next();
 });
 
+app.use('/api', originCheck(CORS_ORIGINS)); // CSRF: changes only from the eChat app
+app.use(hideServerErrors); // 500 answers never show server details
 app.use(express.json({ limit: '3mb' })); // 2 MB binary payload plus base64 and JSON overhead
 app.use(express.urlencoded({ extended: true, limit: '3mb' }));
+app.use('/api', validateForms); // every form is checked on the server too
 
 // Brute-force protection for login / register / password reset (30 tries per 15 min per IP).
 const authHits = new Map<string, { count: number; reset: number }>();
@@ -80,6 +86,32 @@ const authRateLimit = (req: Request, res: Response, next: express.NextFunction) 
 };
 app.use('/api/auth', authRateLimit);
 app.use('/api/admin/claim', authRateLimit);
+// Login and password-reset codes: 5 tries per 15 minutes for each email (from the same network).
+const loginLimit = rateLimit('login', 5, 15 * 60 * 1000, 'Too many tries. Please wait 15 minutes and try again.',
+  req => String(req.body?.email || '').toLowerCase().trim().slice(0, 200), true);
+app.use(['/api/auth/login', '/api/verify/reset/confirm', '/api/verify/signup/confirm'], loginLimit);
+
+// ----------------- REAL LOGIN CHECK -----------------
+// "x-user-id" is only a name tag: anyone could type someone else's. Every request that changes
+// data, and every admin request, must also carry that person's Firebase login token (or the
+// signed Live token). Otherwise: 401 "Please log in again".
+const TOKEN_FREE_PATHS = /^\/api\/(auth\/(login|register|forgot-password|reset-password)|verify\/|payments\/flutterwave\/webhook|livekit-webhook|net-test|link-preview)/;
+app.use('/api', async (req: Request, res: Response, next: express.NextFunction) => {
+  const full = req.originalUrl.split('?')[0];
+  const admin = full.startsWith('/api/admin');
+  if (req.method === 'OPTIONS' || (!admin && ['GET', 'HEAD'].includes(req.method)) || TOKEN_FREE_PATHS.test(full)) return next();
+  const userId = String(req.get('x-user-id') || '');
+  if (!userId) return next(); // the route itself answers "Not authenticated"
+  if (req.get('x-live-auth-token') && getLiveAuthUser(req)) return next();
+  const token = String(req.get('x-firebase-id-token') || '');
+  if (token) {
+    try {
+      const decoded = await verifyIdTokenCached(token);
+      if (decoded.uid === userId || await tokenOwnsUser(userId, token)) return next();
+    } catch { /* expired or fake token */ }
+  }
+  return res.status(401).json({ error: 'Please log in again.', code: 'session-expired' });
+});
 
 // ----------------- STATIC UPLOADS -----------------
 // Stored under data/ so a single persistent disk keeps both the database and uploads.
@@ -319,6 +351,9 @@ app.post('/api/upload', async (req: Request, res: Response) => {
     if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
       return res.status(413).json({ error: 'File is empty or larger than 2 MB' });
     }
+    // The real file must match its type: programs (.exe), scripts (.js / .php) and web pages
+    // (.html / .svg) renamed to .jpg are refused.
+    if (!fileMatchesType(buffer, match[1].toLowerCase())) return res.status(415).json({ error: 'This file type is not allowed.' });
 
     const fileName = `${crypto.randomUUID()}.${ext}`;
     fs.writeFileSync(path.join(UPLOADS_DIR, fileName), buffer);
@@ -414,6 +449,14 @@ app.post('/api/reels/upload/:uploadId/complete', async (req: Request, res: Respo
   const fileName = `${crypto.randomUUID()}.${session.extension}`;
   const destination = path.join(UPLOADS_DIR, fileName);
   try {
+    // Check the real first bytes: only a real video is published, never a renamed program or page.
+    const handle = await fs.promises.open(reelUploadPath(session.id, 'part'), 'r');
+    const head = Buffer.alloc(512);
+    try { await handle.read(head, 0, 512, 0); } finally { await handle.close(); }
+    if (!fileMatchesType(head, session.mimeType)) {
+      await fs.promises.rm(reelUploadPath(session.id, 'part'), { force: true });
+      return res.status(415).json({ error: 'This video type is not allowed. Use MP4 / MOV / WebM.' });
+    }
     await fs.promises.rename(reelUploadPath(session.id, 'part'), destination);
     if (session.size <= 12 * 1024 * 1024) {
       await db.putFile(fileName, session.mimeType, await fs.promises.readFile(destination)).catch(error => console.warn('[Echat] Could not store small Reel in database; kept on persistent disk:', error));
@@ -617,7 +660,7 @@ app.post('/api/auth/register', (req: Request, res: Response) => {
     const existing = db.getUserByEmail(cleanEmail);
     if (existing) {
       // Only the real owner (correct password) may re-enter an existing account.
-      if (existing.passwordHash && existing.passwordHash === hashPassword(password)) {
+      if (verifyPassword(password, existing.passwordHash)) {
         return res.json({ user: db.sanitizeUser(existing), token: existing.id, liveAuthToken: createLiveAuthToken(existing) });
       }
       return res.status(409).json({ error: 'An account with this email already exists. Please log in.' });
@@ -697,10 +740,11 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Your account has been suspended by an administrator.' });
     }
 
-    const inputHash = hashPassword(password);
-    if (user.passwordHash !== inputHash) {
+    if (!verifyPassword(password, user.passwordHash)) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
+    // Old SHA-256 password: upgrade it to bcrypt now that we know the real password.
+    if (isLegacyPasswordHash(user.passwordHash)) db.updateUser(user.id, { passwordHash: hashPassword(password) });
 
     res.json({
       user: db.sanitizeUser(user, user.id),
@@ -854,7 +898,7 @@ app.post('/api/upload-relay', express.raw({ type: () => true, limit: RELAY_MAX_B
   if (!ext) return res.status(415).json({ error: 'This photo type is not supported' });
   if (!Buffer.isBuffer(body) || body.length === 0) return res.status(400).json({ error: 'The image was empty. Please choose it again.' });
   // Check the real file type from its first bytes (never trust the name or the browser's type).
-  if (!isAudio && !looksLikeImage(body)) return res.status(415).json({ error: 'This photo type is not supported' });
+  if (isDangerousFile(body) || (!isAudio && !looksLikeImage(body)) || (isAudio && !fileMatchesType(body, mime))) return res.status(415).json({ error: 'This photo type is not supported' });
   const folder = /^echat\/[a-z0-9/_-]{1,60}$/i.test(String(req.query.folder || '')) ? String(req.query.folder) : 'echat/images';
   try {
     const form = new FormData();
@@ -969,7 +1013,7 @@ app.post('/api/verify/signup/confirm', verifyRoute(async req => {
   // An old account that only exists on this server keeps its id (and so its posts and friends)
   // when it verifies, if the password matches.
   const legacy = db.getUserByEmail(email);
-  const legacyUid = legacy && typeof req.body?.password === 'string' && legacy.passwordHash === hashPassword(req.body.password) ? legacy.id : undefined;
+  const legacyUid = legacy && typeof req.body?.password === 'string' && verifyPassword(req.body.password, legacy.passwordHash) ? legacy.id : undefined;
   const { uid } = await completeSignup(email, req.body?.code, req.body?.password, req.body?.name, legacyUid);
   return { uid };
 }));
@@ -4655,7 +4699,7 @@ app.post('/api/users/:id/change-password', (req: Request, res: Response) => {
     }
 
     // Verify current password if user had one
-    if (authUser.passwordHash && hashPassword(currentPassword) !== authUser.passwordHash) {
+    if (authUser.passwordHash && !verifyPassword(currentPassword, authUser.passwordHash)) {
       return res.status(400).json({ error: 'Current password is incorrect' });
     }
 
@@ -4743,10 +4787,9 @@ async function startServer() {
   app.use((err: unknown, _req: Request, res: Response, _next: express.NextFunction) => {
     const status = typeof (err as { status?: unknown })?.status === 'number' ? (err as { status: number }).status : 500;
     if (status >= 500) console.error('[Echat] Unhandled error:', err);
-    const detail = err instanceof Error ? err.message : undefined;
+    // Details stay in the server log; people only see a plain message.
     res.status(status).json({
-      error: status === 413 ? 'File or request is too large' : status < 500 ? 'Bad request' : 'Internal server error',
-      ...(status >= 500 && detail ? { detail } : {})
+      error: status === 413 ? 'File or request is too large' : status < 500 ? 'Bad request' : 'Something went wrong on eChat. Please try again in 1 minute.'
     });
   });
 

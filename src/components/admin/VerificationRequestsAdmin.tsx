@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Check, RefreshCw, X } from 'lucide-react';
 import { api, type VerificationRequestItem } from '../../services/api';
 import { UserAvatar } from '../UserAvatar';
+import { echatConfirm } from '../EchatDialog';
 
 const when = (ms?: number) => (ms ? new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 
@@ -28,7 +29,7 @@ export const VerificationRequestsAdmin: React.FC<{ onPendingCount?: (count: numb
 
   const review = async (item: VerificationRequestItem, decision: 'approved' | 'rejected') => {
     if (busyId) return;
-    if (decision === 'rejected' && !window.confirm(`Reject ${item.name}'s payment? They will be told "Payment not confirmed, please try again".`)) return;
+    if (decision === 'rejected' && !(await echatConfirm({ title: 'Reject payment?', message: `Reject ${item.name}'s payment? They will be told "Payment not confirmed, please try again".`, confirmLabel: 'Reject', danger: true }))) return;
     setBusyId(item.id); setError('');
     try {
       await api.reviewVerificationRequest(item.id, decision);

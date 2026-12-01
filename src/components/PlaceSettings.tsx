@@ -8,6 +8,7 @@ import { api, type PlaceKindPath, type PlaceManageData } from '../services/api';
 import { ImagePicker } from './ImagePicker';
 import { UserAvatar } from './UserAvatar';
 import type { Group, Page, User } from '../types';
+import { echatConfirm } from './EchatDialog';
 
 /**
  * Page / Group Settings, like Facebook: one clean list of sections (title, short explanation, control on the
@@ -291,7 +292,7 @@ export const PlaceSettings: React.FC<PlaceSettingsProps> = ({ kind, place, onClo
   const reload = () => api.getPlaceManage(kind, place.id).then(setManage).catch(e => setLoadError(e instanceof Error ? e.message : 'Could not load settings'));
   useEffect(() => { void reload(); }, [kind, place.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const close = () => { if (dirty && !window.confirm('Discard changes?')) return; onClose(); };
+  const close = async () => { if (dirty && !(await echatConfirm({ title: 'Discard changes?', message: 'Your changes will not be saved.', confirmLabel: 'Discard', danger: true }))) return; onClose(); };
   const save = async () => {
     if (!dirty || saving) return;
     setSaving(true); setError('');
@@ -440,8 +441,8 @@ export const PlaceSettings: React.FC<PlaceSettingsProps> = ({ kind, place, onClo
                   <div className="rounded-md border border-[#DADDE1] p-3">
                     <p className="mb-2 text-[15px] font-semibold text-[#1A1A1A]">{picked.name}</p>
                     <div className="flex flex-wrap gap-2">
-                      {manager && <button type="button" disabled={Boolean(busy)} onClick={() => { if (window.confirm(`Block ${picked.name}?`)) void member(picked, 'block', `${picked.name} is blocked`).then(() => setPicked(null)); }} className={greyBtn}>Block</button>}
-                      <button type="button" disabled={Boolean(busy)} onClick={() => { if (window.confirm(`Ban ${picked.name} for good?`)) void member(picked, 'ban', `${picked.name} is banned`).then(() => setPicked(null)); }} className={greyBtn}>Ban</button>
+                      {manager && <button type="button" disabled={Boolean(busy)} onClick={() => { void echatConfirm({ title: `Block ${picked.name}?`, message: 'They will not be able to post or comment here.', confirmLabel: 'Block', danger: true }).then(ok => { if (ok) void member(picked, 'block', `${picked.name} is blocked`).then(() => setPicked(null)); }); }} className={greyBtn}>Block</button>}
+                      <button type="button" disabled={Boolean(busy)} onClick={() => { void echatConfirm({ title: `Ban ${picked.name}?`, message: 'They will be removed and cannot come back.', confirmLabel: 'Ban', danger: true }).then(ok => { if (ok) void member(picked, 'ban', `${picked.name} is banned`).then(() => setPicked(null)); }); }} className={greyBtn}>Ban</button>
                       {!isPage && <span className="inline-flex items-center gap-1">
                         <select value={muteDays} onChange={event => setMuteDays(Number(event.target.value))} aria-label="Mute for" className="h-9 rounded-md border border-[#DADDE1] bg-white px-2 text-sm"><option value={1}>1 day</option><option value={7}>7 days</option><option value={30}>30 days</option></select>
                         <button type="button" disabled={Boolean(busy)} onClick={() => void member(picked, 'mute', `${picked.name} is muted`, muteDays).then(() => setPicked(null))} className={greyBtn}>Mute</button>
@@ -465,8 +466,8 @@ export const PlaceSettings: React.FC<PlaceSettingsProps> = ({ kind, place, onClo
               {manage.roles.map(person => (
                 <PersonRow key={person.id} person={person} note={`${person.role[0].toUpperCase()}${person.role.slice(1)} · ${roleHelp[person.role]}`}>
                   {(owner || person.role !== 'admin') && (
-                    <button type="button" disabled={Boolean(busy)} onClick={() => {
-                      if (!window.confirm(`Remove ${person.name} as ${person.role}?`)) return;
+                    <button type="button" disabled={Boolean(busy)} onClick={async () => {
+                      if (!(await echatConfirm({ title: `Remove ${person.name}?`, message: `${person.name} will no longer be ${person.role}.`, confirmLabel: 'Remove', danger: true }))) return;
                       const run = () => act(`role-${person.id}`, () => api.setPlaceRole(kind, place.id, person.id, null), `${person.name} removed`);
                       if (person.role === 'admin') twoStep.ask(`remove ${person.name} as admin`, run); else void run();
                     }} className={greyBtn}>Remove</button>
@@ -491,8 +492,8 @@ export const PlaceSettings: React.FC<PlaceSettingsProps> = ({ kind, place, onClo
                   {transferTo ? (
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm text-[#1A1A1A]">New owner: <strong>{transferTo.name}</strong></span>
-                      <button type="button" className={greenBtn} onClick={() => {
-                        if (!window.confirm(`Make ${transferTo.name} the owner of ${place.name}? This cannot be undone by you.`)) return;
+                      <button type="button" className={greenBtn} onClick={async () => {
+                        if (!(await echatConfirm({ title: 'Transfer ownership?', message: `Make ${transferTo.name} the owner of ${place.name}? You cannot undo this yourself.`, confirmLabel: 'Make owner', danger: true }))) return;
                         twoStep.ask('transfer ownership', () => act('transfer', async () => { const updated = await api.transferPlace(kind, place.id, transferTo.id); onSaved({ ...place, ...updated, posts: place.posts } as Place); setTransferTo(null); }, 'Ownership transferred'));
                       }}>Transfer</button>
                       <button type="button" onClick={() => setTransferTo(null)} className={greyBtn}>Cancel</button>

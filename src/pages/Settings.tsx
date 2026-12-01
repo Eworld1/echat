@@ -26,7 +26,8 @@ import {
   UserX,
   PhoneCall,
   Eye,
-  Smartphone, BadgeCheck } from 'lucide-react';
+  Smartphone, BadgeCheck, FileText } from 'lucide-react';
+import { echatAlert } from '../components/EchatDialog';
 
 interface SettingsProps {
   onNavigateHome?: () => void;
@@ -132,7 +133,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       setPrivacySaved(true);
       setTimeout(() => setPrivacySaved(false), 3000);
     } catch (e: any) {
-      alert(e.message || 'Failed to save privacy settings');
+      echatAlert(e.message || 'Failed to save privacy settings');
     }
   };
 
@@ -159,7 +160,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
     } catch (error) {
       setBirthdayRemindersEnabled(!next);
       localStorage.setItem('echat_birthday_reminders', String(!next));
-      alert(error instanceof Error ? error.message : 'Could not save birthday reminder preference');
+      echatAlert(error instanceof Error ? error.message : 'Could not save birthday reminder preference');
     }
   };
 
@@ -181,7 +182,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       localStorage.setItem('reels_autoplay', String(!nextAutoplay));
       localStorage.setItem('reels_wifi_only', String(!nextWifiOnly));
       window.dispatchEvent(new Event('echat:reels-settings'));
-      alert(error instanceof Error ? error.message : 'Could not save Reel settings');
+      echatAlert(error instanceof Error ? error.message : 'Could not save Reel settings');
     }
   };
 
@@ -219,7 +220,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       setProfileSuccessMsg('Profile updated successfully!');
       setTimeout(() => setProfileSuccessMsg(''), 3000);
     } catch (e: any) {
-      alert(e.message || 'Failed to update profile');
+      echatAlert(e.message || 'Failed to update profile');
     } finally {
       setIsUpdatingProfile(false);
     }
@@ -268,7 +269,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       logout();
       window.location.reload();
     } catch (e: any) {
-      alert(e.message || 'Failed to delete account');
+      echatAlert(e.message || 'Failed to delete account');
       setIsDeletingAccount(false);
       setShowDeleteModal(false);
     }
@@ -825,6 +826,20 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           </div>
         </div>
       )}
+
+      {/* PRIVACY POLICY + TERMS (always visible, every tab) */}
+      <nav aria-label="eChat policies" className="overflow-hidden rounded-lg border border-[#DADDE1] bg-white">
+        <a href="/privacy" className="flex min-h-[52px] items-center gap-3 px-4 text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5]">
+          <Shield size={18} className="text-[#0B5C3F]" />
+          <span className="flex-1">Privacy Policy</span>
+          <span aria-hidden="true" className="text-[#65676B]">›</span>
+        </a>
+        <a href="/terms" className="flex min-h-[52px] items-center gap-3 border-t border-[#E4E6EB] px-4 text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5]">
+          <FileText size={18} className="text-[#0B5C3F]" />
+          <span className="flex-1">Terms of Service</span>
+          <span aria-hidden="true" className="text-[#65676B]">›</span>
+        </a>
+      </nav>
 
       {/* CONFIRM DELETE MODAL */}
       {showDeleteModal && (

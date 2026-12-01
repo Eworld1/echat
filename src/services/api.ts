@@ -196,6 +196,35 @@ async function fetchWithTimeout(
   }
 }
 
+/**
+ * The eChat server only trusts a request that changes data when it also carries the person's real
+ * Firebase login token (x-user-id alone could be typed by anyone). Every call to the eChat API that
+ * names a user gets that token added here, fresh (Firebase renews it before it runs out).
+ */
+const API_ORIGINS = new Set<string>();
+if (typeof window !== 'undefined') {
+  API_ORIGINS.add(window.location.origin);
+  try { if (LEGACY_API_URL) API_ORIGINS.add(new URL(LEGACY_API_URL, window.location.href).origin); } catch { /* bad VITE_API_URL */ }
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    try {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const target = new URL(raw, window.location.href);
+      if (auth.currentUser && API_ORIGINS.has(target.origin) && target.pathname.startsWith('/api/')) {
+        const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+        if (headers.has('x-user-id') && !headers.has('x-firebase-id-token')) {
+          const token = await auth.currentUser.getIdToken().catch(() => '');
+          if (token) {
+            headers.set('x-firebase-id-token', token);
+            return nativeFetch(input, { ...init, headers });
+          }
+        }
+      }
+    } catch { /* never block a request because of this */ }
+    return nativeFetch(input, init);
+  };
+}
+
 function getHeaders(customHeaders: Record<string, string> = {}) {
   const storage = typeof window !== 'undefined' ? window.localStorage : null;
   const currentUserId = storage?.getItem('echat_user_id') || '';

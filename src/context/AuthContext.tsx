@@ -217,6 +217,29 @@ async function withServerSocial<T extends { friends: string[]; friendRequestsSen
   }
 }
 
+/**
+ * Login limit on this phone: 5 wrong passwords in 15 minutes locks that email for the rest of the
+ * 15 minutes. (Firebase and the eChat server also limit tries on their side.)
+ */
+const LOGIN_MAX_TRIES = 5;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const loginKey = (email: string) => `echat_login_fails:${email}`;
+function readLoginFailures(email: string): number[] {
+  try { return (JSON.parse(localStorage.getItem(loginKey(email)) || '[]') as number[]).filter(at => typeof at === 'number' && at > Date.now() - LOGIN_WINDOW_MS); }
+  catch { return []; }
+}
+function recordLoginFailure(email: string) {
+  try { localStorage.setItem(loginKey(email), JSON.stringify([...readLoginFailures(email), Date.now()])); } catch { /* storage blocked */ }
+}
+function clearLoginFailures(email: string) {
+  try { localStorage.removeItem(loginKey(email)); } catch { /* storage blocked */ }
+}
+function loginLockMinutes(email: string): number {
+  const fails = readLoginFailures(email);
+  if (fails.length < LOGIN_MAX_TRIES) return 0;
+  return Math.max(1, Math.ceil((fails[fails.length - LOGIN_MAX_TRIES] + LOGIN_WINDOW_MS - Date.now()) / 60000));
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -423,9 +446,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // No global isLoading here: it swapped the login page for the loading screen, so a failed
     // login came back to an empty form without its error message. The form shows its own spinner.
     const cleanEmail = email.toLowerCase().trim();
+    const waitMinutes = loginLockMinutes(cleanEmail);
+    if (waitMinutes) throw new Error(`Too many wrong tries. Please wait ${waitMinutes} minute${waitMinutes === 1 ? '' : 's'} and try again, or tap "Forgot password?".`);
     await applyRememberMe(remember);
     try {
-      const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+      let cred;
+      try { cred = await signInWithEmailAndPassword(auth, cleanEmail, password); }
+      catch (error) {
+        if (['auth/invalid-credential', 'auth/wrong-password', 'auth/invalid-login-credentials'].includes(String((error as { code?: string })?.code || ''))) recordLoginFailure(cleanEmail);
+        throw error;
+      }
+      clearLoginFailures(cleanEmail);
       // Unverified email: no entry. "Please verify your email first" opens with a Resend link button.
       if (await holdForVerification(cred.user)) return;
       const uid = cred.user.uid;

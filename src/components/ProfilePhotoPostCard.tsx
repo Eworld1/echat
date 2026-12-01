@@ -10,6 +10,7 @@ import {
   addProfilePhotoComment, deleteProfilePhotoComment, deleteProfilePhotoPost, listenProfilePhotoComments, profilePhotoPostLink,
   setProfilePhotoLike, type ProfilePhotoComment, type ProfilePhotoPost
 } from '../services/profilePhotoPosts';
+import { echatConfirm } from './EchatDialog';
 
 interface Props {
   post: ProfilePhotoPost;
@@ -63,7 +64,7 @@ export const ProfilePhotoPostCard: React.FC<Props> = ({ post, onViewProfile }) =
   };
   const remove = async () => {
     setMenuOpen(false);
-    if (!window.confirm('Delete this post? Your profile picture stays the same.')) return;
+    if (!(await echatConfirm({ title: 'Delete post?', message: 'Your profile picture stays the same.', confirmLabel: 'Delete', danger: true }))) return;
     try { await deleteProfilePhotoPost(post.id); } catch { setNotice('Could not delete this post.'); }
   };
 

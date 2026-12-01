@@ -38,6 +38,7 @@ import {
   Megaphone,
   Shield
 } from 'lucide-react';
+import { echatConfirm, echatAlert } from './EchatDialog';
 
 interface AdminDashboardProps {
   onViewProfile: (userId: string) => void;
@@ -179,7 +180,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
       setUsersList(prev => prev.map(u => u.id === updated.id ? updated : u));
       loadAdminData();
     } catch (err: any) {
-      alert(err.message);
+      echatAlert(err.message);
     }
   };
 
@@ -189,18 +190,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
       setReportedPosts(prev => prev.filter(p => p.id !== postId));
       loadAdminData();
     } catch (err: any) {
-      alert(err.message);
+      echatAlert(err.message);
     }
   };
 
   const handleDeleteReportedPost = async (postId: string) => {
-    if (!confirm('Permanently delete this reported post from Echat?')) return;
+    if (!(await echatConfirm({ title: 'Delete reported post?', message: 'This post will be deleted from eChat for good.', confirmLabel: 'Delete', danger: true }))) return;
     try {
       await api.deletePost(postId);
       setReportedPosts(prev => prev.filter(p => p.id !== postId));
       loadAdminData();
     } catch (err: any) {
-      alert(err.message);
+      echatAlert(err.message);
     }
   };
 
@@ -210,13 +211,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
   };
 
   const handleEndReportedLive = async (report: typeof liveReports[number]) => {
-    if (!report.streamId || !confirm('End this reported live broadcast?')) return;
+    if (!report.streamId || !(await echatConfirm({ title: 'End this live?', message: 'The reported live broadcast will stop for everyone.', confirmLabel: 'End live', danger: true }))) return;
     try { await api.stopLive(report.streamId); await handleResolveLiveReport(report.id, 'reviewed'); }
     catch (err) { setErrorMsg(err instanceof Error ? err.message : 'Could not end live stream'); }
   };
 
   const handleBanReportedUser = async (report: typeof liveReports[number]) => {
-    if (!confirm('Block this user and remove their Go Live access?')) return;
+    if (!(await echatConfirm({ title: 'Block this user?', message: 'They will be blocked and lose Go Live access.', confirmLabel: 'Block', danger: true }))) return;
     try {
       await banLiveUser(report.targetUserId);
       if (report.streamId) await api.stopLive(report.streamId).catch(() => {});

@@ -40,6 +40,7 @@ import {
   , Play
   , Loader2
 } from 'lucide-react';
+import { echatAlert } from './EchatDialog';
 
 interface PostCardProps {
   post: Post;
@@ -299,7 +300,7 @@ export const PostCard: React.FC<PostCardProps> = ({
     setShowViewersModal(true);
     setLoadingViewers(true);
     try { setPostViewers(await api.getPostViewers(post.id)); }
-    catch (err) { alert(err instanceof Error ? err.message : 'Could not load viewers.'); }
+    catch (err) { echatAlert(err instanceof Error ? err.message : 'Could not load viewers.'); }
     finally { setLoadingViewers(false); }
   };
 
@@ -323,7 +324,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       onPostUpdated(updated);
     } catch (err) {
       console.error('Failed to react to post:', err);
-      alert(err instanceof Error ? err.message : 'Could not react to this post. Please try again.');
+      echatAlert(err instanceof Error ? err.message : 'Could not react to this post. Please try again.');
     }
   };
 
@@ -377,7 +378,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       setShowOptions(false);
       setImageToast(savedPosts.includes(post.id) ? 'Saved to Menu > Saved' : 'Removed from Saved');
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Could not update your saved posts.');
+      echatAlert(err instanceof Error ? err.message : 'Could not update your saved posts.');
     } finally {
       setIsSaving(false);
     }
@@ -445,7 +446,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       onPostDeleted(post.id);
     } catch (err) {
       console.error('Failed to delete post:', err);
-      alert(err instanceof Error ? err.message : 'Could not delete this post. Please try again.');
+      echatAlert(err instanceof Error ? err.message : 'Could not delete this post. Please try again.');
     } finally {
       setIsDeleting(false);
     }
@@ -455,7 +456,7 @@ export const PostCard: React.FC<PostCardProps> = ({
     try {
       await api.reportPost(post.id, reportReason);
       setShowReportModal(false);
-      alert('Post reported to Developer / Admin for review.');
+      echatAlert('Post reported to Developer / Admin for review.');
     } catch (err) {
       console.error('Failed to report post:', err);
     }

@@ -11,6 +11,7 @@ import { MAX_POST_IMAGES, PHOTO_MESSAGES, PostPhotosView, photoFileProblem, uplo
 import { WaitingBadge } from './PostApproval';
 import { OnTop } from './PlaceSettings';
 import type { Comment, Group, GroupPost, PagePost, SharedPlacePost, User } from '../types';
+import { echatConfirm } from './EchatDialog';
 
 /**
  * One Group / Page post, like Facebook: Like / Comment / Share (counts, who liked), comments with replies,
@@ -133,7 +134,7 @@ export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, pla
 
   const deletePost = async () => {
     setMenuOpen(false);
-    if (!window.confirm('Delete this post?')) return;
+    if (!(await echatConfirm({ title: 'Delete post?', message: 'This post will be removed for everyone.', confirmLabel: 'Delete', danger: true }))) return;
     try { await api.deletePlacePost(kind, placeId, p.id); onRemoved(p.id); }
     catch (e) { flash(e instanceof Error ? e.message : 'Could not delete the post'); }
   };
@@ -297,8 +298,8 @@ const CommentsBlock: React.FC<{
     });
   };
 
-  const remove = (comment: LocalComment) => {
-    if (!window.confirm('Delete this comment?')) return;
+  const remove = async (comment: LocalComment) => {
+    if (!(await echatConfirm({ title: 'Delete comment?', message: 'This comment will be removed.', confirmLabel: 'Delete', danger: true }))) return;
     const before = commentsRef.current;
     onComments(before.filter(item => item.id !== comment.id && item.parentId !== comment.id));
     api.deletePlaceComment(kind, placeId, postId, comment.id).catch(() => { onComments(before); flash('Could not delete the comment, try again'); });
@@ -518,8 +519,8 @@ const EditPostModal: React.FC<{ kind: PlaceKindPath; placeId: string; post: Plac
     const photo = fromFile(file);
     if (photo) setPhotos(current => current.map((item, i) => (i === index ? photo : item)));
   };
-  const removeAt = (index: number) => {
-    if (!window.confirm('Remove this picture?')) return;
+  const removeAt = async (index: number) => {
+    if (!(await echatConfirm({ title: 'Remove picture?', message: 'This picture will be taken out of your post.', confirmLabel: 'Remove', danger: true }))) return;
     setPhotos(current => current.filter((_, i) => i !== index));
   };
   const move = (index: number, by: -1 | 1) => setPhotos(current => {

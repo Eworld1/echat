@@ -4,6 +4,7 @@ import { api } from '../services/api';
 import { Post } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { initialsAvatar } from '../utils/avatar';
+import { echatCopyLink } from './EchatDialog';
 
 interface SharePostModalProps {
   post: Post;
@@ -64,7 +65,7 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
     try {
       await navigator.clipboard.writeText(url);
     } catch {
-      window.prompt('Copy this link:', url);
+      void echatCopyLink(url);
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);

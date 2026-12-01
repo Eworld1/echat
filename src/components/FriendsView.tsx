@@ -6,6 +6,7 @@ import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { UserCheck, UserPlus, MessageCircle, X, Search, Users } from 'lucide-react';
 import { VerifiedBadge } from './VerifiedBadge';
+import { echatConfirm, echatAlert } from './EchatDialog';
 
 interface FriendsViewProps {
   onOpenChat: (user: User) => void;
@@ -77,12 +78,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
         next.delete(toUserId);
         return next;
       });
-      alert(err instanceof Error ? err.message : 'Could not send the friend request. Please try again.');
+      echatAlert(err instanceof Error ? err.message : 'Could not send the friend request. Please try again.');
     }
   };
 
   const handleUnfriend = async (friendId: string) => {
-    if (!confirm('Are you sure you want to unfriend this user?')) return;
+    if (!(await echatConfirm({ title: 'Unfriend?', message: 'You will no longer be friends on eChat.', confirmLabel: 'Unfriend', danger: true }))) return;
     await api.unfriend(friendId);
     loadData();
   };

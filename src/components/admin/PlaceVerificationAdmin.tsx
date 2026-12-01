@@ -5,6 +5,7 @@ import { ConfirmIdentityDialog, OnTop } from '../PlaceSettings';
 import { initialsAvatar } from '../../utils/avatar';
 import { VerifiedBadge } from '../VerifiedBadge';
 import type { Group, Page, PlaceReport, User } from '../../types';
+import { echatConfirm } from '../EchatDialog';
 
 type Kind = 'pages' | 'groups';
 type Place = Page | Group;
@@ -64,8 +65,8 @@ export const PlaceVerificationAdmin: React.FC<{ kind: Kind; users: User[] }> = (
   }, [places, query]);
 
   /** Remove verification is a dangerous action: confirm, then "Confirm it's you". */
-  const askRemove = (place: Place) => {
-    if (!window.confirm(`Remove verification from ${place.name}? The blue badge disappears at once.`)) return;
+  const askRemove = async (place: Place) => {
+    if (!(await echatConfirm({ title: 'Remove verification?', message: `The blue badge on ${place.name} disappears at once.`, confirmLabel: 'Remove', danger: true }))) return;
     setReauthFor(place);
   };
   const setVerified = async (place: Place, verified: boolean) => {

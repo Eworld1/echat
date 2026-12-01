@@ -29,6 +29,7 @@ import {
   Phone,
   Settings as SettingsIcon
 } from 'lucide-react';
+import { echatAlert } from '../components/EchatDialog';
 
 interface PagesProps {
   initialPageId?: string | null;
@@ -143,7 +144,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
           : (p.posts || []).filter(post => post.id !== postId)
       }));
     } catch (e) {
-      alert(e instanceof Error ? e.message : 'Could not update this post');
+      echatAlert(e instanceof Error ? e.message : 'Could not update this post');
     } finally {
       setModeratingId('');
     }
@@ -169,7 +170,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
       setNewAvatar('');
       setSelectedPageId(created.id);
     } catch (e: any) {
-      alert(e.message || 'Failed to create page');
+      echatAlert(e.message || 'Failed to create page');
     } finally {
       setIsCreating(false);
     }
