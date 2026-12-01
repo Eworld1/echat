@@ -83,11 +83,10 @@ export function MainApp() {
   const reconnectKey = useReconnectKey();
   const [isMessengerDrawerOpen, setIsMessengerDrawerOpen] = useState(false);
   const [messengerPromptOpen, setMessengerPromptOpen] = useState(false);
-  const [showBackToast, setShowBackToast] = useState(false);
   const currentViewRef = useRef(currentView);
   const previousViewRef = useRef<AppView>('feed');
-  const lastHomeBackRef = useRef(0);
-  const backToastTimer = useRef<number | null>(null);
+  /** True once a tap has added a back-stop history entry since the last Back press. */
+  const guardFromTapRef = useRef(false);
   const initialAuthResolved = useRef(false);
   const previousLoggedIn = useRef(false);
   const handleProfileMenuChange = useCallback(() => {}, []);
@@ -178,6 +177,10 @@ export function MainApp() {
     return () => { window.removeEventListener('echat:open-chat', onOpenChat); navigator.serviceWorker?.removeEventListener('message', onWorkerMessage); };
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useBackButton(Boolean(activeChatPartner), () => setActiveChatPartner(null), 'chat-conversation');
+  // Back closes the Menu drawer / Messenger prompt first (never leaves the screen behind them).
+  useBackButton(mobileMenuOpen, () => setMobileMenuOpen(false), 'menu-drawer');
+  useBackButton(messengerPromptOpen, () => setMessengerPromptOpen(false), 'messenger-prompt');
+  useBackButton(isMessengerDrawerOpen, () => setIsMessengerDrawerOpen(false), 'messenger-drawer');
   useEffect(() => {
     if (isLoading) return;
     if (initialAuthResolved.current && user && !previousLoggedIn.current && (window.location.pathname === '/' || window.location.pathname.startsWith('/v2/'))) {
@@ -303,6 +306,7 @@ export function MainApp() {
   useEffect(() => {
     if (!window.history.state?.echatApp) window.history.pushState({ echatApp: true, tab: currentViewRef.current }, '', `${window.location.pathname}${window.location.search}`);
     const handlePopState = () => {
+      guardFromTapRef.current = false;
       if (runTopBackAction()) {
         window.history.pushState({ echatApp: true, tab: currentViewRef.current }, '', `${window.location.pathname}${window.location.search}`);
         return;
@@ -325,18 +329,24 @@ export function MainApp() {
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
-      const now = Date.now();
-      if (now - lastHomeBackRef.current < 2000) return;
-      lastHomeBackRef.current = now;
-      setShowBackToast(true);
-      if (backToastTimer.current) window.clearTimeout(backToastTimer.current);
-      backToastTimer.current = window.setTimeout(() => setShowBackToast(false), 2000);
+      // Already on Home: Back does nothing (no toast, the app never closes). Put the back-stop entry back.
       window.history.pushState({ echatApp: true, tab: 'feed' }, '', `${window.location.pathname}${window.location.search}`);
     };
+    /*
+     * Chrome may skip history entries that were added without a tap (it treats them as "back traps").
+     * So after a Back press, the next tap anywhere adds one fresh back-stop entry; that one is never
+     * skipped, so pressing Back on Home can't leave the app.
+     */
+    const armFromTap = () => {
+      if (guardFromTapRef.current) return;
+      guardFromTapRef.current = true;
+      window.history.pushState({ echatApp: true, tab: currentViewRef.current }, '', `${window.location.pathname}${window.location.search}`);
+    };
     window.addEventListener('popstate', handlePopState);
+    window.addEventListener('pointerdown', armFromTap, true);
     return () => {
       window.removeEventListener('popstate', handlePopState);
-      if (backToastTimer.current) window.clearTimeout(backToastTimer.current);
+      window.removeEventListener('pointerdown', armFromTap, true);
     };
   }, [profileUserId, user?.id]);
 
@@ -559,7 +569,6 @@ export function MainApp() {
           onSelectUser={handleOpenChat}
         />}
 
-      {showBackToast && <div role="status" className="fixed bottom-6 left-1/2 z-[150] -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-xl">Press back again to exit</div>}
 
       {/* "Turn on notifications?" after login (push works with eChat closed) */}
       <PushPermissionPrompt userId={user?.id ?? null} />
