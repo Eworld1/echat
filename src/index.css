@@ -34,6 +34,8 @@ header.sticky { padding-top: env(safe-area-inset-top); }
 @media (max-width: 768px) {
   html, body, #root { overflow-x: clip; }
   button, a, input, textarea, select { touch-action: manipulation; }
+  /* Feels like a phone app: no pull-to-reload bounce, no grey flash on tap. */
+  html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
   input:not([type="range"]), textarea, select { font-size: 16px !important; line-height: 1.5; }
   textarea { max-width: 100%; }
 }

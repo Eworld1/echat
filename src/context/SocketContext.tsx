@@ -359,9 +359,20 @@ function startSynthRingtone(ringtoneId = 'classic', kind: 'incoming' | 'outgoing
   }
 }
 
+/** Incoming call: the phone vibrates with the ringtone until answered, declined or missed. */
+function startCallVibration(): () => void {
+  if (typeof navigator === 'undefined' || !navigator.vibrate) return () => {};
+  const buzz = () => { try { navigator.vibrate([800, 400, 800]); } catch { /* not allowed before the first tap */ } };
+  buzz();
+  const timer = window.setInterval(buzz, 3500);
+  return () => { window.clearInterval(timer); try { navigator.vibrate(0); } catch { /* ignore */ } };
+}
+
 function startCallTone(kind: 'incoming' | 'outgoing'): () => void {
-  if (localStorage.getItem('echat_sound') === 'false') return () => {};
-  return startSynthRingtone(localStorage.getItem('echat_ringtone') || 'classic', kind);
+  const stopVibration = kind === 'incoming' ? startCallVibration() : () => {};
+  if (localStorage.getItem('echat_sound') === 'false') return stopVibration;
+  const stopTone = startSynthRingtone(localStorage.getItem('echat_ringtone') || 'classic', kind);
+  return () => { stopTone(); stopVibration(); };
 }
 
 export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {

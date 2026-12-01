@@ -45,9 +45,9 @@ export const ConnectionScreen: React.FC<ConnectionScreenProps> = ({ forced = fal
       className="fixed inset-0 z-[9000] flex flex-col items-center justify-center bg-white px-6 text-center text-[#1A1A1A]" style={{ colorScheme: 'light' }}>
       <EchatLogo size={128} />
       <p className="mt-5 text-[28px] font-bold leading-none text-[#1A1A1A]">Echat</p>
-      <h1 id="ec-connecting-title" className="mt-3 text-sm font-normal text-[#65676B]">{retryReady ? 'Still connecting...' : 'Connecting to Echat...'}</h1>
+      <h1 id="ec-connecting-title" className="mt-3 text-sm font-normal text-[#65676B]">{offline ? 'No internet connection' : retryReady ? 'Still connecting...' : 'Connecting to Echat...'}</h1>
       <p id="ec-connecting-text" role="status" aria-live="polite" className="mt-1 max-w-[300px] text-[13px] leading-relaxed text-[#65676B]">
-        {offline ? "You're offline. Check your connection and try again." : 'Posts, friends and chat will appear when you are back online.'}
+        {offline ? 'Check your mobile data or Wi-Fi and try again.' : 'Posts, friends and chat will appear when you are back online.'}
       </p>
       <div className="mt-6 h-11 w-full max-w-[240px]">
         {retryReady && (
