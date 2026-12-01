@@ -92,23 +92,26 @@ const loginLimit = rateLimit('login', 5, 15 * 60 * 1000, 'Too many tries. Please
 app.use(['/api/auth/login', '/api/verify/reset/confirm', '/api/verify/signup/confirm'], loginLimit);
 
 // ----------------- REAL LOGIN CHECK -----------------
-// "x-user-id" is only a name tag: anyone could type someone else's. Every request that changes
-// data, and every admin request, must also carry that person's Firebase login token (or the
-// signed Live token). Otherwise: 401 "Please log in again".
-const TOKEN_FREE_PATHS = /^\/api\/(auth\/(login|register|forgot-password|reset-password)|verify\/|payments\/flutterwave\/webhook|livekit-webhook|net-test|link-preview)/;
+// "x-user-id" is only a name tag: anyone could type someone else's. It only counts when the request
+// also carries that person's Firebase login token (or, on /api/live routes only, the signed Live token).
+// Without proof: reading works as a guest (the name tag is removed); changes and admin get 401.
+const TOKEN_FREE_PATHS = /^\/api\/(auth\/(login|register|forgot-password|reset-password)|verify\/|payments\/flutterwave\/webhook|livekit-webhook|net-test)/;
 app.use('/api', async (req: Request, res: Response, next: express.NextFunction) => {
-  const full = req.originalUrl.split('?')[0];
-  const admin = full.startsWith('/api/admin');
-  if (req.method === 'OPTIONS' || (!admin && ['GET', 'HEAD'].includes(req.method)) || TOKEN_FREE_PATHS.test(full)) return next();
+  if (req.method === 'OPTIONS') return next();
+  const full = req.originalUrl.split('?')[0].toLowerCase(); // Express ignores upper / lower case in paths
   const userId = String(req.get('x-user-id') || '');
-  if (!userId) return next(); // the route itself answers "Not authenticated"
-  if (req.get('x-live-auth-token') && getLiveAuthUser(req)) return next();
+  if (!userId || TOKEN_FREE_PATHS.test(full)) return next(); // routes that need a login answer 401 themselves
   const token = String(req.get('x-firebase-id-token') || '');
   if (token) {
     try {
       const decoded = await verifyIdTokenCached(token);
       if (decoded.uid === userId || await tokenOwnsUser(userId, token)) return next();
     } catch { /* expired or fake token */ }
+  }
+  if (full.startsWith('/api/live/') && req.get('x-live-auth-token') && getLiveAuthUser(req)) return next();
+  if (['GET', 'HEAD'].includes(req.method) && !full.startsWith('/api/admin')) {
+    delete req.headers['x-user-id'];
+    return next();
   }
   return res.status(401).json({ error: 'Please log in again.', code: 'session-expired' });
 });
@@ -609,9 +612,20 @@ app.post('/api/auth/sync-profile', (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/auth/register', (req: Request, res: Response) => {
+app.post('/api/auth/register', async (req: Request, res: Response) => {
   try {
     const { name, email, password, dob, avatar, bio, location, termsAccepted } = req.body;
+    // The account is created on Firebase first. Only the person holding that login may create (or
+    // upgrade) the eChat record with the same id and email - nobody can claim someone else's.
+    const proof = String(req.get('x-firebase-id-token') || '');
+    const owner = proof ? await verifyIdTokenCached(proof).catch(() => null) : null;
+    if (!owner) return res.status(401).json({ error: 'Please log in again.', code: 'session-expired' });
+    if (typeof req.body?.id !== 'string' || (req.body.id !== owner.uid && !await tokenOwnsUser(req.body.id, proof))) {
+      return res.status(403).json({ error: 'This account belongs to someone else.' });
+    }
+    if (typeof email !== 'string' || (owner.email && owner.email.toLowerCase() !== email.toLowerCase().trim())) {
+      return res.status(403).json({ error: 'Use the same email you signed up with.' });
+    }
     if (req.body?.id === 'user_admin_elder' || (typeof name === 'string' && /^elder moses\s*\(test\)$/i.test(name.trim()))) {
       return res.status(410).json({ error: 'This legacy demo account was removed.' });
     }

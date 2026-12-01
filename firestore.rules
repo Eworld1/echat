@@ -851,6 +851,10 @@ service cloud.firestore {
       allow create: if request.auth != null && request.auth.uid == userId &&
         request.resource.data.get('role', 'user') == 'user' &&
         request.resource.data.get('liveAccess', 'none') == 'none' &&
+        request.resource.data.get('isVerified', false) == false &&
+        request.resource.data.get('isOfficialDeveloper', false) == false &&
+        request.resource.data.get('isAdmin', false) == false &&
+        request.resource.data.get('canApproveLive', false) == false &&
         request.resource.data.get('createdAt', 0) is int &&
         (request.resource.data.get('emailVerified', false) == false || request.auth.token.email_verified == true) &&
         (request.resource.data.get('phoneVerified', false) == false || request.auth.token.get('phone_number', null) != null) &&

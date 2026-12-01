@@ -210,13 +210,15 @@ if (typeof window !== 'undefined') {
     try {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const target = new URL(raw, window.location.href);
-      if (auth.currentUser && API_ORIGINS.has(target.origin) && target.pathname.startsWith('/api/')) {
+      if (API_ORIGINS.has(target.origin) && target.pathname.startsWith('/api/')) {
         const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-        if (headers.has('x-user-id') && !headers.has('x-firebase-id-token')) {
-          const token = await auth.currentUser.getIdToken().catch(() => '');
+        const creating = target.pathname === '/api/auth/register';
+        if ((headers.has('x-user-id') || creating) && !headers.has('x-firebase-id-token')) {
+          if (!auth.currentUser) await auth.authStateReady(); // app just opened: wait for the saved login
+          const token = await auth.currentUser?.getIdToken().catch(() => '') || '';
           if (token) {
             headers.set('x-firebase-id-token', token);
-            return nativeFetch(input, { ...init, headers });
+            init = { ...init, headers };
           }
         }
       }
