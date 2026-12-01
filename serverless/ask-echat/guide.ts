@@ -49,6 +49,9 @@ export const ECHAT_GUIDE = `
 - Jobs: Menu → See more → Jobs. Games: Menu → See more → Games (Ludo, chess and more).
 - Creator dashboard: Menu → See more → Creator dashboard shows views, likes, followers and your past lives.
 
+## Blue badge (verification)
+- Get the blue badge: open your Profile and tap "Get Verified · Le 150/month". Send Le 150 with Orange Money to the number shown, then enter the transaction ID and a screenshot. An admin checks it and the blue badge shows on your name. It lasts one month; renew from "My Verification".
+
 ## Safety
 - Report a post, profile, live or item with ⋯ → Report. Block someone from their profile ⋯ → Block.
 - eChat staff never ask for your password, PIN or OTP code. Do not share them with anybody.

@@ -55,7 +55,10 @@ export const AskEchatChat: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       const result = await api.askEchat<{ id: string; answer: string }>('ask', { question });
       setMessages(current => [...current, { key: `a-${stamp}`, role: 'ai', text: result.answer, id: result.id, feedback: null }]);
     } catch (error) {
-      setMessages(current => [...current, { key: `e-${stamp}`, role: 'ai', text: error instanceof Error ? error.message : 'Ask eChat could not answer now. Try again.' }]);
+      // Show the server's own friendly notes (daily limit, wait 5 s, resting); never technical errors.
+      const note = error instanceof Error && /limit|wait small|resting/i.test(error.message) ? error.message : 'Ask eChat no fit answer now. Check your internet and try again small.';
+      if (!(error instanceof Error && /limit|wait small|resting/i.test(error.message))) console.error('[Ask eChat]', error);
+      setMessages(current => [...current, { key: `e-${stamp}`, role: 'ai', text: note }]);
     } finally {
       setTyping(false);
       inputRef.current?.focus();

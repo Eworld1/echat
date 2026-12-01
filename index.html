@@ -22,7 +22,7 @@
     <meta name="twitter:image" content="__SITE_URL__/logo-512.png" />
     <link rel="icon" type="image/svg+xml" href="/logo-mark-blue.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="preload" as="image" href="/echat-logo.png" />
+    <link rel="preload" as="image" href="/echat-logo-256.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#000000" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -48,7 +48,7 @@
     <div id="root">
       <!-- Shown until the app starts (React replaces it): never a blank page. Same as src/components/LoadingScreen.tsx. -->
       <div id="echat-boot" role="status" aria-live="polite" style="position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fff;color-scheme:light;font-family:Inter,system-ui,sans-serif;text-align:center;padding:0 24px">
-        <img src="/echat-logo.png" width="128" height="128" alt="Echat" style="width:128px;height:128px" />
+        <img src="/echat-logo-256.png" width="128" height="128" alt="Echat" style="width:128px;height:128px" />
         <p style="margin:20px 0 0;font-size:28px;font-weight:700;line-height:1;color:#1A1A1A">Echat</p>
         <p id="echat-boot-text" style="margin:12px 0 0;font-size:14px;color:#65676B">Connecting to Echat...</p>
         <div style="margin-top:24px;height:44px;width:100%;max-width:240px"><button id="echat-boot-retry" type="button" onclick="location.reload()" style="display:none;height:44px;width:100%;border:0;border-radius:8px;background:#0B5C3F;color:#fff;font:600 15px Inter,system-ui,sans-serif;cursor:pointer">Try Again</button></div>

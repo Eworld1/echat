@@ -2,11 +2,12 @@ import React from 'react';
 
 /**
  * The official Echat logo (white chat bubble on a green rounded square), cut from the logo image the owner
- * supplied: public/echat-logo.png (512 px) and public/echat-logo-192.png. Never redraw it.
+ * supplied: public/echat-logo.png (512 px), plus smaller copies of the same image (echat-logo-256.png,
+ * echat-logo-192.png) so slow phones download less. Never redraw it.
  */
 export const EchatLogo: React.FC<{ size?: number; className?: string }> = ({ size = 96, className = '' }) => (
   <img
-    src={size > 96 ? '/echat-logo.png' : '/echat-logo-192.png'}
+    src={size > 128 ? '/echat-logo.png' : size > 96 ? '/echat-logo-256.png' : '/echat-logo-192.png'}
     width={size}
     height={size}
     alt="Echat"
@@ -20,7 +21,7 @@ export const EchatLogo: React.FC<{ size?: number; className?: string }> = ({ siz
 const kept: HTMLImageElement[] = [];
 export function preloadEchatLogo(): void {
   if (typeof window === 'undefined' || kept.length) return;
-  for (const src of ['/echat-logo.png', '/echat-logo-192.png']) {
+  for (const src of ['/echat-logo-256.png', '/echat-logo-192.png']) {
     const image = new Image();
     image.src = src;
     kept.push(image);

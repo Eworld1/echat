@@ -49,23 +49,32 @@ export function stripPrivate(text: string): string {
     .trim();
 }
 
-/** Test mode / no key: short answers from the guide, $0. */
+/** Test mode / no key / Claude unavailable: short answers from the eChat Guide, $0. Never an error. */
 export function mockAnswer(question: string): string {
   const q = question.toLowerCase();
   const pick: Array<[RegExp, string]> = [
-    [/\blive\b|stream|obs/, 'To go live: Menu → Go Live. Fill Details, choose Phone camera or OBS, then tap GO LIVE NOW. If you see "Request Live Access", send the request — admin go approve you.'],
-    [/sell|market|price/, 'To sell: Menu → Marketplace → Sell. Add clear photos, title, price in Leones and location, then Publish. Meet buyers in a public place.'],
+    [/badge|verif|blue tick|tick/, 'Open your Profile and tap "Get Verified · Le 150/month". Send Le 150 with Orange Money, add the transaction ID and screenshot, and admin go check am. The blue badge lasts one month.'],
+    [/\blive\b|stream|obs|broadcast/, 'To go live: Menu → Go Live. Fill Details, choose Phone camera or OBS, then tap GO LIVE NOW. If you see "Request Live Access", send the request — admin go approve you.'],
+    [/sell|market|price|buy/, 'To sell: Menu → Marketplace → Sell. Add clear photos, title, price in Leones and location, then Publish. Meet buyers in a public place and check the item before you pay.'],
     [/caption|bio|write/, 'Here is a caption: "Salone vibes today 🇸🇱 Grateful for every blessing!" You fit change am small to make am yours.'],
-    [/profile pic|profile photo|picture/, 'Open your Profile, tap your profile photo, choose a new photo, then Save.'],
-    [/post/, 'On Home tap "What\'s on your mind?", write or add photos, choose who can see am, then tap Post.']
+    [/profile pic|profile photo|picture|cover/, 'Open your Profile, tap your profile photo (or cover photo), choose a new photo, then Save.'],
+    [/password|log ?in|sign ?in|account/, 'Forgot password? On the login screen tap "Forgotten password?" and follow the link sent to your email. eChat staff never ask for your password.'],
+    [/story|stories/, 'On Home tap "Create story", pick a photo or video or write text, then Share. Stories go away after 24 hours.'],
+    [/reel/, 'Menu → See more → Reels. Tap Create, pick a short video (up to 90 seconds), add a caption, then Post.'],
+    [/wallet|top ?up|orange money|africell/, 'Menu → See more → Wallet → Top-up. Send the money with Orange Money or Africell Money, then add the transaction ID and screenshot. Admin approves it.'],
+    [/friend/, 'Menu → Friends to see requests and suggestions. Tap Add friend on somebody profile.'],
+    [/message|chat|call/, 'Menu → Messages, pick a friend and type. Tap the phone or camera button in a chat to call.'],
+    [/page|group/, 'Menu → See more → Pages (or Groups). Tap Create to make your own.'],
+    [/photo|post|upload/, 'On Home tap "What\'s on your mind?", write, add photos, choose who can see am, then tap Post.']
   ];
-  return (pick.find(([pattern]) => pattern.test(q))?.[1] || OUTSIDE) + '\n\n(Test mode answer)';
+  return pick.find(([pattern]) => pattern.test(q))?.[1] || "I fit help with eChat things: Go Live, selling, posts, photos, Wallet, blue badge, friends and messages. Ask me one of those — or tap Ask Admin.";
 }
 
 type Settings = { enabled: boolean; testMode: boolean };
 async function readSettings(): Promise<Settings> {
   const data = (await firestore.collection('siteConfig').doc('askEchat').get().catch(() => null))?.data() || {};
-  return { enabled: data.enabled !== false, testMode: data.testMode === true };
+  // Test Mode is ON until an admin turns it off (launch: no Claude cost, no surprises).
+  return { enabled: data.enabled !== false, testMode: data.testMode !== false };
 }
 
 /** 20 questions per day and one every 5 seconds per person (admins: no daily limit). */
@@ -185,7 +194,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     let cost = 0;
     let cached = false;
     if (asksForSecret(question)) answer = PRIVATE;
-    else if (settings.testMode) answer = mockAnswer(question);
+    else if (settings.testMode || !process.env.ANTHROPIC_API_KEY) answer = mockAnswer(question);
     else {
       const cacheRef = firestore.collection('ai_cache').doc(createHash('sha256').update(`${GUIDE_VERSION}:${normalize(question)}`).digest('hex'));
       const hit = (await cacheRef.get()).data();
@@ -194,16 +203,23 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         cached = true;
         void cacheRef.update({ hits: Number(hit.hits || 0) + 1, lastHitAt: Date.now() }).catch(() => {});
       } else {
-        const result = await askClaude(question);
-        answer = stripPrivate(result.answer);
-        tokens = result.tokens;
-        cost = result.cost;
-        await cacheRef.set({ question, answer, createdAt: Date.now(), hits: 0, guide: GUIDE_VERSION });
+        try {
+          const result = await askClaude(question);
+          answer = stripPrivate(result.answer);
+          tokens = result.tokens;
+          cost = result.cost;
+          await cacheRef.set({ question, answer, createdAt: Date.now(), hits: 0, guide: GUIDE_VERSION });
+        } catch (error) {
+          // Claude busy / key wrong / network: answer from the guide instead of showing an error.
+          console.error('[Ask eChat] Claude unavailable, using guide answer', error instanceof Error ? error.message : error);
+          answer = mockAnswer(question);
+        }
       }
     }
     answer = stripPrivate(answer);
     const id = randomUUID();
-    await chats.doc(id).set({ id, user_id: user.uid, user_name: user.name, question, answer, tokens_used: tokens, cost_usd: Number(cost.toFixed(6)), cached, test_mode: settings.testMode, model: MODEL, day: today(), created_at: Date.now() });
+    await chats.doc(id).set({ id, user_id: user.uid, user_name: user.name, question, answer, tokens_used: tokens, cost_usd: Number(cost.toFixed(6)), cached, test_mode: settings.testMode, model: MODEL, day: today(), created_at: Date.now() })
+      .catch(error => console.error('[Ask eChat] could not save the chat log', error)); // the user still gets the answer
     return sendJson(res, 200, { id, answer, cached, remaining });
   } catch (error) {
     return handleError(res, error, 'ask-echat');
