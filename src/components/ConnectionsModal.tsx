@@ -27,7 +27,7 @@ interface ConnectionsModalProps {
   onFriendsChanged?: (friends: User[]) => void;
 }
 
-type Person = Pick<User, 'id' | 'name' | 'avatar'> & { subtitle?: string };
+export type Person = Pick<User, 'id' | 'name' | 'avatar'> & { subtitle?: string };
 
 const TAB_LABEL: Record<ConnectionsTab, string> = { friends: 'All Friends', following: 'Following', followers: 'Followers' };
 const SEARCH_LABEL: Record<ConnectionsTab, string> = { friends: 'Search Friends', following: 'Search Following', followers: 'Search Followers' };
@@ -46,7 +46,7 @@ const toPerson = (user: User | null | undefined, id: string): Person => ({
   subtitle: user?.location && user.location !== 'Global' ? user.location : user?.bio ? user.bio.slice(0, 60) : ''
 });
 
-async function resolvePeople(ids: string[], known: User[]): Promise<Person[]> {
+export async function resolvePeople(ids: string[], known: User[]): Promise<Person[]> {
   if (!ids.length) return [];
   const directory = await loadDirectory().catch(() => new Map<string, User>());
   known.forEach(person => directory.set(person.id, person));

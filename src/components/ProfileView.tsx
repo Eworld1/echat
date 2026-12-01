@@ -15,7 +15,7 @@ import { useBackButton } from '../hooks/useBackButton';
 import { CreatePostModal } from './CreatePostModal';
 import { LiveUserActions } from './LiveUserActions';
 import { ConnectionsModal, type ConnectionsTab } from './ConnectionsModal';
-import { listenFollowerCount } from '../services/liveDiscovery';
+import { listenFollowerCount, listenFollowingIds } from '../services/liveDiscovery';
 import { useProfilePhotoUpload } from './ProfilePhotoEditor';
 import { isGeneratedImage } from '../utils/avatar';
 import {
@@ -94,6 +94,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [connectionsTab, setConnectionsTab] = useState<ConnectionsTab | null>(null);
   const [followerCount, setFollowerCount] = useState(0);
   useEffect(() => (userId ? listenFollowerCount(userId, setFollowerCount) : undefined), [userId]);
+  const [followingCount, setFollowingCount] = useState(0);
+  useEffect(() => (userId ? listenFollowingIds(userId, ids => setFollowingCount(ids.length), () => setFollowingCount(0)) : undefined), [userId]);
   useEffect(() => { setConnectionsTab(null); }, [userId]);
   useBackButton(isEditModalOpen, () => setIsEditModalOpen(false), 'profile-edit');
   useBackButton(Boolean(selectedReel), () => setSelectedReel(null), 'profile-reel');
@@ -338,10 +340,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         )}
                       </div>
                       
-                      <div className="flex items-center gap-2 text-[15px] text-[#65676B] mt-1 flex-wrap dark:text-slate-400">
+                      {/* Buttons only: no text selection / dictionary popup when tapped */}
+                      <div className="flex items-center gap-2 text-[15px] text-[#65676B] mt-1 flex-wrap select-none [-webkit-touch-callout:none] [-webkit-tap-highlight-color:transparent] dark:text-slate-400">
                         <button type="button" onClick={() => setConnectionsTab('friends')} className="rounded-md font-semibold text-[#65676B] hover:underline dark:text-slate-300">{friends.length} {friends.length === 1 ? 'friend' : 'friends'}</button>
                         <span>•</span>
                         <button type="button" onClick={() => setConnectionsTab('followers')} className="rounded-md font-semibold text-[#65676B] hover:underline dark:text-slate-300">{followerCount.toLocaleString()} {followerCount === 1 ? 'follower' : 'followers'}</button>
+                        <span>•</span>
+                        <button type="button" onClick={() => setConnectionsTab('following')} className="rounded-md font-semibold text-[#65676B] hover:underline dark:text-slate-300">{followingCount.toLocaleString()} following</button>
                         {isDevProfile && (
                           <>
                             <span>•</span>

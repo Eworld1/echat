@@ -3,6 +3,8 @@ import { PostPhotosButton, PostPhotosPreview, usePostPhotos } from '../component
 import { APPROVAL_MESSAGES, ModerationTabs, PendingPostCard } from '../components/PostApproval';
 import { PlaceSettings, ReportPlaceDialog, isManager, isModerator, placeLevel } from '../components/PlaceSettings';
 import { ImagePicker } from '../components/ImagePicker';
+import { PagePeopleSheet } from '../components/PagePeopleSheet';
+import { useBackButton } from '../hooks/useBackButton';
 import { initialsAvatar, initialsOf } from '../utils/avatar';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
@@ -17,7 +19,6 @@ import {
   UserCheck,
   Share2,
   Send,
-  ArrowLeft,
   Search,
   Users,
   Compass,
@@ -72,6 +73,22 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
   // Owner: change page photos
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [peopleList, setPeopleList] = useState<'followers' | 'likes' | null>(null);
+
+  // Phone Back button / swipe back: Page -> all Pages (then the app's own back goes Home).
+  const closePage = () => {
+    setPeopleList(null);
+    setSelectedPageId(null);
+    const search = new URLSearchParams(window.location.search);
+    if (search.has('page') || search.has('post')) {
+      search.delete('page');
+      search.delete('post');
+      const query = search.toString();
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+    }
+  };
+  useBackButton(Boolean(selectedPageId), closePage, 'page-profile');
+  useEffect(() => { window.scrollTo({ top: 0 }); setPeopleList(null); }, [selectedPageId]);
 
   // Post approval: admin's Posts / Pending Posts tabs, follower's "waiting" note
   const [feedTab, setFeedTab] = useState<'posts' | 'pending'>('posts');
@@ -239,15 +256,6 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
 
     return (
       <div className="ec-human space-y-4 pb-12">
-        {/* Back navigation */}
-        <button
-          onClick={() => setSelectedPageId(null)}
-          className="inline-flex items-center gap-2 px-3 py-1.5 bg-white rounded-md border border-[#DADDE1] text-sm font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
-        >
-          <ArrowLeft size={16} />
-          Back to all Pages
-        </button>
-
         {/* Page header: cover, then the picture overlapping its bottom edge; name and info below on white */}
         <div className="overflow-hidden rounded-lg border border-[#DADDE1] bg-white">
           <div className="relative h-40 w-full bg-[#E4E6EB] sm:h-56">
@@ -290,9 +298,10 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                 <button type="button" onClick={() => setReportOpen(true)} aria-label={`Report ${activePage.name}`} className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[#E4E6EB] px-3 text-sm font-semibold text-[#1A1A1A] hover:bg-[#D8DADF]"><Flag size={16} />Report</button>
               )}
             </div>
-            <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 border-t border-[#E4E6EB] pt-3 text-sm text-[#65676B]">
-              <span><strong className="text-[#1A1A1A]">{activePage.followers?.length || 0}</strong> {(activePage.followers?.length || 0) === 1 ? 'follower' : 'followers'}</span>
-              <span><strong className="text-[#1A1A1A]">{activePage.likes?.length || 0}</strong> {(activePage.likes?.length || 0) === 1 ? 'like' : 'likes'}</span>
+            {/* Tap followers / likes to see the people (buttons, so no text selection or dictionary popup) */}
+            <div className="mt-4 flex select-none flex-wrap gap-x-6 gap-y-2 border-t border-[#E4E6EB] pt-3 text-sm text-[#65676B] [-webkit-touch-callout:none] [-webkit-tap-highlight-color:transparent]">
+              <button type="button" onClick={() => setPeopleList('followers')} className="hover:underline"><strong className="text-[#1A1A1A]">{activePage.followers?.length || 0}</strong> {(activePage.followers?.length || 0) === 1 ? 'follower' : 'followers'}</button>
+              <button type="button" onClick={() => setPeopleList('likes')} className="hover:underline"><strong className="text-[#1A1A1A]">{activePage.likes?.length || 0}</strong> {(activePage.likes?.length || 0) === 1 ? 'like' : 'likes'}</button>
               <span><strong className="text-[#1A1A1A]">{feedPosts.length}</strong> {feedPosts.length === 1 ? 'post' : 'posts'}</span>
             </div>
           </div>
@@ -304,6 +313,12 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
             onDeleted={() => { setSettingsOpen(false); setPages(prev => prev.filter(item => item.id !== activePage.id)); setSelectedPageId(null); }} />
         )}
         {reportOpen && <ReportPlaceDialog kind="pages" place={activePage} onClose={() => setReportOpen(false)} />}
+        {peopleList === 'followers' && (
+          <PagePeopleSheet title={`Followers (${activePage.followers?.length || 0})`} ids={activePage.followers || []} emptyText="No followers yet" onClose={() => setPeopleList(null)} />
+        )}
+        {peopleList === 'likes' && (
+          <PagePeopleSheet title="People who liked this Page" ids={activePage.likes || []} emptyText="No likes yet" onClose={() => setPeopleList(null)} />
+        )}
 
         {/* Admin: Posts / Pending Posts */}
         {isOwner && <ModerationTabs active={feedTab} pendingCount={pendingPosts.length} onChange={setFeedTab} />}
