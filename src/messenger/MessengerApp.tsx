@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { ArrowLeft, Download, Home, LogOut, Share, WifiOff, X } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, Download, LogOut, MoreHorizontal, Share, WifiOff, X } from 'lucide-react';
 import { AuthProvider, friendlyAuthError, useAuth } from '../context/AuthContext';
 import { SocketProvider } from '../context/SocketContext';
 import { CallScreen } from '../components/CallScreen';
@@ -18,6 +18,8 @@ const StoriesBar = lazy(() => import('../components/StoriesBar').then(module => 
 const CONTINUED_KEY = 'echat_messenger_continued';
 /** Profiles, sign-up and settings live in the main eChat app. */
 const openInEchat = (path: string) => window.open(path, '_blank', 'noopener');
+/** Back to the eChat Home feed: same tab in the browser; the installed Messenger app opens eChat beside it. */
+const backToEchat = () => { if (isStandalone()) openInEchat('/home'); else window.location.assign('/home'); };
 
 const useOnline = () => {
   const [online, setOnline] = useState(() => navigator.onLine);
@@ -192,18 +194,21 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
 
   const header = <>
     <div className="flex items-center gap-3 px-4 pb-2 pt-3">
+      {/* My picture with a back arrow = back to the eChat Home feed (like Facebook) */}
+      <button type="button" onClick={backToEchat} aria-label="Back to eChat" title="Back to eChat" className="-ml-1.5 flex shrink-0 items-center rounded-full py-0.5 pr-0.5 text-[#1A1A1A] hover:bg-[#F0F2F5]">
+        <ChevronLeft size={22} aria-hidden="true" />
+        <UserAvatar src={user.avatar} name={user.name || 'Me'} size={36} />
+      </button>
+      <h1 className="flex-1 select-none text-2xl font-bold text-slate-900">Chats</h1>
+      {canInstall && <button type="button" onClick={() => setInstallOpen(true)} className="flex h-9 items-center gap-1.5 rounded-full bg-[#E7F1EC] px-3 text-xs font-bold text-[#0B5C3F] hover:bg-[#E4E6EB]"><Download size={15} /> Install</button>}
       <div className="relative">
-        <button type="button" onClick={() => setMenuOpen(open => !open)} aria-label="Menu" aria-expanded={menuOpen} className="rounded-full"><UserAvatar src={user.avatar} name={user.name || 'Me'} size={36} /></button>
-        {menuOpen && <div role="menu" className="absolute left-0 top-11 z-40 w-56 rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
+        <button type="button" onClick={() => setMenuOpen(open => !open)} aria-label="More" aria-expanded={menuOpen} className="grid h-9 w-9 place-items-center rounded-full bg-[#F0F2F5] text-[#1A1A1A] hover:bg-[#E4E6EB]"><MoreHorizontal size={20} /></button>
+        {menuOpen && <div role="menu" className="absolute right-0 top-11 z-40 w-56 rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
           <p className="truncate px-3 py-2 text-sm font-bold text-slate-900">{user.name}</p>
-          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); openInEchat('/home'); }} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100"><Home size={18} /> Go to eChat</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setInstallOpen(true); }} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100"><Download size={18} /> Install eChat Messenger</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); localStorage.removeItem(CONTINUED_KEY); void logout(); }} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"><LogOut size={18} /> Log out</button>
         </div>}
       </div>
-      <h1 className="flex-1 text-2xl font-bold text-slate-900">Chats</h1>
-      <button type="button" onClick={() => openInEchat('/home')} className="flex h-9 items-center gap-1.5 rounded-full bg-slate-100 px-3 text-xs font-bold text-slate-800 hover:bg-slate-200"><Home size={15} /> Go to eChat</button>
-      {canInstall && <button type="button" onClick={() => setInstallOpen(true)} className="flex h-9 items-center gap-1.5 rounded-full bg-[#E7F1EC] px-3 text-xs font-bold text-[#0B5C3F] hover:bg-[#E4E6EB]"><Download size={15} /> Install</button>}
     </div>
     <Suspense fallback={<div className="h-[104px]" />}>
       <div className="max-h-[132px] overflow-hidden px-1"><StoriesBar onOpenChatWithUser={partner => setOpenUserId(partner.id)} /></div>

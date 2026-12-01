@@ -24,7 +24,7 @@ interface MessagesPageProps {
   variant?: 'page' | 'messenger';
   /** Shown above the chat list (Messenger: top bar + stories). */
   listHeader?: React.ReactNode;
-  /** eChat Messages tab: "Chat faster on eChat Messenger" banner (inside the fixed-height box). */
+  /** Optional row above the chat list (inside the fixed-height box). */
   topBanner?: React.ReactNode;
 }
 /** "Active now" / "Active 5m ago" / "Last seen 12 Mar" — '' when we don't know. */

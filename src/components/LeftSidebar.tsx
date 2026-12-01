@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { usePreferences } from '../context/PreferencesContext';
 import { useActiveLives } from '../services/liveDiscovery';
-import { openOrInstallMessenger } from './OpenMessengerPrompt';
 import { initialsAvatar } from '../utils/avatar';
 import {
   BarChart3, Bookmark, Briefcase, Calendar, ChevronDown, Film, Flag, Gamepad2, Home, MessageCircle, MessagesSquare, Package, Radio,
@@ -43,7 +42,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
     { id: 'live', label: 'Live Streams', icon: <Radio size={20} />, action: () => onNavigate('live'), active: currentView === 'live', liveDot: liveNow?.length || 0 },
     { id: 'marketplace', label: 'Marketplace', icon: <ShoppingBag size={20} />, action: () => onNavigate('marketplace'), active: currentView === 'marketplace' },
     { id: 'messages', label: 'Messages', icon: <MessageCircle size={20} />, action: onOpenMessenger, active: currentView === 'messages' },
-    { id: 'messenger', label: 'eChat Messenger', icon: <MessagesSquare size={20} />, action: openOrInstallMessenger, active: false },
+    { id: 'messenger', label: 'eChat Messenger', icon: <MessagesSquare size={20} />, action: () => { window.location.href = '/messenger?from=echat'; }, active: false },
     { id: 'friends', label: 'Friends', icon: <Users size={20} />, action: () => onNavigate('friends'), active: currentView === 'friends', badge: user.friendRequestsReceived?.length || 0 },
     { id: 'profile', label: 'Profile', icon: <UserIcon size={20} />, action: () => onNavigate('profile', user.id), active: currentView === 'profile' },
     { id: 'settings', label: 'Settings', icon: <Settings size={20} />, action: () => onNavigate('settings'), active: currentView === 'settings' }
@@ -97,13 +96,6 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
           </span>
         </button>
       )}
-
-      {/* eChat Messenger shortcut: only here in the Menu (not on Home or any feed) */}
-      <div className="mb-2 flex items-center gap-2.5 rounded-lg border border-[#DADDE1] bg-white px-2.5 py-2 dark:border-white/10 dark:bg-transparent">
-        <img src="/messenger/icon-192.png" alt="" className="h-8 w-8 shrink-0 rounded-md" />
-        <p className="min-w-0 flex-1 text-[13px] font-medium leading-tight text-[#1A1A1A] dark:text-slate-200">Chat faster on eChat Messenger</p>
-        <button type="button" onClick={openOrInstallMessenger} className="h-8 shrink-0 rounded-md bg-[#0B5C3F] px-3 text-[13px] font-semibold text-white hover:bg-[#094A33]">Open</button>
-      </div>
 
       <nav aria-label="Main" className="space-y-0.5">{primary.map(primaryButton)}</nav>
 
