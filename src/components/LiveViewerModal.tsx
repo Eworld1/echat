@@ -579,12 +579,18 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
 
   const isModerator = user?.id === currentStream.hostId || Boolean(user?.id && room?.cohosts?.includes(user.id));
   const features = { superChat: liveMeta.features?.superChat !== false, superStickers: liveMeta.features?.superStickers !== false, gifts: liveMeta.features?.gifts !== false, pollsQa: liveMeta.features?.pollsQa !== false, shopping: Boolean(liveMeta.features?.shopping && liveMeta.productIds?.length) };
+  const chatLocked = Boolean(room?.subscribersOnly) && !isModerator && !following;
+  const blockedWords = room?.blockedWords || [];
+  // The host's blocked words hide a message for everyone except the person who wrote it.
+  const visibleComments = blockedWords.length ? comments.filter(c => c.userId === user?.id || !blockedWords.some(word => c.text.toLowerCase().includes(word))) : comments;
   const slowWait = isModerator || nextSendAt <= now ? 0 : Math.max(0, Math.ceil((nextSendAt - Date.now()) / 1000));
 
   const handleSendComment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!commentInput.trim() || !user) return;
     if (slowWait > 0) { setToast(`Slow mode: wait ${slowWait}s`); return; }
+    if (chatLocked) { setToast('Only subscribers can chat in this live'); return; }
+    if (room?.emojiOnly && !isModerator && /[\p{L}\p{N}]/u.test(commentInput)) { setToast('Emoji-only chat: send emojis only'); return; }
     try {
       await addLiveComment(streamId, {
         userId: user.id, userName: user.name, userAvatar: user.avatar || '', text: commentInput.trim().slice(0, 500), createdAt: Date.now(),
@@ -721,6 +727,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     try {
       if (navigator.share) await navigator.share({ title: liveData?.title || `${hostName} is live on eChat`, url });
       else { await navigator.clipboard.writeText(url); setToast('Link copied'); }
+      if (streamId) void api.liveRoomAction(streamId, 'share').catch(() => {});
     } catch { /* share sheet closed */ }
   };
   const toggleSave = () => {
@@ -756,8 +763,8 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   );
   const chatList = (
     <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
-      {comments.length === 0 && <p className="py-6 text-center text-sm text-neutral-400">No comments yet. Say hi 👋</p>}
-      {comments.map(c => (
+      {visibleComments.length === 0 && <p className="py-6 text-center text-sm text-neutral-400">No comments yet. Say hi 👋</p>}
+      {visibleComments.map(c => (
         <div key={c.id} className="relative animate-in fade-in slide-in-from-bottom-1 duration-200">
           <ChatLine comment={c} paid={isPaid(c, room)}
             onReply={user && !isPaid(c, room) ? () => setReplyTo(c) : undefined}
@@ -783,7 +790,8 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       </div>
       <form onSubmit={handleSendComment} className="flex items-center gap-2 p-3">
         <UserAvatar src={user?.avatar} name={user?.name || 'You'} size={32} />
-        <input type="text" value={commentInput} onChange={e => setCommentInput(e.target.value)} placeholder={slowWait ? `Slow mode · wait ${slowWait}s` : room?.slowMode ? `Slow mode on (${room.slowMode}s) · Chat…` : 'Chat… use @ to mention'} aria-label="Add a comment" maxLength={500}
+        <input type="text" value={commentInput} onChange={e => setCommentInput(e.target.value)} placeholder={chatLocked ? 'Only subscribers can chat · Subscribe to chat' : room?.emojiOnly ? 'Emoji-only chat' : slowWait ? `Slow mode · wait ${slowWait}s` : room?.slowMode ? `Slow mode on (${room.slowMode}s) · Chat…` : 'Chat… use @ to mention'}
+          disabled={chatLocked} aria-label="Add a comment" maxLength={500}
           className="min-w-0 flex-1 rounded-full bg-white/10 px-4 py-2.5 text-sm text-white placeholder:text-neutral-400 outline-none focus:bg-white/15" />
         {features.superChat && !isHost && <button type="button" onClick={() => openPay('superchat')} aria-label="Super Chat" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"><CircleDollarSign size={18} /></button>}
         <button type="submit" aria-label="Send comment" disabled={!commentInput.trim() || slowWait > 0} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#0B5C3F] text-white disabled:opacity-40"><Send size={16} /></button>

@@ -5,6 +5,8 @@ import type { Post } from '../types';
 import { ReelsViewer } from '../components/ReelsViewer';
 import { ReelThumbnail } from '../components/ReelThumbnail';
 import { CreatePostModal } from '../components/CreatePostModal';
+import { LiveAnalyticsTable } from '../components/live/LiveReplay';
+import { useAuth } from '../context/AuthContext';
 
 const shortDate = (value?: string) => {
   const time = value ? Date.parse(value) : NaN;
@@ -14,6 +16,7 @@ const shortDate = (value?: string) => {
 type DashboardData = { stats: { views: number; likes: number; comments: number; followers: number; posts: number }; viewsByDay: { date: string; views: number }[]; posts: Post[]; reels?: Post[] };
 
 export const Dashboard: React.FC = () => {
+  const { user } = useAuth();
   const [data, setData] = useState<DashboardData | null>(null);
   const [period, setPeriod] = useState<7 | 30>(7);
   const [contentTab, setContentTab] = useState<'posts' | 'reels'>('posts');
@@ -53,6 +56,7 @@ export const Dashboard: React.FC = () => {
       {contentTab === 'posts' ? <div className="divide-y divide-[#E4E6EB]">{data.posts.map((post, index) => <PostRow key={post.id} post={post} top={index === 0 && (post.viewsCount || 0) > 0} />)}{!data.posts.length && <p className="p-8 text-center text-sm text-[#65676B]">When you post, each post and its views, likes and comments show here.</p>}</div> : <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3">{data.reels?.map(reel => <ReelThumbnail key={reel.id} post={reel} onClick={() => setSelectedReelId(reel.id)} />)}{!data.reels?.length && <div className="col-span-full p-8 text-center"><p className="text-sm text-[#65676B]">No Reels yet</p><button type="button" onClick={() => setIsCreateReelOpen(true)} className="mt-3 min-h-10 rounded-md bg-[#0B5C3F] px-4 text-sm font-semibold text-white hover:bg-[#094A33]">Create reel</button></div>}</div>}
     </article>
     </>}
+    {user && <LiveAnalyticsTable host={{ id: user.id, name: user.name, avatar: user.avatar || '', friends: user.friends || [] }} />}
     {isCreateReelOpen && <CreatePostModal isOpen onClose={() => setIsCreateReelOpen(false)} onPostCreated={() => { void api.getDashboard().then(setData).catch(() => {}); }} forcePublic videoOnly title="Create a public Reel" />}
     {selectedReel && data?.reels && <ReelsViewer posts={data.reels} initialPostId={selectedReel.id} onClose={() => setSelectedReelId(null)} onPostUpdated={updateReel} onPostDeleted={() => { setSelectedReelId(null); void api.getDashboard().then(setData).catch(() => {}); }} onViewProfile={() => {}} />}
   </section>;

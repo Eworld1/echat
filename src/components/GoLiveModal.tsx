@@ -12,6 +12,10 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import { LiveConfirm, LiveToast } from './live/LiveConfirm';
 import { LiveHostTools, useLiveRoomDoc } from './live/LiveHostTools';
+import { LiveStudio, type StreamHealth } from './live/LiveStudio';
+import { LiveEndSummary, type ReplayProgress } from './live/LiveReplay';
+import { LiveReplayRecorder, canRecordReplay } from '../services/liveRecorder';
+import { cloudinaryVideoPoster } from '../services/upload';
 import { ChatLine, GiftLayer, GuestTiles, QuestionOverlay, isPaid, type GuestTile } from './live/LiveViewerExtras';
 import { VerifiedBadge } from './VerifiedBadge';
 import { SoftwareLivePreview } from './SoftwareLivePreview';
@@ -108,10 +112,15 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [currentSession, setCurrentSession] = useState<LiveStream | null>(null);
   const [streamDuration, setStreamDuration] = useState(0);
-  const [peakViewers, setPeakViewers] = useState(0);
+  const [, setPeakViewers] = useState(0);
   const [endConfirmationOpen, setEndConfirmationOpen] = useState(false);
   const [endingLive, setEndingLive] = useState(false);
-  const [endSummary, setEndSummary] = useState<{ duration: number; viewers: number; comments: number; message: string } | null>(null);
+  const [endSummary, setEndSummary] = useState<{ streamId: string; durationSec: number; comments: number; newFollowers: number; obs: boolean } | null>(null);
+  const [replayProgress, setReplayProgress] = useState<ReplayProgress>({ phase: 'idle', percent: 0 });
+  const [replayNote, setReplayNote] = useState('');
+  const recorderRef = useRef<LiveReplayRecorder | null>(null);
+  const uploadRecorderRef = useRef<{ recorder: LiveReplayRecorder; streamId: string } | null>(null);
+  const newFollowersRef = useRef(0);
   const [studioMode, setStudioMode] = useState<'camera' | 'software'>('camera');
   const [streamKey, setStreamKey] = useState('');
   const [streamKeyServerUrl, setStreamKeyServerUrl] = useState('');
@@ -134,7 +143,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   const [musicMode, setMusicMode] = useState(false);
   const musicModeRef = useRef(false);
   // Host network health while live: LiveKit connection quality + the bitrate actually being sent.
-  const [hostNetwork, setHostNetwork] = useState<{ quality: string; kbps: number } | null>(null);
+  const [hostNetwork, setHostNetwork] = useState<StreamHealth | null>(null);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const facingModeRef = useRef<'user' | 'environment'>('user');
   const [switchingCamera, setSwitchingCamera] = useState(false);
@@ -155,6 +164,24 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     return listenLiveComments(softwareLive.id, setSoftwareComments, () => {});
   }, [softwareLive?.id]);
   const hostRoomDoc = useLiveRoomDoc(isBroadcasting ? currentSession?.id || '' : softwareLive?.id || '');
+  const reportNewFollowers = useRef((count: number) => { newFollowersRef.current = count; }).current;
+  // OBS live ended (End Live in the studio, or OBS stopped): show the summary for it.
+  const lastSoftwareLiveRef = useRef<LiveStream | null>(null);
+  const softwareCountRef = useRef(0); softwareCountRef.current = softwareComments.length;
+  useEffect(() => {
+    const previous = lastSoftwareLiveRef.current;
+    lastSoftwareLiveRef.current = softwareLive;
+    if (previous && !softwareLive && !isBroadcasting) {
+      setEndSummary({ streamId: previous.id, durationSec: Math.max(0, Math.round((Date.now() - (previous.startedAt || Date.now())) / 1000)), comments: softwareCountRef.current, newFollowers: newFollowersRef.current, obs: true });
+      void api.liveRoomAction(previous.id, 'summary-save', { durationSec: Math.round((Date.now() - (previous.startedAt || Date.now())) / 1000), comments: softwareCountRef.current, newFollowers: newFollowersRef.current }).catch(() => {});
+    }
+  }, [softwareLive, isBroadcasting]);
+  // The studio shows the camera in a new <video>: give it the live camera stream.
+  useEffect(() => {
+    if (!isBroadcasting) return;
+    const el = videoPreviewRef.current;
+    if (el && mediaStreamRef.current && el.srcObject !== mediaStreamRef.current) { el.srcObject = mediaStreamRef.current; void el.play().catch(() => {}); }
+  }, [isBroadcasting]);
   type RtmpInput = { videoKbps: number; width: number; height: number; framerate: number; audioKbps: number; channels: number; sampleRate: number };
   const [rtmpPoll, setRtmpPoll] = useState<{ publishing: boolean; ingressStatus: number; held: boolean; input: RtmpInput | null } | null>(null);
   const [softwareNow, setSoftwareNow] = useState(() => Date.now());
@@ -203,7 +230,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   const streamKeyLoadedForRef = useRef('');
 
   useBackButton(isOpen, () => {
-    if (endingLive) return;
+    if (endingLive || replayProgress.phase === 'saving') return;
     if (isBroadcasting) setEndConfirmationOpen(true);
     else onClose();
   }, 'go-live-studio');
@@ -613,6 +640,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     const stream = mediaStreamRef.current;
     if (!newTrack || !stream) return;
     newTrack.enabled = !isVideoMuted;
+    window.setTimeout(() => recorderRef.current?.refresh(), 300); // replay continues on the new camera
     if (oldTrack) stream.removeTrack(oldTrack);
     stream.addTrack(newTrack);
     const publication = liveKitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera);
@@ -656,8 +684,18 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       return value === ConnectionQuality.Excellent ? 'Excellent' : value === ConnectionQuality.Good ? 'Good' : value === ConnectionQuality.Poor || value === ConnectionQuality.Lost ? 'Poor' : 'Checking';
     };
     const update = () => {
-      const camera = room.localParticipant.getTrackPublication(Track.Source.Camera)?.track as { currentBitrate?: number } | undefined;
-      setHostNetwork({ quality: quality(), kbps: Math.round((camera?.currentBitrate || 0) / 1000) });
+      const camera = room.localParticipant.getTrackPublication(Track.Source.Camera)?.track as { currentBitrate?: number; sender?: RTCRtpSender } | undefined;
+      const base = { quality: quality(), kbps: Math.round((camera?.currentBitrate || 0) / 1000) };
+      setHostNetwork(previous => ({ ...previous, ...base }));
+      // Frames per second, resolution and frames the encoder had to drop (weak phone / network).
+      void camera?.sender?.getStats().then(report => {
+        let captured = 0, encoded = 0, fps = 0, height = 0;
+        report.forEach((stat: Record<string, unknown>) => {
+          if (stat.type === 'media-source' && stat.kind === 'video') captured = Number(stat.frames || 0);
+          if (stat.type === 'outbound-rtp' && Number(stat.frameHeight || 0) >= height) { height = Number(stat.frameHeight || 0); fps = Math.round(Number(stat.framesPerSecond || 0)); encoded = Number(stat.framesEncoded || 0); }
+        });
+        setHostNetwork(previous => previous ? { ...previous, fps, resolution: height ? `${height}p` : undefined, dropped: captured && encoded ? Math.max(0, captured - encoded) : 0 } : previous);
+      }).catch(() => {});
     };
     room.localParticipant.on(ParticipantEvent.ConnectionQualityChanged, update);
     const timer = window.setInterval(update, 2000);
@@ -740,6 +778,19 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
         setComments([]);
         setPeakViewers(0);
         setIsBroadcasting(true);
+        // Replay: record on this phone (camera lives only; screen share and OBS are not recorded yet).
+        const isScreen = details?.streamType === 'screen' || Boolean(screenStreamRef.current);
+        if (isScreen) {
+          setReplayNote('Replay not available for screen share lives yet.');
+          void api.liveRoomAction(res.live.id, 'replay-status', { status: 'unavailable', reason: 'Replay not available for screen share lives yet.' }).catch(() => {});
+        } else if (canRecordReplay() && mediaStreamRef.current) {
+          const recorder = new LiveReplayRecorder(res.live.id, mediaStreamRef.current);
+          if (recorder.start()) {
+            recorderRef.current = recorder;
+            setReplayNote('● Recording replay on this phone');
+            void api.liveRoomAction(res.live.id, 'replay-status', { status: 'recording' }).catch(() => {});
+          } else setReplayNote('This browser cannot record a replay.');
+        } else setReplayNote('This browser cannot record a replay.');
         onLiveStarted?.(res.live);
         onStreamStarted?.(res.live);
         confetti({ particleCount: 50, spread: 70 });
@@ -793,11 +844,12 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     endingLiveRef.current = true;
     setEndingLive(true);
     setEndConfirmationOpen(false);
-    const summary = {
-      duration: streamDuration,
-      viewers: Math.max(peakViewers, currentSession.viewersCount || 1),
-      comments: comments.length
-    };
+    const endedId = currentSession.id;
+    const summary = { streamId: endedId, durationSec: streamDuration, comments: comments.length, newFollowers: newFollowersRef.current, obs: false };
+    // Finish the replay recording BEFORE the camera stops.
+    const recorder = recorderRef.current;
+    recorderRef.current = null;
+    if (recorder) await recorder.stop().catch(() => {});
 
     const streams = new Set([mediaStreamRef.current, screenStreamRef.current].filter((stream): stream is MediaStream => Boolean(stream)));
     for (const stream of streams) {
@@ -822,25 +874,44 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     setIsBroadcasting(false);
     setCurrentSession(null);
 
-    let message = 'Live Ended';
     try {
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), 8000);
       try {
-        await api.stopLive(currentSession.id, controller.signal);
+        await api.stopLive(endedId, controller.signal);
       } finally {
         window.clearTimeout(timeout);
       }
     } catch (err: unknown) {
       console.error('Failed to end live stream:', err);
-      message = 'Live ended locally';
     }
     onLiveEnded?.();
     onStreamEnded?.();
-    setEndSummary({ ...summary, message });
+    setEndSummary(summary);
     setEndingLive(false);
     endingLiveRef.current = false;
-    endSummaryTimerRef.current = window.setTimeout(onClose, 4000);
+    void api.liveRoomAction(endedId, 'summary-save', { durationSec: summary.durationSec, comments: summary.comments, newFollowers: summary.newFollowers }).catch(() => {});
+    if (recorder?.pieces.length) void uploadReplay(recorder, endedId);
+    else setReplayProgress({ phase: 'unavailable', percent: 0, message: replayNote && !replayNote.startsWith('●') ? replayNote : 'No replay was recorded for this live.' });
+  };
+
+  /** Upload the recorded pieces (3 minutes each), then save them as one replay on the live. */
+  const uploadReplay = async (recorder: LiveReplayRecorder, streamId: string) => {
+    uploadRecorderRef.current = { recorder, streamId };
+    const parts = recorder.pieces.length;
+    setReplayProgress({ phase: 'saving', percent: 0, message: `${parts} ${parts === 1 ? 'part' : 'parts'} · ${Math.round(recorder.pieces.reduce((sum, piece) => sum + piece.size, 0) / 1_048_576)} MB` });
+    void api.liveRoomAction(streamId, 'replay-status', { status: 'uploading' }).catch(() => {});
+    try {
+      const pieces = await recorder.upload(percent => setReplayProgress(current => ({ ...current, phase: 'saving', percent })));
+      if (!pieces.length) throw new Error('Nothing was recorded.');
+      await api.liveRoomAction(streamId, 'replay-save', { pieces, thumbnailUrl: cloudinaryVideoPoster(pieces[0].url) });
+      setReplayProgress({ phase: 'done', percent: 100 });
+      uploadRecorderRef.current = null;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Upload failed.';
+      setReplayProgress({ phase: 'failed', percent: 0, message: `Replay upload stopped: ${message}` });
+      void api.liveRoomAction(streamId, 'replay-status', { status: 'failed', reason: 'Upload did not finish.' }).catch(() => {});
+    }
   };
 
   const copyStreamValue = async (value: string, label: string) => {
@@ -1012,18 +1083,53 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   }
   if (endSummary) {
     return (
-      <div className="fixed inset-0 z-[10000] grid place-items-center bg-black/85 p-4 text-white">
-        <section role="status" className="w-full max-w-sm rounded-lg border border-slate-700 bg-slate-900 p-6 text-center">
-          <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full bg-rose-600"><Radio size={26}/></div>
-          <h2 className="text-2xl font-bold">{endSummary.message}</h2>
-          <div className="mt-5 grid grid-cols-3 gap-2 text-sm">
-            <div className="rounded-xl bg-slate-800 p-3"><strong className="block text-lg">{formatDuration(endSummary.duration)}</strong><span className="text-slate-400">Duration</span></div>
-            <div className="rounded-xl bg-slate-800 p-3"><strong className="block text-lg">{endSummary.viewers}</strong><span className="text-slate-400">Peak viewers</span></div>
-            <div className="rounded-xl bg-slate-800 p-3"><strong className="block text-lg">{endSummary.comments}</strong><span className="text-slate-400">Comments</span></div>
-          </div>
-          <button type="button" onClick={() => { if (endSummaryTimerRef.current) clearTimeout(endSummaryTimerRef.current); endSummaryTimerRef.current = null; onClose(); }} className="mt-5 min-h-12 w-full rounded-xl bg-rose-600 px-4 font-extrabold text-white">Back to Home</button>
-        </section>
-      </div>
+      <>
+        <LiveEndSummary streamId={endSummary.streamId} host={{ id: user?.id || '', name: user?.name || '', avatar: user?.avatar || '', friends: user?.friends || [] }}
+          progress={endSummary.obs ? { phase: 'unavailable', percent: 0, message: 'Replay not available for OBS lives yet.' } : replayProgress}
+          fallback={{ durationSec: endSummary.durationSec, comments: endSummary.comments, newFollowers: endSummary.newFollowers }}
+          onRetryUpload={uploadRecorderRef.current ? () => { const job = uploadRecorderRef.current; if (job) void uploadReplay(job.recorder, job.streamId); } : undefined}
+          onClose={onClose} onMessage={setLiveToast} />
+        <LiveToast message={liveToast} onDone={() => setLiveToast('')} />
+      </>
+    );
+  }
+
+  // ===== Live: the 3-column Host Studio (phone camera / screen share, or OBS) =====
+  if ((isBroadcasting && currentSession) || softwareLive) {
+    const obs = !isBroadcasting && Boolean(softwareLive);
+    const session = (obs ? softwareLive : currentSession)!;
+    const input = rtmpPoll?.input;
+    const health: StreamHealth | null = obs
+      ? input ? { quality: input.videoKbps >= 2500 && input.framerate >= 25 ? 'Excellent' : input.videoKbps >= 1000 && input.framerate >= 20 ? 'Good' : 'Poor', kbps: input.videoKbps, fps: input.framerate, resolution: input.height ? `${input.height}p` : undefined } : null
+      : hostNetwork;
+    return (
+      <>
+        <LiveStudio
+          streamId={session.id}
+          host={{ id: user?.id || firebaseUser?.uid || '', name: user?.name || 'You', avatar: user?.avatar || '' }}
+          startedAt={session.startedAt || Date.now()}
+          title={session.title || streamTitle}
+          isObs={obs}
+          preview={obs
+            ? (firebaseUser?.uid ? <SoftwareLivePreview streamId={session.id} hostId={firebaseUser.uid} /> : null)
+            : <>
+                <video ref={videoPreviewRef} autoPlay playsInline muted className="absolute inset-0 h-full w-full object-cover" />
+                {isVideoMuted && <div className="absolute inset-0 grid place-items-center bg-[#1A1A1A] text-sm text-white/70">Camera is off</div>}
+                <GuestTiles tiles={hostGuestTiles} />
+              </>}
+          comments={obs ? softwareComments : comments}
+          controls={obs ? undefined : { micOn: !isAudioMuted, camOn: !isVideoMuted, onToggleMic: () => void setTrackMuted('audio', !isAudioMuted), onToggleCam: () => void setTrackMuted('video', !isVideoMuted), onFlip: () => void switchCamera() }}
+          health={health}
+          replayNote={obs ? 'Replay not available for OBS lives yet.' : replayNote}
+          onEnd={() => { if (obs) void endSoftwareLive(); else void confirmEndBroadcast(); }}
+          getCameraTrack={obs ? undefined : () => liveKitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined}
+          previewEl={() => videoPreviewRef.current}
+          onMessage={setLiveToast}
+          onNewFollowers={reportNewFollowers}
+        />
+        {endConfirmationOpen && <LiveConfirm open title="End Live?" text="Are you sure you want to end live? Viewers will see Live Ended." confirmLabel="End Live" busy={endingLive} onCancel={() => setEndConfirmationOpen(false)} onConfirm={() => void confirmEndBroadcast()} />}
+        <LiveToast message={liveToast} onDone={() => setLiveToast('')} />
+      </>
     );
   }
 

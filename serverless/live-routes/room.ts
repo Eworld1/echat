@@ -51,7 +51,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const ref = lives.doc(streamId);
     const snapshot = await ref.get();
     const live = snapshot.data();
-    if (!snapshot.exists || !live || live.isActive !== true) throw fail(410, 'This live has ended.', 'live-ended');
+    if (!snapshot.exists || !live) throw fail(404, 'This live was not found.', 'not-found');
+    const afterLive = await handleAfterLive(action, body, ref, live, user);
+    if (afterLive) return sendJson(res, 200, afterLive);
+    if (live.isActive !== true) throw fail(410, 'This live has ended.', 'live-ended');
     const room = (live.room || {}) as Room;
     const hostId = String(live.hostId || '');
     const isHost = hostId === user.uid;
@@ -162,6 +165,17 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (live.liveKitRoom) await requireLiveKit().rooms.removeParticipant(String(live.liveKitRoom), `guest-${uid}`).catch(() => {});
         break;
       }
+      case 'share': await ref.update({ sharesCount: FieldValue.increment(1) }); break;
+      case 'chat-settings': {
+        mustModerate();
+        const update: Record<string, unknown> = {};
+        if (Array.isArray(body.blockedWords)) update['room.blockedWords'] = [...new Set((body.blockedWords as unknown[]).map(word => text(word, 30).toLowerCase()).filter(Boolean))].slice(0, 100);
+        if (typeof body.subscribersOnly === 'boolean') update['room.subscribersOnly'] = body.subscribersOnly;
+        if (typeof body.emojiOnly === 'boolean') update['room.emojiOnly'] = body.emojiOnly;
+        if (!Object.keys(update).length) throw fail(400, 'Nothing to change.', 'bad-request');
+        await ref.update(update);
+        break;
+      }
       case 'cohost-add':
       case 'cohost-remove': {
         mustHost();
@@ -213,7 +227,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           tx.set(firestore.collection('walletTransactions').doc(gotId), { id: gotId, userId: hostId, userName: hostName, type: `${label} from ${user.name}`.slice(0, 80), amount, status: 'Approved', transactionId: commentRef.id, proofUrl: '', createdAt: now, direction: 'in', streamId });
           tx.set(commentRef, { userId: user.uid, userName: user.name, userAvatar: user.avatar || '', kind, amount, ...extra, createdAt: now });
           const paid = [...(((liveSnap.data()?.room || {}) as Room).paidIds || []), commentRef.id].slice(-PAID_KEEP);
-          tx.update(ref, { 'room.paidIds': paid, 'room.earnings': FieldValue.increment(amount) });
+          tx.update(ref, {
+            'room.paidIds': paid,
+            'room.earnings': FieldValue.increment(amount),
+            [kind === 'gift' ? 'room.earningsGifts' : 'room.earningsSuperChat']: FieldValue.increment(amount),
+            [`room.supporters.${user.uid}.amount`]: FieldValue.increment(amount),
+            [`room.supporters.${user.uid}.name`]: user.name,
+            [`room.supporters.${user.uid}.avatar`]: user.avatar || ''
+          });
         });
         return sendJson(res, 200, { success: true, id: commentRef.id, amount });
       }
@@ -224,4 +245,51 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   } catch (error) {
     return handleError(res, error, 'room');
   }
+}
+
+type LiveUserLite = { uid: string; name: string; isAdmin?: boolean };
+type DocRef = ReturnType<typeof lives.doc>;
+
+/**
+ * Actions that also work after the live ended: the host saves / deletes the replay and the summary,
+ * and anyone can count a replay view.
+ */
+async function handleAfterLive(action: string, body: Record<string, unknown>, ref: DocRef, live: { hostId?: unknown; replay?: { status?: unknown } }, user: LiveUserLite): Promise<Record<string, unknown> | null> {
+  const isHost = live.hostId === user.uid || Boolean(user.isAdmin);
+  const { FieldValue } = await import('firebase-admin/firestore');
+  if (action === 'replay-view') {
+    if (live.replay?.status !== 'ready') throw fail(404, 'This replay is not available.', 'no-replay');
+    await ref.update({ 'replay.views': FieldValue.increment(1) });
+    return { success: true };
+  }
+  if (action === 'replay-status') {
+    if (!isHost) throw fail(403, 'Only the host can do this.', 'not-host');
+    const status = text(body.status, 20);
+    if (!['recording', 'uploading', 'failed', 'unavailable'].includes(status)) throw fail(400, 'Bad status.', 'bad-request');
+    await ref.update({ 'replay.status': status, 'replay.reason': text(body.reason, 120), 'replay.updatedAt': Date.now() });
+    return { success: true };
+  }
+  if (action === 'replay-save') {
+    if (!isHost) throw fail(403, 'Only the host can do this.', 'not-host');
+    const pieces = (Array.isArray(body.pieces) ? body.pieces : []).slice(0, 200).map(item => {
+      const piece = (item || {}) as Record<string, unknown>;
+      return { url: text(piece.url, 500), durationMs: Math.max(0, Math.floor(Number(piece.durationMs) || 0)) };
+    }).filter(piece => /^https:\/\/res\.cloudinary\.com\//.test(piece.url));
+    if (!pieces.length) throw fail(400, 'No replay video was uploaded.', 'no-pieces');
+    const thumbnailUrl = text(body.thumbnailUrl, 500);
+    await ref.update({ replay: { status: 'ready', pieces, durationMs: pieces.reduce((sum, piece) => sum + piece.durationMs, 0), thumbnailUrl: /^https:\/\//.test(thumbnailUrl) ? thumbnailUrl : '', views: 0, savedAt: Date.now() } });
+    return { success: true };
+  }
+  if (action === 'replay-delete') {
+    if (!isHost) throw fail(403, 'Only the host can do this.', 'not-host');
+    await ref.update({ 'replay.status': 'deleted', 'replay.pieces': [], 'replay.deletedAt': Date.now() });
+    return { success: true };
+  }
+  if (action === 'summary-save') {
+    if (!isHost) throw fail(403, 'Only the host can do this.', 'not-host');
+    const n = (value: unknown) => Math.max(0, Math.floor(Number(value) || 0));
+    await ref.update({ summary: { newFollowers: n(body.newFollowers), durationSec: n(body.durationSec), comments: n(body.comments), savedAt: Date.now() } });
+    return { success: true };
+  }
+  return null;
 }

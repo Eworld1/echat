@@ -6,17 +6,17 @@ import { db } from '../../services/firebase';
 import { api } from '../../services/api';
 import { uploadToCloudinary } from '../../services/upload';
 import { SLOW_MODE_OPTIONS, formatLeones } from '../../config/liveMoney';
-import type { LiveComment, LiveFeatures, LiveRoomState } from '../../types';
+import type { LiveComment, LiveFeatures, LiveRecord, LiveRoomState } from '../../types';
 import { PollCard, QaSheet, ShopSheet, Sheet, useLiveProducts } from './LiveViewerExtras';
 
 /** liveStreams/{id}: the room state plus the setup's features and Live Shopping items. */
 export function useLiveRoomDoc(streamId: string) {
-  const [state, setState] = useState<{ room: LiveRoomState | null; features: Partial<LiveFeatures>; productIds: string[] }>({ room: null, features: {}, productIds: [] });
+  const [state, setState] = useState<{ room: LiveRoomState | null; features: Partial<LiveFeatures>; productIds: string[]; live: LiveRecord | null }>({ room: null, features: {}, productIds: [], live: null });
   useEffect(() => {
-    if (!streamId) { setState({ room: null, features: {}, productIds: [] }); return; }
+    if (!streamId) { setState({ room: null, features: {}, productIds: [], live: null }); return; }
     return onSnapshot(doc(db, 'liveStreams', streamId), snapshot => {
       const data = snapshot.data() || {};
-      setState({ room: (data.room as LiveRoomState) || null, features: (data.features as Partial<LiveFeatures>) || {}, productIds: Array.isArray(data.productIds) ? data.productIds as string[] : [] });
+      setState({ room: (data.room as LiveRoomState) || null, features: (data.features as Partial<LiveFeatures>) || {}, productIds: Array.isArray(data.productIds) ? data.productIds as string[] : [], live: snapshot.exists() ? { ...(data as Omit<LiveRecord, 'id'>), id: snapshot.id } : null });
     }, () => {});
   }, [streamId]);
   return state;

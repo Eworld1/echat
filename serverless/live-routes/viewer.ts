@@ -23,7 +23,16 @@ export function viewerPresence(action: 'join' | 'leave') {
       if (action === 'join' && live.isActive !== true) return sendJson(res, 410, { error: 'This live has ended.', code: 'live-ended' });
       if (live.hostId === user.uid) return sendJson(res, 200, { success: true, viewersCount: Number(live.viewersCount || 0) });
       const viewer = ref.collection('viewers').doc(user.uid);
-      if (action === 'join') await viewer.set({ uid: user.uid, name: user.name, joinedAt: Date.now() });
+      if (action === 'join') {
+        await viewer.set({ uid: user.uid, name: user.name, joinedAt: Date.now() });
+        // Total views = different people who watched (a refresh is not a new view).
+        const seen = ref.collection('seen').doc(user.uid);
+        if (!(await seen.get()).exists) {
+          const { FieldValue } = await import('firebase-admin/firestore');
+          await seen.set({ at: Date.now() });
+          await ref.update({ totalViews: FieldValue.increment(1) });
+        }
+      }
       else await viewer.delete();
       const viewersCount = await recountLiveViewers(streamId);
       return sendJson(res, 200, { success: true, viewersCount });

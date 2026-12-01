@@ -104,6 +104,21 @@ export interface LiveRoomState {
   cohosts?: string[];
   paidIds?: string[];
   earnings?: number;
+  earningsSuperChat?: number;
+  earningsGifts?: number;
+  supporters?: Record<string, { name: string; avatar?: string; amount: number }>;
+  blockedWords?: string[];
+  subscribersOnly?: boolean;
+  emojiOnly?: boolean;
+}
+/** Replay recorded on the host's phone, uploaded in 3-minute pieces. */
+export interface LiveReplay { status: 'recording' | 'uploading' | 'ready' | 'failed' | 'unavailable' | 'deleted'; pieces?: Array<{ url: string; durationMs: number }>; durationMs?: number; thumbnailUrl?: string; views?: number; reason?: string; savedAt?: number }
+/** A finished (or running) live as stored in liveStreams/{id}, for analytics and Past Lives. */
+export interface LiveRecord {
+  id: string; hostId: string; hostName?: string; title: string; category?: string; thumbnailUrl?: string; visibility?: string; source?: string;
+  startedAt: number; endedAt?: number; isActive?: boolean;
+  viewersCount?: number; peakViewers?: number; totalViews?: number; likesCount?: number; sharesCount?: number;
+  room?: LiveRoomState; replay?: LiveReplay; summary?: { newFollowers?: number; durationSec?: number; comments?: number };
 }
 export type LiveCategory = 'Music' | 'Gaming' | 'News' | 'Sports' | 'Education' | 'Comedy' | 'Religion' | 'Business' | 'Talk Show' | 'Other' | 'Just Chatting' | 'Church' | 'Market / Selling';
 /** Engagement features a host turns on in Go Live setup (step 3). */

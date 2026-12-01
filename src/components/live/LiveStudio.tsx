@@ -1,0 +1,296 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { collection, getDocs, query, where } from 'firebase/firestore';
+import { Ban, Clock, HelpCircle, Mic, MicOff, Pin, Radio, Search, Send, Shield, SwitchCamera, Trash2, UserPlus, Users, Video, VideoOff, X } from 'lucide-react';
+import type { LocalVideoTrack } from 'livekit-client';
+import { db } from '../../services/firebase';
+import { api } from '../../services/api';
+import { addLiveComment, blockLiveUser, deleteLiveComment, listenFollowerCount, timeoutLiveUser } from '../../services/liveDiscovery';
+import { SLOW_MODE_OPTIONS, formatLeones, superChatTier } from '../../config/liveMoney';
+import type { LiveComment, User } from '../../types';
+import { UserAvatar } from '../UserAvatar';
+import { LiveHostTools, useLiveRoomDoc } from './LiveHostTools';
+import { GiftLayer, QuestionOverlay, isPaid } from './LiveViewerExtras';
+import { LiveConfirm } from './LiveConfirm';
+
+export interface StreamHealth { quality: string; kbps: number; fps?: number; dropped?: number; resolution?: string }
+
+const compact = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M` : n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}K` : String(n);
+const clockOf = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); const p = (n: number) => String(n).padStart(2, '0'); return `${p(Math.floor(t / 3600))}:${p(Math.floor((t % 3600) / 60))}:${p(t % 60)}`; };
+/** A message is hidden for viewers when it contains one of the host's blocked words. */
+export const hasBlockedWord = (text: string, words: string[] | undefined) => Boolean(words?.length && words.some(word => word && text.toLowerCase().includes(word)));
+
+const Toggle: React.FC<{ on: boolean; label: string; onChange: (value: boolean) => void }> = ({ on, label, onChange }) => (
+  <label className="flex min-h-10 items-center justify-between gap-3 text-sm">
+    <span>{label}</span>
+    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${on ? 'bg-[#0B5C3F]' : 'bg-[#BCC0C4]'}`}>
+      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
+    </button>
+  </label>
+);
+const Card: React.FC<{ title: string; right?: React.ReactNode; children: React.ReactNode; className?: string }> = ({ title, right, children, className = '' }) => (
+  <section className={`rounded-lg border border-[#DADDE1] bg-white p-4 ${className}`}>
+    <header className="mb-3 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-[#1A1A1A]">{title}</h3>{right}</header>
+    {children}
+  </section>
+);
+
+/** Live viewers line, last ~10 minutes (a point every 10 s). */
+const Sparkline: React.FC<{ points: number[] }> = ({ points }) => {
+  if (points.length < 2) return <div className="h-14 rounded-md bg-[#F0F2F5]" aria-hidden="true" />;
+  const max = Math.max(1, ...points);
+  const path = points.map((value, index) => `${(index / (points.length - 1)) * 100},${40 - (value / max) * 36}`).join(' ');
+  return <svg viewBox="0 0 100 42" preserveAspectRatio="none" className="h-14 w-full" aria-label="Viewers over time"><polyline points={path} fill="none" stroke="#0B5C3F" strokeWidth="1.6" vectorEffect="non-scaling-stroke" /></svg>;
+};
+
+export const LiveStudio: React.FC<{
+  streamId: string;
+  host: Pick<User, 'id' | 'name' | 'avatar'>;
+  startedAt: number;
+  title: string;
+  isObs: boolean;
+  preview: React.ReactNode;
+  comments: LiveComment[];
+  controls?: { micOn: boolean; camOn: boolean; onToggleMic: () => void; onToggleCam: () => void; onFlip: () => void };
+  health: StreamHealth | null;
+  replayNote: string;
+  onEnd: () => void;
+  getCameraTrack?: () => LocalVideoTrack | undefined;
+  previewEl?: () => HTMLVideoElement | null;
+  onMessage: (text: string) => void;
+  /** New followers since the live started (for the summary). */
+  onNewFollowers?: (count: number) => void;
+}> = ({ streamId, host, startedAt, title, isObs, preview, comments, controls, health, replayNote, onEnd, getCameraTrack, previewEl, onMessage, onNewFollowers }) => {
+  const { room, features, productIds, live } = useLiveRoomDoc(streamId);
+  const [tab, setTab] = useState<'stream' | 'chat' | 'analytics'>('stream');
+  const [now, setNow] = useState(Date.now());
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<'all' | 'super' | 'questions'>('all');
+  const [openId, setOpenId] = useState('');
+  const [draft, setDraft] = useState('');
+  const [wordDraft, setWordDraft] = useState('');
+  const [samples, setSamples] = useState<number[]>([]);
+  const [followers, setFollowers] = useState<{ start: number | null; now: number }>({ start: null, now: 0 });
+  const [sold, setSold] = useState<Array<{ title: string; count: number }>>([]);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
+  const viewersNow = Number(live?.viewersCount || 0);
+  const viewersRef = useRef(viewersNow); viewersRef.current = viewersNow;
+  useEffect(() => {
+    const sample = () => setSamples(list => [...list.slice(-59), viewersRef.current]);
+    sample();
+    const timer = window.setInterval(sample, 10_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => listenFollowerCount(host.id, count => setFollowers(value => ({ start: value.start ?? count, now: count }))), [host.id]);
+  const newFollowers = Math.max(0, followers.now - (followers.start ?? followers.now));
+  useEffect(() => { onNewFollowers?.(newFollowers); }, [newFollowers, onNewFollowers]);
+  // Top products sold: Marketplace orders for this live's items since it started (checked every minute).
+  const productKey = productIds.join(',');
+  useEffect(() => {
+    if (!features.shopping || !productKey) return;
+    const ids = productKey.split(',');
+    const load = () => void getDocs(query(collection(db, 'echat_v2_market_orders'), where('sellerId', '==', host.id))).then(snapshot => {
+      const counts = new Map<string, { title: string; count: number }>();
+      snapshot.docs.map(item => item.data()).filter(order => ids.includes(String(order.listingId)) && Number(order.createdAt) >= startedAt && order.status !== 'declined')
+        .forEach(order => { const key = String(order.listingId); const current = counts.get(key) || { title: String(order.listingTitle || 'Item'), count: 0 }; current.count += Number(order.quantity || 1); counts.set(key, current); });
+      setSold([...counts.values()].sort((a, b) => b.count - a.count).slice(0, 5));
+    }).catch(() => {});
+    load();
+    const timer = window.setInterval(load, 60_000);
+    return () => window.clearInterval(timer);
+  }, [features.shopping, productKey, host.id, startedAt]);
+
+  const cohosts = room?.cohosts || [];
+  const nameOf = (uid: string) => comments.find(c => c.userId === uid)?.userName || 'Moderator';
+  const shown = useMemo(() => comments.filter(c => {
+    if (filter === 'super' && !isPaid(c, room)) return false;
+    if (filter === 'questions' && c.kind !== 'question') return false;
+    const term = search.trim().toLowerCase();
+    return !term || c.text.toLowerCase().includes(term) || c.userName.toLowerCase().includes(term);
+  }), [comments, filter, search, room]);
+  useEffect(() => { if (!search && filter === 'all') listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [shown.length, search, filter]);
+
+  const roomAction = (action: string, data: Record<string, unknown> = {}, done = '') =>
+    void api.liveRoomAction(streamId, action, data).then(() => { if (done) onMessage(done); }).catch(error => onMessage(error instanceof Error ? error.message : 'Could not update the live'));
+  const act = async (label: string, run: () => Promise<unknown>) => {
+    setOpenId('');
+    try { await run(); onMessage(label); } catch (error) { onMessage(error instanceof Error ? error.message : 'Could not do that'); }
+  };
+  const sendAsHost = async () => {
+    const text = draft.trim();
+    if (!text) return;
+    setDraft('');
+    try { await addLiveComment(streamId, { userId: host.id, userName: host.name, userAvatar: host.avatar || '', text: text.slice(0, 500), createdAt: Date.now() }); }
+    catch { onMessage('Could not send your message'); setDraft(text); }
+  };
+  const blocked = room?.blockedWords || [];
+  const setBlocked = (words: string[]) => roomAction('chat-settings', { blockedWords: words }, 'Blocked words saved');
+  const supporters = Object.entries(room?.supporters || {}).map(([uid, value]) => ({ uid, ...value })).sort((a, b) => b.amount - a.amount).slice(0, 3);
+  const poll = room?.poll;
+  const healthColour = health?.quality === 'Excellent' ? '#2E9E5B' : health?.quality === 'Good' ? '#E0A100' : health?.quality === 'Poor' ? '#E41E3F' : '#8A8D91';
+
+  /* ---------------------------------------------------------- columns */
+  const streamColumn = (
+    <div className="space-y-3">
+      <section className="overflow-hidden rounded-lg bg-[#1A1A1A] text-white">
+        <div className="relative aspect-video w-full bg-black">
+          {preview}
+          <GiftLayer comments={comments} room={room} />
+          <QuestionOverlay room={room} />
+        </div>
+        <div className="flex flex-wrap items-center gap-2 p-3">
+          {controls && <>
+            <button type="button" onClick={controls.onToggleMic} aria-label={controls.micOn ? 'Mute microphone' : 'Unmute microphone'} className={`flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold ${controls.micOn ? 'bg-white/10' : 'bg-[#E41E3F]'}`}>{controls.micOn ? <Mic size={16} /> : <MicOff size={16} />}{controls.micOn ? 'Mute' : 'Unmute'}</button>
+            <button type="button" onClick={controls.onToggleCam} aria-label={controls.camOn ? 'Turn camera off' : 'Turn camera on'} className={`flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold ${controls.camOn ? 'bg-white/10' : 'bg-[#E41E3F]'}`}>{controls.camOn ? <Video size={16} /> : <VideoOff size={16} />}{controls.camOn ? 'Camera' : 'Camera off'}</button>
+            <button type="button" onClick={controls.onFlip} aria-label="Flip camera" className="flex h-10 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-sm font-semibold"><SwitchCamera size={16} />Flip</button>
+          </>}
+          <button type="button" onClick={() => setConfirmEnd(true)} className="ml-auto h-10 rounded-lg bg-[#E41E3F] px-4 text-sm font-semibold">End Live</button>
+        </div>
+        <div className="border-t border-white/10 px-3 py-2.5 text-xs" role="status" aria-label="Stream health">
+          <p className="flex items-center gap-2 font-semibold"><span className="h-2.5 w-2.5 rounded-full" style={{ background: healthColour }} />Stream health: {health?.quality || 'Checking'}</p>
+          <p className="mt-1 text-white/70">{health ? `${(health.kbps / 1000).toFixed(1)} Mbps${health.fps !== undefined ? ` · ${health.fps} fps` : ''}${health.resolution ? ` · ${health.resolution}` : ''}${health.dropped !== undefined ? ` · ${health.dropped} dropped frames` : ''}` : 'Waiting for numbers…'}</p>
+          <p className="mt-1 text-white/70">{replayNote}</p>
+        </div>
+        <div className="border-t border-white/10 p-2">
+          <LiveHostTools streamId={streamId} comments={comments} room={room} features={features} productIds={productIds} getCameraTrack={getCameraTrack} previewEl={previewEl} onMessage={onMessage} />
+        </div>
+      </section>
+    </div>
+  );
+
+  const chatColumn = (
+    <div className="flex min-h-0 flex-col gap-3">
+      <section className="flex min-h-[420px] flex-1 flex-col rounded-lg border border-[#DADDE1] bg-white lg:min-h-0">
+        <header className="space-y-2 border-b border-[#E4E6EB] p-3">
+          <h3 className="text-sm font-semibold">Live chat <span className="font-normal text-[#65676B]">{comments.length}</span></h3>
+          <label className="flex h-9 items-center gap-2 rounded-lg bg-[#F0F2F5] px-3"><Search size={15} className="text-[#65676B]" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search chat" aria-label="Search chat" className="min-w-0 flex-1 bg-transparent text-sm outline-none" /></label>
+          <div className="flex gap-1.5" role="tablist" aria-label="Filter chat">
+            {([['all', 'All'], ['super', 'Super Chat only'], ['questions', 'Questions only']] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={filter === id} onClick={() => setFilter(id)} className={`h-8 rounded-full px-3 text-xs font-semibold ${filter === id ? 'bg-[#0B5C3F] text-white' : 'bg-[#F0F2F5] text-[#1A1A1A]'}`}>{label}</button>)}
+          </div>
+        </header>
+        <div ref={listRef} className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
+          {shown.length === 0 && <p className="py-8 text-center text-sm text-[#65676B]">{comments.length ? 'No messages match.' : 'Messages from viewers show here.'}</p>}
+          {shown.map(c => {
+            const paid = isPaid(c, room);
+            const tier = paid && c.kind === 'superchat' ? superChatTier(c.amount || 0) : null;
+            const hidden = hasBlockedWord(c.text, blocked);
+            const isMod = cohosts.includes(c.userId);
+            const own = c.userId === host.id;
+            return (
+              <div key={c.id} className="rounded-lg" style={tier ? { background: tier.bg } : undefined}>
+                <button type="button" onClick={() => setOpenId(id => id === c.id ? '' : c.id)} aria-expanded={openId === c.id} className={`flex w-full items-start gap-2 rounded-lg p-2 text-left text-sm ${tier ? '' : 'hover:bg-[#F0F2F5]'}`}>
+                  <UserAvatar src={c.userAvatar} name={c.userName} size={28} />
+                  <span className="min-w-0 flex-1">
+                    <span className="mr-1.5 text-xs font-semibold text-[#65676B]">{c.userName}{isMod && ' · Moderator'}{own && ' · You'}</span>
+                    {paid && <span className="mr-1.5 rounded bg-[#1A1A1A] px-1.5 py-0.5 text-[10px] font-bold text-white">{formatLeones(c.amount || 0)}</span>}
+                    {c.kind === 'question' && <span className="mr-1.5 rounded bg-[#E7F1EC] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#0B5C3F]">Question</span>}
+                    {hidden && <span className="mr-1.5 rounded bg-[#F0F2F5] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#65676B]">Hidden word</span>}
+                    <span className={`break-words ${hidden ? 'text-[#8A8D91] line-through' : 'text-[#1A1A1A]'}`}>{c.text}</span>
+                  </span>
+                </button>
+                {openId === c.id && <div className="flex flex-wrap gap-1.5 px-2 pb-2">
+                  {!c.kind && <button type="button" onClick={() => { setOpenId(''); roomAction('pin', { commentId: c.id }, 'Message pinned'); }} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold"><Pin size={13} />Pin</button>}
+                  {c.kind === 'question' && <button type="button" onClick={() => { setOpenId(''); roomAction('show-question', { commentId: c.id }, 'Question on screen'); }} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold"><HelpCircle size={13} />Show on screen</button>}
+                  <button type="button" onClick={() => void act('Message hidden', () => deleteLiveComment(streamId, c.id))} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold"><Trash2 size={13} />Hide</button>
+                  {!own && <>
+                    <button type="button" onClick={() => void act(`${c.userName} can't chat for 5 minutes`, () => timeoutLiveUser(streamId, host.id, c.userId, 5))} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold"><Clock size={13} />Timeout 5 min</button>
+                    <button type="button" onClick={() => void act(`${c.userName} is banned`, () => blockLiveUser(host.id, c.userId))} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold text-[#B3261E]"><Ban size={13} />Ban user</button>
+                    <button type="button" onClick={() => { setOpenId(''); roomAction(isMod ? 'cohost-remove' : 'cohost-add', { userId: c.userId }, isMod ? 'Moderator removed' : `${c.userName} is now a moderator`); }} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold"><Shield size={13} />{isMod ? 'Remove moderator' : 'Make moderator'}</button>
+                    {!isObs && <button type="button" onClick={() => { setOpenId(''); roomAction('invite', { userId: c.userId, name: c.userName, avatar: c.userAvatar }, `Invited ${c.userName}`); }} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold"><UserPlus size={13} />Invite on camera</button>}
+                  </>}
+                </div>}
+              </div>
+            );
+          })}
+        </div>
+        <form onSubmit={event => { event.preventDefault(); void sendAsHost(); }} className="flex gap-2 border-t border-[#E4E6EB] p-2">
+          <input value={draft} onChange={event => setDraft(event.target.value)} maxLength={500} placeholder="Chat as host" aria-label="Chat as host" className="min-w-0 flex-1 rounded-lg bg-[#F0F2F5] px-3 text-sm outline-none" />
+          <button type="submit" disabled={!draft.trim()} aria-label="Send" className="grid h-10 w-10 place-items-center rounded-lg bg-[#0B5C3F] text-white disabled:opacity-50"><Send size={16} /></button>
+        </form>
+      </section>
+
+      <Card title="Chat settings">
+        <div className="mb-2">
+          <p className="text-sm">Slow mode</p>
+          <div className="mt-1.5 grid grid-cols-4 gap-1.5">{SLOW_MODE_OPTIONS.map(seconds => <button key={seconds} type="button" aria-pressed={(room?.slowMode || 0) === seconds} onClick={() => roomAction('slow-mode', { seconds }, seconds ? `Slow mode ${seconds}s` : 'Slow mode off')} className={`h-9 rounded-md text-sm font-semibold ${(room?.slowMode || 0) === seconds ? 'bg-[#0B5C3F] text-white' : 'bg-[#F0F2F5]'}`}>{seconds ? `${seconds}s` : 'Off'}</button>)}</div>
+        </div>
+        <Toggle on={Boolean(room?.subscribersOnly)} label="Subscribers-only chat" onChange={value => roomAction('chat-settings', { subscribersOnly: value }, value ? 'Only subscribers can chat' : 'Everyone can chat')} />
+        <Toggle on={Boolean(room?.emojiOnly)} label="Emoji-only chat" onChange={value => roomAction('chat-settings', { emojiOnly: value }, value ? 'Emoji-only chat on' : 'Emoji-only chat off')} />
+        <div className="mt-3">
+          <p className="text-sm">Blocked words</p>
+          <p className="text-xs text-[#65676B]">Messages with these words are hidden for viewers.</p>
+          <form onSubmit={event => { event.preventDefault(); const word = wordDraft.trim().toLowerCase(); if (word && !blocked.includes(word)) setBlocked([...blocked, word]); setWordDraft(''); }} className="mt-1.5 flex gap-2">
+            <input value={wordDraft} onChange={event => setWordDraft(event.target.value.slice(0, 30))} placeholder="Type a word" aria-label="Blocked word" className="h-9 min-w-0 flex-1 rounded-md bg-[#F0F2F5] px-3 text-sm outline-none" />
+            <button type="submit" disabled={!wordDraft.trim()} className="h-9 rounded-md bg-[#E4E6EB] px-3 text-sm font-semibold disabled:opacity-50">Add</button>
+          </form>
+          {blocked.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{blocked.map(word => <span key={word} className="flex h-7 items-center gap-1 rounded-full bg-[#F0F2F5] pl-3 pr-1 text-xs font-semibold">{word}<button type="button" onClick={() => setBlocked(blocked.filter(item => item !== word))} aria-label={`Remove ${word}`} className="grid h-5 w-5 place-items-center rounded-full hover:bg-[#DADDE1]"><X size={11} /></button></span>)}</div>}
+        </div>
+        <div className="mt-3">
+          <p className="text-sm">Moderators</p>
+          <p className="text-xs text-[#65676B]">Tap a chat message → Make moderator. They can pin and hide messages, run polls and show questions.</p>
+          {cohosts.length === 0 ? <p className="mt-1.5 text-xs text-[#65676B]">No moderators yet.</p> : <ul className="mt-1.5 space-y-1">{cohosts.map(uid => <li key={uid} className="flex items-center justify-between rounded-md bg-[#F0F2F5] px-3 py-1.5 text-sm"><span className="flex items-center gap-1.5"><Shield size={13} />{nameOf(uid)}</span><button type="button" onClick={() => roomAction('cohost-remove', { userId: uid }, 'Moderator removed')} className="text-xs font-semibold text-[#0B5C3F]">Remove</button></li>)}</ul>}
+        </div>
+      </Card>
+    </div>
+  );
+
+  const analyticsColumn = (
+    <div className="space-y-3">
+      <Card title="Live viewers now" right={<span className="flex items-center gap-1 text-xs text-[#65676B]"><Users size={13} />Peak {compact(Math.max(Number(live?.peakViewers || 0), viewersNow))}</span>}>
+        <p className="text-4xl font-bold text-[#1A1A1A]" aria-label="Live viewers now">{compact(viewersNow)}</p>
+        <Sparkline points={samples} />
+      </Card>
+      <section className="grid grid-cols-2 gap-3">
+        {([['Total views', live?.totalViews || 0], ['New followers', newFollowers], ['Likes', live?.likesCount || 0], ['Shares', live?.sharesCount || 0]] as const).map(([label, value]) => (
+          <div key={label} className="rounded-lg border border-[#DADDE1] bg-white p-3"><p className="text-xs text-[#65676B]">{label}</p><p className="mt-0.5 text-xl font-bold">{compact(Number(value))}</p></div>
+        ))}
+      </section>
+      <Card title="Earnings this live">
+        <dl className="grid grid-cols-[1fr_auto] gap-y-1.5 text-sm">
+          <dt className="text-[#65676B]">Super Chat &amp; Stickers</dt><dd className="font-semibold">{formatLeones(room?.earningsSuperChat || 0)}</dd>
+          <dt className="text-[#65676B]">Gifts</dt><dd className="font-semibold">{formatLeones(room?.earningsGifts || 0)}</dd>
+          <dt className="border-t border-[#E4E6EB] pt-1.5 font-semibold">Total</dt><dd className="border-t border-[#E4E6EB] pt-1.5 text-lg font-bold text-[#0B5C3F]">{formatLeones(room?.earnings || 0)}</dd>
+        </dl>
+      </Card>
+      <Card title="Top supporters">
+        {supporters.length === 0 ? <p className="text-sm text-[#65676B]">No Super Chats or gifts yet.</p> : <ol className="space-y-2">{supporters.map((item, index) => <li key={item.uid} className="flex items-center gap-2 text-sm"><span className="w-4 text-xs font-bold text-[#65676B]">{index + 1}</span><UserAvatar src={item.avatar} name={item.name} size={28} /><span className="min-w-0 flex-1 truncate font-semibold">{item.name}</span><span className="font-semibold">{formatLeones(item.amount)}</span></li>)}</ol>}
+      </Card>
+      <Card title="Poll results">
+        {!poll ? <p className="text-sm text-[#65676B]">No poll running. Start one from Poll under the video.</p> : <>
+          <p className="text-sm font-semibold">{poll.question}</p>
+          <p className="text-xs text-[#65676B]">{poll.total} {poll.total === 1 ? 'vote' : 'votes'}{poll.open ? ' · open' : ' · ended'}</p>
+          <div className="mt-2 space-y-1.5">{poll.options.map((option, index) => { const count = poll.counts?.[`o${index}`] || 0; const percent = poll.total ? Math.round((count / poll.total) * 100) : 0; return (
+            <div key={index}><div className="flex justify-between text-xs"><span className="truncate">{option}</span><span className="font-semibold">{percent}% · {count}</span></div><div className="mt-0.5 h-2 rounded-full bg-[#F0F2F5]"><div className="h-2 rounded-full bg-[#0B5C3F] transition-all" style={{ width: `${percent}%` }} /></div></div>
+          ); })}</div>
+        </>}
+      </Card>
+      {features.shopping && <Card title="Top products sold">
+        {sold.length === 0 ? <p className="text-sm text-[#65676B]">No orders from this live yet.</p> : <ol className="space-y-1.5">{sold.map(item => <li key={item.title} className="flex justify-between gap-2 text-sm"><span className="truncate">{item.title}</span><span className="font-semibold">{item.count} sold</span></li>)}</ol>}
+      </Card>}
+    </div>
+  );
+
+  return (
+    <div className="ec-human fixed inset-0 z-50 flex flex-col bg-[#F0F2F5] text-[#1A1A1A]" role="dialog" aria-label="Live Studio">
+      <header className="flex items-center gap-3 border-b border-[#DADDE1] bg-white px-3 py-2.5 sm:px-4">
+        <UserAvatar src={host.avatar} name={host.name} size={36} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold">{title || `${host.name} is live`}</p>
+          <p className="flex items-center gap-2 text-xs text-[#65676B]"><span className="flex items-center gap-1 rounded bg-[#E41E3F] px-1.5 py-0.5 text-[10px] font-bold uppercase text-white"><Radio size={10} />Live</span><span className="font-mono">{clockOf(now - startedAt)}</span><span>· {compact(viewersNow)} watching</span>{isObs && <span>· OBS</span>}</p>
+        </div>
+        <button type="button" onClick={() => setConfirmEnd(true)} className="hidden h-9 rounded-lg bg-[#E41E3F] px-4 text-sm font-semibold text-white sm:block">End Live</button>
+      </header>
+      <nav className="grid grid-cols-3 border-b border-[#DADDE1] bg-white lg:hidden" role="tablist" aria-label="Studio sections">
+        {([['stream', 'Stream'], ['chat', `Chat ${comments.length}`], ['analytics', 'Analytics']] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`h-11 border-b-2 text-sm font-semibold ${tab === id ? 'border-[#0B5C3F] text-[#0B5C3F]' : 'border-transparent text-[#65676B]'}`}>{label}</button>)}
+      </nav>
+      <main className="min-h-0 flex-1 overflow-y-auto p-3 lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,0.85fr)] lg:gap-3 lg:overflow-hidden">
+        <div className={`${tab === 'stream' ? '' : 'hidden'} lg:block lg:min-h-0 lg:overflow-y-auto`}>{streamColumn}</div>
+        <div className={`${tab === 'chat' ? 'flex' : 'hidden'} min-h-full flex-col lg:flex lg:min-h-0 lg:overflow-y-auto`}>{chatColumn}</div>
+        <div className={`${tab === 'analytics' ? '' : 'hidden'} lg:block lg:min-h-0 lg:overflow-y-auto`}>{analyticsColumn}</div>
+      </main>
+      <LiveConfirm open={confirmEnd} title="End Live?" text="Are you sure you want to end live? Viewers will see Live Ended." confirmLabel="End Live" onCancel={() => setConfirmEnd(false)} onConfirm={() => { setConfirmEnd(false); onEnd(); }} />
+    </div>
+  );
+};
