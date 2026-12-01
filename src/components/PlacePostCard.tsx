@@ -55,8 +55,10 @@ export const placePostLink = (kind: PlaceKindPath, placeId: string, postId: stri
 let tempId = 0;
 
 export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, placeName, placeAvatar, placeVerified, post, isAdmin, onChange, onRemoved, pinned = false, canPin = false, onPinChange }) => {
-  const { user } = useAuth();
+  const { user, activePage } = useAuth();
   const uid = user?.id || '';
+  // Using eChat as a Page: likes are the Page's (the server checks I manage it).
+  const likerId = activePage?.id || uid;
   const [p, setP] = useState<PlacePost>(post);
   const [comments, setComments] = useState<LocalComment[]>(post.comments || []);
   // Take the parent's copy only when it really changed elsewhere (not our own change coming back).
@@ -84,7 +86,7 @@ export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, pla
   const authorName = pageIdentity ? placeName : (p.authorName || 'Echat member');
   const authorAvatar = pageIdentity ? (placeAvatar || initialsAvatar(placeName)) : (p.authorAvatar || '');
   const likes = p.likes || [];
-  const liked = likes.includes(uid);
+  const liked = likes.includes(likerId);
   const commentCount = comments.length;
   const shares = p.sharesCount || 0;
 
@@ -96,7 +98,7 @@ export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, pla
     if (!uid || pending) return;
     const want = !liked;
     const before = latest.current.likes || [];
-    commit({ ...latest.current, likes: want ? [...before.filter(id => id !== uid), uid] : before.filter(id => id !== uid) });
+    commit({ ...latest.current, likes: want ? [...before.filter(id => id !== likerId), likerId] : before.filter(id => id !== likerId) });
     const seq = ++likeSeq.current;
     api.likePlacePost(kind, placeId, p.id, want).then(result => {
       if (seq === likeSeq.current) commit({ ...latest.current, likes: result.likes });
@@ -245,6 +247,10 @@ const CommentsBlock: React.FC<{
   inputRef: React.RefObject<HTMLTextAreaElement | null>; flash: (text: string) => void;
 }> = ({ kind, placeId, postId, postOwnerId, isAdmin, me, comments, commentsRef, onComments, inputRef, flash }) => {
   const uid = me?.id || '';
+  // Page mode: comments and comment likes are written as the Page.
+  const { activePage } = useAuth();
+  const likerId = activePage?.id || uid;
+  const shownAs = activePage ? { name: activePage.name, avatar: activePage.avatar || '' } : { name: me?.name || 'You', avatar: me?.avatar || '' };
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<LocalComment | null>(null);
   const [editingId, setEditingId] = useState('');
@@ -257,7 +263,7 @@ const CommentsBlock: React.FC<{
     const body = text.trim();
     if (!body || !me) return;
     const parentId = replyTo ? (replyTo.parentId || replyTo.id) : undefined;
-    const temp: LocalComment = { id: `tmp_${++tempId}`, postId, authorId: uid, author: { id: uid, name: me.name, avatar: me.avatar || '' }, content: body, createdAt: Date.now(), likes: [], ...(parentId ? { parentId } : {}), sending: true };
+    const temp: LocalComment = { id: `tmp_${++tempId}`, postId, authorId: uid, author: { id: uid, name: shownAs.name, avatar: shownAs.avatar }, content: body, createdAt: Date.now(), likes: [], ...(parentId ? { parentId } : {}), sending: true };
     onComments([...commentsRef.current, temp]);
     setText(''); setReplyTo(null);
     api.addPlaceComment(kind, placeId, postId, body, parentId).then(saved => {
@@ -271,10 +277,10 @@ const CommentsBlock: React.FC<{
 
   const toggleLike = (comment: LocalComment) => {
     if (comment.sending || !uid) return;
-    const want = !comment.likes?.includes(uid);
+    const want = !comment.likes?.includes(likerId);
     const before = comment.likes || [];
     const patch = (likes: string[]) => onComments(commentsRef.current.map(item => item.id === comment.id ? { ...item, likes } : item));
-    patch(want ? [...before, uid] : before.filter(id => id !== uid));
+    patch(want ? [...before, likerId] : before.filter(id => id !== likerId));
     api.likePlaceComment(kind, placeId, postId, comment.id, want).then(result => patch(result.likes)).catch(() => { patch(before); flash('Like failed, try again'); });
   };
 
@@ -302,7 +308,7 @@ const CommentsBlock: React.FC<{
     const canDelete = mine || postOwnerId === uid || isAdmin;
     const name = comment.author?.name || 'Echat member';
     const likeCount = comment.likes?.length || 0;
-    const iLike = Boolean(uid && comment.likes?.includes(uid));
+    const iLike = Boolean(likerId && comment.likes?.includes(likerId));
     return (
       <div key={comment.id} className={`flex gap-2 ${reply ? 'ml-10 mt-2' : 'mt-3'}`}>
         <UserAvatar src={comment.author?.avatar} name={name} size={reply ? 26 : 32} />
@@ -349,7 +355,7 @@ const CommentsBlock: React.FC<{
           </p>
         )}
         <div className="flex items-end gap-2">
-          <UserAvatar src={me?.avatar} name={me?.name || 'You'} size={32} />
+          <UserAvatar src={shownAs.avatar} name={shownAs.name} size={32} />
           <div className="flex min-w-0 flex-1 items-end rounded-2xl border border-transparent bg-[#F0F2F5] pl-3 pr-1 focus-within:border-[#0B5C3F] focus-within:bg-white">
             <textarea ref={inputRef} value={text} onChange={event => setText(event.target.value)} rows={1} maxLength={2000}
               onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } }}

@@ -11,8 +11,10 @@ import { getNotifications as getFirestoreNotifications, markNotificationsRead as
 import { setAppBadge } from '../services/push';
 import { cleanNotificationText } from '../../server/messagePreview';
 import { badgeLabel, setUnreadCounts, useUnreadCounts } from '../services/unread';
+import { isPageNotification } from '../utils/pageIdentity';
 import { User, Notification, Post } from '../types';
 import {
+  Check,
   MessageSquare,
   Search,
   Home,
@@ -266,8 +268,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     try {
       // The Echat server is the source of truth (messages, missed calls, friend requests...)
       const list = await api.getNotifications();
-      if (list && list.length > 0) {
-        setNotifications(list);
+      // Page mode: the server already sent only the Page's notifications (never fall back to personal ones).
+      if ((list && list.length > 0) || activePageIdRef.current) {
+        setNotifications(list || []);
         return;
       }
       // Older notifications that only exist in Firestore
@@ -300,9 +303,20 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, [user?.id]);
 
+  // Using eChat as a Page: only that Page's notifications (reload when switching).
+  const activePageIdRef = useRef(activePage?.id || '');
+  activePageIdRef.current = activePage?.id || '';
+  const firstIdentityRef = useRef(true);
+  useEffect(() => {
+    if (firstIdentityRef.current) { firstIdentityRef.current = false; return; }
+    void loadNotifications();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePage?.id]);
+
   // Live notifications: new message, missed call, friend request...
   useEffect(() => {
     return onNotification(n => {
+      if (activePageIdRef.current && !isPageNotification(n, activePageIdRef.current)) return;
       setNotifications(prev => [n, ...prev.filter(x => x.id !== n.id)]);
       setToast(n);
       if (document.hidden && 'Notification' in window && window.Notification.permission === 'granted') {
@@ -466,8 +480,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   const matchingReels = searchResults.posts.filter(post => post.type === 'reel');
 
   // Live counts from the server (Firestore listener + socket): exact, and they clear when a chat is opened.
-  const unreadNotificationsCount = liveUnread.notifications;
-  const unreadMessageCount = liveUnread.messages;
+  // Page mode: the Page's own unread notifications; Pages have no inbox, so no message badge.
+  const unreadNotificationsCount = activePage ? notifications.filter(n => !n.read && isPageNotification(n, activePage.id)).length : liveUnread.notifications;
+  const unreadMessageCount = activePage ? 0 : liveUnread.messages;
   // Same count on the installed app's icon (cleared when everything is read).
   useEffect(() => { setAppBadge(unreadNotificationsCount + unreadMessageCount); }, [unreadNotificationsCount, unreadMessageCount]);
 
@@ -1108,8 +1123,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="flex items-center gap-1 cursor-pointer"
             >
               <img
-                src={user?.avatar || initialsAvatar(user?.name || '')}
-                alt={user?.name || 'User'}
+                src={activePage ? (activePage.avatar || initialsAvatar(activePage.name)) : (user?.avatar || initialsAvatar(user?.name || ''))}
+                alt={activePage ? activePage.name : (user?.name || 'User')}
                 className="h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-slate-200 transition hover:ring-blue-500 min-[1025px]:h-10 min-[1025px]:w-10"
               />
             </button>
@@ -1122,25 +1137,38 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {/* User card shortcut */}
                 <button type="button"
                   onClick={() => {
-                    if (user) onNavigate('profile', user.id);
+                    if (activePage) { window.history.pushState({ echatApp: true, tab: 'pages' }, '', `/pages?page=${encodeURIComponent(activePage.id)}`); window.dispatchEvent(new Event('echat:navigate')); }
+                    else if (user) onNavigate('profile', user.id);
                     closeProfileMenu();
                   }}
                   className="mb-3 flex min-h-16 w-full items-center gap-3 rounded-xl bg-slate-50 p-3 pr-12 text-left transition hover:bg-slate-100 dark:bg-white/5 dark:hover:bg-white/10"
                 >
-                  <UserAvatar src={user?.avatar} name={user?.name || ''} size={48} />
+                  {activePage
+                    ? <img src={activePage.avatar || initialsAvatar(activePage.name)} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
+                    : <UserAvatar src={user?.avatar} name={user?.name || ''} size={48} />}
                   <div className="min-w-0">
-                    <p className="truncate text-[17px] font-bold text-slate-900 dark:text-white">{user?.name}</p>
-                    <p className="text-sm text-slate-500 dark:text-slate-300">{t('see_profile')}</p>
+                    <p className="truncate text-[17px] font-bold text-slate-900 dark:text-white">{activePage ? activePage.name : user?.name}</p>
+                    <p className="text-sm text-slate-500 dark:text-slate-300">{activePage ? 'See your Page' : t('see_profile')}</p>
                   </div>
                 </button>
 
 
                 <div className="mb-3 rounded-xl border border-slate-100 p-2 dark:border-slate-600">
                   <p className="px-2 pb-1 text-xs font-bold uppercase tracking-wider text-slate-400">Switch identity</p>
-                  <button onClick={() => { switchIdentity(null); closeProfileMenu(); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left text-[15px] text-slate-800 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-white/10"><img src={user?.avatar || initialsAvatar(user?.name || '')} className="h-8 w-8 rounded-full object-cover" />{user?.name} · Personal</button>
-                  {myPages.map(page => <button key={page.id} onClick={() => { switchIdentity(page); closeProfileMenu(); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left text-[15px] text-slate-800 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-white/10"><img src={page.avatar || '/logo-192.png'} className="h-8 w-8 rounded-full object-cover" />{page.name}</button>)}
-                  <button onClick={() => { onNavigate('pages'); closeProfileMenu(); }} className="flex min-h-12 w-full items-center rounded-lg px-2 text-left text-[15px] font-semibold text-blue-700 hover:bg-slate-50 dark:text-blue-300 dark:hover:bg-white/10">+ Create or manage Pages</button>
-                  {activePage && <p className="px-2 pt-1 text-[10px] text-blue-700">Currently using {activePage.name}</p>}
+                  {/* Tap = switch at once (menu closes, Home reloads as that identity). Check = the one in use. */}
+                  <button onClick={() => { closeProfileMenu(); if (activePage) { switchIdentity(null); onNavigate('feed'); } }} aria-pressed={!activePage} className={`flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left text-[15px] text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-slate-100 dark:hover:bg-white/10 ${!activePage ? 'bg-[#E7F1EC] font-semibold dark:bg-white/10' : ''}`}>
+                    <img src={user?.avatar || initialsAvatar(user?.name || '')} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
+                    <span className="min-w-0 flex-1 truncate">{(user?.name || '').trim().split(/\s+/)[0]} - Personal</span>
+                    {!activePage && <Check size={18} className="shrink-0 text-[#0B5C3F]" aria-label="In use" />}
+                  </button>
+                  {myPages.map(page => (
+                    <button key={page.id} onClick={() => { closeProfileMenu(); if (activePage?.id !== page.id) { switchIdentity(page); onNavigate('feed'); } }} aria-pressed={activePage?.id === page.id} className={`flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left text-[15px] text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-slate-100 dark:hover:bg-white/10 ${activePage?.id === page.id ? 'bg-[#E7F1EC] font-semibold dark:bg-white/10' : ''}`}>
+                      <img src={page.avatar || initialsAvatar(page.name)} alt="" className="h-8 w-8 shrink-0 rounded-md object-cover" />
+                      <span className="min-w-0 flex-1 truncate">{page.name}</span>
+                      {activePage?.id === page.id && <Check size={18} className="shrink-0 text-[#0B5C3F]" aria-label="In use" />}
+                    </button>
+                  ))}
+                  <button onClick={() => { onNavigate('pages'); closeProfileMenu(); }} className="flex min-h-12 w-full items-center rounded-lg px-2 text-left text-[15px] font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5] dark:text-[#6fcf9f] dark:hover:bg-white/10">+ Create or manage Pages</button>
                 </div>
 
                 <p className="px-4 pb-1 text-xs font-bold uppercase tracking-wider text-slate-400">Menu</p>

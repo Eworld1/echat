@@ -2296,7 +2296,12 @@ app.get('/api/notifications', (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.json([]);
 
-  const notifs = db.getNotifications(authUser.id).map(n => {
+  // Using eChat as a Page: only that Page's notifications (its follows, likes, comments, approvals).
+  const actingPageId = String(req.get('x-page-id') || '');
+  const acting = actingPageId ? db.getPageById(actingPageId) : null;
+  const forPage = acting && canPostAsPage(acting, authUser) ? acting : null;
+  const pageLinkPart = forPage ? `page=${encodeURIComponent(forPage.id)}` : '';
+  const notifs = db.getNotifications(authUser.id).filter(n => !forPage || (n.type === 'page_follow' && n.targetId === forPage.id) || Boolean(n.link && n.link.includes(pageLinkPart))).map(n => {
     const actor = db.getUserById(n.actorId);
     return {
       ...n,
@@ -3743,6 +3748,17 @@ function findPlacePost(req: Request, res: Response, opts: { approvedOnly?: boole
   return { authUser, kind, place, post };
 }
 const placePostOut = (post: PlacePostRecord) => post;
+/**
+ * Switch identity (Facebook style): the app sends x-page-id while the person uses eChat as one of
+ * their Pages. Likes and comments on Page / Group posts are then made as that Page. Only someone who
+ * can post as the Page (owner, admin, editor) gets this; anyone else acts as themselves.
+ */
+function actingPageOf(req: Request, authUser: { id: string; role?: string }): Page | null {
+  const pageId = String(req.get('x-page-id') || '');
+  if (!pageId) return null;
+  const page = db.getPageById(pageId);
+  return page && canPostAsPage(page, authUser) ? page : null;
+}
 function notifyPlaceActivity(kind: PlaceKind, place: Page | Group, post: PlacePostRecord, actor: { id: string; name: string; avatar?: string }, type: 'post_reaction' | 'post_comment', message: string) {
   if (post.authorId === actor.id || db.isBlockedBetween(post.authorId, actor.id)) return;
   // The owner's own posts follow the owner's switches for this Page / Group (New comment).
@@ -3797,13 +3813,15 @@ app.post('/api/:kind(pages|groups)/:id/posts/:postId/like', (req: Request, res: 
   const found = findPlacePost(req, res, { approvedOnly: true });
   if (!found) return;
   const { authUser, kind, place, post } = found;
-  const liked = typeof req.body?.liked === 'boolean' ? req.body.liked : !post.likes.includes(authUser.id);
-  const had = post.likes.includes(authUser.id);
-  if (liked && !had) post.likes.push(authUser.id);
-  if (!liked && had) post.likes = post.likes.filter(id => id !== authUser.id);
+  const acting = actingPageOf(req, authUser);
+  const likerId = acting?.id || authUser.id;
+  const liked = typeof req.body?.liked === 'boolean' ? req.body.liked : !post.likes.includes(likerId);
+  const had = post.likes.includes(likerId);
+  if (liked && !had) post.likes.push(likerId);
+  if (!liked && had) post.likes = post.likes.filter(id => id !== likerId);
   if (liked !== had) {
     db.savePlaceChanges();
-    if (liked) notifyPlaceActivity(kind, place, post, authUser, 'post_reaction', `${authUser.name} liked your post in ${place.name}`);
+    if (liked) notifyPlaceActivity(kind, place, post, authUser, 'post_reaction', `${acting?.name || authUser.name} liked your post in ${place.name}`);
   }
   res.json({ liked, likes: post.likes });
 });
@@ -3812,7 +3830,13 @@ app.post('/api/:kind(pages|groups)/:id/posts/:postId/like', (req: Request, res: 
 app.get('/api/:kind(pages|groups)/:id/posts/:postId/likes', (req: Request, res: Response) => {
   const found = findPlacePost(req, res, { approvedOnly: true });
   if (!found) return;
-  res.json(found.post.likes.map(id => db.getUserById(id)).filter(Boolean).map(user => ({ id: user!.id, name: user!.name, avatar: user!.avatar })));
+  // Likes can be from people or from Pages (switch identity).
+  res.json(found.post.likes.map(id => {
+    const user = db.getUserById(id);
+    if (user) return { id: user.id, name: user.name, avatar: user.avatar };
+    const page = db.getPageById(id);
+    return page ? { id: page.id, name: page.name, avatar: page.avatar || '', isPage: true } : null;
+  }).filter(Boolean));
 });
 
 /** Comment or reply (parentId = the comment being answered). */
@@ -3839,10 +3863,13 @@ app.post('/api/:kind(pages|groups)/:id/posts/:postId/comments', (req: Request, r
   const commentProblem = contentProblem(place, authUser, content, kind);
   if (commentProblem) return res.status(400).json({ error: commentProblem });
   const parentId = typeof req.body?.parentId === 'string' && post.comments.some(comment => comment.id === req.body.parentId && !comment.parentId) ? req.body.parentId : undefined;
-  const comment: Comment = { id: 'pc_' + crypto.randomBytes(6).toString('hex'), postId: post.id, authorId: authUser.id, author: { id: authUser.id, name: authUser.name, avatar: authUser.avatar || '' }, content, createdAt: Date.now(), likes: [], ...(parentId ? { parentId } : {}) };
+  // authorId stays the person (so they can edit / delete it); the name and picture are the Page's when acting as one.
+  const acting = actingPageOf(req, authUser);
+  const author = acting ? { id: authUser.id, name: acting.name, avatar: acting.avatar || '', pageId: acting.id } : { id: authUser.id, name: authUser.name, avatar: authUser.avatar || '' };
+  const comment: Comment = { id: 'pc_' + crypto.randomBytes(6).toString('hex'), postId: post.id, authorId: authUser.id, author, content, createdAt: Date.now(), likes: [], ...(parentId ? { parentId } : {}) };
   post.comments.push(comment);
   db.savePlaceChanges();
-  notifyPlaceActivity(kind, place, post, authUser, 'post_comment', `${authUser.name} commented on your post in ${place.name}`);
+  notifyPlaceActivity(kind, place, post, authUser, 'post_comment', `${author.name} commented on your post in ${place.name}`);
   res.status(201).json(comment);
 });
 
@@ -3882,7 +3909,7 @@ app.post('/api/:kind(pages|groups)/:id/posts/:postId/comments/:commentId/like', 
   const comment = found.post.comments.find(item => item.id === req.params.commentId);
   if (!comment) return res.status(404).json({ error: 'Comment not found' });
   comment.likes = Array.isArray(comment.likes) ? comment.likes : [];
-  const userId = found.authUser.id;
+  const userId = actingPageOf(req, found.authUser)?.id || found.authUser.id;
   const liked = typeof req.body?.liked === 'boolean' ? req.body.liked : !comment.likes.includes(userId);
   const had = comment.likes.includes(userId);
   if (liked && !had) comment.likes.push(userId);

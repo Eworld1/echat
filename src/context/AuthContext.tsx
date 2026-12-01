@@ -33,7 +33,7 @@ import {
   getUserByEmail
 } from '../services/db';
 import { Page, User } from '../types';
-import { api } from '../services/api';
+import { api, invalidateApiReadCache } from '../services/api';
 
 interface AuthContextType {
   user: User | null;
@@ -83,6 +83,7 @@ interface AuthContextType {
   refreshUser: () => Promise<void>;
   myPages: Page[];
   activePage: Page | null;
+  identityReady: boolean;
   switchIdentity: (page: Page | null) => void;
   createIdentityPage: (data: { name: string; category: string; bio: string; avatar?: string; cover: string }) => Promise<Page>;
 }
@@ -222,6 +223,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [devKey, setDevKeyState] = useState<string | null>(() => localStorage.getItem('echat_dev_key'));
   const [myPages, setMyPages] = useState<Page[]>([]);
   const [activePage, setActivePage] = useState<Page | null>(null);
+  /** False until my Pages are loaded, so a saved Page identity can be restored before Home shows. */
+  const [identityReady, setIdentityReady] = useState(false);
   const [pendingSocialSignup, setPendingSocialSignup] = useState<PendingSocialSignup | null>(null);
   const [pendingVerification, setPendingVerification] = useState<PendingVerification | null>(null);
   const phoneConfirmation = useRef<{ result: ConfirmationResult; containerId: string; remember: boolean } | null>(null);
@@ -262,21 +265,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    if (!user) { setMyPages([]); setActivePage(null); localStorage.removeItem('echat_active_page'); return; }
+    if (!user) { setMyPages([]); setActivePage(null); localStorage.removeItem('echat_active_page'); setIdentityReady(true); return; }
     let cancelled = false;
+    setIdentityReady(false);
     api.getMyPages().then(pages => {
       if (cancelled) return;
       setMyPages(pages);
       const id = localStorage.getItem('echat_active_page');
-      setActivePage(id ? pages.find(page => page.id === id) || null : null);
-    }).catch(() => { if (!cancelled) { setMyPages([]); setActivePage(null); } });
+      const page = id ? pages.find(item => item.id === id) || null : null;
+      // The saved Page was deleted or I no longer manage it: back to personal.
+      if (id && !page) localStorage.removeItem('echat_active_page');
+      setActivePage(page);
+    }).catch(() => { if (!cancelled) { setMyPages([]); setActivePage(null); } })
+      .finally(() => { if (!cancelled) setIdentityReady(true); });
     return () => { cancelled = true; };
   }, [user?.id]);
 
+  /** Switch identity (Facebook style): personal <-> one of my Pages. Kept after refresh. */
   const switchIdentity = (page: Page | null) => {
     setActivePage(page);
     if (page) localStorage.setItem('echat_active_page', page.id);
     else localStorage.removeItem('echat_active_page');
+    // Lists loaded as the other identity must not be reused.
+    ['notifications', 'posts'].forEach(key => invalidateApiReadCache(key));
+    window.dispatchEvent(new CustomEvent('echat:identity-changed', { detail: page?.id || null }));
+    window.scrollTo({ top: 0 });
   };
   const createIdentityPage = async (data: { name: string; category: string; bio: string; avatar?: string; cover: string }) => {
     const page = await api.createPage(data);
@@ -891,6 +904,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       refreshUser,
       myPages,
       activePage,
+      identityReady,
       switchIdentity,
       createIdentityPage
     }}>

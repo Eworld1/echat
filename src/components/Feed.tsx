@@ -11,6 +11,7 @@ import { ProfilePhotoPostCard } from './ProfilePhotoPostCard';
 import { listenProfilePhotoPosts, removeOldProfilePhotoPosts, type ProfilePhotoPost } from '../services/profilePhotoPosts';
 import { CreatePostModal } from './CreatePostModal';
 import { DashboardHeader } from './DashboardHeader';
+import { PageHome } from './PageHome';
 import { LiveFeedBanner } from './LiveFeedBanner';
 import { useLowDataMode } from '../services/lowData';
 import { Video, Image, Smile, PenSquare, RefreshCw, ArrowDown, UserPlus, Users, Mic } from 'lucide-react';
@@ -26,6 +27,8 @@ interface FeedProps {
   onWatchLive?: (stream: LiveStream) => void;
   /** Stat cards on the dashboard header open these sections. */
   onOpenSection?: (target: 'profile' | 'live' | 'messages' | 'marketplace') => void;
+  /** Page mode (switch identity): open the Page itself. */
+  onOpenPage?: (pageId: string) => void;
 }
 
 export const Feed: React.FC<FeedProps> = ({
@@ -34,8 +37,9 @@ export const Feed: React.FC<FeedProps> = ({
   onOpenGoLive,
   onWatchLive,
   onOpenSection,
+  onOpenPage,
 }) => {
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, activePage, identityReady } = useAuth();
   const { t } = usePreferences();
   const { onNewPost, onPostUpdated, onPostDeleted } = useSocket();
   const [posts, setPosts] = useState<Post[]>([]);
@@ -205,6 +209,14 @@ export const Feed: React.FC<FeedProps> = ({
     invalidateApiReadCache('posts');
     loadPosts(true).finally(() => setIsRefreshing(false));
   };
+
+  // Using eChat as a Page: the whole Home is the Page's (never the personal feed mixed in).
+  let savedPageIdentity = false;
+  try { savedPageIdentity = Boolean(localStorage.getItem('echat_active_page')); } catch { /* private mode */ }
+  if (!activePage && !identityReady && savedPageIdentity) {
+    return <div className="mx-auto max-w-[620px] space-y-3" role="status" aria-label="Loading">{[0, 1].map(index => <PostSkeleton key={index} withImage={index === 0} />)}</div>;
+  }
+  if (activePage) return <PageHome key={activePage.id} page={activePage} onGoLive={onOpenGoLive} onOpenPage={pageId => onOpenPage?.(pageId)} />;
 
   return (
     <div className="ec-human max-w-[620px] mx-auto pb-16 space-y-3" onTouchStart={event => { touchStartY.current = window.scrollY <= 4 ? event.touches[0]?.clientY ?? null : null; }} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}>

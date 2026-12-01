@@ -4,8 +4,10 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { usePreferences } from '../context/PreferencesContext';
 import { useActiveLives } from '../services/liveDiscovery';
+import { openOrInstallMessenger } from './OpenMessengerPrompt';
+import { initialsAvatar } from '../utils/avatar';
 import {
-  BarChart3, Bookmark, Briefcase, Calendar, ChevronDown, Film, Flag, Gamepad2, Home, MessageCircle, Package, Radio,
+  BarChart3, Bookmark, Briefcase, Calendar, ChevronDown, Film, Flag, Gamepad2, Home, MessageCircle, MessagesSquare, Package, Radio,
   Settings, ShoppingBag, Ticket, User as UserIcon, Users, Users2, Wallet, X
 } from 'lucide-react';
 
@@ -24,7 +26,7 @@ interface NavItem { id: string; label: string; icon: React.ReactNode; action: ()
 const MORE_KEY = 'echat_sidebar_more_open';
 
 export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigate, onOpenMessenger, onGoLive, mobileDrawer = false, onClose }) => {
-  const { user } = useAuth();
+  const { user, activePage } = useAuth();
   const { t } = usePreferences();
   const [moreOpen, setMoreOpen] = useState(() => { try { return localStorage.getItem(MORE_KEY) === '1'; } catch { return false; } });
   // Red LIVE dot on "Live Streams" as soon as anyone is live (shared realtime listener, starts at login).
@@ -41,6 +43,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
     { id: 'live', label: 'Live Streams', icon: <Radio size={20} />, action: () => onNavigate('live'), active: currentView === 'live', liveDot: liveNow?.length || 0 },
     { id: 'marketplace', label: 'Marketplace', icon: <ShoppingBag size={20} />, action: () => onNavigate('marketplace'), active: currentView === 'marketplace' },
     { id: 'messages', label: 'Messages', icon: <MessageCircle size={20} />, action: onOpenMessenger, active: currentView === 'messages' },
+    { id: 'messenger', label: 'eChat Messenger', icon: <MessagesSquare size={20} />, action: openOrInstallMessenger, active: false },
     { id: 'friends', label: 'Friends', icon: <Users size={20} />, action: () => onNavigate('friends'), active: currentView === 'friends', badge: user.friendRequestsReceived?.length || 0 },
     { id: 'profile', label: 'Profile', icon: <UserIcon size={20} />, action: () => onNavigate('profile', user.id), active: currentView === 'profile' },
     { id: 'settings', label: 'Settings', icon: <Settings size={20} />, action: () => onNavigate('settings'), active: currentView === 'settings' }
@@ -76,13 +79,31 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
 
   const content = (
     <>
-      <button type="button" onClick={() => onNavigate('profile', user.id)} className="mb-1 flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left transition-colors hover:bg-[#E4E6EB] dark:hover:bg-white/5">
-        <UserAvatar src={user.avatar} name={user.name} size={36} />
-        <span className="min-w-0">
-          <span className="block truncate text-[15px] font-semibold text-[#1A1A1A] dark:text-white">{user.name}</span>
-          <span className="block truncate text-xs text-[#65676B] dark:text-slate-400">Your profile</span>
-        </span>
-      </button>
+      {activePage ? (
+        // Using eChat as a Page: the Page, never the personal profile.
+        <button type="button" onClick={() => { window.history.pushState({ echatApp: true, tab: 'pages' }, '', `/pages?page=${encodeURIComponent(activePage.id)}`); window.dispatchEvent(new Event('echat:navigate')); onClose?.(); }} className="mb-1 flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left transition-colors hover:bg-[#E4E6EB] dark:hover:bg-white/5">
+          <img src={activePage.avatar || initialsAvatar(activePage.name)} alt="" className="h-9 w-9 shrink-0 rounded-md object-cover" />
+          <span className="min-w-0">
+            <span className="block truncate text-[15px] font-semibold text-[#1A1A1A] dark:text-white">{activePage.name}</span>
+            <span className="block truncate text-xs text-[#65676B] dark:text-slate-400">Your Page</span>
+          </span>
+        </button>
+      ) : (
+        <button type="button" onClick={() => onNavigate('profile', user.id)} className="mb-1 flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left transition-colors hover:bg-[#E4E6EB] dark:hover:bg-white/5">
+          <UserAvatar src={user.avatar} name={user.name} size={36} />
+          <span className="min-w-0">
+            <span className="block truncate text-[15px] font-semibold text-[#1A1A1A] dark:text-white">{user.name}</span>
+            <span className="block truncate text-xs text-[#65676B] dark:text-slate-400">Your profile</span>
+          </span>
+        </button>
+      )}
+
+      {/* eChat Messenger shortcut: only here in the Menu (not on Home or any feed) */}
+      <div className="mb-2 flex items-center gap-2.5 rounded-lg border border-[#DADDE1] bg-white px-2.5 py-2 dark:border-white/10 dark:bg-transparent">
+        <img src="/messenger/icon-192.png" alt="" className="h-8 w-8 shrink-0 rounded-md" />
+        <p className="min-w-0 flex-1 text-[13px] font-medium leading-tight text-[#1A1A1A] dark:text-slate-200">Chat faster on eChat Messenger</p>
+        <button type="button" onClick={openOrInstallMessenger} className="h-8 shrink-0 rounded-md bg-[#0B5C3F] px-3 text-[13px] font-semibold text-white hover:bg-[#094A33]">Open</button>
+      </div>
 
       <nav aria-label="Main" className="space-y-0.5">{primary.map(primaryButton)}</nav>
 

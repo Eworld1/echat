@@ -14,7 +14,8 @@ import { RightSidebar } from './components/RightSidebar';
 import { ChatDrawer } from './components/ChatDrawer';
 import { CallScreen } from './components/CallScreen.tsx';
 import { InstallAppBanner } from './components/InstallAppBanner';
-import { MessengerBanner, OpenMessengerPrompt, shouldAskOpenMessenger } from './components/OpenMessengerPrompt';
+import { OpenMessengerPrompt, shouldAskOpenMessenger } from './components/OpenMessengerPrompt';
+import { initialsAvatar } from './utils/avatar';
 import { SplashScreen } from './components/SplashScreen';
 import { LoadingScreen } from './components/LoadingScreen';
 import { useReconnectKey } from './services/connection';
@@ -403,7 +404,18 @@ export function MainApp() {
         <LeftSidebar currentView={currentView} onNavigate={handleMobileSidebarNavigate} onOpenMessenger={() => { setMobileMenuOpen(false); openMessagesTab(); }} onGoLive={() => { setMobileMenuOpen(false); setIsGoLiveOpen(true); }} mobileDrawer onClose={() => setMobileMenuOpen(false)} />
       </>}
 
-      {activePage && <div className="mx-auto w-full max-w-7xl px-4 pt-2"><div className="flex items-center justify-between gap-3 rounded-lg border border-[#DADDE1] bg-white px-3 py-2 text-[13px] font-semibold text-[#1A1A1A]"><span className="min-w-0 truncate">Posting as {activePage.name}</span><button onClick={() => switchIdentity(null)} className="shrink-0 rounded-md bg-[#E7F1EC] px-2.5 py-1 text-[#0B5C3F] hover:bg-[#CFE3D8]">Switch back</button></div></div>}
+      {/* Using eChat as a Page: the only banner, always visible, with the way back */}
+      {activePage && (
+        <div className="mx-auto w-full max-w-7xl px-2 pt-2 sm:px-4">
+          <div role="status" className="mx-auto flex max-w-[680px] items-center gap-3 rounded-lg border border-[#0B5C3F] bg-[#E7F1EC] px-3 py-2">
+            <img src={activePage.avatar || initialsAvatar(activePage.name)} alt="" className="h-8 w-8 shrink-0 rounded-md object-cover" />
+            <p className="min-w-0 flex-1 text-[13px] leading-snug text-[#1A1A1A]">You are using Echat as <strong className="font-semibold">{activePage.name}</strong></p>
+            <button type="button" onClick={() => { switchIdentity(null); handleNavigate('feed'); }} className="shrink-0 rounded-md bg-[#0B5C3F] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#094A33]">
+              Switch back to {(user?.name || 'you').trim().split(/\s+/)[0]}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Layout Container */}
       <div className="flex-1 max-w-7xl w-full mx-auto px-2 sm:px-4 py-4 pb-20 lg:pb-4 flex gap-4 sm:gap-6 justify-center">
@@ -418,7 +430,6 @@ export function MainApp() {
         {/* Central Stage */}
         <main key={reconnectKey} className={`box-border w-full min-w-0 flex-1 px-1 sm:px-0 ${currentView === 'live' ? 'max-w-6xl' : currentView === 'dashboard' || currentView === 'search' ? 'max-w-5xl' : currentView === 'feed' ? 'max-w-[680px]' : 'max-w-3xl'}`}>
           {/* TEMP DISABLED FOR V2 ROLLBACK: V2 route renderer remains in EchatV2App.tsx for reactivation. */}
-          {currentView === 'feed' && <MessengerBanner className="mx-auto mb-3 max-w-[620px] rounded-lg" />}
           {currentView === 'feed' && (
             <Feed
               onOpenChat={handleOpenChat}
@@ -426,12 +437,16 @@ export function MainApp() {
               onOpenGoLive={() => setIsGoLiveOpen(true)}
               onWatchLive={stream => setActiveViewerStream(stream)}
               onOpenSection={target => target === 'marketplace' ? navigateMarket('/marketplace/mine') : handleNavigate(target === 'live' ? 'live' : target === 'messages' ? 'messages' : 'feed')}
+              onOpenPage={pageId => {
+                window.history.pushState({ echatApp: true, tab: 'pages' }, '', `/pages?page=${encodeURIComponent(pageId)}`);
+                window.dispatchEvent(new Event('echat:navigate'));
+              }}
             />
           )}
 
           {currentView === 'search' && <SearchPage onViewProfile={uid => handleNavigate('profile', uid)} onOpenListing={id => navigateMarket(`/marketplace/listing/${id}`)} onNavigate={view => handleNavigate(view)} />}
 
-          {currentView === 'messages' && <MessagesPage initialUserId={activeDmUserId} onViewProfile={uid => handleNavigate('profile', uid)} topBanner={<MessengerBanner className="border-x-0 border-t-0" />} />}
+          {currentView === 'messages' && <MessagesPage initialUserId={activeDmUserId} onViewProfile={uid => handleNavigate('profile', uid)} />}
 
           {currentView === 'live' && <LiveDiscoveryFeed onBack={() => handleNavigate('feed')} onOpenGoLive={() => setIsGoLiveOpen(true)} onWatchLive={stream => setActiveViewerStream(stream)} />}
 
