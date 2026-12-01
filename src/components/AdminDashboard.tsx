@@ -336,7 +336,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
             ['welcome', 'Welcome page', <Edit3 key="w" size={15} />],
             ['liveAccess', 'Live access', <Radio key="live" size={15} />],
             ['verification', 'Verification', <BadgeCheck key="vr" size={15} />],
-            ['ai', 'eChat AI', <Bot key="ai" size={15} />]
+            ['ai', 'Ask eChat AI', <Bot key="ai" size={15} />]
           ] as const).filter(([id]) => (id !== 'liveAccess' && id !== 'ai' && id !== 'verification') || (id === 'ai' ? canSuperAdmin : isDeveloper)).map(([id, label, icon]) => (
             <button
               key={id}

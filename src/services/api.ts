@@ -1102,6 +1102,14 @@ export const api = {
     return result;
   },
 
+  /** Ask eChat AI (server route; the Claude key is only on the server). */
+  async askEchat<T = Record<string, unknown>>(action: string, data: Record<string, unknown> = {}, method: 'GET' | 'POST' = 'POST'): Promise<T> {
+    const res = method === 'GET'
+      ? await fetch(apiUrl(`/api/ask-echat?action=${encodeURIComponent(action)}`), { headers: await getVercelLiveHeaders(), cache: 'no-store' })
+      : await fetch(apiUrl('/api/ask-echat'), { method: 'POST', headers: await getVercelLiveHeaders(), body: JSON.stringify({ ...data, action }) });
+    return readResponse(res, 'Ask eChat could not answer now');
+  },
+
   /** Live interactions (pin, slow mode, polls, Q&A, shop, guests, co-hosts, Super Chat / Gifts). */
   async liveRoomAction<T = { success: boolean }>(streamId: string, action: string, data: Record<string, unknown> = {}): Promise<T> {
     const res = await fetch(apiUrl('/api/live/room'), {

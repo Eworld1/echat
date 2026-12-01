@@ -7,7 +7,7 @@ import { useActiveLives } from '../services/liveDiscovery';
 import { initialsAvatar } from '../utils/avatar';
 import {
   BarChart3, Bookmark, Briefcase, Calendar, ChevronDown, Film, Flag, Gamepad2, Home, MessageCircle, MessagesSquare, Package, Radio,
-  Settings, ShoppingBag, Ticket, User as UserIcon, Users, Users2, Wallet, X
+  Settings, ShoppingBag, Sparkles, Ticket, User as UserIcon, Users, Users2, Wallet, X
 } from 'lucide-react';
 
 interface LeftSidebarProps {
@@ -20,7 +20,7 @@ interface LeftSidebarProps {
   onClose?: () => void;
 }
 
-interface NavItem { id: string; label: string; icon: React.ReactNode; action: () => void; active: boolean; badge?: number; liveDot?: number }
+interface NavItem { id: string; label: string; icon: React.ReactNode; action: () => void; active: boolean; badge?: number; liveDot?: number; subtitle?: string; isNew?: boolean; greenIcon?: boolean }
 
 const MORE_KEY = 'echat_sidebar_more_open';
 
@@ -43,6 +43,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
     { id: 'marketplace', label: 'Marketplace', icon: <ShoppingBag size={20} />, action: () => onNavigate('marketplace'), active: currentView === 'marketplace' },
     { id: 'messages', label: 'Messages', icon: <MessageCircle size={20} />, action: onOpenMessenger, active: currentView === 'messages' },
     { id: 'messenger', label: 'eChat Messenger', icon: <MessagesSquare size={20} />, action: () => { window.location.href = '/messenger?from=echat'; }, active: false },
+    // Ask eChat AI: closes the menu first, then opens the chat (App listens for the event).
+    { id: 'ask-echat', label: 'Ask eChat AI', subtitle: 'Your eChat Helper — Ask anything', isNew: true, greenIcon: true, icon: <Sparkles size={19} strokeWidth={2.2} />, action: () => { onClose?.(); window.setTimeout(() => window.dispatchEvent(new Event('echat:ask-echat')), 0); }, active: false },
     { id: 'friends', label: 'Friends', icon: <Users size={20} />, action: () => onNavigate('friends'), active: currentView === 'friends', badge: user.friendRequestsReceived?.length || 0 },
     { id: 'profile', label: 'Profile', icon: <UserIcon size={20} />, action: () => onNavigate('profile', user.id), active: currentView === 'profile' },
     { id: 'settings', label: 'Settings', icon: <Settings size={20} />, action: () => onNavigate('settings'), active: currentView === 'settings' }
@@ -69,8 +71,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
         ? 'bg-[#E7F1EC] font-semibold text-[#0B5C3F] dark:bg-white/10 dark:text-white'
         : 'font-medium text-[#1A1A1A] hover:bg-[#E4E6EB] dark:text-slate-200 dark:hover:bg-white/5'}`}>
       {item.active && <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-[#0B5C3F]" />}
-      <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${item.active ? 'bg-[#0B5C3F] text-white' : 'bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-slate-200'}`}>{item.icon}</span>
-      <span className="flex-1 truncate">{item.label}</span>
+      <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${item.active || item.greenIcon ? 'bg-[#0B5C3F] text-white' : 'bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-slate-200'}`}>{item.icon}</span>
+      {item.subtitle
+        ? <span className="min-w-0 flex-1 py-1"><span className="block truncate font-semibold text-[#1A1A1A] dark:text-white">{item.label}</span><span className="block truncate text-xs font-normal text-[#65676B] dark:text-slate-400">{item.subtitle}</span></span>
+        : <span className="flex-1 truncate">{item.label}</span>}
+      {item.isNew && <span className="rounded-full bg-[#0B5C3F] px-2 py-0.5 text-[10px] font-bold uppercase text-white">New</span>}
       {Boolean(item.badge) && <span className="rounded-full bg-[#E41E3F] px-2 py-0.5 text-[11px] font-bold text-white">{item.badge}</span>}
       {Boolean(item.liveDot) && <span className="flex items-center gap-1 rounded bg-[#E41E3F] px-1.5 py-0.5 text-[10px] font-bold uppercase text-white" aria-label={`${item.liveDot} live now`}><span className="h-1.5 w-1.5 rounded-full bg-white" />{item.liveDot}</span>}
     </button>

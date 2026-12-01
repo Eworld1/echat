@@ -17,6 +17,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.8.0",
     "@livekit/track-processors": "^0.8.2",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^22.14.0",

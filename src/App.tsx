@@ -42,6 +42,7 @@ const Wallet = lazy(() => import('./pages/Wallet').then(module => ({ default: mo
 const AdminWallet = lazy(() => import('./pages/AdminWallet').then(module => ({ default: module.AdminWallet })));
 const MyTickets = lazy(() => import('./pages/MyTickets').then(module => ({ default: module.MyTickets })));
 const LiveDiscoveryFeed = lazy(() => import('./components/LiveDiscoveryFeed').then(module => ({ default: module.LiveDiscoveryFeed })));
+const AskEchatChat = lazy(() => import('./components/askechat/AskEchatChat').then(module => ({ default: module.AskEchatChat })));
 const LiveViewerModal = lazy(() => import('./components/LiveViewerModal').then(module => ({ default: module.LiveViewerModal })));
 const MessagesPage = lazy(() => import('./pages/MessagesPage').then(module => ({ default: module.MessagesPage })));
 const Pages = lazy(() => import('./pages/Pages').then(module => ({ default: module.Pages })));
@@ -193,6 +194,13 @@ export function MainApp() {
   // Live streaming states
   const [, setCurrentLiveStream] = useState<LiveStream | null>(null);
   const [isGoLiveOpen, setIsGoLiveOpen] = useState(false);
+  // Ask eChat AI opens from the hamburger menu only (no floating button on Home).
+  const [askEchatOpen, setAskEchatOpen] = useState(false);
+  useEffect(() => {
+    const open = () => { setMobileMenuOpen(false); setAskEchatOpen(true); };
+    window.addEventListener('echat:ask-echat', open);
+    return () => window.removeEventListener('echat:ask-echat', open);
+  }, []);
   const [activeViewerStream, setActiveViewerStream] = useState<LiveStream | null>(null);
 
   // Only authenticated administrators can access the administration console.
@@ -570,6 +578,8 @@ export function MainApp() {
 
       {/* Shared WebRTC Video / Audio Call Screen */}
       <CallScreen />
+
+      {askEchatOpen && user && <AskEchatChat onClose={() => setAskEchatOpen(false)} />}
 
       {/* Go Live Studio Modal */}
       {isGoLiveOpen && <GoLiveModal
