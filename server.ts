@@ -692,6 +692,8 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
         ...(location && { location }),
         ...(isDev && { role: 'developer' as const, isVerified: true, isOfficialDeveloper: true })
       });
+      // Repairs any "User" copied onto their older posts and comments.
+      if (upgraded) void refreshEmbeddedProfile(firestore, upgraded.firebaseUid || upgraded.id, { name: upgraded.name, avatar: upgraded.avatar || '' }).catch(() => {});
       if (upgraded) return res.json({ user: db.sanitizeUser(upgraded), token: upgraded.id, liveAuthToken: createLiveAuthToken(upgraded) });
     }
 

@@ -23,6 +23,9 @@ export function publicProfile(user: User): PublicProfile {
 /** Embedded copies are capped at 2000 characters by the Firestore rules; never write a longer avatar. */
 const embeddableAvatar = (avatar: string) => (avatar && avatar.length <= 2000 ? avatar : '');
 
+/** Auto-made server records ("User") whose owner has not logged in fully yet: never copied onto posts. */
+const isPlaceholder = (user: User) => String(user.email || '').endsWith('@echat.local');
+
 /** Where each Firestore collection keeps the copied author fields. */
 const TARGETS = [
   { collection: 'posts', idField: 'userId', nameField: 'userName', avatarField: '' },
@@ -114,7 +117,7 @@ export async function migrateEmbeddedProfilesOnce(fs: Firestore | null, lookup: 
       for (const item of docs) {
         const data = item.data();
         const user = lookup(String(data[fields.idField] || ''));
-        if (!user?.name) continue;
+        if (!user?.name || isPlaceholder(user)) continue;
         const update = changes(data, fields, user.name, embeddableAvatar(user.avatar || ''));
         if (update) await writer.update(item.ref, update);
       }
