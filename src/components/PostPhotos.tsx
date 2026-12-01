@@ -1,44 +1,30 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Images, Plus, X } from 'lucide-react';
-import { uploadToCloudinary } from '../services/upload';
-import { compressImage } from '../utils/image';
+import { PHOTO_ACCEPT, PHOTO_ERRORS, photoPickProblem, uploadPhoto, uploadPhotos } from '../services/photoUpload';
 import { PostPhotoGrid } from './PostPhotoGrid';
 import { ChatMediaViewer, type ChatMediaItem } from './ChatMediaViewer';
 
 /**
- * Photos for Group and Page posts: pick up to 10 JPG / PNG / WEBP photos from the gallery,
+ * Photos for Group and Page posts: pick up to 10 photos (JPG, PNG, WEBP, GIF, HEIC) from the gallery,
  * see them as thumbnails (remove any one, add more), upload them all, and show them in the feed
  * as a Facebook-style grid that opens full screen.
  */
 export const MAX_POST_IMAGES = 10;
-export const MAX_POST_IMAGE_BYTES = 5 * 1024 * 1024;
-const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const ALLOWED_EXT = /\.(jpe?g|png|webp)$/i;
 
 export const PHOTO_MESSAGES = {
-  tooLarge: 'Image too large, please choose a smaller image',
+  tooLarge: PHOTO_ERRORS.tooLarge,
   tooMany: 'You can only select up to 10 images',
-  wrongType: 'Only JPG, PNG or WEBP images',
-  uploadFailed: 'Upload failed, try again'
+  wrongType: PHOTO_ERRORS.type
 } as const;
 
-/** Same rules as posting: JPG / PNG / WEBP, 5 MB max. Returns the message to show, or ''. */
+/** Problem with a picked photo ('' = fine). Big photos are fine: they are shrunk before upload. */
 export function photoFileProblem(file: File): string {
-  const okType = ALLOWED_TYPES.includes(file.type) || (!file.type && ALLOWED_EXT.test(file.name));
-  if (!okType) return PHOTO_MESSAGES.wrongType;
-  if (file.size > MAX_POST_IMAGE_BYTES) return PHOTO_MESSAGES.tooLarge;
-  return '';
+  return photoPickProblem(file);
 }
 
-/** Uploads one photo (shrunk to 2048 px, sharp but fast) and returns its link. */
-export async function uploadPostPhoto(file: File, folder: string): Promise<string> {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error(PHOTO_MESSAGES.uploadFailed);
-  try {
-    const small = await compressImage(file, 2048, 0.86);
-    return await uploadToCloudinary(small, { folder }).promise;
-  } catch {
-    throw new Error(PHOTO_MESSAGES.uploadFailed);
-  }
+/** Uploads one photo (shrunk, eChat-server fallback, quiet retries) and returns its link. Throws a real reason. */
+export async function uploadPostPhoto(file: File, folder: string, onProgress?: (percent: number) => void, signal?: AbortSignal): Promise<string> {
+  return uploadPhoto(file, folder, { onProgress, signal });
 }
 
 export interface PickedPhoto { id: string; file: File; preview: string }
@@ -65,9 +51,8 @@ export function usePostPhotos() {
     const notes = new Set<string>();
     const accepted: File[] = [];
     for (const file of files) {
-      const okType = ALLOWED_TYPES.includes(file.type) || (!file.type && ALLOWED_EXT.test(file.name));
-      if (!okType) { notes.add(PHOTO_MESSAGES.wrongType); continue; }
-      if (file.size > MAX_POST_IMAGE_BYTES) { notes.add(PHOTO_MESSAGES.tooLarge); continue; }
+      const problem = photoPickProblem(file);
+      if (problem) { notes.add(problem); continue; }
       accepted.push(file);
     }
     const room = MAX_POST_IMAGES - photosRef.current.length;
@@ -93,36 +78,25 @@ export function usePostPhotos() {
     setUploading('');
   }, []);
 
-  /** Uploads every photo (in order) and returns their links. Throws "Upload failed, try again". */
+  /** Uploads every photo (in order) with one overall %, and returns their links. Throws a real reason. */
+  const controllerRef = useRef<AbortController | null>(null);
   const uploadAll = useCallback(async (folder: string): Promise<string[]> => {
     const list = photosRef.current;
     if (!list.length) return [];
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error(PHOTO_MESSAGES.uploadFailed);
-    const urls: string[] = new Array(list.length);
-    let done = 0;
-    setUploading(`Uploading photos 0/${list.length}…`);
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    setUploading('Uploading 0%…');
     try {
-      // 3 at a time: fast on good networks, gentle on slow ones.
-      let cursor = 0;
-      const worker = async () => {
-        while (cursor < list.length) {
-          const index = cursor++;
-          const small = await compressImage(list[index].file, 2048, 0.86);
-          urls[index] = await uploadToCloudinary(small, { folder }).promise;
-          done += 1;
-          setUploading(`Uploading photos ${done}/${list.length}…`);
-        }
-      };
-      await Promise.all([worker(), worker(), worker()].slice(0, Math.min(3, list.length)));
-      return urls;
-    } catch {
-      throw new Error(PHOTO_MESSAGES.uploadFailed);
+      return await uploadPhotos(list.map(photo => photo.file), folder, { signal: controller.signal, onProgress: percent => setUploading(`Uploading ${percent}%…`) });
     } finally {
+      controllerRef.current = null;
       setUploading('');
     }
   }, []);
+  /** Stop the upload; the text and photos stay in the composer. */
+  const cancelUpload = useCallback(() => controllerRef.current?.abort(), []);
 
-  return { photos, message, setMessage, uploading, inputRef, open, add, remove, clear, uploadAll };
+  return { photos, message, setMessage, uploading, inputRef, open, add, remove, clear, uploadAll, cancelUpload };
 }
 
 export type PostPhotosState = ReturnType<typeof usePostPhotos>;
@@ -130,7 +104,7 @@ export type PostPhotosState = ReturnType<typeof usePostPhotos>;
 /** "Photos" button (opens the phone gallery, several photos at once). */
 export const PostPhotosButton: React.FC<{ state: PostPhotosState; disabled?: boolean; className?: string }> = ({ state, disabled, className = '' }) => (
   <>
-    <input ref={state.inputRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden
+    <input ref={state.inputRef} type="file" accept={PHOTO_ACCEPT} multiple hidden
       onChange={event => { state.add(event.target.files); event.target.value = ''; }} />
     <button type="button" onClick={state.open} disabled={disabled || state.photos.length >= MAX_POST_IMAGES}
       className={`inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[#F0F2F5] px-3 text-[13px] font-semibold text-[#1A1A1A] transition hover:bg-[#E4E6EB] disabled:opacity-50 ${className}`}>
@@ -172,7 +146,11 @@ export const PostPhotosPreview: React.FC<{ state: PostPhotosState; disabled?: bo
           )}
         </ul>
       )}
-      {uploading && <p role="status" className="text-xs font-semibold text-[#0B5C3F]">{uploading}</p>}
+      {uploading && <div role="status" className="flex items-center gap-2 text-xs font-semibold text-[#0B5C3F]">
+        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#E4E6EB]"><span className="block h-full rounded-full bg-[#0B5C3F] transition-all" style={{ width: `${Number(uploading.match(/\d+/)?.[0] || 0)}%` }} /></span>
+        <span>{uploading}</span>
+        <button type="button" onClick={state.cancelUpload} className="rounded-md px-2 py-1 text-[#65676B] hover:bg-[#F0F2F5]">Cancel</button>
+      </div>}
       {message && <p role="alert" className="text-xs font-semibold text-[#65676B]">{message}</p>}
       {viewing !== null && items[viewing] && <ChatMediaViewer previewOnly label="Photo preview" items={items} index={viewing} onIndexChange={setViewing} onClose={() => setViewing(null)} />}
     </div>

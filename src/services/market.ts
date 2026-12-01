@@ -1,6 +1,6 @@
+import { uploadPhoto } from './photoUpload';
 import { collection, deleteDoc, doc, onSnapshot, query, setDoc, where, type Unsubscribe } from 'firebase/firestore';
 import { db } from './firebase';
-import { uploadToCloudinary } from './upload';
 import { createV2Listing, deleteV2Listing, reportV2Listing, updateV2Listing, type V2MarketListing } from './v2Market';
 import { api } from './api';
 
@@ -77,43 +77,17 @@ export const activeFilterCount = (filters: ListingFilters) =>
 
 // ---------------- photos (Cloudinary) ----------------
 
-/** Shrinks big phone photos before upload (max 1600 px, JPEG) so listings load fast. */
-async function compressPhoto(file: File): Promise<File> {
-  if (!file.type.startsWith('image/') || file.type === 'image/gif' || file.size < 400 * 1024) return file;
-  const url = URL.createObjectURL(file);
-  try {
-    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const element = new Image();
-      element.onload = () => resolve(element);
-      element.onerror = () => reject(new Error('Could not read this photo.'));
-      element.src = url;
-    });
-    const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(image.naturalWidth * scale);
-    canvas.height = Math.round(image.naturalHeight * scale);
-    canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
-    return blob && blob.size < file.size ? new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
-  } catch {
-    return file;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
 /** Uploads photos one by one to Cloudinary; onProgress gets the overall 0–100 %. */
 export async function uploadListingPhotos(files: File[], onProgress: (percent: number, label: string) => void, signal?: AbortSignal): Promise<string[]> {
   const urls: string[] = [];
   for (let index = 0; index < files.length; index++) {
     const label = `Uploading photo ${index + 1} of ${files.length}`;
     onProgress(Math.round((index / files.length) * 100), label);
-    const file = await compressPhoto(files[index]);
-    const url = await uploadToCloudinary(file, {
-      folder: 'echat/marketplace',
+    // Same uploader as posts: any photo type, shrunk, eChat-server fallback, quiet retries, real errors.
+    const url = await uploadPhoto(files[index], 'echat/marketplace', {
       signal,
       onProgress: percent => onProgress(Math.round(((index + percent / 100) / files.length) * 100), label)
-    }).promise;
+    });
     urls.push(url);
   }
   onProgress(100, 'Photos uploaded');

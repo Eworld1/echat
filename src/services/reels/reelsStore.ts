@@ -1,3 +1,4 @@
+import { uploadPhoto } from '../photoUpload';
 import {
   collection,
   doc,
@@ -35,7 +36,7 @@ export const MAX_STORY_SECONDS = 60;
 export const IMAGE_SECONDS = 7;
 export const STORY_TTL_MS = 24 * 60 * 60 * 1000;
 export const VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'];
-export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'];
 
 export type MediaType = 'video' | 'image';
 export type Audience = 'public' | 'friends' | 'only_me';
@@ -279,10 +280,11 @@ function listenWithFallback(primary: Query, fallback: Query, onDocs: (docs: { id
 export function validateMediaFile(file: File, kind: 'reel' | 'story'): { mediaType: MediaType } {
   const type = (file.type || '').toLowerCase();
   const isVideo = VIDEO_TYPES.includes(type) || (!type && /\.(mp4|mov|webm)$/i.test(file.name));
-  const isImage = IMAGE_TYPES.includes(type) || (!type && /\.(jpe?g|png|webp)$/i.test(file.name));
-  if (!isVideo && !isImage) throw new Error('Use an MP4, MOV or WEBM video, or a JPG, PNG or WEBP image.');
+  const isImage = IMAGE_TYPES.includes(type) || (!type && /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name));
+  if (!isVideo && !isImage) throw new Error('This photo type is not supported');
   if (isVideo && file.size > MAX_MEDIA_BYTES) throw new Error('Video must be 30MB or less');
-  if (isImage && file.size > MAX_IMAGE_BYTES) throw new Error('Image must be 10MB or less');
+  // Big photos are fine: they are shrunk on the phone before upload (40 MB originals at most).
+  if (isImage && file.size > 40 * 1024 * 1024) throw new Error('Photo is too large. Try a smaller photo.');
   void kind;
   return { mediaType: isVideo ? 'video' : 'image' };
 }
@@ -294,10 +296,15 @@ export interface UploadHandle { promise: Promise<string>; cancel: () => void }
  * Only the returned https URL is saved in Firestore. Size limits are checked before sending.
  */
 export function uploadMedia(folder: 'reels' | 'stories' | 'covers', uid: string, file: Blob & { name?: string }, onProgress: (percent: number) => void): UploadHandle {
-  const isImage = (file.type || '').startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(file.name || '');
-  if (isImage && file.size > MAX_IMAGE_BYTES) return { promise: Promise.reject(new Error('Image must be 10MB or less')), cancel: () => {} };
+  const isImage = (file.type || '').startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name || '');
   if (!isImage && file.size > MAX_MEDIA_BYTES) return { promise: Promise.reject(new Error('Video must be 30MB or less')), cancel: () => {} };
   if (!uid) return { promise: Promise.reject(new Error('Please sign in again, then retry.')), cancel: () => {} };
+  if (isImage) {
+    // Photos (story images, covers): the shared uploader — shrunk, eChat-server fallback, quiet retries.
+    const controller = new AbortController();
+    const named = file instanceof File ? file : new File([file], file.name || 'photo.jpg', { type: file.type || 'image/jpeg' });
+    return { promise: uploadPhoto(named, `echat/${folder}`, { onProgress, signal: controller.signal }), cancel: () => controller.abort() };
+  }
   return uploadToCloudinary(file, { folder: `echat/${folder}`, onProgress });
 }
 

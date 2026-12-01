@@ -1,5 +1,6 @@
 import { usePreferences } from '../context/PreferencesContext';
-import { UserAvatar } from './UserAvatar';
+import { UserAvatar, avatarSrc } from './UserAvatar';
+import { DraftBanner, PendingPostCards } from './PendingPosts';
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
@@ -44,6 +45,7 @@ export const Feed: React.FC<FeedProps> = ({
   const { onNewPost, onPostUpdated, onPostDeleted } = useSocket();
   const [posts, setPosts] = useState<Post[]>([]);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [composerDraft, setComposerDraft] = useState<{ text: string; files: File[] } | null>(null);
   const [createWithVoice, setCreateWithVoice] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -290,6 +292,9 @@ export const Feed: React.FC<FeedProps> = ({
       </div>
 
 
+      {user && <DraftBanner scope={`personal:${user.id}`} onContinue={draft => { setComposerDraft({ text: draft.text, files: draft.files }); setIsCreateModalOpen(true); }} />}
+      {user && <PendingPostCards scope={`personal:${user.id}`} authorName={user.name} authorAvatar={avatarSrc(user.avatar, user.name)} />}
+
       {/* Posts Stream */}
       {isLoading ? (
         <div className="space-y-4" aria-label={t('loading_feed')} role="status">
@@ -405,8 +410,9 @@ export const Feed: React.FC<FeedProps> = ({
       <CreatePostModal
         isOpen={isCreateModalOpen}
         startWithVoice={createWithVoice}
-        onClose={() => { setIsCreateModalOpen(false); setCreateWithVoice(false); }}
+        onClose={() => { setIsCreateModalOpen(false); setCreateWithVoice(false); setComposerDraft(null); }}
         onPostCreated={() => loadPosts(true)}
+        initialDraft={composerDraft}
       />
     </div>
   );

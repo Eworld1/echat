@@ -5,6 +5,8 @@ import { api } from '../services/api';
 import { initialsAvatar } from '../utils/avatar';
 import { PlacePostCard } from './PlacePostCard';
 import { PostPhotosButton, PostPhotosPreview, usePostPhotos } from './PostPhotos';
+import { DraftBanner, PendingPostCards } from './PendingPosts';
+import { startBackgroundPost } from '../services/backgroundPost';
 import { PagePeopleSheet } from './PagePeopleSheet';
 import { VerifiedBadge } from './VerifiedBadge';
 
@@ -47,12 +49,27 @@ export const PageHome: React.FC<{ page: Page; onGoLive: () => void; onOpenPage: 
     .sort((a, b) => Number(b.id === page.pinnedPostId) - Number(a.id === page.pinnedPostId) || b.createdAt - a.createdAt);
   const updatePosts = (fn: (list: PagePost[]) => PagePost[]) => setPage(current => ({ ...current, posts: fn(current.posts || []) }));
 
+  const draftScope = `page:${page.id}`;
   const publish = async () => {
     if (posting || (!text.trim() && photos.photos.length === 0)) return;
+    // With photos: post in the background like Facebook ("Posting…" card with progress), as the Page.
+    if (photos.photos.length) {
+      const content = text.trim();
+      const pageId = page.id;
+      const pageName = page.name;
+      startBackgroundPost({
+        scope: draftScope, text: content, files: photos.photos.map(photo => photo.file), folder: 'echat/pages',
+        publish: images => api.createPagePost(pageId, { content, images }),
+        onPosted: created => { updatePosts(list => [created, ...list.filter(item => item.id !== created.id)]); setNote(`Posted as ${pageName}`); }
+      });
+      setText('');
+      photos.clear();
+      setComposerOpen(false);
+      return;
+    }
     setPosting(true);
     try {
-      const images = await photos.uploadAll('echat/pages');
-      const created = await api.createPagePost(page.id, { content: text.trim(), ...(images.length ? { images } : {}) });
+      const created = await api.createPagePost(page.id, { content: text.trim() });
       updatePosts(list => [created, ...list]);
       setText('');
       photos.clear();
@@ -142,8 +159,11 @@ export const PageHome: React.FC<{ page: Page; onGoLive: () => void; onOpenPage: 
 
       {note && <p role="status" className="rounded-md bg-[#1A1A1A] px-4 py-2.5 text-center text-sm font-semibold text-white">{note}</p>}
 
+      <DraftBanner scope={draftScope} onContinue={draft => { setText(draft.text); photos.add(draft.files); setComposerOpen(true); }} />
+
       {/* Only this Page's posts */}
       <div id="page-home-posts" className="space-y-3">
+        <PendingPostCards scope={draftScope} authorName={page.name} authorAvatar={avatar} />
         {loading && posts.length === 0 ? (
           <div className="rounded-lg border border-[#DADDE1] bg-white p-6 text-center text-sm text-[#65676B]" role="status">Loading {page.name}'s posts…</div>
         ) : posts.length === 0 ? (

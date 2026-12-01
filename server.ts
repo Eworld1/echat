@@ -825,10 +825,20 @@ socketManager.authVerifier = tokenOwnsUser;
 // (disk + MongoDB) so the user never loses a payment screenshot.
 const RELAY_CLOUD = (process.env.CLOUDINARY_CLOUD_NAME || process.env.VITE_CLOUDINARY_CLOUD_NAME || 'gcsxnba1').trim();
 const RELAY_PRESET = (process.env.CLOUDINARY_UPLOAD_PRESET || process.env.VITE_CLOUDINARY_UPLOAD_PRESET || 'echat_upload').trim();
-const RELAY_MAX_BYTES = 10 * 1024 * 1024;
+const RELAY_MAX_BYTES = 20 * 1024 * 1024; // photos up to 20 MB (the app shrinks them to ~2 MB first)
 const RELAY_IMAGE_EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic', 'image/heif': 'heif' };
 // Voice notes / voice stories (Cloudinary keeps audio under the "video" resource type).
 const RELAY_AUDIO_EXT: Record<string, string> = { 'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/wav': 'wav' };
+/** JPG / PNG / GIF / WEBP / HEIC by their file signature. */
+function looksLikeImage(buffer: Buffer): boolean {
+  if (buffer.length < 12) return false;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return true; // JPEG
+  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return true; // PNG
+  if (buffer.subarray(0, 4).toString('ascii') === 'GIF8') return true; // GIF
+  if (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') return true; // WEBP
+  return buffer.subarray(4, 8).toString('ascii') === 'ftyp' && /^(heic|heix|hevc|heim|heis|mif1|msf1|avif)$/.test(buffer.subarray(8, 12).toString('ascii')); // HEIC / HEIF
+}
+
 // Go Live → Test connection: the app uploads ~400 KB here and times it (nothing is stored).
 app.post('/api/net-test', express.raw({ type: () => true, limit: '1mb' }), (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -841,8 +851,10 @@ app.post('/api/upload-relay', express.raw({ type: () => true, limit: RELAY_MAX_B
   const isAudio = Boolean(RELAY_AUDIO_EXT[mime]);
   const ext = RELAY_IMAGE_EXT[mime] || RELAY_AUDIO_EXT[mime];
   const body = req.body as Buffer;
-  if (!ext) return res.status(415).json({ error: 'Only images and voice recordings can be sent this way.' });
+  if (!ext) return res.status(415).json({ error: 'This photo type is not supported' });
   if (!Buffer.isBuffer(body) || body.length === 0) return res.status(400).json({ error: 'The image was empty. Please choose it again.' });
+  // Check the real file type from its first bytes (never trust the name or the browser's type).
+  if (!isAudio && !looksLikeImage(body)) return res.status(415).json({ error: 'This photo type is not supported' });
   const folder = /^echat\/[a-z0-9/_-]{1,60}$/i.test(String(req.query.folder || '')) ? String(req.query.folder) : 'echat/images';
   try {
     const form = new FormData();
@@ -3439,7 +3451,7 @@ function readPostImages(body: unknown): { images: string[]; error?: string } {
   if (!Array.isArray(raw)) return { images: [], error: 'images must be a list of photo links' };
   if (raw.length > MAX_POST_IMAGES) return { images: [], error: 'You can only select up to 10 images' };
   const images = raw.filter((url): url is string => typeof url === 'string' && url.length <= 2000 && (/^https:\/\//i.test(url) || url.startsWith('/uploads/')));
-  if (images.length !== raw.length) return { images: [], error: 'Upload failed, try again' };
+  if (images.length !== raw.length) return { images: [], error: 'A photo link is not valid. Please choose the photo again.' };
   return { images };
 }
 app.post('/api/pages/:id/posts', (req: Request, res: Response) => {

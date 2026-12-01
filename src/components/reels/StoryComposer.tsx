@@ -1,3 +1,4 @@
+import { PHOTO_ACCEPT } from '../../services/photoUpload';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Eye, ImagePlus, Loader2, Mic, Music2, Video, Pause, Play, Plus, Search, Upload, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -272,7 +273,7 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
       {error && <p role="alert" className="mx-4 mt-3 rounded-xl bg-rose-500/15 p-3 text-sm font-semibold text-rose-200">{error}</p>}
       {notice && <p role="status" className="mx-4 mt-3 rounded-xl bg-white/10 p-3 text-sm text-white/90">{notice}</p>}
 
-      <input ref={fileInput} type="file" multiple={mode !== 'video'} accept={mode === 'video' ? 'video/mp4,video/quicktime,video/webm' : 'image/jpeg,image/png,image/webp'} className="hidden"
+      <input ref={fileInput} type="file" multiple={mode !== 'video'} accept={mode === 'video' ? 'video/mp4,video/quicktime,video/webm' : PHOTO_ACCEPT} className="hidden"
         onChange={event => { void addFiles(event.target.files); event.target.value = ''; }} />
 
       {!items.length && !busy && (

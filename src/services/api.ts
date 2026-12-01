@@ -219,6 +219,13 @@ async function privateHeaders(customHeaders: Record<string, string> = {}) {
   return getHeaders({ ...(token ? { 'x-firebase-id-token': token } : {}), ...customHeaders });
 }
 
+/** Headers for /api/upload-relay (signed-in user + Firebase token), without Content-Type. */
+export async function relayUploadHeaders(): Promise<Record<string, string>> {
+  const { 'Content-Type': _json, ...headers } = await privateHeaders();
+  void _json;
+  return headers;
+}
+
 /** Same auth headers, but without Content-Type so the browser sets the multipart boundary. */
 /**
  * Plan B for photos when the phone cannot reach api.cloudinary.com (Orange SL blocks it, like TURN):
@@ -343,6 +350,11 @@ export const api = {
   // File upload (profile photos, cover photos, media). Returns a loadable URL.
   /** Uploads any file (photo, video, attachment) to Cloudinary and returns its https URL. */
   async uploadFile(file: File, signal?: AbortSignal, folder = cloudinaryFolderFor(file)): Promise<string> {
+    // Photos (posts, profile picture, cover, chat, payment screenshots…): the shared photo uploader.
+    if (file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name)) {
+      const { uploadPhoto } = await import('./photoUpload');
+      return uploadPhoto(file, folder, { signal });
+    }
     try {
       return await uploadToCloudinary(file, { folder, signal }).promise;
     } catch (error) {

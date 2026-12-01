@@ -1,3 +1,4 @@
+import { PHOTO_ACCEPT } from '../services/photoUpload';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Copy, Flag, Images, Loader2, MessageCircle, MessageSquare, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, Send, Share2, ThumbsUp, Trash2, User as UserIcon, Users, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -548,7 +549,7 @@ const EditPostModal: React.FC<{ kind: PlaceKindPath; placeId: string; post: Plac
       const saved = await api.editPlacePost(kind, placeId, post.id, { content: content.trim(), images: urls });
       onSaved(saved);
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : PHOTO_MESSAGES.uploadFailed);
+      setMessage(e instanceof Error ? e.message : 'Server error. Please try again in 1 minute.');
       setSaving('');
     }
   };
@@ -586,8 +587,8 @@ const EditPostModal: React.FC<{ kind: PlaceKindPath; placeId: string; post: Plac
                 <li><button type="button" onClick={() => addInput.current?.click()} aria-label="Add photos" className="grid aspect-square w-full place-items-center rounded-md border border-dashed border-[#BCC0C4] text-[#65676B] hover:bg-[#F0F2F5]"><span className="flex flex-col items-center gap-0.5 text-xs font-semibold"><Plus size={20} />Add</span></button></li>
               )}
             </ul>
-            <input ref={addInput} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={event => { add(event.target.files); event.target.value = ''; }} />
-            <input ref={replaceInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={event => { replace(event.target.files); event.target.value = ''; }} />
+            <input ref={addInput} type="file" accept={PHOTO_ACCEPT} multiple hidden onChange={event => { add(event.target.files); event.target.value = ''; }} />
+            <input ref={replaceInput} type="file" accept={PHOTO_ACCEPT} hidden onChange={event => { replace(event.target.files); event.target.value = ''; }} />
           </div>
           {message && <p role="alert" className="rounded-md bg-[#F0F2F5] px-3 py-2 text-xs font-semibold text-[#1A1A1A]">{message}</p>}
         </div>

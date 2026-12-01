@@ -1,6 +1,7 @@
 import { usePreferences } from '../context/PreferencesContext';
 import { UserAvatar } from './UserAvatar';
-import { compressImage } from '../utils/image';
+import { preparePhoto } from '../services/photoUpload';
+import { startBackgroundPost } from '../services/backgroundPost';
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -23,6 +24,8 @@ interface CreatePostModalProps {
   videoOnly?: boolean;
   /** Open straight into the voice recorder (Feed composer mic button). */
   startWithVoice?: boolean;
+  /** "Continue" on an unsaved post: put its text and photos back. */
+  initialDraft?: { text: string; files: File[] } | null;
 }
 
 const FEELINGS = [
@@ -44,7 +47,8 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   forcePublic = false,
   title,
   videoOnly = false,
-  startWithVoice = false
+  startWithVoice = false,
+  initialDraft = null
 }) => {
   const { user } = useAuth();
   const { t } = usePreferences();
@@ -127,6 +131,14 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
     setPreviewUnavailable(false);
   }, [isOpen, startWithVoice, videoOnly]);
 
+  // Unsaved post → back into the composer (text now, photos once the picker code below is ready).
+  const handlePickedFilesRef = useRef<((files: File[]) => Promise<void>) | null>(null);
+  useEffect(() => {
+    if (!isOpen || !initialDraft) return;
+    setContent(initialDraft.text);
+    if (initialDraft.files.length) window.setTimeout(() => void handlePickedFilesRef.current?.(initialDraft.files), 0);
+  }, [isOpen, initialDraft]);
+
   if (!isOpen) return null;
 
   const discardVoice = () => {
@@ -146,8 +158,11 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   };
 
   const handleMediaUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const pickedFiles = Array.from(e.target.files || []);
+    const picked = Array.from(e.target.files || []);
     e.target.value = '';
+    await handlePickedFiles(picked);
+  };
+  const handlePickedFiles = async (pickedFiles: File[]) => {
     if (pickedFiles.length === 0) return;
     setError('');
 
@@ -189,9 +204,12 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
       setError('Video format not supported - use MP4 / MOV / WebM.');
       return;
     }
-    const newFiles = await Promise.all(pickedFiles.map(file => isVideo(file) ? file : compressImage(file)));
-    if (newFiles.some(file => !isVideo(file) && file.size > 10 * 1024 * 1024)) {
-      setError('A photo is still larger than 10 MB after compression. Choose a smaller photo.');
+    // Photos: any type (JPG, PNG, WEBP, GIF, HEIC), shrunk to 1920 px / ~2 MB here. Big ones are shrunk, not refused.
+    let newFiles: File[];
+    try {
+      newFiles = await Promise.all(pickedFiles.map(file => isVideo(file) ? file : preparePhoto(file)));
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'This photo type is not supported');
       return;
     }
     const files = appendImages ? [...existingFiles, ...newFiles] : newFiles;
@@ -272,6 +290,8 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
     updateMediaOrder(files, urls);
   };
 
+  handlePickedFilesRef.current = handlePickedFiles;
+
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (videoOnly && (!mediaFile || mediaType !== 'video')) {
@@ -316,6 +336,23 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         return;
       }
       const files = [mediaFile, ...additionalMediaFiles].filter((file): file is File => Boolean(file));
+      // Photo posts: post in the background like Facebook ("Posting…" card with progress in the feed).
+      if (!videoOnly && mediaType === 'image' && files.length && user) {
+        const text = content.trim();
+        const extra = { feeling: feeling || undefined, privacy: forcePublic ? 'public' as const : privacy, taggedUserIds: taggedFriends.map(f => f.id) };
+        startBackgroundPost({
+          scope: `personal:${user.id}`, text, files, folder: 'echat/posts',
+          publish: urls => api.createPost({ content: text, mediaUrl: urls[0], mediaUrls: urls, images: urls, imagesCount: urls.length, mediaType: 'image', type: 'post', ...extra }),
+          onPosted: post => onPostCreated(post)
+        });
+        setContent('');
+        [mediaUrl, ...additionalMediaUrls].forEach(revokePreviewUrl);
+        setMediaUrl(''); setMediaFile(null); setAdditionalMediaUrls([]); setAdditionalMediaFiles([]);
+        setTaggedFriends([]); setShowTagPicker(false); setFeeling(null);
+        setIsSubmitting(false);
+        onClose();
+        return;
+      }
       let uploadedUrls: string[];
       let reelSize = 0;
       if (videoOnly && mediaFile) {
