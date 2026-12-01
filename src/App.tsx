@@ -15,7 +15,6 @@ import { ChatDrawer } from './components/ChatDrawer';
 import { CallScreen } from './components/CallScreen.tsx';
 import { InstallAppBanner } from './components/InstallAppBanner';
 import { OpenMessengerPrompt, shouldAskOpenMessenger } from './components/OpenMessengerPrompt';
-import { initialsAvatar } from './utils/avatar';
 import { SplashScreen } from './components/SplashScreen';
 import { LoadingScreen } from './components/LoadingScreen';
 import { useReconnectKey } from './services/connection';
@@ -59,7 +58,7 @@ const V2MarketOrders = lazy(() => import('./pages/v2/V2MarketOrders').then(modul
 const classicRoutes: Record<string, AppView> = { '/home':'feed','/feed':'feed','/reels':'reels','/friends':'friends','/messages':'messages','/profile':'profile','/admin':'admin','/live':'live','/go-live':'live','/pages':'pages','/groups':'groups','/jobs':'jobs','/events':'events','/my-tickets':'myTickets','/wallet':'wallet','/games':'games','/saved':'saved','/settings':'settings','/dashboard':'dashboard','/market':'marketplace','/marketplace':'marketplace','/orders':'orders','/my-orders':'orders','/search':'search','/notifications':'notifications','/verification':'verification' };
 
 export function MainApp() {
-  const { user, isDeveloper, isLoading, activePage, switchIdentity } = useAuth();
+  const { user, isDeveloper, isLoading } = useAuth();
   const unread = useUnreadCounts(user?.id);
   const canAdmin = Boolean(user && (user.role === 'admin' || user.role === 'super_admin' || isDeveloper || (user as User & {isAdmin?:boolean}).isAdmin));
   const { onLiveStarted, onLiveStopped, onLiveStreamUpdated } = useSocket();
@@ -414,18 +413,6 @@ export function MainApp() {
         <LeftSidebar currentView={currentView} onNavigate={handleMobileSidebarNavigate} onOpenMessenger={() => { setMobileMenuOpen(false); openMessagesTab(); }} onGoLive={() => { setMobileMenuOpen(false); setIsGoLiveOpen(true); }} mobileDrawer onClose={() => setMobileMenuOpen(false)} />
       </>}
 
-      {/* Using eChat as a Page: the only banner, always visible, with the way back */}
-      {activePage && (
-        <div className="mx-auto w-full max-w-7xl px-2 pt-2 sm:px-4">
-          <div role="status" className="mx-auto flex max-w-[680px] items-center gap-3 rounded-lg border border-[#0B5C3F] bg-[#E7F1EC] px-3 py-2">
-            <img src={activePage.avatar || initialsAvatar(activePage.name)} alt="" className="h-8 w-8 shrink-0 rounded-md object-cover" />
-            <p className="min-w-0 flex-1 text-[13px] leading-snug text-[#1A1A1A]">You are using Echat as <strong className="font-semibold">{activePage.name}</strong></p>
-            <button type="button" onClick={() => { switchIdentity(null); handleNavigate('feed'); }} className="shrink-0 rounded-md bg-[#0B5C3F] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#094A33]">
-              Switch back to {(user?.name || 'you').trim().split(/\s+/)[0]}
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Main Layout Container */}
       <div className="flex-1 max-w-7xl w-full mx-auto px-2 sm:px-4 py-4 pb-20 lg:pb-4 flex gap-4 sm:gap-6 justify-center">
