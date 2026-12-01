@@ -434,8 +434,9 @@ export async function reportLiveTarget(input: { reporterId: string; targetUserId
 
 export function listenLiveComments(streamId: string, onComments: (comments: LiveComment[]) => void, onError?: (error: Error) => void): Unsubscribe {
   const comments = collection(db, 'liveStreams', streamId, 'comments');
-  return onSnapshot(query(comments, orderBy('createdAt', 'asc'), limit(80)), snapshot => {
-    onComments(snapshot.docs.map(item => ({ ...item.data(), id: item.id } as LiveComment)));
+  // Newest 120, shown oldest → newest (ascending + limit kept only the FIRST 80, so new messages vanished).
+  return onSnapshot(query(comments, orderBy('createdAt', 'desc'), limit(120)), snapshot => {
+    onComments(snapshot.docs.map(item => ({ ...item.data(), id: item.id } as LiveComment)).reverse());
   }, error => onError?.(error));
 }
 

@@ -1102,6 +1102,16 @@ export const api = {
     return result;
   },
 
+  /** Live interactions (pin, slow mode, polls, Q&A, shop, guests, co-hosts, Super Chat / Gifts). */
+  async liveRoomAction<T = { success: boolean }>(streamId: string, action: string, data: Record<string, unknown> = {}): Promise<T> {
+    const res = await fetch(apiUrl('/api/live/room'), {
+      method: 'POST',
+      headers: await getVercelLiveHeaders(),
+      body: JSON.stringify({ ...data, streamId, action })
+    });
+    return readResponse(res, 'Could not update the live');
+  },
+
   async getLiveStreamKey(): Promise<{ success: boolean; streamKey: string; serverUrl: string; ingestConfigured: boolean }> {
     const res = await fetch(apiUrl('/api/live/stream-key'), {
       headers: await getVercelLiveHeaders(),

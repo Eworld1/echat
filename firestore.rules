@@ -881,7 +881,7 @@ service cloud.firestore {
         resource.data.get('hostId', '') == request.auth.uid &&
         request.resource.data.get('hostId', '') == resource.data.get('hostId', '') &&
         canCreateLiveStream(request.auth.uid) &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['reportCount', 'underReview']) ||
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['reportCount', 'underReview', 'room']) ||
         isAdmin() || reportCounterUpdate(streamId);
       allow delete: if false;
 
@@ -896,6 +896,9 @@ service cloud.firestore {
         allow read: if canSeeLiveChat();
         allow create: if canSeeLiveChat() && request.resource.data.get('userId', '') == request.auth.uid &&
           request.resource.data.get('text', '') is string && request.resource.data.get('text', '').size() > 0 && request.resource.data.get('text', '').size() <= 500 &&
+          // Super Chat / Stickers / Gifts are written only by the live server after the Wallet is charged.
+          request.resource.data.get('kind', '') in ['', 'question'] &&
+          !request.resource.data.keys().hasAny(['amount', 'pinUntil', 'sticker', 'gift', 'answered']) &&
           (!exists(/databases/$(database)/documents/liveTimeouts/$(streamId + '_' + request.auth.uid)) ||
             get(/databases/$(database)/documents/liveTimeouts/$(streamId + '_' + request.auth.uid)).data.get('expiresAt', 0) <= request.time.toMillis());
         allow update: if false;

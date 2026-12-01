@@ -1,17 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { LiveSetup, setupPayload, type LiveSetupData } from './live/LiveSetup';
-import { UserAvatar } from './UserAvatar';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { liveRtcConfig } from '../utils/liveRtc';
 import { api } from '../services/api';
 import { auth } from '../services/firebase';
 import { LiveStream, LiveComment, LiveCategory, LiveLocation } from '../types';
-import { addLiveComment, blockLiveUser, deleteLiveComment, listenLiveComments, LIVE_CATEGORIES, LIVE_LOCATIONS, timeoutLiveUser } from '../services/liveDiscovery';
+import { addLiveComment, blockLiveUser, deleteLiveComment, listenLiveComments, LIVE_LOCATIONS, timeoutLiveUser } from '../services/liveDiscovery';
 import { collection, query, where } from 'firebase/firestore';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import { LiveConfirm, LiveToast } from './live/LiveConfirm';
+import { LiveHostTools, useLiveRoomDoc } from './live/LiveHostTools';
+import { ChatLine, GiftLayer, GuestTiles, QuestionOverlay, isPaid, type GuestTile } from './live/LiveViewerExtras';
 import { VerifiedBadge } from './VerifiedBadge';
 import { SoftwareLivePreview } from './SoftwareLivePreview';
 import { avatarSrc } from './UserAvatar';
@@ -46,7 +47,7 @@ import {
 import confetti from 'canvas-confetti';
 import { useBackButton } from '../hooks/useBackButton';
 import { getGoLiveEligibility } from '../config/featureFlags';
-import { AudioPresets, ConnectionQuality, ParticipantEvent, Room, Track, VideoPresets, type LocalTrackPublication } from 'livekit-client';
+import { AudioPresets, ConnectionQuality, ParticipantEvent, Room, RoomEvent, Track, VideoPresets, type LocalTrackPublication, type LocalVideoTrack } from 'livekit-client';
 
 type VideoQuality = 'auto' | '1080p' | '720p' | '480p' | 'saver';
 /**
@@ -144,7 +145,16 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   const [endSoftwareConfirmOpen, setEndSoftwareConfirmOpen] = useState(false);
   const [endingSoftware, setEndingSoftware] = useState(false);
   const [liveToast, setLiveToast] = useState('');
+  const [hostGuestTiles, setHostGuestTiles] = useState<GuestTile[]>([]);
+  const guestAudioRef = useRef<HTMLAudioElement[]>([]);
   const [softwareLive, setSoftwareLive] = useState<LiveStream | null>(null);
+  // Part 2: the live's interactive room (polls, Q&A, guests, Super Chat…) for whichever live is on.
+  const [softwareComments, setSoftwareComments] = useState<LiveComment[]>([]);
+  useEffect(() => {
+    if (!softwareLive?.id) { setSoftwareComments([]); return; }
+    return listenLiveComments(softwareLive.id, setSoftwareComments, () => {});
+  }, [softwareLive?.id]);
+  const hostRoomDoc = useLiveRoomDoc(isBroadcasting ? currentSession?.id || '' : softwareLive?.id || '');
   type RtmpInput = { videoKbps: number; width: number; height: number; framerate: number; audioKbps: number; channels: number; sampleRate: number };
   const [rtmpPoll, setRtmpPoll] = useState<{ publishing: boolean; ingressStatus: number; held: boolean; input: RtmpInput | null } | null>(null);
   const [softwareNow, setSoftwareNow] = useState(() => Date.now());
@@ -707,6 +717,17 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
         createdLiveId = res.live.id;
         // Dynacast pauses layers nobody watches; simulcast lets every viewer get the layer their internet allows.
         newRoom = new Room({ adaptiveStream: true, dynacast: true });
+        // Multi-guest: see and hear the guests the host invited (they publish as guest-<uid>).
+        newRoom.on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
+          if (!participant.identity.startsWith('guest-')) return;
+          if (track.kind === Track.Kind.Video) setHostGuestTiles(tiles => [...tiles.filter(tile => tile.identity !== participant.identity), { identity: participant.identity, name: participant.name || 'Guest', track }]);
+          else { const audio = track.attach() as HTMLAudioElement; document.body.appendChild(audio); guestAudioRef.current.push(audio); void audio.play().catch(() => {}); }
+        });
+        newRoom.on(RoomEvent.TrackUnsubscribed, (track, _publication, participant) => {
+          if (!participant.identity.startsWith('guest-')) return;
+          if (track.kind === Track.Kind.Video) setHostGuestTiles(tiles => tiles.filter(tile => tile.identity !== participant.identity));
+          else track.detach().forEach(element => element.remove());
+        });
         await newRoom.connect(liveKitInfo.liveKitUrl, liveKitInfo.liveKitToken);
         const localTracks = mediaStreamRef.current?.getTracks() || [];
         for (const track of localTracks) {
@@ -792,6 +813,9 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     livePendingCandidatesRef.current.clear();
     liveKitRoomRef.current?.disconnect();
     liveKitRoomRef.current = null;
+    guestAudioRef.current.forEach(audio => { audio.pause(); audio.remove(); });
+    guestAudioRef.current = [];
+    setHostGuestTiles([]);
     recognitionRef.current?.stop?.();
     recognitionRef.current = null;
     if (videoPreviewRef.current) videoPreviewRef.current.srcObject = null;
@@ -1039,15 +1063,43 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     }
   };
 
+  const hostRoomAction = async (action: string, data: Record<string, unknown>, done: string) => {
+    const id = isBroadcasting ? currentSession?.id : softwareLive?.id;
+    setCommentMenuId(null);
+    if (!id) return;
+    try { await api.liveRoomAction(id, action, data); setLiveToast(done); }
+    catch (error) { setLiveToast(error instanceof Error ? error.message : 'Could not update the live'); }
+  };
+
   const moderateLiveComment = async (comment: LiveComment, action: 'delete' | 'timeout' | 'block') => {
-    if (!currentSession?.id) return;
+    const liveId = currentSession?.id || softwareLive?.id; // phone-camera live or OBS live
+    if (!liveId) return;
     try {
-      if (action === 'delete') await deleteLiveComment(currentSession.id, comment.id);
-      if (action === 'timeout') await timeoutLiveUser(currentSession.id, user?.id || '', comment.userId, 10);
+      if (action === 'delete') await deleteLiveComment(liveId, comment.id);
+      if (action === 'timeout') await timeoutLiveUser(liveId, user?.id || '', comment.userId, 10);
       if (action === 'block' && user?.id) await blockLiveUser(user.id, comment.userId);
       setCommentMenuId(null);
     } catch (error) { setLiveToast(error instanceof Error ? error.message : 'Could not moderate this comment.'); }
   };
+
+  const hostChatItem = (c: LiveComment) => (
+                    <div key={c.id} className="relative text-xs">
+                      <ChatLine comment={c} paid={isPaid(c, hostRoomDoc.room)} actions={<>
+                        <button type="button" aria-label={`Moderate ${c.userName}'s message`} onClick={() => setCommentMenuId(id => id === c.id ? null : c.id)} className="ml-auto grid h-7 w-7 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"><MoreVertical size={15}/></button>
+                        {commentMenuId === c.id && <div className="absolute right-2 top-9 z-20 w-52 rounded-md border border-slate-700 bg-slate-950 p-1.5">
+                          {!c.kind && <button type="button" onClick={() => void hostRoomAction('pin', { commentId: c.id }, 'Message pinned')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10">Pin message</button>}
+                          {c.kind === 'question' && <button type="button" onClick={() => void hostRoomAction('show-question', { commentId: c.id }, 'Question on screen')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10">Show question on screen</button>}
+                          {c.userId !== user?.id && <button type="button" onClick={() => void hostRoomAction('invite', { userId: c.userId, name: c.userName, avatar: c.userAvatar }, `Invited ${c.userName} to join`)} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10">Invite to join on camera</button>}
+                          {c.userId !== user?.id && (hostRoomDoc.room?.cohosts || []).includes(c.userId)
+                            ? <button type="button" onClick={() => void hostRoomAction('cohost-remove', { userId: c.userId }, 'Co-host removed')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10">Remove co-host</button>
+                            : c.userId !== user?.id && <button type="button" onClick={() => void hostRoomAction('cohost-add', { userId: c.userId }, `${c.userName} is now a co-host`)} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10">Make co-host</button>}
+                          <button type="button" onClick={() => void moderateLiveComment(c, 'delete')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Trash2 size={14}/>Delete message</button>
+                          <button type="button" onClick={() => void moderateLiveComment(c, 'timeout')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Clock size={14}/>Timeout 10 minutes</button>
+                          <button type="button" onClick={() => void moderateLiveComment(c, 'block')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-rose-300 hover:bg-white/10"><Ban size={14}/>Block user</button>
+                        </div>}
+                      </>} />
+                    </div>
+  );
 
   return (
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/80 animate-in fade-in duration-200 ${hasLivePermission && !scheduledInfo && !setupDone && !isBroadcasting && !softwareLive && !endSummary ? 'p-0 sm:p-6' : 'p-3 sm:p-6'}`}>
@@ -1190,6 +1242,11 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                 className={`absolute inset-0 w-full h-full object-cover object-center ${isVideoMuted ? 'hidden' : 'block'}`}
                 style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center' }}
               />
+              {isBroadcasting && <>
+                <GuestTiles tiles={hostGuestTiles} />
+                <GiftLayer comments={comments} room={hostRoomDoc.room} />
+                <QuestionOverlay room={hostRoomDoc.room} />
+              </>}
 
               {/* Fallback Camera Simulation if no camera attached / permission denied */}
               {(isVideoMuted || hasCameraPermission === false || hasCameraPermission === null) && (
@@ -1320,6 +1377,11 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                 </div>
               )}
 
+              {isBroadcasting && currentSession?.id && <div className="border-b border-slate-800 p-2">
+                <LiveHostTools streamId={currentSession.id} comments={comments} room={hostRoomDoc.room} features={hostRoomDoc.features} productIds={hostRoomDoc.productIds}
+                  getCameraTrack={() => liveKitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined}
+                  previewEl={() => videoPreviewRef.current} onMessage={setLiveToast} />
+              </div>}
               {/* Comments Feed */}
               <div className={`flex-1 overflow-y-auto p-3 space-y-2 ${isBroadcasting ? 'pb-16' : ''}`}>
                 {comments.length === 0 ? (
@@ -1327,17 +1389,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                     Live comments from your viewers will appear here in real-time.
                   </div>
                 ) : (
-                  comments.map(c => (
-                    <div key={c.id} className="relative text-xs bg-slate-800/60 p-2 rounded-xl border border-slate-800 flex items-start gap-2">
-                      <UserAvatar src={c.userAvatar} name={c.userName} size={24} />
-                      <div className="min-w-0">
-                        <span className="font-bold text-rose-400 mr-1.5">{c.userName}:</span>
-                        <span className="text-slate-200">{c.text}</span>
-                      </div>
-                      <button type="button" aria-label={`Moderate ${c.userName}'s message`} onClick={() => setCommentMenuId(id => id === c.id ? null : c.id)} className="ml-auto grid h-7 w-7 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"><MoreVertical size={15}/></button>
-                      {commentMenuId === c.id && <div className="absolute right-2 top-9 z-20 w-48 rounded-md border border-slate-700 bg-slate-950 p-1.5"><button type="button" onClick={() => void moderateLiveComment(c, 'delete')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Trash2 size={14}/>Delete message</button><button type="button" onClick={() => void moderateLiveComment(c, 'timeout')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Clock size={14}/>Timeout 10 minutes</button><button type="button" onClick={() => void moderateLiveComment(c, 'block')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-rose-300 hover:bg-white/10"><Ban size={14}/>Block user</button></div>}
-                    </div>
-                  ))
+                  comments.map(c => hostChatItem(c))
                 )}
               </div>
 
@@ -1391,6 +1443,10 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                     </div>;
                   })()}
                   {firebaseUser?.uid && <SoftwareLivePreview streamId={softwareLive.id} hostId={firebaseUser.uid} />}
+                  <LiveHostTools streamId={softwareLive.id} comments={softwareComments} room={hostRoomDoc.room} features={hostRoomDoc.features} productIds={hostRoomDoc.productIds} onMessage={setLiveToast} />
+                  <div aria-label="Live chat" className="max-h-80 space-y-2 overflow-y-auto rounded-lg bg-slate-900 p-2 text-xs">
+                    {softwareComments.length === 0 ? <p className="py-4 text-center text-slate-500">Live chat from your viewers shows here.</p> : softwareComments.map(c => hostChatItem(c))}
+                  </div>
                 </div>
               ) : rtmpPoll?.held ? (
                 <p role="status" className="rounded-xl border border-amber-700/70 bg-amber-950/60 p-3 text-xs leading-5 text-amber-200">You ended your live, but your streaming app is still sending video. <strong>Stop streaming in your app</strong>, then start again to go live.</p>

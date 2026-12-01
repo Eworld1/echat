@@ -85,7 +85,26 @@ export interface Notification {
 export interface AdminStats { totalUsers: number; onlineUsers: number; blockedUsers: number; totalPosts: number; totalMessages: number; totalStories: number; pendingReports: number; activeSockets: number; uptimeSeconds: number; }
 export interface SiteConfig { welcomeTitle?: string; welcomeSubtitle?: string; welcomeBgImage?: string; welcomeLogo?: string; primaryButtonText?: string; secondaryText?: string; appName?: string; liveAccessMode?: LiveAccessMode; }
 export interface GlobalSearchResults { users: User[]; posts: Post[]; }
-export interface LiveComment { id: string; userId: string; userName: string; userAvatar: string; text: string; createdAt: number; }
+export interface LiveComment {
+  id: string; userId: string; userName: string; userAvatar: string; text: string; createdAt: number;
+  /** Plain chat when missing. Paid kinds only count when their id is in room.paidIds. */
+  kind?: 'question' | 'superchat' | 'sticker' | 'gift';
+  amount?: number; sticker?: string; gift?: string; pinUntil?: number; answered?: boolean;
+  replyTo?: { id: string; userName: string; text: string };
+}
+/** Interactive live state (liveStreams/{id}.room). Only the live server writes it. */
+export interface LiveRoomState {
+  pinned?: { id: string; userId: string; userName: string; userAvatar?: string; text: string; by?: string; at: number } | null;
+  slowMode?: number;
+  poll?: { id: string; question: string; options: string[]; counts: Record<string, number>; total: number; open: boolean; createdAt: number } | null;
+  question?: { id: string; userName: string; userAvatar?: string; text: string; at: number } | null;
+  product?: { id: string; title: string; price: number; currency: string; photo: string; sellerId: string; at: number } | null;
+  guests?: Array<{ uid: string; name: string; avatar: string }>;
+  invites?: Array<{ uid: string; name: string; avatar: string; at: number }>;
+  cohosts?: string[];
+  paidIds?: string[];
+  earnings?: number;
+}
 export type LiveCategory = 'Music' | 'Gaming' | 'News' | 'Sports' | 'Education' | 'Comedy' | 'Religion' | 'Business' | 'Talk Show' | 'Other' | 'Just Chatting' | 'Church' | 'Market / Selling';
 /** Engagement features a host turns on in Go Live setup (step 3). */
 export interface LiveFeatures { superChat: boolean; superStickers: boolean; gifts: boolean; membersOnlyChat: boolean; pollsQa: boolean; shopping: boolean }

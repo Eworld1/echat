@@ -1,11 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { LiveToast } from './live/LiveConfirm';
+import { ChatLine, GiftLayer, GuestInvitePrompt, GuestTiles, PaySheet, PinnedBar, PollCard, ProductPopup, QaSheet, QuestionOverlay, ShopSheet, SuperChatTicker, isPaid, useLiveProducts, type GuestTile } from './live/LiveViewerExtras';
+import { MarketChatBox } from './v2/chat/MarketChatBox';
+import { getV2Listing, type V2MarketListing } from '../services/v2Market';
+import { openWhatsAppOrder } from '../utils/whatsappOrder';
 import { UserAvatar } from './UserAvatar';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { liveRtcConfig } from '../utils/liveRtc';
 import { api } from '../services/api';
-import { LiveStream, LiveComment } from '../types';
+import { LiveStream, LiveComment, type LiveFeatures, type LiveRoomState, type User } from '../types';
 import { VerifiedBadge } from './VerifiedBadge';
 import { useBackButton } from '../hooks/useBackButton';
 import { addLiveComment, blockLiveUser, deleteLiveComment, followCreator, listenFollowerCount, listenFollowingState, listenHostLive, listenLiveComments, timeoutLiveUser, unfollowCreator, type HostLiveState } from '../services/liveDiscovery';
@@ -14,7 +18,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import { LiveUserActions } from './LiveUserActions';
 import { isLowDataMode } from '../services/lowData';
-import { Ban, Bookmark, ChevronDown, Maximize, Minimize, MoreVertical, Pause, Play, RotateCw, Settings2, ThumbsDown, Trash2 } from 'lucide-react';
+import { Ban, Bookmark, ChevronDown, CircleDollarSign, Gift, HelpCircle, Maximize, MessageSquareOff, Minimize, MoreVertical, Pause, Pin, Play, RotateCw, Settings2, ShoppingBag, ThumbsDown, Trash2, Video as VideoIcon } from 'lucide-react';
 import { Room, RoomEvent, Track, VideoQuality } from 'livekit-client';
 import {
   X,
@@ -76,6 +80,22 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   const [liveCaption, setLiveCaption] = useState('');
   const [commentMenuId, setCommentMenuId] = useState<string | null>(null);
   const [moderationProblem, setModerationProblem] = useState('');
+  // ---- Part 2: room (pinned, slow mode, poll, Q&A, shop, guests), paid chat, sheets ----
+  const [room, setRoom] = useState<LiveRoomState | null>(null);
+  const [liveMeta, setLiveMeta] = useState<{ features?: Partial<LiveFeatures>; productIds?: string[] }>({});
+  const [sheet, setSheet] = useState<'pay' | 'qa' | 'shop' | null>(null);
+  const [payTab, setPayTab] = useState<'superchat' | 'sticker' | 'gift'>('superchat');
+  const [replyTo, setReplyTo] = useState<LiveComment | null>(null);
+  const [nextSendAt, setNextSendAt] = useState(0);
+  const [chatHidden, setChatHidden] = useState(false);
+  const [guestTiles, setGuestTiles] = useState<GuestTile[]>([]);
+  const [isGuest, setIsGuest] = useState(false);
+  const [guestBusy, setGuestBusy] = useState(false);
+  const [declinedInviteAt, setDeclinedInviteAt] = useState(0);
+  const guestRoomRef = useRef<Room | null>(null);
+  const userIdRef = useRef(user?.id); userIdRef.current = user?.id;
+  const guestMediaRef = useRef<MediaStream | null>(null);
+  const [marketChat, setMarketChat] = useState<{ listing: V2MarketListing; seller: User; minimized: boolean } | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const queuedCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
@@ -257,6 +277,8 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       if (!snapshot.exists() || !data) return; // "ended" is decided by lives/{hostId} only
       setVotes(previous => ({ ...previous, likesCount: Number(data.likesCount || 0), dislikesCount: Number(data.dislikesCount || 0) }));
       setLiveData(prev => prev ? { ...prev, viewersCount: Number(data.viewersCount || 0), title: String(data.title || prev.title) } : prev);
+      setRoom((data.room as LiveRoomState) || null);
+      setLiveMeta({ features: data.features as Partial<LiveFeatures> | undefined, productIds: Array.isArray(data.productIds) ? data.productIds as string[] : [] });
       const reactions = Number(data.reactionsCount || 0);
       const previous = lastReactionCountRef.current;
       lastReactionCountRef.current = reactions;
@@ -316,9 +338,21 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
           liveKitRoom = new Room({ adaptiveStream: { pixelDensity: 'screen', pauseVideoInBackground: true }, dynacast: true });
           liveKitRoom.on(RoomEvent.Reconnecting, () => setReconnecting(true));
           liveKitRoom.on(RoomEvent.Reconnected, () => setReconnecting(false));
-          liveKitRoom.on(RoomEvent.TrackSubscribed, (track: any, publication: any) => {
+          liveKitRoom.on(RoomEvent.TrackSubscribed, (track: any, publication: any, participant?: { identity?: string; name?: string }) => {
             // Small jitter buffer (100 ms) smooths network bumps without noticeable delay.
             try { track.setPlayoutDelay?.(0.1); } catch { /* older browsers */ }
+            const identity = String(participant?.identity || '');
+            if (identity.startsWith('guest-')) {
+              // Multi-guest: guests share the right side of the video (split screen).
+              if (track.kind === Track.Kind.Video) setGuestTiles(tiles => [...tiles.filter(tile => tile.identity !== identity), { identity, name: String(participant?.name || 'Guest'), track }]);
+              else if (track.kind === Track.Kind.Audio && identity !== `guest-${userIdRef.current}`) { // never play our own voice back
+                const audio = track.attach() as HTMLAudioElement;
+                audio.muted = mutedRef.current; audio.volume = volumeRef.current;
+                document.body.appendChild(audio); liveKitAudio.push(audio); audioElsRef.current.push(audio);
+                if (!pausedRef.current) void audio.play().catch(() => {});
+              }
+              return;
+            }
             if (track.kind === Track.Kind.Video && videoRef.current) {
               videoPubRef.current = publication;
               videoTrackRef.current = track;
@@ -340,7 +374,13 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
               if (!pausedRef.current) void audio.play().catch(() => {});
             }
           });
-          liveKitRoom.on(RoomEvent.TrackUnsubscribed, (track: any) => {
+          liveKitRoom.on(RoomEvent.TrackUnsubscribed, (track: any, _publication: unknown, participant?: { identity?: string }) => {
+            const identity = String(participant?.identity || '');
+            if (identity.startsWith('guest-')) {
+              if (track.kind === Track.Kind.Video) setGuestTiles(tiles => tiles.filter(tile => tile.identity !== identity));
+              else track.detach().forEach((element: HTMLElement) => element.remove());
+              return;
+            }
             track.detach().forEach((element: HTMLElement) => element.remove());
             if (track.kind === Track.Kind.Video) setRemoteVideo(null);
           });
@@ -362,6 +402,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
         liveKitAudio.forEach(audio => { audio.pause(); audio.remove(); });
         audioElsRef.current = audioElsRef.current.filter(audio => !liveKitAudio.includes(audio));
         setRemoteVideo(null);
+        setGuestTiles([]);
       };
     }
     void api.getCallIceConfig().catch(() => liveRtcConfig).then(iceConfig => {
@@ -509,7 +550,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     void api.voteLive(streamId).then(setVotes).catch(() => {});
   }, [streamId, currentStream?.liveKitRoom, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 2200); return () => window.clearTimeout(timer); }, [toast]);
 
   // Scroll to latest comment
@@ -517,18 +558,97 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     commentsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [comments, commentsOpen]);
 
+  // ---- Multi-guest: stop our camera when we leave, the host removes us, or the player closes ----
+  const stopGuestMedia = () => {
+    guestRoomRef.current?.disconnect();
+    guestRoomRef.current = null;
+    guestMediaRef.current?.getTracks().forEach(track => track.stop());
+    guestMediaRef.current = null;
+    setIsGuest(false);
+  };
+  const products = useLiveProducts(liveMeta.features?.shopping ? liveMeta.productIds : []);
+  const removedAsGuest = isGuest && Boolean(room) && !(room?.guests || []).some(guest => guest.uid === user?.id);
+  useEffect(() => { if (removedAsGuest) { stopGuestMedia(); setToast('You left the live stage'); } }, [removedAsGuest]);
+  const streamIdRef = useRef(streamId); streamIdRef.current = streamId;
+  useEffect(() => () => {
+    if (guestRoomRef.current) void api.liveRoomAction(streamIdRef.current, 'guest-leave').catch(() => {});
+    stopGuestMedia();
+  }, []);
+
   if (!currentStream) return null;
+
+  const isModerator = user?.id === currentStream.hostId || Boolean(user?.id && room?.cohosts?.includes(user.id));
+  const features = { superChat: liveMeta.features?.superChat !== false, superStickers: liveMeta.features?.superStickers !== false, gifts: liveMeta.features?.gifts !== false, pollsQa: liveMeta.features?.pollsQa !== false, shopping: Boolean(liveMeta.features?.shopping && liveMeta.productIds?.length) };
+  const slowWait = isModerator || nextSendAt <= now ? 0 : Math.max(0, Math.ceil((nextSendAt - Date.now()) / 1000));
 
   const handleSendComment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!commentInput.trim() || !user) return;
+    if (slowWait > 0) { setToast(`Slow mode: wait ${slowWait}s`); return; }
     try {
-      await addLiveComment(streamId, { userId: user.id, userName: user.name, userAvatar: user.avatar || '', text: commentInput.trim().slice(0, 500), createdAt: Date.now() });
+      await addLiveComment(streamId, {
+        userId: user.id, userName: user.name, userAvatar: user.avatar || '', text: commentInput.trim().slice(0, 500), createdAt: Date.now(),
+        ...(replyTo ? { replyTo: { id: replyTo.id, userName: replyTo.userName, text: replyTo.text.slice(0, 80) } } : {})
+      });
       setCommentInput('');
+      setReplyTo(null);
+      if (room?.slowMode) setNextSendAt(Date.now() + room.slowMode * 1000);
     } catch (err) {
       console.error('Failed to send comment:', err);
+      setToast('Could not send your comment');
     }
   };
+  const askQuestion = async (text: string) => {
+    if (!user) throw new Error('Sign in to ask a question');
+    await addLiveComment(streamId, { userId: user.id, userName: user.name, userAvatar: user.avatar || '', text: text.slice(0, 200), createdAt: Date.now(), kind: 'question' });
+  };
+  const roomAction = (action: string, data: Record<string, unknown> = {}, done = '') =>
+    void api.liveRoomAction(streamId, action, data).then(() => { if (done) setToast(done); }).catch(error => setToast(error instanceof Error ? error.message : 'Could not update the live'));
+  const openPay = (tab: 'superchat' | 'sticker' | 'gift') => { if (!user) { setToast('Sign in to send'); return; } setPayTab(tab); setSheet('pay'); };
+  const goTopUp = () => {
+    window.history.pushState({ echatApp: true, tab: 'wallet' }, '', '/wallet');
+    window.dispatchEvent(new Event('echat:navigate'));
+    onClose();
+  };
+  const buyProduct = async (productId: string) => {
+    if (!user) { setToast('Sign in to buy'); return; }
+    try {
+      const listing = await getV2Listing(productId);
+      if (!listing) { setToast('This item was removed'); return; }
+      if (listing.sellerId === user.id) { setToast('This is your own item'); return; }
+      setSheet(null);
+      setMarketChat({ listing, seller: { id: listing.sellerId, name: listing.sellerName, avatar: listing.sellerAvatar, isVerified: listing.sellerVerified } as User, minimized: false });
+    } catch { setToast('Could not open this item'); }
+  };
+  const joinAsGuest = async () => {
+    setGuestBusy(true);
+    try {
+      const media = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: { echoCancellation: true, noiseSuppression: true } });
+      guestMediaRef.current = media;
+      const credentials = await api.liveRoomAction<{ url: string; token: string }>(streamId, 'guest-join');
+      const stage = new Room({ dynacast: true });
+      stage.on(RoomEvent.Disconnected, () => { if (guestRoomRef.current === stage) { stopGuestMedia(); } });
+      await stage.connect(credentials.url, credentials.token, { autoSubscribe: false });
+      for (const track of media.getTracks()) {
+        await stage.localParticipant.publishTrack(track, { source: track.kind === 'audio' ? Track.Source.Microphone : Track.Source.Camera, simulcast: track.kind === 'video' });
+      }
+      guestRoomRef.current = stage;
+      setIsGuest(true);
+      setToast('You are on the live');
+    } catch (error) {
+      guestMediaRef.current?.getTracks().forEach(track => track.stop());
+      guestMediaRef.current = null;
+      const message = error instanceof DOMException ? 'Allow camera and microphone to join the live.' : error instanceof Error ? error.message : 'Could not join the live';
+      setToast(message);
+      void api.liveRoomAction(streamId, 'guest-leave').catch(() => {});
+    } finally { setGuestBusy(false); }
+  };
+  const leaveStage = () => { stopGuestMedia(); void api.liveRoomAction(streamId, 'guest-leave').catch(() => {}); setToast('You left the live stage'); };
+  const myInvite = user && !isGuest ? room?.invites?.find(invite => invite.uid === user.id && invite.at > declinedInviteAt && now - invite.at < 5 * 60_000) : undefined;
+  // @mention suggestions: people who chatted recently.
+  const mentionQuery = /(?:^|\s)@([\p{L}\p{N}_.]{0,20})$/u.exec(commentInput)?.[1];
+  const mentionPeople = mentionQuery === undefined ? [] : [...new Map(comments.slice(-60).filter(c => c.userId !== user?.id).map(c => [c.userId, c.userName])).values()].filter(name => name.toLowerCase().startsWith(mentionQuery.toLowerCase())).slice(0, 4);
+  const insertMention = (name: string) => setCommentInput(value => value.replace(/@([\p{L}\p{N}_.]{0,20})$/u, `@${name} `));
 
   const moderateComment = async (comment: LiveComment, action: 'delete' | 'timeout' | 'block') => {
     try {
@@ -621,30 +741,62 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     else showControls();
   };
 
+  const moderatorMenu = (c: LiveComment) => (
+    <>
+      <button type="button" aria-label="Moderate chat message" onClick={() => setCommentMenuId(id => id === c.id ? null : c.id)} className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-neutral-400 hover:bg-white/10"><MoreVertical size={15}/></button>
+      {commentMenuId === c.id && <div className="absolute right-2 top-8 z-20 w-52 rounded-lg border border-neutral-700 bg-neutral-900 p-1.5 shadow-xl">
+        {c.kind !== 'question' && !isPaid(c, room) && <button type="button" onClick={() => { setCommentMenuId(null); roomAction('pin', { commentId: c.id }, 'Message pinned'); }} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Pin size={14}/>Pin message</button>}
+        <button type="button" onClick={() => { setCommentMenuId(null); if (isHost) void moderateComment(c, 'delete'); else roomAction('delete-comment', { commentId: c.id }); }} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Trash2 size={14}/>Delete message</button>
+        {isHost && <>
+          <button type="button" onClick={() => void moderateComment(c, 'timeout')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10">Timeout 10 minutes</button>
+          <button type="button" onClick={() => void moderateComment(c, 'block')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-rose-300 hover:bg-white/10"><Ban size={14}/>Block user</button>
+        </>}
+      </div>}
+    </>
+  );
   const chatList = (
     <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
       {comments.length === 0 && <p className="py-6 text-center text-sm text-neutral-400">No comments yet. Say hi 👋</p>}
       {comments.map(c => (
-        <div key={c.id} className="relative flex items-start gap-3 text-sm animate-in fade-in slide-in-from-bottom-1 duration-200">
-          <UserAvatar src={c.userAvatar} name={c.userName} size={28} />
-          <div className="min-w-0 flex-1">
-            <span className="mr-1.5 text-xs font-semibold text-neutral-400">{c.userName}</span>
-            <span className="break-words text-white">{c.text}</span>
-          </div>
-          {isHost ? <><button type="button" aria-label="Moderate chat message" onClick={() => setCommentMenuId(id => id === c.id ? null : c.id)} className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-neutral-400 hover:bg-white/10"><MoreVertical size={15}/></button>{commentMenuId === c.id && <div className="absolute right-2 top-8 z-20 w-48 rounded-xl border border-neutral-700 bg-neutral-900 p-1.5 shadow-xl"><button type="button" onClick={() => void moderateComment(c, 'delete')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Trash2 size={14}/>Delete message</button><button type="button" onClick={() => void moderateComment(c, 'timeout')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10">Timeout 10 minutes</button><button type="button" onClick={() => void moderateComment(c, 'block')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-rose-300 hover:bg-white/10"><Ban size={14}/>Block user</button></div>}</> : <LiveUserActions targetUserId={c.userId} targetName={c.userName} streamId={streamId} compact actionsOnly onBlocked={() => setComments(items => items.filter(item => item.userId !== c.userId))}/>}
+        <div key={c.id} className="relative animate-in fade-in slide-in-from-bottom-1 duration-200">
+          <ChatLine comment={c} paid={isPaid(c, room)}
+            onReply={user && !isPaid(c, room) ? () => setReplyTo(c) : undefined}
+            actions={isModerator ? moderatorMenu(c) : <LiveUserActions targetUserId={c.userId} targetName={c.userName} streamId={streamId} compact actionsOnly onBlocked={() => setComments(items => items.filter(item => item.userId !== c.userId))}/>} />
         </div>
       ))}
       <div ref={commentsEndRef} />
     </div>
   );
-  const chatInput = (
-    <form onSubmit={handleSendComment} className="flex items-center gap-2 border-t border-white/10 p-3">
-      <UserAvatar src={user?.avatar} name={user?.name || 'You'} size={32} />
-      <input type="text" value={commentInput} onChange={e => setCommentInput(e.target.value)} placeholder="Add a comment..." aria-label="Add a comment" maxLength={500}
-        className="min-w-0 flex-1 rounded-full bg-white/10 px-4 py-2.5 text-sm text-white placeholder:text-neutral-400 outline-none focus:bg-white/15" />
-      <button type="submit" aria-label="Send comment" disabled={!commentInput.trim()} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-rose-600 text-white disabled:opacity-40"><Send size={16} /></button>
-    </form>
+  const chatTop = (
+    <>
+      <SuperChatTicker comments={comments} room={room} now={now} />
+      <PinnedBar room={room} canModerate={isModerator} onUnpin={() => roomAction('unpin')} />
+      {room?.poll && layout !== 'portrait' && <div className="border-b border-white/10 p-3"><PollCard room={room} streamId={streamId} canModerate={isModerator} signedIn={Boolean(user)} onMessage={setToast} /></div>}
+    </>
   );
+  const chatInput = (
+    <div className="border-t border-white/10">
+      {replyTo && <div className="flex items-center gap-2 px-3 pt-2 text-xs text-neutral-300"><span className="min-w-0 flex-1 truncate">Replying to <b>{replyTo.userName}</b>: {replyTo.text}</span><button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply" className="grid h-6 w-6 place-items-center rounded-full hover:bg-white/10"><X size={13}/></button></div>}
+      {mentionPeople.length > 0 && <div className="flex gap-1.5 overflow-x-auto px-3 pt-2">{mentionPeople.map(name => <button key={name} type="button" onClick={() => insertMention(name)} className="h-7 shrink-0 rounded-full bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20">@{name}</button>)}</div>}
+      <div className="flex gap-1 overflow-x-auto px-3 pt-2 [scrollbar-width:none]" aria-label="Emojis">
+        {['😂', '🔥', '👏', '💚', '🙏', '😍', '🇸🇱', '👍'].map(emoji => <button key={emoji} type="button" onClick={() => setCommentInput(value => (value + emoji).slice(0, 500))} aria-label={`Add ${emoji}`} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-lg hover:bg-white/10">{emoji}</button>)}
+      </div>
+      <form onSubmit={handleSendComment} className="flex items-center gap-2 p-3">
+        <UserAvatar src={user?.avatar} name={user?.name || 'You'} size={32} />
+        <input type="text" value={commentInput} onChange={e => setCommentInput(e.target.value)} placeholder={slowWait ? `Slow mode · wait ${slowWait}s` : room?.slowMode ? `Slow mode on (${room.slowMode}s) · Chat…` : 'Chat… use @ to mention'} aria-label="Add a comment" maxLength={500}
+          className="min-w-0 flex-1 rounded-full bg-white/10 px-4 py-2.5 text-sm text-white placeholder:text-neutral-400 outline-none focus:bg-white/15" />
+        {features.superChat && !isHost && <button type="button" onClick={() => openPay('superchat')} aria-label="Super Chat" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"><CircleDollarSign size={18} /></button>}
+        <button type="submit" aria-label="Send comment" disabled={!commentInput.trim() || slowWait > 0} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#0B5C3F] text-white disabled:opacity-40"><Send size={16} /></button>
+      </form>
+    </div>
+  );
+  const clock = (() => {
+    if (!startedAt) return '';
+    const total = Math.max(0, Math.floor((now - startedAt) / 1000));
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
+  })();
+  const hostVerified = Boolean((liveData as { isVerified?: boolean } | null)?.isVerified || liveData?.isHostVerified);
 
   return (
     <div ref={playerRef} data-layout={layout} className="fixed inset-0 z-50 bg-[#0f0f0f] text-white animate-in fade-in duration-200">
@@ -670,7 +822,8 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
             style={layout === 'landscape' ? undefined : { aspectRatio: '16 / 9' }}>
             {/* Portrait phone cameras: blurred fill behind so the 16:9 player has no black bars and no cut-off faces. */}
             
-            <video ref={videoRef} autoPlay playsInline muted={currentStream.liveKitRoom ? true : isMuted} className={`absolute inset-0 h-full w-full ${portraitVideo ? 'object-contain' : 'object-cover'} ${remoteVideo ? 'block' : 'hidden'}`} />
+            <video ref={videoRef} autoPlay playsInline muted={currentStream.liveKitRoom ? true : isMuted} className={`absolute h-full ${guestTiles.length ? 'inset-y-0 left-0 w-1/2 object-cover' : `inset-0 w-full ${portraitVideo ? 'object-contain' : 'object-cover'}`} ${remoteVideo ? 'block' : 'hidden'}`} />
+            {remoteVideo && <GuestTiles tiles={guestTiles} />}
             {remoteVideo && qualityPref === 'audio' && <div className="absolute inset-0 grid place-items-center bg-neutral-950 text-center"><div><UserAvatar src={hostAvatar} name={hostName} size={64} className="mx-auto block ring-4 ring-rose-500/70" /><p className="mt-2 text-sm font-bold">🎧 Audio only</p></div></div>}
             {showCaptions && liveCaption && <div className={`absolute bottom-16 left-1/2 z-30 line-clamp-2 max-w-[85%] -translate-x-1/2 rounded bg-black/80 px-3 py-1.5 text-center font-semibold ${captionSize === 'sm' ? 'text-sm' : captionSize === 'lg' ? 'text-xl' : 'text-base'}`}>{liveCaption}</div>}
 
@@ -696,6 +849,20 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
               {floatingReactions.map(r => <span key={r.id} className="absolute bottom-14 text-3xl animate-bounce" style={{ left: `${r.left}%` }}>{r.emoji}</span>)}
             </div>
 
+            <GiftLayer comments={comments} room={room} />
+            <QuestionOverlay room={room} />
+            {!isHost && layout !== 'portrait' && <ProductPopup room={room} onBuy={id => void buyProduct(id)} />}
+
+            {/* Top bar (always shown): host, Subscribe, LIVE, viewers, how long it has been live */}
+            <div className="absolute left-2 right-12 top-2 z-30 flex min-w-0 items-center gap-1.5" onClick={event => event.stopPropagation()}>
+              <UserAvatar src={hostAvatar} name={hostName} size={28} className="shrink-0 ring-2 ring-white/60" />
+              <span className="hidden min-w-0 items-center gap-1 rounded bg-black/50 px-1.5 py-0.5 text-xs font-bold min-[420px]:flex"><span className="truncate">{hostName}</span>{hostVerified && <VerifiedBadge size={12} />}</span>
+              {!isHost && <button type="button" onClick={() => void toggleFollow()} aria-pressed={following} className={`h-6 shrink-0 rounded-full px-2.5 text-[11px] font-bold ${following ? 'bg-white/25 text-white' : 'bg-white text-neutral-900'}`}>{following ? 'Subscribed' : 'Subscribe'}</button>}
+              <span className="flex shrink-0 items-center gap-1 rounded bg-[#E41E3F] px-1.5 py-0.5 text-[11px] font-black uppercase"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />Live</span>
+              <span className="flex shrink-0 items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[11px] font-bold" aria-label={`${viewers} watching`}><Users size={11} />{compact(viewers)}</span>
+              {clock && <span className="shrink-0 rounded bg-black/60 px-1.5 py-0.5 font-mono text-[11px] font-bold" aria-label="Live for">{clock}</span>}
+            </div>
+
             {/* Landscape: live chat bubbles float over the video */}
             {layout === 'landscape' && !commentsOpen && <div className="pointer-events-none absolute bottom-16 left-3 z-20 w-[45%] space-y-1.5">
               {comments.slice(-4).map(c => <div key={c.id} className="w-fit max-w-full rounded-lg bg-black/60 px-3 py-1.5 text-xs animate-in fade-in slide-in-from-bottom-2"><span className="mr-1 font-semibold text-neutral-300">{c.userName}</span>{c.text}</div>)}
@@ -705,11 +872,6 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
             <div className={`absolute inset-0 z-30 transition-opacity duration-300 ${controlsShown ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
               <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/70 to-transparent" />
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/75 to-transparent" />
-              <div className="absolute left-3 top-3 flex items-center gap-2">
-                <span className="flex items-center gap-1 rounded bg-rose-600 px-1.5 py-0.5 text-[11px] font-black uppercase"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />Live</span>
-                <span className="flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[11px] font-bold"><Users size={11} />{compact(viewers)}</span>
-                <span className="max-w-[45vw] truncate text-xs font-bold drop-shadow">{hostName}</span>
-              </div>
               <button type="button" onClick={event => { event.stopPropagation(); onClose(); }} aria-label="Close live" className="absolute right-2 top-2 grid h-10 w-10 place-items-center rounded-full bg-black/40 hover:bg-black/60"><X size={20} /></button>
               <div className="absolute inset-x-0 bottom-0 px-3 pb-2" onClick={event => event.stopPropagation()}>
                 <div className="mb-1.5 h-1 w-full rounded-full bg-rose-600" aria-hidden="true" />
@@ -731,6 +893,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
                       {QUALITY_OPTIONS.map(option => <button key={option.id} type="button" role="menuitemradio" aria-checked={qualityPref === option.id} onClick={() => chooseQuality(option.id)} className={`flex min-h-9 w-full items-center justify-between rounded-lg px-2 text-left text-xs font-semibold hover:bg-white/10 ${qualityPref === option.id ? 'text-rose-300' : 'text-white'}`}>{option.label}{qualityPref === option.id && <span>✓</span>}</button>)}
                     </div>}
                   </div>
+                  {layout === 'landscape' && !isHost && (features.gifts || features.superChat) && <button type="button" onClick={() => openPay(features.gifts ? 'gift' : 'superchat')} aria-label="Send a gift" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><Gift size={17} /></button>}
                   {layout === 'landscape' && <button type="button" onClick={() => setCommentsOpen(open => !open)} aria-label={commentsOpen ? 'Hide chat' : 'Show chat'} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10">💬</button>}
                   {layout !== 'desktop' && <button type="button" onClick={() => void toggleRotate()} aria-label="Rotate" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><RotateCw size={17} /></button>}
                   <button type="button" onClick={() => void toggleFullscreen()} aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10">{isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}</button>
@@ -766,8 +929,18 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
               </div>
               <button type="button" onClick={() => void share()} className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-sm font-semibold hover:bg-white/15"><Share2 size={16} />Share</button>
               <button type="button" onClick={toggleSave} aria-pressed={saved} className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-sm font-semibold hover:bg-white/15"><Bookmark size={16} fill={saved ? 'white' : 'none'} />{saved ? 'Saved' : 'Save'}</button>
+              {!isHost && features.gifts && <button type="button" onClick={() => openPay('gift')} className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-sm font-semibold hover:bg-white/15"><Gift size={16} />Gift</button>}
+              {!isHost && features.superChat && <button type="button" onClick={() => openPay('superchat')} className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-sm font-semibold hover:bg-white/15"><CircleDollarSign size={16} />Super Chat</button>}
+              {features.pollsQa && <button type="button" onClick={() => setSheet('qa')} className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-sm font-semibold hover:bg-white/15"><HelpCircle size={16} />Q&amp;A</button>}
+              {features.shopping && <button type="button" onClick={() => setSheet('shop')} className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-sm font-semibold hover:bg-white/15"><ShoppingBag size={16} />Shop</button>}
               <div className="flex shrink-0 items-center rounded-full bg-white/10 px-1"><LiveUserActions targetUserId={currentStream.hostId} targetName={hostName} streamId={streamId} compact actionsOnly onBlocked={onClose}/></div>
             </div>
+            {!isHost && layout === 'portrait' && room?.product && <div className="mt-3"><ProductPopup room={room} inline onBuy={id => void buyProduct(id)} /></div>}
+            {isGuest && <div role="status" className="mt-3 flex items-center gap-3 rounded-lg bg-[#0B5C3F] p-3 text-sm"><VideoIcon size={18} className="shrink-0" /><span className="min-w-0 flex-1 font-semibold">You are on the live. Everyone can see and hear you.</span><button type="button" onClick={leaveStage} className="h-9 shrink-0 rounded-lg bg-white px-3 text-sm font-semibold text-[#0B5C3F]">Leave</button></div>}
+            {layout === 'portrait' && (room?.pinned || room?.poll) && <div className="mt-3 overflow-hidden rounded-lg bg-white/5">
+              <PinnedBar room={room} canModerate={isModerator} onUnpin={() => roomAction('unpin')} />
+              {room?.poll && <div className="p-3"><PollCard room={room} streamId={streamId} canModerate={isModerator} signedIn={Boolean(user)} onMessage={setToast} /></div>}
+            </div>}
 
             {/* Comments box → bottom sheet with the full live chat */}
             {layout === 'portrait' && <button type="button" onClick={() => setCommentsOpen(true)} aria-label="Open comments" className="mt-3 w-full rounded-xl bg-white/10 p-3 text-left hover:bg-white/15">
@@ -779,8 +952,10 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
         </div>
 
         {/* Computer: live chat at the side, like YouTube live */}
-        {layout === 'desktop' && <aside data-testid="live-chat-pane" className="flex w-[360px] shrink-0 flex-col border-l border-white/10 bg-[#0f0f0f]">
-          <div className="flex items-center justify-between border-b border-white/10 px-4 py-3"><h2 className="text-sm font-bold">Live chat</h2><span className="text-xs text-neutral-400">{comments.length}</span></div>
+        {layout === 'desktop' && chatHidden && <button type="button" onClick={() => setChatHidden(false)} className="absolute right-4 top-4 z-40 h-9 rounded-full bg-white/15 px-4 text-sm font-semibold hover:bg-white/25">Show chat</button>}
+        {layout === 'desktop' && !chatHidden && <aside data-testid="live-chat-pane" className="flex w-[360px] shrink-0 flex-col border-l border-white/10 bg-[#0f0f0f]">
+          <div className="flex items-center justify-between border-b border-white/10 px-4 py-3"><h2 className="text-sm font-bold">Live chat <span className="font-normal text-neutral-400">{comments.length}</span></h2><button type="button" onClick={() => setChatHidden(true)} className="flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-neutral-300 hover:bg-white/10"><MessageSquareOff size={14} />Hide chat</button></div>
+          {chatTop}
           {chatList}
           {chatInput}
         </aside>}
@@ -793,9 +968,18 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
           <h2 className="text-base font-bold">Comments <span className="font-normal text-neutral-400">{comments.length}</span></h2>
           <button type="button" onClick={() => setCommentsOpen(false)} aria-label="Close comments" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><X size={18} /></button>
         </div>
+        {chatTop}
         {chatList}
         {chatInput}
       </div>}
+      {sheet === 'pay' && user && <PaySheet streamId={streamId} userId={user.id} hostName={hostName} initialTab={payTab} features={features} onClose={() => setSheet(null)} onSent={setToast} onTopUp={goTopUp} />}
+      {sheet === 'qa' && <QaSheet comments={comments} room={room} canModerate={isModerator} signedIn={Boolean(user)} streamId={streamId} onAsk={askQuestion} onClose={() => setSheet(null)} onMessage={setToast} />}
+      {sheet === 'shop' && <ShopSheet items={products} room={room} canModerate={isModerator} streamId={streamId} onBuy={id => void buyProduct(id)} onClose={() => setSheet(null)} onMessage={setToast} />}
+      {myInvite && !liveEnded && <GuestInvitePrompt hostName={hostName} busy={guestBusy} onJoin={() => void joinAsGuest()} onDecline={() => { setDeclinedInviteAt(Date.now()); roomAction('guest-decline'); }} />}
+      {marketChat && user && <div className="text-[#1A1A1A]"><MarketChatBox listing={marketChat.listing} seller={marketChat.seller} whatsappEnabled={Boolean(marketChat.listing.whatsappEnabled)} minimized={marketChat.minimized}
+        onMinimize={() => setMarketChat(value => value ? { ...value, minimized: true } : value)} onRestore={() => setMarketChat(value => value ? { ...value, minimized: false } : value)}
+        onClose={() => setMarketChat(null)} onExpand={() => setMarketChat(value => value ? { ...value, minimized: false } : value)}
+        onWhatsApp={() => void openWhatsAppOrder(marketChat.listing, user, () => setToast('Seller has no WhatsApp. Use eChat chat.')).then(result => setToast(result.message)).catch(error => setToast(error instanceof Error ? error.message : 'Could not open WhatsApp'))} /></div>}
       <LiveToast message={moderationProblem} onDone={() => setModerationProblem('')} />
     </div>
   );
