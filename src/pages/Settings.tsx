@@ -27,6 +27,7 @@ import {
   PhoneCall,
   Eye,
   Smartphone, BadgeCheck, FileText } from 'lucide-react';
+import { ConfirmIdentityDialog } from '../components/PlaceSettings';
 import { echatAlert } from '../components/EchatDialog';
 
 interface SettingsProps {
@@ -261,13 +262,14 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
   };
 
   // Delete Account
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const handleDeleteAccount = async () => {
     if (!user) return;
     setIsDeletingAccount(true);
     try {
       await api.deleteAccount(user.id);
-      logout();
-      window.location.reload();
+      await logout();
+      window.location.replace('/home');
     } catch (e: any) {
       echatAlert(e.message || 'Failed to delete account');
       setIsDeletingAccount(false);
@@ -631,7 +633,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                     Delete Account
                   </h4>
                   <p className="text-xs text-red-700 mt-0.5">
-                    Permanently delete your profile, posts, messages, and presence. This cannot be undone.
+                    Permanently delete your profile, posts, stories, reels and listings. This cannot be undone.
                   </p>
                 </div>
                 <button
@@ -841,6 +843,8 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
         </a>
       </nav>
 
+      {confirmDelete && <ConfirmIdentityDialog action="delete your account" onCancel={() => setConfirmDelete(false)} onConfirmed={() => { setConfirmDelete(false); void handleDeleteAccount(); }} />}
+
       {/* CONFIRM DELETE MODAL */}
       {showDeleteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -853,7 +857,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed">
-              Are you sure you want to delete your Echat account? All your posts, photos, messages, and profile history will be permanently erased.
+              Are you sure you want to delete your Echat account? Your profile, posts, stories, reels and listings will be removed and you will not be able to log in again. Messages you already sent stay in other people's chats.
             </p>
 
             <div className="pt-3 flex items-center justify-end gap-2">
@@ -867,7 +871,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
               <button
                 type="button"
                 disabled={isDeletingAccount}
-                onClick={handleDeleteAccount}
+                onClick={() => { setShowDeleteModal(false); setConfirmDelete(true); }}
                 className="px-5 py-2 rounded-md text-sm font-bold bg-red-600 text-white hover:bg-red-700 transition disabled:opacity-50 cursor-pointer"
               >
                 {isDeletingAccount ? 'Deleting...' : 'Yes, Delete My Account'}

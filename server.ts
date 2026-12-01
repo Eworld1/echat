@@ -66,24 +66,9 @@ app.use(express.json({ limit: '3mb' })); // 2 MB binary payload plus base64 and 
 app.use(express.urlencoded({ extended: true, limit: '3mb' }));
 app.use('/api', validateForms); // every form is checked on the server too
 
-// Brute-force protection for login / register / password reset (30 tries per 15 min per IP).
-const authHits = new Map<string, { count: number; reset: number }>();
-setInterval(() => {
-  const now = Date.now();
-  for (const [k, v] of authHits) if (v.reset < now) authHits.delete(k);
-}, 10 * 60 * 1000).unref();
-const authRateLimit = (req: Request, res: Response, next: express.NextFunction) => {
-  const key = `${req.baseUrl}:${req.ip || 'unknown'}`;
-  const now = Date.now();
-  const rec = authHits.get(key);
-  if (!rec || rec.reset < now) {
-    authHits.set(key, { count: 1, reset: now + 15 * 60 * 1000 });
-    return next();
-  }
-  rec.count++;
-  if (rec.count > 30) return res.status(429).json({ error: 'Too many attempts. Please try again in 15 minutes.' });
-  next();
-};
+// Brute-force protection per internet address. Many Orange / Africell phones share ONE address, so only
+// failed tries count and the limit is wide; the strict limit (5 tries) below is per email.
+const authRateLimit = rateLimit('auth', 200, 15 * 60 * 1000, 'Too many attempts. Please try again in 15 minutes.', () => '', true);
 app.use('/api/auth', authRateLimit);
 app.use('/api/admin/claim', authRateLimit);
 // Login and password-reset codes: 5 tries per 15 minutes for each email (from the same network).
@@ -701,7 +686,8 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
         email: cleanEmail,
         dob,
         passwordHash: hashPassword(password),
-        ...(avatar && { avatar }),
+        // No photo chosen: initials of the real name (the placeholder had "U" for "User").
+        avatar: avatar || initialsAvatar(name.trim()),
         ...(bio && { bio }),
         ...(location && { location }),
         ...(isDev && { role: 'developer' as const, isVerified: true, isOfficialDeveloper: true })

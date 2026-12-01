@@ -1616,11 +1616,26 @@ export const api = {
     return readResponse<{ success: boolean; message: string }>(res, 'Failed to change password');
   },
 
+  /**
+   * Delete my account (after "Confirm it's you"): own reels, stories and listings, the eChat server record
+   * and posts, the Firebase profile, then the login itself.
+   */
   async deleteAccount(userId: string): Promise<{ success: boolean; message: string }> {
-    const res = await fetch(apiUrl(`/api/users/${userId}`), {
-      method: 'DELETE',
-      headers: getHeaders()
-    });
-    return readResponse<{ success: boolean; message: string }>(res, 'Failed to delete account');
+    const current = auth.currentUser;
+    if (!current) throw new Error('Please log in again.');
+    const [{ collection, deleteDoc, doc, getDocs, query, updateDoc, where }, { deleteUser }, { db }] = await Promise.all([import('firebase/firestore'), import('firebase/auth'), import('./firebase')]);
+    const uid = current.uid;
+    const mine = [
+      query(collection(db, 'reels'), where('creatorId', '==', uid), where('allowedViewers', 'array-contains', uid)),
+      query(collection(db, 'stories'), where('userId', '==', uid), where('allowedViewers', 'array-contains', uid)),
+      query(collection(db, 'echat_v2_market_listings'), where('sellerId', '==', uid))
+    ];
+    for (const own of mine) await Promise.all((await getDocs(own)).docs.map(item => deleteDoc(item.ref)));
+    const res = await fetch(apiUrl(`/api/users/${userId}`), { method: 'DELETE', headers: getHeaders() });
+    // 404 = the server record is already gone (a second try): carry on with Firebase.
+    const result = res.status === 404 ? { success: true, message: '' } : await readResponse<{ success: boolean; message: string }>(res, 'Failed to delete account');
+    await updateDoc(doc(db, 'users', userId), { name: 'Deleted account', email: '', phone: '', phoneNumber: '', avatar: '', coverPhoto: '', bio: '', location: '', work: '', education: '', dob: '', isOnline: false, friends: [], friendRequestsSent: [], friendRequestsReceived: [], v2: null, deletedAt: Date.now() });
+    await deleteUser(current);
+    return result;
   }
 };

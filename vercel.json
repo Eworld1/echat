@@ -50,6 +50,10 @@
       "destination": "/messenger.html"
     },
     {
+      "source": "/delete-account",
+      "destination": "/delete-account.html"
+    },
+    {
       "source": "/privacy",
       "destination": "/privacy.html"
     },
@@ -165,6 +169,13 @@
           "value": "no-cache"
         }
       ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/get",
+      "destination": "/home?source=get",
+      "permanent": false
     }
   ]
 }

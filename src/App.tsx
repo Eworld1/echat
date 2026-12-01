@@ -28,6 +28,7 @@ import type { V2MarketListing } from './services/v2Market';
 import { Film, Home, Menu, MessageSquare, ShoppingBag } from 'lucide-react';
 
 const GuestExplore = lazy(() => import('./components/GuestExplore').then(module => ({ default: module.GuestExplore })));
+const DesktopLanding = lazy(() => import('./components/DesktopLanding').then(module => ({ default: module.DesktopLanding })));
 const AuthModal = lazy(() => import('./components/AuthModal').then(module => ({ default: module.AuthModal })));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
 const ChatFloatingWindow = lazy(() => import('./components/ChatFloatingWindow').then(module => ({ default: module.ChatFloatingWindow })));
@@ -56,6 +57,10 @@ const Dashboard = lazy(() => import('./pages/Dashboard').then(module => ({ defau
 const V2Market = lazy(() => import('./pages/v2/V2Market').then(module => ({ default: module.V2Market })));
 const V2MarketOrders = lazy(() => import('./pages/v2/V2MarketOrders').then(module => ({ default: module.V2MarketOrders })));
 
+/** Signed-out people on a computer see the landing page first. Phones, the Android app and shared links do not. */
+const showDesktopLanding = () => ['/', '/home'].includes(window.location.pathname) && !/[?&](post|source)=/.test(window.location.search) &&
+  window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)').matches;
+
 const classicRoutes: Record<string, AppView> = { '/home':'feed','/feed':'feed','/reels':'reels','/friends':'friends','/messages':'messages','/profile':'profile','/admin':'admin','/live':'live','/go-live':'live','/pages':'pages','/groups':'groups','/jobs':'jobs','/events':'events','/my-tickets':'myTickets','/wallet':'wallet','/games':'games','/saved':'saved','/settings':'settings','/dashboard':'dashboard','/market':'marketplace','/marketplace':'marketplace','/orders':'orders','/my-orders':'orders','/search':'search','/notifications':'notifications','/verification':'verification' };
 
 export function MainApp() {
@@ -78,7 +83,7 @@ export function MainApp() {
   const [activeChatPartner, setActiveChatPartner] = useState<User | null>(null);
   const [activeDmUserId, setActiveDmUserId] = useState<string | null>(null);
   // Signed-out screens: login form, sign-up form, or the read-only guest preview.
-  const [guestScreen, setGuestScreen] = useState<'login' | 'register' | 'explore'>('login');
+  const [guestScreen, setGuestScreen] = useState<'landing' | 'login' | 'register' | 'explore'>(() => showDesktopLanding() ? 'landing' : 'login');
   // Bumps after a lost connection comes back: the current page remounts and loads fresh data.
   const reconnectKey = useReconnectKey();
   const [isMessengerDrawerOpen, setIsMessengerDrawerOpen] = useState(false);
@@ -390,7 +395,9 @@ export function MainApp() {
   if (!user) {
     return (
       <Suspense fallback={<SplashScreen />}>
-        {guestScreen === 'explore'
+        {guestScreen === 'landing'
+          ? <DesktopLanding onOpenWeb={() => setGuestScreen('login')} onSignUp={() => setGuestScreen('register')} />
+          : guestScreen === 'explore'
           ? <GuestExplore key={reconnectKey} onLogin={() => setGuestScreen('login')} onSignUp={() => setGuestScreen('register')} />
           : <AuthModal key={guestScreen} isOpen={true} initialMode={guestScreen === 'register' ? 'register' : 'login'} onContinueAsGuest={() => setGuestScreen('explore')} />}
       </Suspense>
