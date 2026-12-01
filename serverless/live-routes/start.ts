@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { GO_LIVE, getGoLiveEligibility } from '../../src/config/featureFlags.js';
 import type { ApiRequest, ApiResponse } from '../live.js';
-import { applyLiveCors, canStartLive, createRoomToken, endOtherLivesOfHost, firestore, handleError, handleLiveOptions, liveKitUrl, lives, publishHostLive, requireLiveKit, sendJson, verifyLiveUser, LIVE_CATEGORY_VALUES, LIVE_LOCATION_VALUES } from '../live.js';
+import { applyLiveCors, canStartLive, createRoomToken, endOtherLivesOfHost, firestore, handleError, handleLiveOptions, liveKitUrl, lives, publishHostLive, readLiveSetup, requireLiveKit, sendJson, verifyLiveUser, LIVE_CATEGORY_VALUES, LIVE_LOCATION_VALUES } from '../live.js';
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   console.info('[Vercel Live API] invocation', { route: '/api/live/start', method: req.method, origin: req.headers.origin || null });
@@ -19,7 +19,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     const id = `live_${randomUUID()}`;
     const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 120) : '';
-    const category = LIVE_CATEGORY_VALUES.includes(req.body?.category) ? req.body.category : 'Just Chatting';
+    const category = LIVE_CATEGORY_VALUES.includes(req.body?.category) ? req.body.category : 'Other';
+    const setup = readLiveSetup(req.body);
     const location = LIVE_LOCATION_VALUES.includes(req.body?.location) ? req.body.location : '';
     if (!location) return sendJson(res, 400, { error: 'Choose a location before starting your live broadcast.', code: 'live-location-required' });
     // One live per host: starting a new live ends any previous one (old tab, crashed phone…).
@@ -37,6 +38,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       title: title || `${user.name} is Live on EChat!`,
       category,
       location,
+      ...setup,
       reportCount: 0,
       underReview: false,
       taggedPageIds: Array.isArray(req.body?.taggedPageIds) ? req.body.taggedPageIds.filter((value: unknown): value is string => typeof value === 'string').slice(0, 22) : [],
@@ -58,7 +60,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       await liveKit.rooms.deleteRoom(roomName).catch(() => {});
       throw error;
     }
-    try {
+    // Unlisted lives are only for people with the link: no follower notifications.
+    if (setup.visibility !== 'unlisted') try {
       const [followers, blocksByHost, blocksAgainstHost] = await Promise.all([
         firestore.collection('followers').where('followingId', '==', user.uid).limit(450).get(),
         firestore.collection('blocks').where('blockerId', '==', user.uid).get(),

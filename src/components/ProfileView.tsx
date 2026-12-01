@@ -15,6 +15,7 @@ import { useBackButton } from '../hooks/useBackButton';
 import { CreatePostModal } from './CreatePostModal';
 import { LiveUserActions } from './LiveUserActions';
 import { ConnectionsModal, type ConnectionsTab } from './ConnectionsModal';
+import { ScheduledLiveCard } from './live/ScheduledLiveCard';
 import { listenFollowerCount, listenFollowingIds } from '../services/liveDiscovery';
 import { useProfilePhotoUpload } from './ProfilePhotoEditor';
 import { isGeneratedImage } from '../utils/avatar';
@@ -567,6 +568,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       {/* Tab Content */}
       <div className="mt-3">
+        {activeTab === 'posts' && <ScheduledLiveCard hostId={user.id} isOwn={isOwnProfile} />}
         {activeTab === 'posts' && (
           <div className="space-y-3">
             {normalPosts.length === 0 ? (

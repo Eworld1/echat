@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { LiveSetup, setupPayload, type LiveSetupData } from './live/LiveSetup';
 import { UserAvatar } from './UserAvatar';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
@@ -98,6 +99,10 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     return LIVE_LOCATIONS.find(city => city !== 'Other' && profileCity.includes(city.toLowerCase())) || '';
   });
   const [streamUnderReview, setStreamUnderReview] = useState(false);
+  // YouTube-style setup (details, stream, engagement) comes first; the studio opens after "Go Live now".
+  const [setupDone, setSetupDone] = useState(false);
+  const [liveSetup, setLiveSetup] = useState<LiveSetupData | null>(null);
+  const [scheduledInfo, setScheduledInfo] = useState<{ title: string; when: number } | null>(null);
   const [commentMenuId, setCommentMenuId] = useState<string | null>(null);
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [currentSession, setCurrentSession] = useState<LiveStream | null>(null);
@@ -670,21 +675,27 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     }
   };
 
-  const handleStartBroadcast = async () => {
+  const handleStartBroadcast = async (setup?: LiveSetupData): Promise<string> => {
+    const details = setup || liveSetup;
+    const title = details?.title.trim() || streamTitle;
+    const category = (details?.category || streamCategory) as LiveCategory;
+    const location = (details?.location || streamLocation) as LiveLocation | '';
     setLiveStartError('');
     setEndSummary(null);
     let createdLiveId = '';
     let newRoom: Room | null = null;
     try {
       if (!mediaStreamRef.current?.getVideoTracks().length) {
-        alert('Allow camera access before starting a live video.');
-        return;
+        const message = 'Allow camera access before starting a live video.';
+        setLiveStartError(message);
+        return message;
       }
-      if (!streamLocation) {
-        setLiveStartError('Choose a location before starting your live broadcast.');
-        return;
+      if (!location) {
+        const message = 'Choose a location before starting your live broadcast.';
+        setLiveStartError(message);
+        return message;
       }
-      const res = await api.startLive(streamTitle, taggedPageIds, { category: streamCategory, location: streamLocation });
+      const res = await api.startLive(title, taggedPageIds, { category, location, ...(details ? setupPayload(details) : {}) });
       if (res.success && res.live) {
         const liveKitInfo = res as typeof res & { liveKitUrl?: string; liveKitToken?: string };
         if (!liveKitInfo.liveKitUrl || !liveKitInfo.liveKitToken) throw new Error('The live server did not return a LiveKit connection token.');
@@ -707,6 +718,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
         onStreamStarted?.(res.live);
         confetti({ particleCount: 50, spread: 70 });
       }
+      return '';
     } catch (err: unknown) {
       // Show the server's real reason. Only a network failure gets the connection hint.
       const message = err instanceof Error ? err.message : 'Failed to start live stream.';
@@ -718,7 +730,32 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       liveKitRoomRef.current = null;
       if (createdLiveId) await api.stopLive(createdLiveId).catch(() => {});
       console.error('[Go Live] Could not start broadcast', err);
+      return isNetwork ? 'Could not reach the live server. Check your connection and try Go Live again.' : message;
     }
+  };
+
+  /** Setup finished → start the chosen source with those details. Throws with a message when it can't. */
+  const goLiveFromSetup = async (data: LiveSetupData) => {
+    setLiveSetup(data);
+    setStreamTitle(data.title.trim());
+    setStreamCategory(data.category as LiveCategory);
+    setStreamLocation(data.location as LiveLocation);
+    if (data.streamType === 'software') {
+      setStudioMode('software');
+      const saved = await api.saveRtmpStreamDetails({ title: data.title.trim(), category: data.category, location: data.location, ...setupPayload(data) });
+      setRtmpDetails({ title: saved.title, category: saved.category, location: saved.location });
+      setSetupDone(true);
+      return;
+    }
+    setStudioMode('camera');
+    if (data.streamType === 'screen') {
+      // Called straight from the Go Live tap, so the browser allows the screen picker.
+      await startScreenShare();
+      if (!screenStreamRef.current) throw new Error('Screen sharing was cancelled. Choose a screen or window to share.');
+    }
+    const problem = await handleStartBroadcast(data);
+    if (problem) throw new Error(problem);
+    setSetupDone(true);
   };
 
   const handleEndBroadcast = () => {
@@ -1013,7 +1050,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 animate-in fade-in duration-200">
+    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/80 animate-in fade-in duration-200 ${hasLivePermission && !scheduledInfo && !setupDone && !isBroadcasting && !softwareLive && !endSummary ? 'p-0 sm:p-6' : 'p-3 sm:p-6'}`}>
       
       {!hasLivePermission ? (
         <div className="relative w-full max-w-md rounded-lg border border-[#DADDE1] bg-white p-6 text-center sm:p-8">
@@ -1038,6 +1075,37 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
           </>}
           {accessError && accessInfo && <p role="alert" className="mt-3 rounded-xl bg-rose-50 p-3 text-left text-sm text-rose-700">{accessError}</p>}
         </div>
+      ) : scheduledInfo ? (
+        <div className="ec-human w-full max-w-sm rounded-lg bg-white p-6 text-center text-[#1A1A1A]" role="dialog" aria-label="Live scheduled">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[#E7F1EC] text-[#0B5C3F]"><Radio size={26} /></span>
+          <h2 className="mt-4 text-lg font-bold">Live scheduled</h2>
+          <p className="mt-1 break-words text-sm font-semibold">{scheduledInfo.title}</p>
+          <p className="mt-1 text-sm text-[#65676B]">{new Date(scheduledInfo.when).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</p>
+          <p className="mt-3 text-sm text-[#65676B]">Your profile shows a countdown. Come back to Go Live when it's time.</p>
+          <button type="button" onClick={onClose} className="mt-5 h-11 w-full rounded-lg bg-[#0B5C3F] font-semibold text-white hover:bg-[#094A33]">Done</button>
+        </div>
+      ) : !setupDone && !isBroadcasting && !softwareLive && !endSummary ? (
+        <LiveSetup
+          userId={firebaseUser?.uid || user?.id || ''}
+          userName={user?.name || ''}
+          defaultLocation={streamLocation}
+          stream={mediaStreamRef.current}
+          streamVersion={(hasCameraPermission ? 1 : 0) + (facingMode === 'user' ? 0 : 2) + (switchingCamera ? 4 : 0)}
+          facingMode={facingMode}
+          micOn={!isAudioMuted}
+          onFlip={switchCamera}
+          onToggleMic={() => void setTrackMuted('audio', !isAudioMuted)}
+          onQuality={quality => void changeVideoQuality(quality === '360p' ? 'saver' : quality)}
+          onStreamType={type => setStudioMode(type === 'software' ? 'software' : 'camera')}
+          streamKey={{
+            key: streamKey, serverUrl: streamKeyServerUrl, loading: streamKeyLoading, error: streamKeyError, notice: streamKeyNotice,
+            visible: streamKeyVisible, onToggleVisible: () => setStreamKeyVisible(value => !value),
+            onCopy: (value, label) => void copyStreamValue(value, label), onRegenerate: () => void handleResetStreamKey()
+          }}
+          onClose={onClose}
+          onGoLive={goLiveFromSetup}
+          onScheduled={(data, when) => setScheduledInfo({ title: data.title.trim(), when })}
+        />
       ) : (
         <div className="bg-slate-950 w-full max-w-4xl h-[90dvh] max-h-[90vh] rounded-lg border border-slate-800 overflow-hidden flex flex-col">
           
@@ -1435,7 +1503,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
             {liveStartError && liveConfig && !liveConfig.ready && <p className="mb-2 rounded-lg border border-amber-700/70 bg-amber-950/60 p-2 text-xs leading-5 text-amber-200">Live server setup is incomplete. Missing: <code className="font-mono">{liveConfig.missing.join(', ')}</code></p>}
             <div className="flex gap-2">
             <button type="button" onClick={onClose} className="rounded-xl border border-slate-700 px-5 py-3 font-bold text-slate-200">Cancel</button>
-            <button type="button" onClick={handleStartBroadcast} disabled={!mediaStreamRef.current?.getVideoTracks().length || hasCameraPermission === false} className="flex-1 rounded-md bg-[#E41E3F] hover:bg-[#C8102E] px-5 py-3 text-base font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Radio size={18} className="mr-2 inline" />Go Live</button>
+            <button type="button" onClick={() => void handleStartBroadcast()} disabled={!mediaStreamRef.current?.getVideoTracks().length || hasCameraPermission === false} className="flex-1 rounded-md bg-[#E41E3F] hover:bg-[#C8102E] px-5 py-3 text-base font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Radio size={18} className="mr-2 inline" />Go Live</button>
             </div>
           </div>}
 

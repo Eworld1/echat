@@ -837,6 +837,12 @@ const RELAY_MAX_BYTES = 10 * 1024 * 1024;
 const RELAY_IMAGE_EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic', 'image/heif': 'heif' };
 // Voice notes / voice stories (Cloudinary keeps audio under the "video" resource type).
 const RELAY_AUDIO_EXT: Record<string, string> = { 'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/wav': 'wav' };
+// Go Live → Test connection: the app uploads ~400 KB here and times it (nothing is stored).
+app.post('/api/net-test', express.raw({ type: () => true, limit: '1mb' }), (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ bytes: Buffer.isBuffer(req.body) ? req.body.length : 0 });
+});
+
 app.post('/api/upload-relay', express.raw({ type: () => true, limit: RELAY_MAX_BYTES }), async (req: Request, res: Response) => {
   const authUser = getAuthUser(req)!;
   const mime = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();

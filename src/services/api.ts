@@ -63,6 +63,21 @@ function cachedApiRead<T>(key: string, load: () => Promise<T>, userId?: string):
   return promise;
 }
 
+/** Go Live setup fields saved on a live / scheduled live / OBS stream details. */
+export interface LiveSetupPayload {
+  description: string;
+  thumbnailUrl: string;
+  visibility: 'public' | 'unlisted' | 'private';
+  madeForKids: boolean;
+  ageRestricted: boolean;
+  streamType: 'camera' | 'screen' | 'software';
+  quality: 'auto' | '1080p' | '720p' | '480p' | '360p';
+  latency: 'ultra-low' | 'low' | 'normal';
+  features: { superChat: boolean; superStickers: boolean; gifts: boolean; membersOnlyChat: boolean; pollsQa: boolean; shopping: boolean };
+  productIds: string[];
+}
+export interface ScheduledLive extends LiveSetupPayload { id: string; hostId: string; hostName: string; hostAvatar: string; title: string; category: string; location: string; scheduledFor: number; status: 'scheduled' | 'cancelled' | 'started'; createdAt: number }
+
 export interface DirectMessage {
   _id: string;
   senderId: string;
@@ -1064,7 +1079,7 @@ export const api = {
     await fetch(apiUrl('/api/live/end'), { method: 'POST', headers: getHeaders({ 'x-firebase-id-token': idToken }), body: JSON.stringify({ streamId }), keepalive: true }).catch(() => undefined);
   },
 
-  async startLive(title?: string, taggedPageIds: string[] = [], options: { category?: string; location?: string } = {}): Promise<{ success: boolean; live: LiveStream; liveKitUrl?: string; liveKitToken?: string }> {
+  async startLive(title?: string, taggedPageIds: string[] = [], options: { category?: string; location?: string } & Partial<LiveSetupPayload> = {}): Promise<{ success: boolean; live: LiveStream; liveKitUrl?: string; liveKitToken?: string }> {
     const res = await fetch(apiUrl('/api/live/start'), {
       method: 'POST',
       headers: await getVercelLiveHeaders(),
@@ -1147,7 +1162,36 @@ export const api = {
     return readResponse(res, 'Could not load your stream details');
   },
 
-  async saveRtmpStreamDetails(details: { title: string; category: string; location: string }): Promise<{ title: string; category: string; location: string }> {
+  /** Go Live → Schedule for later. */
+  async scheduleLive(data: LiveSetupPayload & { title: string; category: string; location: string; scheduledFor: number }): Promise<{ success: boolean; scheduled: ScheduledLive }> {
+    const res = await fetch(apiUrl('/api/live/schedule'), { method: 'POST', headers: await getVercelLiveHeaders(), body: JSON.stringify(data) });
+    return readResponse(res, 'Could not schedule your live');
+  },
+  /** Upcoming lives of a host (public ones; all of them for the host). */
+  async getScheduledLives(hostId: string): Promise<ScheduledLive[]> {
+    let headers: Record<string, string> = {};
+    try { headers = await getVercelLiveHeaders(); } catch { /* signed out: public ones only */ }
+    const res = await fetch(apiUrl(`/api/live/schedule?hostId=${encodeURIComponent(hostId)}`), { headers, cache: 'no-store' });
+    const data = await readResponse<{ scheduled: ScheduledLive[] }>(res, 'Could not load scheduled lives');
+    return Array.isArray(data.scheduled) ? data.scheduled : [];
+  },
+  async cancelScheduledLive(id: string): Promise<void> {
+    const res = await fetch(apiUrl(`/api/live/schedule?id=${encodeURIComponent(id)}`), { method: 'DELETE', headers: await getVercelLiveHeaders() });
+    await readResponse(res, 'Could not cancel the scheduled live');
+  },
+  /** Go Live → Test connection: upload ~400 KB and time it. Returns kbit/s. */
+  async testUploadSpeed(): Promise<number> {
+    const bytes = new Uint8Array(400 * 1024);
+    crypto.getRandomValues(bytes.subarray(0, 65536));
+    const started = performance.now();
+    const res = await fetch(apiUrl('/api/net-test'), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes, cache: 'no-store' });
+    if (!res.ok) throw new Error('Connection test failed');
+    await res.text();
+    const seconds = Math.max(0.05, (performance.now() - started) / 1000);
+    return Math.round((bytes.length * 8) / 1000 / seconds);
+  },
+
+  async saveRtmpStreamDetails(details: { title: string; category: string; location: string } & Partial<LiveSetupPayload>): Promise<{ title: string; category: string; location: string }> {
     const res = await fetch(apiUrl('/api/live/rtmp-details'), { method: 'POST', headers: await getVercelLiveHeaders(), body: JSON.stringify(details) });
     return readResponse(res, 'Could not save your stream details');
   },

@@ -79,7 +79,53 @@ export function liveConfigStatus() {
 }
 
 /** Allowed categories/locations for every live source (phone camera and streaming software). */
-export const LIVE_CATEGORY_VALUES = ['Just Chatting', 'Music', 'Gaming', 'News', 'Sports', 'Church', 'Education', 'Market / Selling'];
+export const LIVE_CATEGORY_VALUES = [
+  'Music', 'Gaming', 'News', 'Sports', 'Education', 'Comedy', 'Religion', 'Business', 'Talk Show', 'Other',
+  // Older categories (lives already created with them stay valid).
+  'Just Chatting', 'Church', 'Market / Selling'
+];
+
+/**
+ * Go Live setup (YouTube-style) saved on the live: details, audience, visibility, stream settings
+ * and which engagement features the host turned on. Everything is checked and trimmed here.
+ */
+export interface LiveSetupFields {
+  description: string;
+  thumbnailUrl: string;
+  visibility: 'public' | 'unlisted' | 'private';
+  madeForKids: boolean;
+  ageRestricted: boolean;
+  streamType: 'camera' | 'screen' | 'software';
+  quality: 'auto' | '1080p' | '720p' | '480p' | '360p';
+  latency: 'ultra-low' | 'low' | 'normal';
+  features: { superChat: boolean; superStickers: boolean; gifts: boolean; membersOnlyChat: boolean; pollsQa: boolean; shopping: boolean };
+  productIds: string[];
+}
+const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(value as T) ? value as T : fallback);
+export function readLiveSetup(body: Record<string, unknown> | undefined): LiveSetupFields {
+  const source = body || {};
+  const features = (source.features && typeof source.features === 'object' ? source.features : {}) as Record<string, unknown>;
+  const thumbnail = typeof source.thumbnailUrl === 'string' && /^https:\/\//i.test(source.thumbnailUrl) ? source.thumbnailUrl.slice(0, 500) : '';
+  return {
+    description: typeof source.description === 'string' ? source.description.trim().slice(0, 2000) : '',
+    thumbnailUrl: thumbnail,
+    visibility: pick(source.visibility, ['public', 'unlisted', 'private'] as const, 'public'),
+    madeForKids: source.madeForKids === true,
+    ageRestricted: source.ageRestricted === true && source.madeForKids !== true,
+    streamType: pick(source.streamType, ['camera', 'screen', 'software'] as const, 'camera'),
+    quality: pick(source.quality, ['auto', '1080p', '720p', '480p', '360p'] as const, 'auto'),
+    latency: pick(source.latency, ['ultra-low', 'low', 'normal'] as const, 'ultra-low'),
+    features: {
+      superChat: features.superChat !== false,
+      superStickers: features.superStickers !== false,
+      gifts: features.gifts !== false,
+      membersOnlyChat: features.membersOnlyChat === true,
+      pollsQa: features.pollsQa !== false,
+      shopping: features.shopping === true
+    },
+    productIds: Array.isArray(source.productIds) ? source.productIds.filter((id: unknown): id is string => typeof id === 'string' && id.length < 200).slice(0, 10) : []
+  };
+}
 export const LIVE_LOCATION_VALUES = ['Freetown', 'Bo', 'Kenema', 'Makeni', 'Other'];
 
 /**
@@ -119,6 +165,10 @@ export async function publishHostLive(live: Record<string, any>): Promise<void> 
     title: live.title || '',
     category: live.category || 'Just Chatting',
     location: live.location || '',
+    // Unlisted / private lives are not shown in Live lists (only by link / to followers).
+    visibility: live.visibility || 'public',
+    thumbnailUrl: live.thumbnailUrl || '',
+    ageRestricted: live.ageRestricted === true,
     source: live.source || 'camera',
     liveKitRoom: live.liveKitRoom || '',
     roomName: live.liveKitRoom || '',
@@ -237,6 +287,8 @@ export function hostLiveToStream(hostId: string, data: Record<string, any>) {
     title: String(data.title || ''),
     category: data.category,
     location: data.location,
+    visibility: data.visibility || 'public',
+    thumbnailUrl: String(data.thumbnailUrl || ''),
     viewersCount: Number(data.viewerCount || 0),
     reactionsCount: 0,
     startedAt: Number(data.startedAt || 0),

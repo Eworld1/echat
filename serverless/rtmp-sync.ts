@@ -9,7 +9,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { IngressClient } from 'livekit-server-sdk';
-import { canStartLive, endBroadcast, endOtherLivesOfHost, firestore, hostLiveRef, lives, publishHostLive, requireLiveKit, type LiveUser } from './live.js';
+import { canStartLive, endBroadcast, endOtherLivesOfHost, firestore, hostLiveRef, lives, publishHostLive, readLiveSetup, requireLiveKit, type LiveUser } from './live.js';
 
 export const RTMP_IDENTITY_PREFIX = 'obs-';
 export const RTMP_ROOM_PREFIX = 'echat-obs-';
@@ -76,6 +76,7 @@ export async function startSoftwareLive(ingressId: string, roomName: string, ide
     title: String(details.title || '').trim() || `${liveUser.name} is Live on EChat!`,
     category: String(details.category || 'Just Chatting'),
     location: String(details.location || ''),
+    ...readLiveSetup({ ...details, streamType: 'software' }),
     reportCount: 0,
     underReview: false,
     taggedPageIds: [],
@@ -92,7 +93,7 @@ export async function startSoftwareLive(ingressId: string, roomName: string, ide
   };
   await lives.doc(id).create(live);
   await publishHostLive(live);
-  await notifyFollowers(uid, liveUser.name, id, live.title).catch(() => {});
+  if (live.visibility !== 'unlisted') await notifyFollowers(uid, liveUser.name, id, live.title).catch(() => {});
   return `ok: created ${id}`;
 }
 

@@ -22,7 +22,8 @@ import { db } from './firebase';
 import { apiUrl } from './apiBase';
 import type { LiveComment, LiveStream } from '../types';
 
-export const LIVE_CATEGORIES = ['Just Chatting', 'Music', 'Gaming', 'News', 'Sports', 'Church', 'Education', 'Market / Selling'] as const;
+/** Go Live categories (YouTube-style). Older lives may still carry 'Just Chatting', 'Church' or 'Market / Selling'. */
+export const LIVE_CATEGORIES = ['Music', 'Gaming', 'News', 'Sports', 'Education', 'Comedy', 'Religion', 'Business', 'Talk Show', 'Other'] as const;
 export const LIVE_LOCATIONS = ['Freetown', 'Bo', 'Kenema', 'Makeni', 'Other'] as const;
 export type LiveReportReason = 'Spam' | 'Harassment' | 'Inappropriate / Sexual Content' | 'Violence' | 'False Information';
 export const LIVE_REPORT_REASONS: LiveReportReason[] = ['Spam', 'Harassment', 'Inappropriate / Sexual Content', 'Violence', 'False Information'];
@@ -61,6 +62,8 @@ function hostLiveToStream(hostId: string, data: Record<string, any>): RawLive {
     title: String(data.title || ''),
     category: data.category,
     location: data.location,
+    visibility: data.visibility === 'unlisted' || data.visibility === 'private' ? data.visibility : 'public',
+    thumbnailUrl: typeof data.thumbnailUrl === 'string' ? data.thumbnailUrl : '',
     viewersCount: Number(data.viewerCount || 0),
     reactionsCount: 0,
     startedAt: Number(data.startedAt || 0),
@@ -110,6 +113,8 @@ function publishLives() {
   // Realtime documents first; the server list fills in anything this device could not read.
   for (const stream of [...rawLives, ...serverLives]) {
     if (!stream.id || stream.status !== 'live' || endedStreamIds.has(stream.id) || !isLiveFresh(stream, now)) continue;
+    // Unlisted (link only) and private lives are never shown in Live lists.
+    if (stream.visibility === 'unlisted' || stream.visibility === 'private') continue;
     const existing = perHost.get(stream.hostId);
     if (!existing || (existing.startedAt || 0) < (stream.startedAt || 0)) perHost.set(stream.hostId, existing && existing.id === stream.id ? { ...stream, ...existing } : stream);
   }
