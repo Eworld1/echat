@@ -752,7 +752,7 @@ service cloud.firestore {
         request.resource.data.type == 'profile_picture_update' &&
         request.resource.data.userId == request.auth.uid &&
         request.resource.data.userName is string && request.resource.data.userName.size() <= 100 &&
-        request.resource.data.newPhotoURL is string && request.resource.data.newPhotoURL.matches('^https://.{1,2000}$') &&
+        request.resource.data.newPhotoURL is string && request.resource.data.newPhotoURL.matches('^https://.+$') &&
         request.resource.data.oldPhotoURL is string && request.resource.data.oldPhotoURL.size() <= 2000 &&
         request.resource.data.createdAt is int &&
         request.resource.data.likes == [] &&
