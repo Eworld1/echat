@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { LiveToast } from './live/LiveConfirm';
 import { UserAvatar } from './UserAvatar';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
@@ -74,6 +75,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   const [captionSize, setCaptionSize] = useState<'sm' | 'base' | 'lg'>('base');
   const [liveCaption, setLiveCaption] = useState('');
   const [commentMenuId, setCommentMenuId] = useState<string | null>(null);
+  const [moderationProblem, setModerationProblem] = useState('');
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const queuedCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
@@ -534,7 +536,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       if (action === 'timeout' && user) await timeoutLiveUser(streamId, user.id, comment.userId, 10);
       if (action === 'block' && user) await blockLiveUser(user.id, comment.userId);
       setCommentMenuId(null);
-    } catch (error) { alert(error instanceof Error ? error.message : 'Could not moderate this comment.'); }
+    } catch (error) { setModerationProblem(error instanceof Error ? error.message : 'Could not moderate this comment.'); }
   };
 
   const handleSendReaction = (emoji: string) => {
@@ -794,6 +796,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
         {chatList}
         {chatInput}
       </div>}
+      <LiveToast message={moderationProblem} onDone={() => setModerationProblem('')} />
     </div>
   );
 };

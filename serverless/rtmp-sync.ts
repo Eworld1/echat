@@ -48,8 +48,10 @@ export async function startSoftwareLive(ingressId: string, roomName: string, ide
   if (profile.streamIngressId && profile.streamIngressId !== ingressId) return 'ignored: ingress is not the user’s current stream key';
   const developerUid = String(process.env.SUPER_ADMIN_UID || process.env.VITE_SUPER_ADMIN_UID || '').trim();
   const developer = Boolean(developerUid && uid === developerUid);
+  const accessMode = String((await firestore.collection('siteConfig').doc('site').get().catch(() => null))?.data()?.liveAccessMode || '');
   const liveUser: LiveUser = {
     uid,
+    liveAccessMode: accessMode,
     email: String(profile.email || ''),
     name: String(profile.name || 'Echat User'),
     avatar: String(profile.avatar || ''),

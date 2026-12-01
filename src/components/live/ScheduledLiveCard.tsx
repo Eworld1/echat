@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, Radio, X } from 'lucide-react';
 import { api, type ScheduledLive } from '../../services/api';
+import { LiveConfirm } from './LiveConfirm';
 
 const countdown = (ms: number) => {
   if (ms <= 0) return 'Starting soon';
@@ -19,6 +20,8 @@ export const ScheduledLiveCard: React.FC<{ hostId: string; isOwn: boolean }> = (
   const [items, setItems] = useState<ScheduledLive[]>([]);
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [problem, setProblem] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -36,15 +39,17 @@ export const ScheduledLiveCard: React.FC<{ hostId: string; isOwn: boolean }> = (
   if (!next) return null;
 
   const cancel = async () => {
-    if (busy || !window.confirm('Cancel this scheduled live?')) return;
+    if (busy) return;
     setBusy(true);
+    setProblem('');
     try {
       await api.cancelScheduledLive(next.id);
       setItems(list => list.filter(item => item.id !== next.id));
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Could not cancel it.');
+      setProblem(error instanceof Error ? error.message : 'Could not cancel it.');
     } finally {
       setBusy(false);
+      setConfirmOpen(false);
     }
   };
 
@@ -61,8 +66,10 @@ export const ScheduledLiveCard: React.FC<{ hostId: string; isOwn: boolean }> = (
           <p className="mt-1 flex items-center gap-1 text-xs text-[#65676B] dark:text-slate-400"><Calendar size={13} />{new Date(next.scheduledFor).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · {next.category}</p>
           {isOwn && next.visibility !== 'public' && <p className="mt-1 text-xs text-[#65676B]">Only you see this ({next.visibility}).</p>}
         </div>
-        {isOwn && <button type="button" onClick={() => void cancel()} disabled={busy} aria-label="Cancel scheduled live" className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-[#F0F2F5] disabled:opacity-50"><X size={16} /></button>}
+        {isOwn && <button type="button" onClick={() => setConfirmOpen(true)} disabled={busy} aria-label="Cancel scheduled live" className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-[#F0F2F5] disabled:opacity-50"><X size={16} /></button>}
       </div>
+      {problem && <p role="alert" className="mx-3 mb-3 rounded-lg bg-[#FFF4E5] px-3 py-2 text-sm text-[#1A1A1A]">{problem}</p>}
+      <LiveConfirm open={confirmOpen} title="Cancel scheduled live?" text="Your followers will no longer see the countdown." confirmLabel="Cancel live" busy={busy} onConfirm={() => void cancel()} onCancel={() => setConfirmOpen(false)} />
     </section>
   );
 };

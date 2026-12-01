@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Ban, Flag, MoreHorizontal, UserMinus, UserPlus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { LiveConfirm } from './live/LiveConfirm';
 import { blockLiveUser, followCreator, listenFollowerCount, listenFollowingState, LIVE_REPORT_REASONS, reportLiveTarget, unfollowCreator, type LiveReportReason } from '../services/liveDiscovery';
 
 interface LiveUserActionsProps {
@@ -23,6 +24,7 @@ export const LiveUserActions: React.FC<LiveUserActionsProps> = ({ targetUserId, 
   const [reason, setReason] = useState<LiveReportReason>('Spam');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (!targetUserId) return;
@@ -44,11 +46,10 @@ export const LiveUserActions: React.FC<LiveUserActionsProps> = ({ targetUserId, 
   };
 
   const block = async () => {
-    if (!confirm(`Block ${targetName}? They will not be able to see your live broadcasts, chat in them, or follow you.`)) return;
     setBusy(true); setNotice('');
     try { await blockLiveUser(user.id, targetUserId); onBlocked?.(); setMenuOpen(false); setNotice('User blocked'); }
     catch (error) { setNotice(error instanceof Error ? error.message : 'Could not block this user.'); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setBlockConfirmOpen(false); }
   };
 
   const report = async () => {
@@ -66,7 +67,7 @@ export const LiveUserActions: React.FC<LiveUserActionsProps> = ({ targetUserId, 
     {!countOnly && <button type="button" aria-label={`More actions for ${targetName}`} onClick={() => setMenuOpen(open => !open)} className="grid h-9 w-9 place-items-center rounded-full text-slate-500 hover:bg-slate-100"><MoreHorizontal size={19}/></button>}
     {menuOpen && <div className="absolute right-0 top-11 z-[90] w-60 rounded-md border border-[#DADDE1] bg-white p-1.5 text-[#1A1A1A] shadow-sm">
       <button type="button" onClick={() => setReportOpen(true)} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Flag size={17} className="text-[#65676B]"/>Report {streamId ? 'live' : 'profile'}</button>
-      <button type="button" disabled={busy} onClick={() => void block()} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Ban size={17}/>Block user</button>
+      <button type="button" disabled={busy} onClick={() => setBlockConfirmOpen(true)} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Ban size={17}/>Block user</button>
       {notice && <p role="status" className="px-3 py-2 text-xs text-slate-600">{notice}</p>}
     </div>}
     {notice && !menuOpen && !reportOpen && <span role="status" className="absolute right-0 top-11 z-40 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white shadow">{notice}</span>}
@@ -76,5 +77,6 @@ export const LiveUserActions: React.FC<LiveUserActionsProps> = ({ targetUserId, 
       {notice && <p role="alert" className="mt-3 text-sm text-rose-700">{notice}</p>}
       <div className="mt-4 flex gap-2"><button type="button" onClick={() => setReportOpen(false)} className="min-h-11 flex-1 rounded-md border border-slate-200 font-bold text-slate-700">Cancel</button><button type="button" disabled={busy} onClick={() => void report()} className="min-h-11 flex-1 rounded-md bg-[#0B5C3F] font-semibold text-white disabled:opacity-50">{busy ? 'Sending…' : 'Submit report'}</button></div>
     </div></div>}
+    <LiveConfirm open={blockConfirmOpen} title={`Block ${targetName}?`} text="They will not be able to see your live broadcasts, chat in them, or follow you." confirmLabel="Block" busy={busy} onConfirm={() => void block()} onCancel={() => setBlockConfirmOpen(false)} />
   </div>;
 };

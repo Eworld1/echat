@@ -59,8 +59,8 @@ export const EchatV2Layout:React.FC<Props>=({route,onNavigate,onCreate,children,
   const {user,isDeveloper}=useAuth();
   const {onNotification}=useSocket();
   const canAdmin=Boolean(user&&(user.role==='admin'||user.role==='super_admin'||user.isAdmin||isDeveloper));
-  const goLiveEligibility=getGoLiveEligibility({role:user?.role,isAdmin:user?.isAdmin,isDeveloper,createdAt:user?.createdAt});
-  const goLiveLabel=goLiveEligibility.canGoLive?'Go Live':`Locked 🔒 - Go Live in ${goLiveEligibility.daysLeft} ${goLiveEligibility.daysLeft===1?'day':'days'}`;
+  const goLiveEligibility=getGoLiveEligibility({role:user?.role,isAdmin:user?.isAdmin,isDeveloper,liveAccess:user?.liveAccess,isBlocked:user?.isBlocked});
+  const goLiveLabel=goLiveEligibility.blocked&&!goLiveEligibility.developer?'Live access blocked':'Go Live';
   const [menuOpen,setMenuOpen]=useState(false);
   const [appsOpen,setAppsOpen]=useState(false);
   const [notificationsOpen,setNotificationsOpen]=useState(false);

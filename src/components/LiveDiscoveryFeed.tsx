@@ -16,9 +16,11 @@ type LocationFilter = 'All Locations' | 'Near Me' | LiveLocation;
 export const LiveDiscoveryFeed: React.FC<Props> = ({ onWatchLive, onOpenGoLive, onBack }) => {
   const { user, isDeveloper } = useAuth();
   const { onNotification } = useSocket();
-  const goLiveEligibility = getGoLiveEligibility({ role: user?.role, isAdmin: user?.isAdmin, isDeveloper, createdAt: user?.createdAt });
-  const canGoLive = goLiveEligibility.canGoLive && !user?.isBlocked;
-  const goLiveLabel = canGoLive ? 'Go Live' : user?.isBlocked ? 'Live access blocked' : `Go Live in ${goLiveEligibility.daysLeft} ${goLiveEligibility.daysLeft === 1 ? 'day' : 'days'}`;
+  // Not-yet-approved people still open Go Live: it shows "Request Live Access" there (and an
+  // approval made a minute ago works at once, because Go Live asks the server, not this cached user).
+  const goLiveEligibility = getGoLiveEligibility({ role: user?.role, isAdmin: user?.isAdmin, isDeveloper, liveAccess: user?.liveAccess, isBlocked: user?.isBlocked });
+  const canGoLive = !goLiveEligibility.blocked || goLiveEligibility.developer;
+  const goLiveLabel = canGoLive ? 'Go Live' : 'Live access blocked';
   const [streams, setStreams] = useState<LiveStream[]>([]);
   const [followingIds, setFollowingIds] = useState<string[]>([]);
   const [blockedIds, setBlockedIds] = useState<string[]>([]);
@@ -89,7 +91,7 @@ export const LiveDiscoveryFeed: React.FC<Props> = ({ onWatchLive, onOpenGoLive, 
       {notificationCount > 0 && <button type="button" onClick={() => user && void markLiveNotificationsRead(user.id).then(() => { invalidateLiveDiscoveryUserData(user.id); setNotificationCount(0); }).catch(error => setError(error instanceof Error ? error.message : 'Could not mark live notifications as read.'))} title="Mark live notifications as read" className="inline-flex min-h-9 items-center gap-1 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700"><Bell size={13}/>{notificationCount} new</button>}
       <div className="relative">
         <button type="button" aria-disabled={!canGoLive} onClick={() => canGoLive ? onOpenGoLive() : setShowLockedHint(true)} className={`inline-flex min-h-10 items-center gap-2 rounded-md px-4 text-sm font-semibold ${canGoLive ? 'bg-[#E41E3F] text-white hover:bg-[#C8102E]' : 'cursor-not-allowed bg-[#E4E6EB] text-[#65676B]'}`}>{!canGoLive && <LockKeyhole size={15}/>} {goLiveLabel}</button>
-        {showLockedHint && !canGoLive && <div role="status" className="absolute right-0 top-full z-20 mt-2 w-64 rounded-md border border-[#DADDE1] bg-white px-3 py-2 text-xs font-semibold text-[#1A1A1A] shadow-sm">{user?.isBlocked ? 'Your Go Live access is blocked.' : 'Your account must be 60 days old to go live'}<button type="button" onClick={() => setShowLockedHint(false)} aria-label="Dismiss message" className="ml-2 text-slate-500 underline">Dismiss</button></div>}
+        {showLockedHint && !canGoLive && <div role="status" className="absolute right-0 top-full z-20 mt-2 w-64 rounded-md border border-[#DADDE1] bg-white px-3 py-2 text-xs font-semibold text-[#1A1A1A] shadow-sm">Your Go Live access is blocked. Contact an admin.<button type="button" onClick={() => setShowLockedHint(false)} aria-label="Dismiss message" className="ml-2 text-slate-500 underline">Dismiss</button></div>}
       </div>
     </header>
     <label className="flex min-h-11 items-center gap-2 rounded-full border border-[#DADDE1] bg-white px-4"><Search size={18} className="shrink-0 text-slate-500"/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search live videos and people" className="min-w-0 flex-1 bg-transparent text-sm outline-none" aria-label="Search stream titles and creators"/></label>

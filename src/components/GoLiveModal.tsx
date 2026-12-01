@@ -11,7 +11,7 @@ import { addLiveComment, blockLiveUser, deleteLiveComment, listenLiveComments, L
 import { collection, query, where } from 'firebase/firestore';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../services/firebase';
-import SetupDetails from './SetupDetails';
+import { LiveConfirm, LiveToast } from './live/LiveConfirm';
 import { VerifiedBadge } from './VerifiedBadge';
 import { SoftwareLivePreview } from './SoftwareLivePreview';
 import { avatarSrc } from './UserAvatar';
@@ -45,7 +45,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useBackButton } from '../hooks/useBackButton';
-import { GO_LIVE, getGoLiveEligibility } from '../config/featureFlags';
+import { getGoLiveEligibility } from '../config/featureFlags';
 import { AudioPresets, ConnectionQuality, ParticipantEvent, Room, Track, VideoPresets, type LocalTrackPublication } from 'livekit-client';
 
 type VideoQuality = 'auto' | '1080p' | '720p' | '480p' | 'saver';
@@ -140,8 +140,10 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   const [liveConfig, setLiveConfig] = useState<{ ready: boolean; missing: string[]; liveKitUrlLooksValid: boolean; webhookUrl: string; liveKitAuthOk?: boolean | null; liveKitError?: string } | null>(null);
   const [streamKeyRetry, setStreamKeyRetry] = useState(0);
   const [rtmpDetails, setRtmpDetails] = useState<{ title: string; category: string; location: string }>({ title: '', category: 'Just Chatting', location: '' });
-  const [rtmpDetailsNotice, setRtmpDetailsNotice] = useState('');
-  const [rtmpDetailsSaving, setRtmpDetailsSaving] = useState(false);
+  const [resetKeyConfirmOpen, setResetKeyConfirmOpen] = useState(false);
+  const [endSoftwareConfirmOpen, setEndSoftwareConfirmOpen] = useState(false);
+  const [endingSoftware, setEndingSoftware] = useState(false);
+  const [liveToast, setLiveToast] = useState('');
   const [softwareLive, setSoftwareLive] = useState<LiveStream | null>(null);
   type RtmpInput = { videoKbps: number; width: number; height: number; framerate: number; audioKbps: number; channels: number; sampleRate: number };
   const [rtmpPoll, setRtmpPoll] = useState<{ publishing: boolean; ingressStatus: number; held: boolean; input: RtmpInput | null } | null>(null);
@@ -188,6 +190,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   const liveKitRoomRef = useRef<Room | null>(null);
   const streamKeyOwnerRef = useRef(firebaseUser?.uid || user?.id || '');
   streamKeyOwnerRef.current = firebaseUser?.uid || user?.id || '';
+  const streamKeyLoadedForRef = useRef('');
 
   useBackButton(isOpen, () => {
     if (endingLive) return;
@@ -257,9 +260,11 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     }
   };
 
-  const goLiveEligibility = getGoLiveEligibility({ role: user?.role, isAdmin: user?.isAdmin, isDeveloper: developerIdentity, createdAt: user?.createdAt || (accessInfo?.accountAgeDays ? Date.now() - accessInfo.accountAgeDays * 86400000 : 0) });
-  const isLiveBlocked = Boolean(user?.isBlocked || accessInfo?.liveAccess === 'blocked');
-  const hasLivePermission = Boolean(goLiveEligibility.developer || (!isLiveBlocked && goLiveEligibility.canGoLive));
+  // Go Live rule: admins always; anyone else as soon as an admin approves them. Account age never blocks.
+  // The server's answer (accessInfo) wins over the cached profile, so an approval or revoke counts at once.
+  const goLiveEligibility = getGoLiveEligibility({ role: user?.role, isAdmin: user?.isAdmin, isDeveloper: developerIdentity, liveAccess: accessInfo?.liveAccess ?? user?.liveAccess, isBlocked: user?.isBlocked });
+  const isLiveBlocked = goLiveEligibility.blocked && !goLiveEligibility.developer;
+  const hasLivePermission = Boolean(goLiveEligibility.developer || (!isLiveBlocked && (goLiveEligibility.approved || accessInfo?.canGoLive)));
 
   const checkLiveAccess = async () => {
     if (authLoading || !signedIn) return;
@@ -295,31 +300,29 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     return () => window.clearTimeout(timeout);
   }, [isOpen, authLoading]);
 
-  // Whole days only: the exact age changes every millisecond, which re-ran this effect on every render (render loop).
-  const accountAgeWholeDays = Math.floor(goLiveEligibility.ageDaysExact || 0);
+  // Ask the server every time Go Live opens: an admin's Approve works immediately, no reload needed.
   useEffect(() => {
     if (!isOpen) return;
-    setAccessLoading(true);
     setAccessError('');
     setAccessNotice('');
-    if (authLoading) return;
+    if (authLoading) { setAccessLoading(true); return; }
     if (!signedIn) { setAccessInfo(null); setAccessLoading(false); return; }
-
-    const blocked = Boolean(user?.isBlocked);
-    const permitted = goLiveEligibility.developer || (!blocked && goLiveEligibility.canGoLive);
-    const info = {
-      liveAccess: blocked ? 'blocked' as const : permitted ? 'approved' as const : 'none' as const,
-      mode: 'approved_only' as const,
-      canGoLive: permitted,
-      request: null,
-      accountAgeDays: goLiveEligibility.ageDaysExact,
-      daysUntilEligible: goLiveEligibility.daysLeft,
-      autoApproved: false
-    };
-    setAccessInfo(info);
-    setAccessLoading(false);
-    console.info('[Go Live] Local eligibility check', { uid: firebaseUser?.uid || user?.id, role: user?.role || 'user', accountAgeDays: info.accountAgeDays, canGoLive: info.canGoLive });
-  }, [isOpen, user?.id, user?.role, user?.isAdmin, user?.isBlocked, user?.createdAt, authLoading, developerIdentity, signedIn, accountAgeWholeDays, goLiveEligibility.daysLeft, goLiveEligibility.developer, goLiveEligibility.canGoLive]);
+    if (developerIdentity) {
+      setAccessInfo({ liveAccess: 'approved', mode: 'approved_only', canGoLive: true, request: null, accountAgeDays: 0, daysUntilEligible: 0, autoApproved: false });
+      setAccessLoading(false);
+      return;
+    }
+    let active = true;
+    setAccessLoading(true);
+    api.getLiveAccess(true).then(info => {
+      if (active) setAccessInfo(info);
+    }).catch(error => {
+      if (active) setAccessError(error instanceof Error ? error.message : 'Could not check Go Live access.');
+    }).finally(() => {
+      if (active) setAccessLoading(false);
+    });
+    return () => { active = false; };
+  }, [isOpen, authLoading, signedIn, developerIdentity, user?.id]);
 
   const sendAccessRequest = async () => {
     setAccessBusy(true); setAccessError('');
@@ -418,11 +421,13 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     const ownerId = firebaseUser?.uid || user?.id || '';
     let active = true;
     setStreamKeyLoading(true);
-    setStreamKey('');
+    // Same person → keep showing the saved key while it refreshes (never an empty "—").
+    if (streamKeyLoadedForRef.current !== ownerId) { setStreamKey(''); setStreamKeyServerUrl(''); }
     setStreamKeyError('');
     setStreamKeyNotice('');
     void api.getLiveStreamKey().then(result => {
       if (!active || streamKeyOwnerRef.current !== ownerId) return;
+      streamKeyLoadedForRef.current = ownerId;
       setStreamKey(result.streamKey);
       setStreamKeyServerUrl(result.serverUrl);
       setStreamKeyIngestConfigured(result.ingestConfigured);
@@ -826,8 +831,12 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     }
   };
 
-  const handleResetStreamKey = async () => {
-    if (streamKeyLoading || !window.confirm('Reset your stream key? Your previous key will stop working.')) return;
+  /** Reset Key: eChat's own confirm box first (never the browser popup). */
+  const handleResetStreamKey = () => {
+    if (!streamKeyLoading) setResetKeyConfirmOpen(true);
+  };
+
+  const confirmResetStreamKey = async () => {
     const ownerId = firebaseUser?.uid || user?.id || '';
     setStreamKeyLoading(true);
     setStreamKeyError('');
@@ -835,15 +844,17 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     try {
       const result = await api.resetLiveStreamKey();
       if (streamKeyOwnerRef.current !== ownerId) return;
+      streamKeyLoadedForRef.current = ownerId;
       setStreamKey(result.streamKey);
       setStreamKeyServerUrl(result.serverUrl);
       setStreamKeyIngestConfigured(result.ingestConfigured);
       setStreamKeyVisible(true);
-      setStreamKeyNotice('Stream key reset. Update the key in your streaming software.');
+      setLiveToast('New stream key created');
     } catch (error) {
       setStreamKeyError(error instanceof Error ? error.message : 'Could not reset your stream key.');
     } finally {
       setStreamKeyLoading(false);
+      setResetKeyConfirmOpen(false);
     }
   };
 
@@ -948,23 +959,12 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     }
   };
 
-  const saveRtmpDetails = async () => {
-    setRtmpDetailsSaving(true);
-    setRtmpDetailsNotice('');
-    try {
-      const saved = await api.saveRtmpStreamDetails(rtmpDetails);
-      setRtmpDetails({ title: saved.title, category: saved.category, location: saved.location });
-      setRtmpDetailsNotice('Saved. These details are used the next time you start streaming.');
-    } catch (error) {
-      setRtmpDetailsNotice(error instanceof Error ? error.message : 'Could not save your stream details.');
-    } finally {
-      setRtmpDetailsSaving(false);
-    }
-  };
-
   const endSoftwareLive = async () => {
-    if (!softwareLive || !window.confirm('End this live? Viewers will see Live Ended. Also stop streaming in your app.')) return;
-    try { await api.stopLive(softwareLive.id); } catch (error) { alert(error instanceof Error ? error.message : 'Could not end the live.'); }
+    if (!softwareLive) return;
+    setEndingSoftware(true);
+    try { await api.stopLive(softwareLive.id); setLiveToast('Live ended. Stop streaming in your app too.'); }
+    catch (error) { setLiveToast(error instanceof Error ? error.message : 'Could not end the live.'); }
+    finally { setEndingSoftware(false); setEndSoftwareConfirmOpen(false); }
   };
 
   const formatDuration = (sec: number) => {
@@ -1046,7 +1046,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       if (action === 'timeout') await timeoutLiveUser(currentSession.id, user?.id || '', comment.userId, 10);
       if (action === 'block' && user?.id) await blockLiveUser(user.id, comment.userId);
       setCommentMenuId(null);
-    } catch (error) { alert(error instanceof Error ? error.message : 'Could not moderate this comment.'); }
+    } catch (error) { setLiveToast(error instanceof Error ? error.message : 'Could not moderate this comment.'); }
   };
 
   return (
@@ -1066,14 +1066,16 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
             <button onClick={onClose} className="mt-5 min-h-12 w-full rounded-md bg-[#0B5C3F] px-4 font-semibold text-white hover:bg-[#094A33]">Log in to go live</button>
           </> : accessLoading && !accessInfo ? <div className="mt-5 flex items-center justify-center gap-3 text-sm font-semibold text-slate-600"><span className="h-5 w-5 animate-spin rounded-full border-2 border-rose-600 border-t-transparent"/>Checking Go Live access…</div> : isLiveBlocked ? <>
             <p className="mt-3 text-sm leading-6 text-rose-700">Your Go Live access has been blocked. Contact an administrator if you think this is a mistake.</p>
+          </> : accessInfo?.liveAccess === 'pending' || accessInfo?.request ? <>
+            <p className="mt-3 text-sm leading-6 text-[#65676B]">Your request was sent. An admin will review it. You can go live as soon as you are approved.</p>
+            <button type="button" onClick={() => void cancelAccessRequest()} disabled={accessBusy} className="mt-5 h-11 w-full rounded-lg bg-[#E4E6EB] text-sm font-semibold text-[#1A1A1A] hover:bg-[#D8DADF] disabled:opacity-60">{accessBusy ? 'Please wait…' : 'Cancel request'}</button>
           </> : <>
-            <p className="mt-3 text-sm leading-6 text-slate-700">{GO_LIVE.message}</p>
-            <p className="mt-2 text-sm font-bold text-slate-800">Your account is {goLiveEligibility.accountAgeDays} days old.</p>
-            <p className="mt-1 text-sm font-bold text-slate-800">You can Go Live in {goLiveEligibility.daysLeft} {goLiveEligibility.daysLeft === 1 ? 'day' : 'days'} (after 60 days).</p>
-            <p className="mt-3 text-sm leading-6 text-slate-600">Keep chatting, posting and growing your account!</p>
-            {accessError && <p role="alert" className="mt-3 rounded-xl bg-amber-50 p-3 text-left text-sm text-amber-800">We could not refresh your live-access status, but your account-age restriction is still active.</p>}
+            <h3 className="mt-3 text-base font-bold text-[#1A1A1A]">Request Live Access</h3>
+            <p className="mt-1 text-sm leading-6 text-[#65676B]">An eChat admin approves who can go live. Tell them what you want to stream.</p>
+            <textarea value={accessReason} onChange={event => setAccessReason(event.target.value.slice(0, 500))} rows={3} aria-label="What do you want to stream?" placeholder="Example: Music shows and Sunday church service from Bo" className="mt-3 w-full resize-none rounded-lg border border-[#DADDE1] bg-[#F0F2F5] px-3 py-2 text-left text-sm text-[#1A1A1A] outline-none focus:border-[#0B5C3F]" />
+            <button type="button" onClick={() => void sendAccessRequest()} disabled={accessBusy || accessReason.trim().length < 3} className="mt-3 h-11 w-full rounded-lg bg-[#0B5C3F] text-sm font-semibold text-white hover:bg-[#094A33] disabled:opacity-50">{accessBusy ? 'Sending…' : 'Request Access'}</button>
           </>}
-          {accessError && accessInfo && <p role="alert" className="mt-3 rounded-xl bg-rose-50 p-3 text-left text-sm text-rose-700">{accessError}</p>}
+          {accessError && <p role="alert" className="mt-3 rounded-lg bg-[#FFF4E5] p-3 text-left text-sm text-[#1A1A1A]">{accessError}</p>}
         </div>
       ) : scheduledInfo ? (
         <div className="ec-human w-full max-w-sm rounded-lg bg-white p-6 text-center text-[#1A1A1A]" role="dialog" aria-label="Live scheduled">
@@ -1100,7 +1102,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
           streamKey={{
             key: streamKey, serverUrl: streamKeyServerUrl, loading: streamKeyLoading, error: streamKeyError, notice: streamKeyNotice,
             visible: streamKeyVisible, onToggleVisible: () => setStreamKeyVisible(value => !value),
-            onCopy: (value, label) => void copyStreamValue(value, label), onRegenerate: () => void handleResetStreamKey()
+            onCopy: (value, label) => void copyStreamValue(value, label), onRegenerate: handleResetStreamKey, onRetry: () => setStreamKeyRetry(value => value + 1)
           }}
           onClose={onClose}
           onGoLive={goLiveFromSetup}
@@ -1136,19 +1138,19 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                       <Radio size={12} /> LIVE • {formatDuration(streamDuration)}
                     </span>
                   ) : (
-                    <span>Set up your live</span>
+                    <span>{studioMode === 'software' ? (softwareLive ? 'Live from your streaming app' : 'Waiting for your stream') : 'Starting your live…'}</span>
                   )}
                 </div>
               </div>
             </div>
 
-            <label className="order-3 flex items-center gap-2 text-xs text-slate-300 sm:order-none">
+            {studioMode !== 'software' && <label className="order-3 flex items-center gap-2 text-xs text-slate-300 sm:order-none">
               <span className="hidden sm:inline">Quality</span>
               <select aria-label="Video quality" value={videoQuality} onChange={e => void changeVideoQuality(e.target.value as typeof videoQuality)} className="rounded-md border border-slate-700 bg-slate-800 px-2 py-1.5 text-white">
                 {(Object.keys(QUALITY_DIMENSIONS) as VideoQuality[]).map(key => <option key={key} value={key}>{QUALITY_DIMENSIONS[key].label}</option>)}
               </select>
-            </label>
-            <button type="button" onClick={() => void toggleMusicMode()} aria-pressed={musicMode} title="Music Mode keeps music and singing clear (no noise suppression)" className={`order-3 whitespace-nowrap rounded-md border sm:order-none px-2 py-1.5 text-xs font-semibold ${musicMode ? 'border-[#0B5C3F] bg-[#0B5C3F] text-white' : 'border-slate-700 bg-slate-800 text-slate-300'}`}>Music mode {musicMode ? 'On' : 'Off'}</button>
+            </label>}
+            {studioMode !== 'software' && <button type="button" onClick={() => void toggleMusicMode()} aria-pressed={musicMode} title="Music Mode keeps music and singing clear (no noise suppression)" className={`order-3 whitespace-nowrap rounded-md border sm:order-none px-2 py-1.5 text-xs font-semibold ${musicMode ? 'border-[#0B5C3F] bg-[#0B5C3F] text-white' : 'border-slate-700 bg-slate-800 text-slate-300'}`}>Music mode {musicMode ? 'On' : 'Off'}</button>}
             {isBroadcasting && hostNetwork && <span role="status" title={`Sending ${hostNetwork.kbps} kbps`} className={`rounded-full px-2 py-1 text-[11px] font-bold ${hostNetwork.quality === 'Excellent' ? 'bg-emerald-600/30 text-emerald-200' : hostNetwork.quality === 'Good' ? 'bg-amber-500/30 text-amber-100' : hostNetwork.quality === 'Poor' ? 'bg-rose-600/40 text-rose-100' : 'bg-slate-700 text-slate-200'}`}>● Network: {hostNetwork.quality}{hostNetwork.kbps ? ` · ${(hostNetwork.kbps / 1000).toFixed(1)} Mbps` : ''}</span>}
             {isBroadcasting && hostNetwork?.quality === 'Poor' && <span role="alert" className="text-[11px] font-semibold text-rose-200">Weak connection — viewers get a lower quality automatically. Try Wi-Fi or Data Saver.</span>}
 
@@ -1172,12 +1174,6 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
           </div>
           {accessNotice && <p role="status" className="bg-emerald-950 px-4 py-2 text-center text-sm font-bold text-emerald-200">{accessNotice}</p>}
 
-          {!isBroadcasting && (
-            <div role="tablist" aria-label="Live source" className="flex shrink-0 border-b border-slate-800 bg-slate-900 px-3 pt-2 text-sm text-slate-300">
-              <button type="button" role="tab" aria-selected={studioMode === 'camera'} onClick={() => setStudioMode('camera')} className={`min-h-11 border-b-2 px-4 font-semibold ${studioMode === 'camera' ? 'border-rose-500 text-white' : 'border-transparent text-slate-400 hover:text-white'}`}>Phone camera</button>
-              <button type="button" role="tab" aria-selected={studioMode === 'software'} onClick={() => setStudioMode('software')} className={`min-h-11 border-b-2 px-4 font-semibold ${studioMode === 'software' ? 'border-rose-500 text-white' : 'border-transparent text-slate-400 hover:text-white'}`}>Streaming app</button>
-            </div>
-          )}
 
           {/* Main Broadcast Stage */}
           <div className={`flex-1 min-h-0 relative bg-black flex flex-col md:flex-row overflow-hidden ${!isBroadcasting && studioMode === 'software' ? 'hidden' : ''}`}>
@@ -1284,28 +1280,8 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
               <div className="p-3 border-b border-slate-800">
                 {!isBroadcasting ? (
                   <div>
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                      Stream Title
-                    </label>
-                    <input
-                      type="text"
-                      value={streamTitle}
-                      onChange={e => setStreamTitle(e.target.value)}
-                      placeholder="What is your live stream about?"
-                      className="w-full px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-xl text-xs text-white focus:outline-hidden focus:border-rose-500"
-                    />
-                    <div className="mt-2 grid grid-cols-2 gap-2">
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Category
-                        <select value={streamCategory} onChange={event => setStreamCategory(event.target.value as LiveCategory)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-800 px-2 py-2 text-xs normal-case text-white">
-                          {LIVE_CATEGORIES.map(item => <option key={item} value={item}>{item}</option>)}
-                        </select>
-                      </label>
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Location
-                        <select value={streamLocation} onChange={event => setStreamLocation(event.target.value as LiveLocation | '')} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-800 px-2 py-2 text-xs normal-case text-white">
-                          <option value="">Choose city</option>{LIVE_LOCATIONS.map(item => <option key={item} value={item}>{item}</option>)}
-                        </select>
-                      </label>
-                    </div>
+                    <h4 className="truncate text-xs font-bold text-white">{streamTitle}</h4>
+                    <p className="text-[11px] text-slate-400">{streamCategory} · {streamLocation || 'Location not set'}</p>
                   </div>
                 ) : (
                   <div>
@@ -1387,11 +1363,11 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
 
           </div>
 
-          {!isBroadcasting && studioMode === 'software' && <section role="tabpanel" aria-label="Streaming Software" className="flex-1 min-h-0 overflow-y-auto bg-slate-950 p-4 text-white">
+          {!isBroadcasting && studioMode === 'software' && <section aria-label="Streaming app studio" className="flex-1 min-h-0 overflow-y-auto bg-slate-950 p-4 text-white">
             <div className="mx-auto max-w-2xl space-y-4">
               <div>
-                <h2 className="text-lg font-extrabold">Stream from any streaming app</h2>
-                <p className="mt-1 text-sm text-slate-400">One Server URL and one Stream Key work in any app that supports a Custom RTMP server. Your key is private to your account.</p>
+                <h2 className="break-words text-lg font-extrabold">{softwareLive?.title || rtmpDetails.title || streamTitle}</h2>
+                <p className="mt-1 text-sm text-slate-400">{softwareLive?.category || rtmpDetails.category || streamCategory} · {softwareLive?.location || rtmpDetails.location || streamLocation || 'Location not set'}</p>
               </div>
 
               {softwareLive ? (
@@ -1402,7 +1378,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                       <p className="font-extrabold">YOU ARE LIVE <span className="ml-1 font-mono text-rose-200">{formatDuration(Math.max(0, Math.floor((softwareNow - (softwareLive.startedAt || softwareNow)) / 1000)))}</span></p>
                       <p className="truncate text-xs text-rose-200">{softwareLive.title} · {softwareLive.viewersCount ?? 0} watching</p>
                     </div>
-                    <button type="button" onClick={() => void endSoftwareLive()} className="min-h-10 rounded-xl bg-white px-3 text-sm font-extrabold text-rose-700">End Live</button>
+                    <button type="button" onClick={() => setEndSoftwareConfirmOpen(true)} className="min-h-10 rounded-xl bg-white px-3 text-sm font-extrabold text-rose-700">End Live</button>
                   </div>
                   {rtmpPoll?.input && (() => {
                     const input = rtmpPoll.input;
@@ -1421,8 +1397,40 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
               ) : rtmpPoll?.publishing || rtmpPoll?.ingressStatus === 1 ? (
                 <p role="status" className="rounded-xl border border-rose-800 bg-rose-950/40 p-3 text-xs leading-5 text-rose-100"><span className="mr-1.5 inline-block h-2 w-2 animate-pulse rounded-full bg-rose-500"/>Status: <strong>Receiving your stream…</strong> Going live now.</p>
               ) : (
-                <p role="status" className="rounded-xl border border-slate-800 bg-slate-900 p-3 text-xs leading-5 text-slate-400">Status: <strong className="text-slate-200">Waiting for your stream.</strong> Start streaming in your app — you go live automatically (checked every 3 seconds). When it stops, viewers see Live Ended.</p>
+                <div role="status" className="rounded-xl border border-slate-800 bg-slate-900 p-4">
+                  <p className="flex items-center gap-2 text-sm font-bold text-white"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-amber-400"/>Waiting for your stream…</p>
+                  <p className="mt-1 text-xs leading-5 text-slate-400">Press <strong className="text-slate-200">Start Streaming</strong> in OBS. You go live by yourself within a few seconds. When OBS stops, viewers see Live Ended.</p>
+                  <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-slate-300"><Users size={13}/>0 watching</p>
+                </div>
               )}
+
+              <details className="rounded-xl border border-slate-800 bg-slate-900 p-3 text-sm text-slate-300">
+                <summary className="cursor-pointer font-bold text-white">Server URL and stream key</summary>
+                <div className="mt-3 space-y-3">
+                  <div>
+                    <p className="text-xs font-bold text-slate-400">Server URL</p>
+                    <div className="mt-1 flex gap-2">
+                      <code className="min-w-0 flex-1 truncate rounded-lg bg-slate-800 px-3 py-2.5 font-mono text-sm text-white">{streamKeyServerUrl || (streamKeyLoading ? 'Loading…' : 'Not loaded')}</code>
+                      <button type="button" disabled={!streamKeyServerUrl} onClick={() => void copyStreamValue(streamKeyServerUrl, 'Server URL')} className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 px-3 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"><Copy size={14}/>Copy URL</button>
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-slate-400">Stream key</p>
+                    <div className="mt-1 flex gap-2">
+                      <code className="min-w-0 flex-1 truncate rounded-lg bg-slate-800 px-3 py-2.5 font-mono text-sm text-white">{streamKey ? (streamKeyVisible ? streamKey : '•'.repeat(Math.min(24, streamKey.length))) : (streamKeyLoading ? 'Loading…' : 'Not loaded')}</code>
+                      <button type="button" disabled={!streamKey} onClick={() => setStreamKeyVisible(value => !value)} aria-label={streamKeyVisible ? 'Hide stream key' : 'Show stream key'} className="grid min-h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-700 hover:bg-slate-800 disabled:opacity-40">{streamKeyVisible ? <EyeOff size={15}/> : <Eye size={15}/>}</button>
+                      <button type="button" disabled={!streamKey} onClick={() => void copyStreamValue(streamKey, 'Stream key')} className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 px-3 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"><Copy size={14}/>Copy Key</button>
+                    </div>
+                    <button type="button" onClick={handleResetStreamKey} disabled={streamKeyLoading} className="mt-2 inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-700 px-3 text-xs font-bold text-slate-200 hover:bg-slate-800 disabled:opacity-50"><RotateCcw size={14}/>Reset Key</button>
+                  </div>
+                  {streamKeyError && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-800 p-3 text-xs text-amber-200">
+                    <span className="min-w-0 flex-1">{streamKeyError}</span>
+                    <button type="button" disabled={streamKeyLoading} onClick={() => setStreamKeyRetry(value => value + 1)} className="min-h-9 shrink-0 rounded-lg border border-slate-600 px-3 font-bold text-white disabled:opacity-50">Try again</button>
+                  </div>}
+                  {streamKeyNotice && <p role="status" className="text-xs text-emerald-200">{streamKeyNotice}</p>}
+                  <p className="text-xs text-slate-500">Never share your stream key. Anyone who has it can stream as you.</p>
+                </div>
+              </details>
 
               <details className="rounded-xl border border-slate-800 bg-slate-900 p-3 text-xs leading-5 text-slate-300">
                 <summary className="cursor-pointer text-sm font-bold text-white">Recommended OBS settings (best quality)</summary>
@@ -1439,62 +1447,13 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
 
               {liveConfig && !liveConfig.ready && <div role="alert" className="rounded-xl border border-amber-700/70 bg-amber-950/60 p-3 text-sm leading-5 text-amber-200">
                 <p className="font-bold">Live server setup is incomplete.</p>
-                <p className="mt-1">Missing on the server: <code className="font-mono">{liveConfig.missing.join(', ')}</code>. An admin must add these in Vercel → Project → Settings → Environment Variables, then redeploy.</p>
+                <p className="mt-1">Missing on the server: <code className="font-mono">{liveConfig.missing.join(', ')}</code>. An admin must add these to the live server settings.</p>
               </div>}
               {liveConfig?.ready && liveConfig.liveKitAuthOk === false && <div role="alert" className="rounded-xl border border-amber-700/70 bg-amber-950/60 p-3 text-sm leading-5 text-amber-200">
                 <p className="font-bold">Live server keys are not working.</p>
-                <p className="mt-1">{liveConfig.liveKitError || 'LiveKit rejected the server keys. Check LIVEKIT_API_KEY and LIVEKIT_API_SECRET in Vercel, then redeploy.'}</p>
+                <p className="mt-1">{liveConfig.liveKitError || 'LiveKit rejected the server keys. An admin must check the LiveKit keys in the live server settings.'}</p>
               </div>}
               {liveConfig?.ready && !liveConfig.liveKitUrlLooksValid && <p role="alert" className="rounded-xl border border-amber-700/70 bg-amber-950/60 p-3 text-sm text-amber-200">LIVEKIT_URL should start with wss:// (for example wss://your-project.livekit.cloud).</p>}
-
-              <label className="block text-xs font-bold uppercase tracking-wide text-slate-400">RTMP Server URL
-                <div className="mt-1 flex gap-2">
-                  <input readOnly value={streamKeyServerUrl || (streamKeyLoading ? 'Loading…' : '')} placeholder={streamKeyError ? 'Unavailable - see the message below' : 'Not available yet'} className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-3 font-mono text-sm normal-case text-white"/>
-                  <button type="button" disabled={!streamKeyServerUrl} onClick={() => void copyStreamValue(streamKeyServerUrl, 'Server URL')} className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-slate-700 px-3 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-40"><Copy size={16}/>Copy URL</button>
-                </div>
-              </label>
-              <div>
-                <label htmlFor="live-stream-key" className="block text-xs font-bold uppercase tracking-wide text-slate-400">Stream Key</label>
-                {streamKeyLoading && !streamKey && <p role="status" className="mt-2 text-sm text-slate-400">Loading your private key…</p>}
-                {streamKey && <div className="mt-1 flex min-w-0 gap-2">
-                  <input id="live-stream-key" readOnly type={streamKeyVisible ? 'text' : 'password'} value={streamKey} autoComplete="off" className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-3 font-mono text-sm text-white"/>
-                  <button type="button" onClick={() => setStreamKeyVisible(value => !value)} aria-label={streamKeyVisible ? 'Hide stream key' : 'Show stream key'} className="grid min-h-11 w-11 shrink-0 place-items-center rounded-xl border border-slate-700 hover:bg-slate-800">{streamKeyVisible ? <EyeOff size={17}/> : <Eye size={17}/>}</button>
-                  <button type="button" onClick={() => void copyStreamValue(streamKey, 'Stream key')} className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-slate-700 px-3 text-sm font-bold text-white hover:bg-slate-800"><Copy size={16}/>Copy Key</button>
-                </div>}
-                <button type="button" onClick={() => void handleResetStreamKey()} disabled={streamKeyLoading} className="mt-2 inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-700 px-3 text-sm font-bold text-slate-200 hover:bg-slate-800 disabled:opacity-50"><RotateCcw size={15}/>{streamKeyLoading ? 'Please wait…' : 'Reset Key'}</button>
-                <p className="mt-1 text-xs text-slate-500">Reset Key makes a new key. The old key stops working in every app.</p>
-              </div>
-              <p className="rounded-xl border border-rose-900/70 bg-rose-950/50 p-3 text-sm font-semibold text-rose-200">Never share your stream key. Anyone who has it can stream as you.</p>
-              {streamKeyError && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-rose-950/70 p-3 text-sm text-rose-200">
-                <span className="min-w-0 flex-1">{liveConfig?.liveKitAuthOk === false && streamKeyError === liveConfig.liveKitError ? 'Your Server URL and Stream Key will appear here once the live server keys are fixed.' : streamKeyError}</span>
-                <button type="button" disabled={streamKeyLoading} onClick={() => { setStreamKeyRetry(value => value + 1); void api.getLiveConfigStatus().then(setLiveConfig).catch(() => {}); }} className="min-h-9 shrink-0 rounded-lg border border-rose-800 px-3 text-xs font-bold text-rose-100 hover:bg-rose-900 disabled:opacity-50">Try again</button>
-              </div>}
-              {streamKeyNotice && <p role="status" className="rounded-xl bg-emerald-950/70 p-3 text-sm text-emerald-200">{streamKeyNotice}</p>}
-
-              <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-                <h3 className="text-sm font-extrabold">How to stream</h3>
-                <ol className="mt-2 list-inside list-decimal space-y-1.5 text-sm leading-6 text-slate-300">
-                  <li>In your streaming app, choose <strong>Custom RTMP</strong> (may be called “Custom server” or “RTMP”).</li>
-                  <li>Paste the <strong>Server URL</strong>.</li>
-                  <li>Paste the <strong>Stream Key</strong>.</li>
-                  <li>Press <strong>Start Streaming</strong>. You appear in Live Now within a few seconds.</li>
-                </ol>
-                <p className="mt-3 text-xs text-slate-400"><strong className="text-slate-300">Works with:</strong> OBS Studio, Streamlabs, vMix, XSplit, Prism Live Studio, Restream / StreamYard (RTMP out), Larix Broadcaster and any app with a Custom RTMP server.</p>
-                <p className="mt-1 text-xs text-slate-500">Tip: use H.264 video + AAC audio, 2-second keyframe interval, 2,500–4,500 kbps for 720p.</p>
-              </div>
-
-<SetupDetails liveId={currentSession?.id || "draft-live"} roomName={streamTitle || "My Live"} />
-              <div className="rounded-xl border border-slate-800 bg-slate-900 p-4 space-y-2">
-                <h3 className="text-sm font-extrabold">Stream details</h3>
-                <p className="text-xs text-slate-400">Shown in Live Now when your app starts streaming.</p>
-                <input value={rtmpDetails.title} onChange={event => setRtmpDetails(value => ({ ...value, title: event.target.value }))} maxLength={120} placeholder="Stream title" className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white"/>
-                <div className="grid grid-cols-2 gap-2">
-                  <select aria-label="Category" value={rtmpDetails.category} onChange={event => setRtmpDetails(value => ({ ...value, category: event.target.value }))} className="rounded-xl border border-slate-700 bg-slate-800 px-2 py-2 text-sm text-white">{LIVE_CATEGORIES.map(item => <option key={item} value={item}>{item}</option>)}</select>
-                  <select aria-label="Location" value={rtmpDetails.location} onChange={event => setRtmpDetails(value => ({ ...value, location: event.target.value }))} className="rounded-xl border border-slate-700 bg-slate-800 px-2 py-2 text-sm text-white"><option value="">Choose city</option>{LIVE_LOCATIONS.map(item => <option key={item} value={item}>{item}</option>)}</select>
-                </div>
-                <button type="button" onClick={() => void saveRtmpDetails()} disabled={rtmpDetailsSaving} className="min-h-10 rounded-xl bg-rose-600 px-4 text-sm font-bold text-white disabled:opacity-50">{rtmpDetailsSaving ? 'Saving…' : 'Save details'}</button>
-                {rtmpDetailsNotice && <p role="status" className="text-xs text-slate-300">{rtmpDetailsNotice}</p>}
-              </div>
             </div>
           </section>}
 
@@ -1535,6 +1494,25 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
         </div>
       )}
 
+      <LiveConfirm
+        open={resetKeyConfirmOpen}
+        title="Reset Stream Key?"
+        text="Your old key will stop working in OBS. Are you sure?"
+        confirmLabel="Reset Key"
+        busy={streamKeyLoading}
+        onConfirm={() => void confirmResetStreamKey()}
+        onCancel={() => setResetKeyConfirmOpen(false)}
+      />
+      <LiveConfirm
+        open={endSoftwareConfirmOpen}
+        title="End Live?"
+        text="Viewers will see Live Ended. Also stop streaming in your app."
+        confirmLabel="End Live"
+        busy={endingSoftware}
+        onConfirm={() => void endSoftwareLive()}
+        onCancel={() => setEndSoftwareConfirmOpen(false)}
+      />
+      <LiveToast message={liveToast} onDone={() => setLiveToast('')} />
     </div>
   );
 };

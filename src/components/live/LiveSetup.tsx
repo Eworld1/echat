@@ -59,7 +59,7 @@ export const setupPayload = (data: LiveSetupData): LiveSetupPayload => ({
   streamType: data.streamType, quality: data.quality, latency: data.latency, features: data.features, productIds: data.features.shopping ? data.productIds : []
 });
 
-interface StreamKeyInfo { key: string; serverUrl: string; loading: boolean; error: string; notice: string; visible: boolean; onToggleVisible: () => void; onCopy: (value: string, label: string) => void; onRegenerate: () => void }
+interface StreamKeyInfo { key: string; serverUrl: string; loading: boolean; error: string; notice: string; visible: boolean; onToggleVisible: () => void; onCopy: (value: string, label: string) => void; onRegenerate: () => void; onRetry: () => void }
 
 interface Props {
   userId: string;
@@ -123,6 +123,9 @@ export const LiveSetup: React.FC<Props> = props => {
     try { const draft: Partial<LiveSetupData> = { ...data }; delete draft.schedule; delete draft.scheduledAt; localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch { /* storage full / private */ }
   }, [data]);
   useEffect(() => { bodyRef.current?.scrollTo({ top: 0 }); }, [step]);
+  // Tell Go Live the source from the start too (a saved draft may already say OBS), so the
+  // Server URL and Stream Key are loaded before Step 2 opens.
+  useEffect(() => { props.onStreamType(data.streamType); }, [data.streamType]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Camera preview
   useEffect(() => {
@@ -350,28 +353,30 @@ export const LiveSetup: React.FC<Props> = props => {
 
             {data.streamType === 'software' ? (
               <Section title="Stream key" hint="Paste these into OBS / Streamlabs (Settings → Stream → Custom). Never show your stream key to anyone.">
-                {streamKey.loading && !streamKey.key ? <p className="text-sm text-[#65676B]">Loading your stream key…</p> : (
-                  <div className="space-y-3">
-                    <div>
-                      <p className="text-xs font-semibold text-[#65676B]">Server URL</p>
-                      <div className="mt-1 flex gap-2">
-                        <code className="min-w-0 flex-1 truncate rounded-lg bg-[#F0F2F5] px-3 py-2.5 text-sm">{streamKey.serverUrl || '—'}</code>
-                        <button type="button" onClick={() => streamKey.onCopy(streamKey.serverUrl, 'Server URL')} disabled={!streamKey.serverUrl} aria-label="Copy server URL" className="grid h-10 w-10 place-items-center rounded-lg bg-[#E4E6EB] hover:bg-[#D8DADF] disabled:opacity-50"><Copy size={16} /></button>
-                      </div>
+                <div className="space-y-3">
+                  <div>
+                    <p className="text-xs font-semibold text-[#65676B]">Server URL</p>
+                    <div className="mt-1 flex gap-2">
+                      <code className="min-w-0 flex-1 truncate rounded-lg bg-[#F0F2F5] px-3 py-2.5 text-sm">{streamKey.serverUrl || (streamKey.error ? 'Not loaded' : 'Loading…')}</code>
+                      <button type="button" onClick={() => streamKey.onCopy(streamKey.serverUrl, 'Server URL')} disabled={!streamKey.serverUrl} className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#E4E6EB] px-3 text-sm font-semibold hover:bg-[#D8DADF] disabled:opacity-50"><Copy size={15} />Copy URL</button>
                     </div>
-                    <div>
-                      <p className="text-xs font-semibold text-[#65676B]">Stream key</p>
-                      <div className="mt-1 flex gap-2">
-                        <code className="min-w-0 flex-1 truncate rounded-lg bg-[#F0F2F5] px-3 py-2.5 text-sm">{streamKey.key ? (streamKey.visible ? streamKey.key : '•'.repeat(Math.min(24, streamKey.key.length))) : '—'}</code>
-                        <button type="button" onClick={streamKey.onToggleVisible} disabled={!streamKey.key} aria-label={streamKey.visible ? 'Hide stream key' : 'Show stream key'} className="grid h-10 w-10 place-items-center rounded-lg bg-[#E4E6EB] hover:bg-[#D8DADF] disabled:opacity-50">{streamKey.visible ? <EyeOff size={16} /> : <Eye size={16} />}</button>
-                        <button type="button" onClick={() => streamKey.onCopy(streamKey.key, 'Stream key')} disabled={!streamKey.key} aria-label="Copy stream key" className="grid h-10 w-10 place-items-center rounded-lg bg-[#E4E6EB] hover:bg-[#D8DADF] disabled:opacity-50"><Copy size={16} /></button>
-                      </div>
-                    </div>
-                    <button type="button" onClick={streamKey.onRegenerate} disabled={streamKey.loading} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#E4E6EB] px-3 text-sm font-semibold hover:bg-[#D8DADF] disabled:opacity-50"><RefreshCw size={15} />New stream key</button>
-                    {streamKey.notice && <p role="status" className="text-sm font-semibold text-[#0B5C3F]">{streamKey.notice}</p>}
-                    {streamKey.error && <p role="alert" className="rounded-lg bg-[#FFF4E5] px-3 py-2 text-sm text-[#1A1A1A]">{streamKey.error}</p>}
                   </div>
-                )}
+                  <div>
+                    <p className="text-xs font-semibold text-[#65676B]">Stream key</p>
+                    <div className="mt-1 flex gap-2">
+                      <code aria-label="Stream key value" className="min-w-0 flex-1 truncate rounded-lg bg-[#F0F2F5] px-3 py-2.5 text-sm">{streamKey.key ? (streamKey.visible ? streamKey.key : '•'.repeat(Math.min(24, streamKey.key.length))) : (streamKey.error ? 'Not loaded' : 'Loading…')}</code>
+                      <button type="button" onClick={streamKey.onToggleVisible} disabled={!streamKey.key} aria-label={streamKey.visible ? 'Hide stream key' : 'Show stream key'} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-[#E4E6EB] hover:bg-[#D8DADF] disabled:opacity-50">{streamKey.visible ? <EyeOff size={16} /> : <Eye size={16} />}</button>
+                      <button type="button" onClick={() => streamKey.onCopy(streamKey.key, 'Stream key')} disabled={!streamKey.key} className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#E4E6EB] px-3 text-sm font-semibold hover:bg-[#D8DADF] disabled:opacity-50"><Copy size={15} />Copy Key</button>
+                    </div>
+                  </div>
+                  <button type="button" onClick={streamKey.onRegenerate} disabled={streamKey.loading || !streamKey.key} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#E4E6EB] px-3 text-sm font-semibold hover:bg-[#D8DADF] disabled:opacity-50"><RefreshCw size={15} />Reset Key</button>
+                  <p className="text-xs text-[#65676B]">This key stays the same every time you go live, until you press Reset Key.</p>
+                  {streamKey.notice && <p role="status" className="text-sm font-semibold text-[#0B5C3F]">{streamKey.notice}</p>}
+                  {streamKey.error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#FFF4E5] px-3 py-2 text-sm text-[#1A1A1A]">
+                    <span className="min-w-0 flex-1">{streamKey.error}</span>
+                    <button type="button" onClick={streamKey.onRetry} disabled={streamKey.loading} className="h-9 shrink-0 rounded-lg bg-white px-3 text-sm font-semibold disabled:opacity-50">Try again</button>
+                  </div>}
+                </div>
               </Section>
             ) : (
               <Section title="Camera and microphone">

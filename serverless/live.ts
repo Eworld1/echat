@@ -1,4 +1,4 @@
-import { GO_LIVE, getGoLiveEligibility } from '../src/config/featureFlags.js';
+import { getGoLiveEligibility } from '../src/config/featureFlags.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import type { App } from 'firebase-admin/app';
@@ -624,11 +624,12 @@ export async function verifyLiveUser(req: ApiRequest): Promise<{ user: LiveUser;
   };
 }
 
+/** Admins always; everyone else once an admin approves them (or when the admin opened Live to everyone). Account age never blocks. */
 export function canStartLive(user: LiveUser): boolean {
-  const eligibility = getGoLiveEligibility({ role: user.role, isAdmin: user.isAdmin, createdAt: user.createdAt });
+  const eligibility = getGoLiveEligibility({ role: user.role, isAdmin: user.isAdmin, liveAccess: user.liveAccess, isBlocked: user.isBlocked });
   if (eligibility.developer) return true;
-  if (user.isBlocked || user.liveAccess === 'blocked') return false;
-  return eligibility.canGoLive;
+  if (eligibility.blocked) return false;
+  return eligibility.approved || user.liveAccessMode === 'everyone';
 }
 
 export function requireLiveKit(): { url: string; rooms: RoomServiceClient; apiKey: string; apiSecret: string } {

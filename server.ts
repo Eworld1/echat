@@ -439,7 +439,6 @@ function isAdminUser(user: any): boolean {
   return Boolean(user && (user.role === 'developer' || user.role === 'super_admin' || user.role === 'admin' || user.isAdmin === true));
 }
 
-const LIVE_AUTO_APPROVAL_DAYS = 60;
 const LIVE_DAY_MS = 24 * 60 * 60 * 1000;
 function isSuperAdminLiveUser(user: any): boolean {
   return Boolean(user && (['developer', 'super_admin', 'admin', 'owner'].includes(user.role) || user.isAdmin === true || user.canApproveLive === true));
@@ -471,16 +470,9 @@ async function syncLiveProfileToFirestore(user: any): Promise<void> {
   }
 }
 
-function autoApproveMatureLiveUser(user: any): boolean {
-  if (!user || db.getLiveAccessMode() !== 'sixty_days_plus' || isSuperAdminLiveUser(user) || user.liveAccess === 'blocked' || user.liveAccess === 'approved' || liveAccountAgeDays(user) < LIVE_AUTO_APPROVAL_DAYS) return false;
-  const pending = db.getLiveRequests().find(item => item.userId === user.id && item.status === 'pending');
-  if (pending) db.reviewLiveRequest(pending.id, 'approved', 'system:auto-60-days');
-  else {
-    db.updateUser(user.id, { liveAccess: 'approved' });
-    user.liveAccess = 'approved';
-  }
-  syncLiveProfileToFirestore(db.getUserById(user.id));
-  return true;
+/** Account age no longer approves anyone: only an admin's Approve does (so Revoke always sticks). */
+function autoApproveMatureLiveUser(_user: any): boolean {
+  return false;
 }
 
 function canStartLive(user: any): boolean {
@@ -489,9 +481,9 @@ function canStartLive(user: any): boolean {
   if (user.liveAccess === 'blocked') return false;
   const mode = db.getLiveAccessMode();
   if (mode === 'everyone') return true;
+  if (user.liveAccess === 'approved') return true;
   if (mode === 'admins_creators_only') return user.role === 'admin' || user.role === 'creator';
-  if (mode === 'sixty_days_plus') return user.liveAccess === 'approved' || liveAccountAgeDays(user) >= LIVE_AUTO_APPROVAL_DAYS;
-  return user.liveAccess === 'approved';
+  return false;
 }
 
 /** Constant-time string comparison (avoids leaking the secret through timing). */
@@ -2748,7 +2740,7 @@ app.get('/api/live/access', (req: Request, res: Response) => {
   const autoApproved = autoApproveMatureLiveUser(authUser);
   const request = db.getLiveRequests().find(item => item.userId === authUser.id && item.status === 'pending') || null;
   const accountAgeDays = liveAccountAgeDays(authUser);
-  res.json({ liveAccess: authUser.liveAccess || 'none', mode: db.getLiveAccessMode(), canGoLive: canStartLive(authUser), request, accountAgeDays, daysUntilEligible: Math.max(0, Math.ceil(LIVE_AUTO_APPROVAL_DAYS - accountAgeDays)), autoApproved });
+  res.json({ liveAccess: authUser.liveAccess || 'none', mode: db.getLiveAccessMode(), canGoLive: canStartLive(authUser), request, accountAgeDays, daysUntilEligible: 0, autoApproved });
 });
 
 app.post('/api/live/request', (req: Request, res: Response) => {
@@ -2918,7 +2910,7 @@ app.post('/api/admin/live-access/requests/:id/review', async (req: Request, res:
   if (!request) return res.status(404).json({ error: 'Pending request not found.' });
   await syncLiveProfileToFirestore(db.getUserById(request.userId));
   if (decision === 'blocked') endLiveForBlockedUser(request.userId);
-  const message = decision === 'approved' ? 'You can now Go Live! 🎉' : decision === 'rejected' ? 'Your Go Live request was declined.' : 'Your Go Live access has been blocked.';
+  const message = decision === 'approved' ? 'You have been approved to go live!' : decision === 'rejected' ? 'Your Go Live request was declined.' : 'Your Go Live access has been blocked.';
   const notification = db.addNotification({ userId: request.userId, actorId: admin!.id, type: 'announcement', message, targetId: request.id, read: false });
   socketManager.sendToUser(request.userId, { type: 'new_notification', notification: populateNotification(notification) });
   audit(admin!, `live_access.${decision}`, { type: 'user', id: request.userId, name: request.name });
@@ -2942,7 +2934,7 @@ app.post('/api/admin/live-access/users/:id', (req: Request, res: Response) => {
   const updated = db.updateUser(target.id, { liveAccess: access });
   syncLiveProfileToFirestore(updated);
   if (action === 'grant') {
-    const notification = db.addNotification({ userId: target.id, actorId: admin!.id, type: 'announcement', message: 'You can now Go Live! 🎉', read: false });
+    const notification = db.addNotification({ userId: target.id, actorId: admin!.id, type: 'announcement', message: 'You have been approved to go live!', read: false });
     socketManager.sendToUser(target.id, { type: 'new_notification', notification: populateNotification(notification) });
   }
   audit(admin!, `live_access.${action}`, { type: 'user', id: target.id, name: target.name });
