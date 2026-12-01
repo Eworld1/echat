@@ -35,6 +35,7 @@ import {
 import { callDiagnostics, describeIceServers, explainIceError, testTurnRelay } from '../services/callDiagnostics';
 import { createWsAudioRelay, TYPE_ECHO, type WsAudioRelay } from '../services/wsAudioRelay';
 import { GroupMesh, type GroupSignal } from '../services/groupCall';
+import { createVideoReceiver, startVideoSender, TYPE_VIDEO, type VideoReceiver } from '../services/wsVideoRelay';
 
 export interface GroupMemberState { id: string; name: string; avatar: string; muted: boolean; video: boolean; away?: boolean }
 export interface GroupRoomState { roomId: string; hostId: string; linked: [string, string] | null; members: GroupMemberState[]; pending: { id: string; name: string; avatar: string }[] }
@@ -133,6 +134,14 @@ interface SocketContextType {
   /** The 1-to-1 partner left but the group call goes on. */
   directGone: boolean;
   sendDtmf: (digit: string) => void;
+  /** The call goes through the eChat server relay (no direct connection): voice + small-picture video. */
+  relayOn: boolean;
+  /** WhatsApp-style "switch to video": out = I asked and wait; in = they ask me. */
+  videoRequest: { direction: 'out' | 'in' } | null;
+  /** Video button in a 1-to-1 call: asks the other person (or joins their video), or turns video off for both. */
+  toggleCallVideo: () => Promise<void>;
+  answerVideoRequest: (accept: boolean) => Promise<void>;
+  cancelVideoRequest: () => void;
   // Group calls
   group: GroupRoomState | null;
   groupPeers: GroupPeerView[];
@@ -374,6 +383,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [localVersion, setLocalVersion] = useState(0);
   const [partnerMedia, setPartnerMediaState] = useState({ muted: false, video: false });
   const [directGone, setDirectGone] = useState(false);
+  const [relayOn, setRelayOn] = useState(false);
+  const [videoRequest, setVideoRequestState] = useState<{ direction: 'out' | 'in' } | null>(null);
+  const videoRequestRef = useRef<{ direction: 'out' | 'in' } | null>(null);
+  const videoRequestTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopVideoToneRef = useRef<(() => void) | null>(null);
+  const videoRxRef = useRef<VideoReceiver | null>(null);
   const [group, setGroup] = useState<GroupRoomState | null>(null);
   const [groupPeers, setGroupPeers] = useState<GroupPeerView[]>([]);
   const [groupInvite, setGroupInviteState] = useState<GroupInvite | null>(null);
@@ -560,6 +575,14 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     lastCurrentTypeRef.current = '';
     directGoneRef.current = false;
     setDirectGone(false);
+    setRelayOn(false);
+    videoRequestRef.current = null;
+    setVideoRequestState(null);
+    if (videoRequestTimerRef.current) { clearTimeout(videoRequestTimerRef.current); videoRequestTimerRef.current = null; }
+    stopVideoToneRef.current?.();
+    stopVideoToneRef.current = null;
+    videoRxRef.current?.stop();
+    videoRxRef.current = null;
     if (stopRingtoneRef.current) {
       stopRingtoneRef.current();
       stopRingtoneRef.current = null;
@@ -708,7 +731,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       try {
         const data = JSON.parse(event.data);
         if (typeof data?.type === 'string' && data.type.startsWith('call_relay_')) { relayEventRef.current({ json: data }); return; }
-        if (typeof data?.type === 'string' && (data.type.startsWith('conf_') || data.type === 'call_peer_state' || data.type === 'call-switch-type')) { groupEventRef.current(data); return; }
+        if (typeof data?.type === 'string' && (data.type.startsWith('conf_') || data.type === 'call_peer_state' || data.type === 'call-switch-type' || data.type === 'call_video_signal')) { groupEventRef.current(data); return; }
         // Signed in again after a reconnect: take my seat in the group call back.
         if (data?.type === 'online_users_list' && groupRef.current && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'conf_join', roomId: groupRef.current.roomId, muted: micMutedRef.current, video: cameraOnRef.current }));
@@ -1184,7 +1207,6 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await sendVideoEverywhere(track);
       const facing = track.getSettings().facingMode;
       if (facing === 'user' || facing === 'environment') { facingRef.current = facing; setFacingMode(facing); }
-      if (relayActiveRef.current) setCallNotice('This network only carries voice, so the other person may not see your video.');
     } else {
       cameraOnRef.current = false;
       await sendVideoEverywhere(null);
@@ -1250,6 +1272,112 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     try { sender?.dtmf?.insertDTMF(digit, 120, 60); } catch { /* the other side does not take tones */ }
   }, []);
 
+  /* ---------- WhatsApp-style switch to video (1-to-1) ---------- */
+  const sendVideoSignal = (action: 'request' | 'accept' | 'decline' | 'cancel' | 'off') => {
+    const call = activeCallRef.current;
+    if (!call || call.group) return;
+    wsSend(socketRef.current, { type: 'call_video_signal', targetUserId: call.partnerId, callId: call.id || '', action });
+  };
+  const setVideoRequest = (next: { direction: 'out' | 'in' } | null) => {
+    videoRequestRef.current = next;
+    setVideoRequestState(next);
+    if (videoRequestTimerRef.current) { clearTimeout(videoRequestTimerRef.current); videoRequestTimerRef.current = null; }
+    if (next?.direction !== 'in') { stopVideoToneRef.current?.(); stopVideoToneRef.current = null; }
+  };
+  const firstName = (name: string) => (name || '').trim().split(/\s+/)[0] || 'They';
+
+  const toggleCallVideo = async () => {
+    const call = activeCallRef.current;
+    if (!call) return;
+    if (cameraOnRef.current) {
+      // Video OFF: back to a voice call for both.
+      if (videoRequestRef.current?.direction === 'out') { sendVideoSignal('cancel'); setVideoRequest(null); }
+      await setCamera(false);
+      if (!call.group && partnerMediaRef.current.video) sendVideoSignal('off');
+      return;
+    }
+    await setCamera(true);
+    if (call.group || directGoneRef.current) return;
+    // They are already on video: just join. Otherwise ask them (my video already shows to them).
+    if (partnerMediaRef.current.video) return;
+    setVideoRequest({ direction: 'out' });
+    sendVideoSignal('request');
+    videoRequestTimerRef.current = setTimeout(() => {
+      if (videoRequestRef.current?.direction !== 'out') return;
+      sendVideoSignal('cancel');
+      setVideoRequest(null);
+      setCallNotice('No answer, stayed on voice call.');
+      void setCamera(false).catch(() => {});
+    }, 20_000);
+  };
+
+  const cancelVideoRequest = () => {
+    if (videoRequestRef.current?.direction !== 'out') return;
+    sendVideoSignal('cancel');
+    setVideoRequest(null);
+    void setCamera(false).catch(() => {});
+  };
+
+  const answerVideoRequest = async (accept: boolean) => {
+    if (videoRequestRef.current?.direction !== 'in') return;
+    setVideoRequest(null);
+    stopVideoToneRef.current?.();
+    stopVideoToneRef.current = null;
+    if (!accept) { sendVideoSignal('decline'); return; }
+    try {
+      await setCamera(true);
+      sendVideoSignal('accept');
+    } catch (error) {
+      sendVideoSignal('decline');
+      setCallNotice((error as DOMException)?.name === 'NotAllowedError' ? 'Allow camera access in your browser to turn on video.' : 'Could not turn on the camera.');
+    }
+  };
+
+  const handleVideoSignal = (data: Record<string, unknown>) => {
+    const call = activeCallRef.current;
+    if (!call || call.group || call.partnerId !== data.fromUserId) return;
+    const who = firstName(call.partnerName);
+    switch (data.action) {
+      case 'request':
+        // Both tapped Video at the same time: that's a yes from both.
+        if (videoRequestRef.current?.direction === 'out') { setVideoRequest(null); sendVideoSignal('accept'); return; }
+        if (cameraOnRef.current) { sendVideoSignal('accept'); return; }
+        setVideoRequest({ direction: 'in' });
+        try { navigator.vibrate?.([200, 100, 200]); } catch { /* no vibration */ }
+        stopVideoToneRef.current?.();
+        stopVideoToneRef.current = startCallTone('incoming');
+        // Their side gives up after 20s; close mine too if the cancel never arrives.
+        videoRequestTimerRef.current = setTimeout(() => { if (videoRequestRef.current?.direction === 'in') setVideoRequest(null); }, 22_000);
+        break;
+      case 'accept':
+        if (videoRequestRef.current?.direction === 'out') setVideoRequest(null);
+        break;
+      case 'decline':
+        if (videoRequestRef.current?.direction === 'out') { setVideoRequest(null); setCallNotice(`${who} stayed on audio.`); }
+        break;
+      case 'cancel':
+        if (videoRequestRef.current?.direction === 'in') setVideoRequest(null);
+        break;
+      case 'off':
+        if (videoRequestRef.current) setVideoRequest(null);
+        if (cameraOnRef.current) void setCamera(false).catch(() => {});
+        break;
+    }
+  };
+
+  // Relay calls: my camera goes to the other person as small pictures through the eChat server.
+  useEffect(() => {
+    if (!relayOn || !cameraOn || activeCall?.group) return;
+    const track = localStreamRef.current?.getVideoTracks().find(item => item.readyState === 'live');
+    if (!track) return;
+    return startVideoSender(track, frame => {
+      const socket = socketRef.current;
+      if (!socket || socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 96 * 1024) return false;
+      socket.send(frame);
+      return true;
+    });
+  }, [relayOn, cameraOn, localVersion, activeCall?.group]);
+
   // Tell the other side my real mic / camera state once connected (e.g. no camera found).
   useEffect(() => {
     if (activeCall?.status === 'connected') broadcastMediaState(false);
@@ -1263,7 +1391,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     relayRef.current?.leave();
     relayRef.current = null;
     relayActiveRef.current = false;
+    setRelayOn(false);
     relayTracksRef.current.clear();
+    videoRxRef.current?.stop();
+    videoRxRef.current = null;
     const pc = peerConnectionRef.current;
     peerConnectionRef.current = null;
     if (pc) {
@@ -1336,6 +1467,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   groupEventRef.current = data => {
     const type = String(data.type);
     const call = activeCallRef.current;
+    if (type === 'call_video_signal') { handleVideoSignal(data); return; }
     if (type === 'call_peer_state' || type === 'call-switch-type') {
       if (!call || call.partnerId !== data.fromUserId || call.group) return;
       const video = type === 'call-switch-type' ? data.callType === 'video' : data.video === true;
@@ -1497,8 +1629,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const activateRelay = (track: MediaStreamTrack) => {
     relayTracksRef.current.clear();
     relayTracksRef.current.set(track.id, track);
+    const relayVideo = videoRxRef.current?.track;
+    if (relayVideo) relayTracksRef.current.set(relayVideo.id, relayVideo);
     if (relayActiveRef.current) return;
     relayActiveRef.current = true;
+    setRelayOn(true);
     console.info('[Call] connected via eChat server voice relay (Render WebSocket)');
     callDiagnostics.set({ route: 'eChat server relay (voice)' });
     callDiagnostics.note('relay: receiving audio from partner');
@@ -1507,7 +1642,6 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     stopRingtoneRef.current = null;
     connectedAtRef.current = connectedAtRef.current || Date.now();
     setCallNotice(notice => notice?.startsWith('Still connecting') ? null : notice);
-    if (activeCallRef.current?.callType === 'video') setCallNotice('Connected through the eChat relay: voice only on this network.');
     if (activeCallRef.current?.status !== 'connected') updateActiveCall({ status: 'connected', startedAt: connectedAtRef.current });
     publishRemoteTracks();
   };
@@ -1517,6 +1651,17 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (binary) {
       const bytes = new Uint8Array(binary);
       if (bytes[0] === TYPE_ECHO) { pendingTestsRef.current.get('echo')?.(Date.now()); return; }
+      // The partner's camera through the relay: a picture → our remote video track.
+      if (bytes[0] === TYPE_VIDEO) {
+        if (!relayJoinRef.current) return;
+        if (!videoRxRef.current) {
+          videoRxRef.current = createVideoReceiver();
+          const videoTrack = videoRxRef.current?.track;
+          if (videoTrack) { relayTracksRef.current.set(videoTrack.id, videoTrack); if (relayActiveRef.current) publishRemoteTracks(); }
+        }
+        videoRxRef.current?.receive(binary);
+        return;
+      }
       const relay = wsRelayRef.current;
       if (!relay || !relayJoinRef.current) return;
       relay.receive(binary);
@@ -1956,6 +2101,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         partnerMedia,
         directGone,
         sendDtmf,
+        relayOn,
+        videoRequest,
+        toggleCallVideo,
+        answerVideoRequest,
+        cancelVideoRequest,
         group,
         groupPeers,
         groupInvite,

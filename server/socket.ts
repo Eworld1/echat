@@ -155,13 +155,15 @@ export class SocketManager {
   }
 
   private forwardRelayFrame(ws: WebSocket, data: Buffer) {
-    if (data.length < 2 || data.length > 8192) return;
+    // 0x01 voice frames are small; 0x03 video frames (JPEG pictures, relay video) can be up to 60 KB.
+    if (data.length < 2 || data.length > (data[0] === 0x03 ? 60_000 : 8192)) return;
     // 0x02 = echo test: bounce it straight back (lets a phone check the binary path to the server).
     if (data[0] === 0x02) { if (ws.readyState === WebSocket.OPEN) ws.send(data, { binary: true }); return; }
     const partner = this.relayPartnerSocket(ws);
     if (!partner) return;
     // Drop audio instead of queueing when the partner's connection is backed up (keeps latency low).
-    if (partner.bufferedAmount > 64 * 1024) return;
+    // Video gives way first, so voice keeps flowing on a slow connection.
+    if (partner.bufferedAmount > (data[0] === 0x03 ? 24 : 64) * 1024) return;
     partner.send(data, { binary: true });
     this.relayFramesForwarded += 1;
   }
@@ -498,6 +500,16 @@ export class SocketManager {
       case 'conf_mute':
         this.handleGroup(ws, payload);
         break;
+
+      // 1-to-1 call, WhatsApp-style video switch: request / accept / decline / cancel / off.
+      case 'call_video_signal': {
+        const fromUserId = this.userIdOf(ws);
+        const targetUserId = payload.targetUserId;
+        const action = ['request', 'accept', 'decline', 'cancel', 'off'].includes(payload.action) ? payload.action : '';
+        if (!fromUserId || !action || typeof targetUserId !== 'string' || targetUserId === fromUserId) break;
+        this.sendToUser(targetUserId, { type: 'call_video_signal', fromUserId, callId: typeof payload.callId === 'string' ? payload.callId.slice(0, 128) : '', action });
+        break;
+      }
 
       // 1-to-1 call: my mic / camera state, so the other side shows it at once.
       case 'call_peer_state': {

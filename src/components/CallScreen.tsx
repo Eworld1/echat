@@ -63,11 +63,11 @@ const StreamVideo: React.FC<{ stream: MediaStream | null; mirror?: boolean; clas
   return <video ref={ref} autoPlay playsInline muted className={`h-full w-full bg-black object-cover ${mirror ? '-scale-x-100' : ''} ${className}`} />;
 };
 
-const RoundButton: React.FC<{ label: string; onClick: () => void; active?: boolean; danger?: boolean; dim?: boolean; children: React.ReactNode }> = ({ label, onClick, active, danger, dim, children }) => (
+const RoundButton: React.FC<{ label: string; onClick: () => void; active?: boolean; green?: boolean; danger?: boolean; dim?: boolean; children: React.ReactNode }> = ({ label, onClick, active, green, danger, dim, children }) => (
   <button type="button" onClick={onClick} aria-label={label} aria-pressed={active} className={`flex flex-col items-center gap-2 ${dim ? 'opacity-50' : ''}`}>
     <span
-      className={`grid h-14 w-14 place-items-center rounded-full transition-colors active:scale-95 ${danger ? 'text-white' : active ? 'bg-white text-[#1A1A1A]' : 'bg-[#2B2F2E] text-white hover:bg-[#363B3A]'}`}
-      style={danger ? { backgroundColor: RED } : undefined}
+      className={`grid h-14 w-14 place-items-center rounded-full transition-colors active:scale-95 ${danger || (active && green) ? 'text-white' : active ? 'bg-white text-[#1A1A1A]' : 'bg-[#2B2F2E] text-white hover:bg-[#363B3A]'}`}
+      style={danger ? { backgroundColor: RED } : active && green ? { backgroundColor: GREEN } : undefined}
     >
       {children}
     </span>
@@ -230,7 +230,8 @@ const CallScreenView: React.FC = () => {
   const { user } = useAuth();
   const {
     activeCall, incomingCall, acceptCall, rejectCall, endCall, localStreamRef, remoteStream, speakerEnabled, setSpeakerEnabled,
-    micMuted, setMicMuted, cameraOn, setCamera, facingMode, flipCamera, localVersion, partnerMedia, directGone, sendDtmf,
+    micMuted, setMicMuted, cameraOn, facingMode, flipCamera, localVersion, partnerMedia, directGone, sendDtmf,
+    relayOn, videoRequest, toggleCallVideo, answerVideoRequest, cancelVideoRequest,
     group, groupPeers, groupInvite, inviteToCall, acceptGroupInvite, declineGroupInvite, groupKick, groupMute
   } = useSocket();
   const diagnostics = useSyncExternalStore(callDiagnostics.subscribe, callDiagnostics.get, callDiagnostics.get);
@@ -323,7 +324,9 @@ const CallScreenView: React.FC = () => {
   const seconds = connected && activeCall.startedAt ? Math.max(0, Math.floor((now - activeCall.startedAt) / 1000)) : 0;
   const status = connected ? formatTime(seconds)
     : activeCall.status === 'ringing' ? 'Ringing…' : activeCall.status === 'connecting' ? 'Connecting…' : activeCall.isCaller ? 'Calling…' : 'Connecting…';
-  const viaServer = /eChat server relay/.test(diagnostics.route || '');
+  const viaServer = relayOn || /eChat server relay/.test(diagnostics.route || '');
+  const anyVideo = cameraOn || partnerMedia.video;
+  const partnerFirst = (activeCall.partnerName || '').trim().split(/\s+/)[0] || 'They';
   const partnerVideo = !group && !directGone && partnerMedia.video && liveVideo(remoteStream);
   const title = group ? (group.members.length + group.pending.length > 2 || activeCall.group ? 'Group call' : activeCall.partnerName) : activeCall.partnerName;
   const inCallIds = group ? [...group.members.map(member => member.id), ...group.pending.map(item => item.id)] : [me, activeCall.partnerId];
@@ -333,7 +336,7 @@ const CallScreenView: React.FC = () => {
     if (busy) return;
     setBusy(true);
     try {
-      await setCamera(!cameraOn);
+      await toggleCallVideo();
     } catch (error) {
       const name = (error as DOMException)?.name;
       showToast(name === 'NotAllowedError' ? 'Allow camera access in your browser to turn on video.' : 'Could not turn on the camera. Try again.');
@@ -444,7 +447,7 @@ const CallScreenView: React.FC = () => {
           <div className="min-w-0 flex-1 pt-1 text-center">
             <h2 className="truncate text-lg font-semibold">{title}</h2>
             <p className="flex items-center justify-center gap-1 text-xs text-white/70">
-              <Lock size={11} /> {viaServer ? 'Voice through the eChat server' : 'End-to-end encrypted'}
+              <Lock size={11} /> {viaServer ? `${anyVideo ? 'Video' : 'Voice'} through eChat server` : 'End-to-end encrypted'}
             </p>
             <p className="mt-0.5 text-xs tabular-nums text-white/70">{status}{group ? ` · ${group.members.length} in call` : ''}</p>
           </div>
@@ -465,19 +468,48 @@ const CallScreenView: React.FC = () => {
         )}
 
         {toast && <p role="status" className="absolute bottom-4 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-lg bg-[#1A1A1A] px-3 py-2 text-sm">{toast}</p>}
+
+        {/* I asked to switch to video: waiting, with Cancel */}
+        {videoRequest?.direction === 'out' && (
+          <div role="status" className="absolute inset-x-3 bottom-4 z-30 mx-auto flex max-w-md items-center gap-3 rounded-lg bg-[#1A1A1A] px-4 py-3">
+            <Video size={18} className="shrink-0" />
+            <p className="min-w-0 flex-1 text-sm">Waiting for {partnerFirst} to accept video…</p>
+            <button type="button" onClick={cancelVideoRequest} className="shrink-0 rounded-md bg-[#2B2F2E] px-3 py-1.5 text-sm font-semibold hover:bg-[#363B3A]">Cancel</button>
+          </div>
+        )}
+
+        {/* They are on video, I stayed on audio (one-way video, like WhatsApp) */}
+        {!group && partnerVideo && !cameraOn && !videoRequest && (
+          <p role="status" className="absolute inset-x-3 bottom-4 z-20 mx-auto max-w-md rounded-lg bg-black/55 px-4 py-2 text-center text-sm">You are on audio, {partnerFirst} is on video</p>
+        )}
       </div>
 
       {/* Bottom controls: 2 rows x 3 */}
       <div className="relative px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
         <div className="mx-auto grid max-w-md grid-cols-3 gap-y-5 rounded-lg bg-[#1A1A1A] px-4 py-5">
           <RoundButton label="Speaker" active={speakerEnabled} onClick={() => setSpeakerEnabled(!speakerEnabled)}><Volume2 size={22} /></RoundButton>
-          <RoundButton label="Video" active={cameraOn} onClick={() => void toggleVideo()}>{cameraOn ? <Video size={22} /> : <VideoOff size={22} />}</RoundButton>
+          <RoundButton label="Video" active={cameraOn} green onClick={() => void toggleVideo()}>{cameraOn ? <Video size={22} /> : <VideoOff size={22} />}</RoundButton>
           <RoundButton label={micMuted ? 'Unmute' : 'Mute'} active={micMuted} onClick={() => setMicMuted(!micMuted)}>{micMuted ? <MicOff size={22} /> : <Mic size={22} />}</RoundButton>
           <RoundButton label="More" onClick={() => setSheet('more')}><MoreHorizontal size={22} /></RoundButton>
           <RoundButton label="Flip" dim={!cameraOn} onClick={() => void flip()}><SwitchCamera size={22} /></RoundButton>
           <RoundButton label="End" danger onClick={() => void endCall()}><PhoneOff size={24} /></RoundButton>
         </div>
       </div>
+
+      {/* They ask to switch to video: big popup, wait for my choice */}
+      {videoRequest?.direction === 'in' && (
+        <div className="fixed inset-0 z-[10001] flex items-center justify-center bg-black/60 px-5" role="dialog" aria-modal="true" aria-labelledby="video-request-title">
+          <div className="w-full max-w-sm rounded-lg bg-[#1A1A1A] p-6 text-center text-white">
+            <img src={avatarOf(activeCall.partnerName, activeCall.partnerAvatar)} alt="" className="mx-auto h-20 w-20 rounded-full object-cover" />
+            <h3 id="video-request-title" className="mt-4 text-lg font-semibold">{partnerFirst} wants to switch to video call</h3>
+            <p className="mt-1 text-sm text-white/70">Switch to video? You will both see each other.</p>
+            <div className="mt-6 grid gap-2">
+              <button type="button" onClick={() => void answerVideoRequest(true)} className="flex h-12 items-center justify-center gap-2 rounded-lg text-[15px] font-semibold text-white" style={{ backgroundColor: GREEN }}><Video size={18} />Switch to Video</button>
+              <button type="button" onClick={() => void answerVideoRequest(false)} className="h-12 rounded-lg bg-[#2B2F2E] text-[15px] font-semibold text-white hover:bg-[#363B3A]">Stay on Audio</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {sheet === 'more' && (
         <Sheet title="More" onClose={() => setSheet('')}>
