@@ -486,37 +486,35 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
                 className="bg-white rounded-lg border border-[#DADDE1] overflow-hidden transition flex flex-col justify-between"
               >
                 <div>
+                  {/* Cover: 110px, nothing written on it */}
                   <div
                     onClick={() => setSelectedPageId(page.id)}
-                    className="h-28 w-full bg-slate-800 relative cursor-pointer group"
+                    className="h-[110px] w-full cursor-pointer bg-[#E7F1EC]"
                   >
-                    {page.cover ? <img src={page.cover} alt={page.name} className="w-full h-full object-cover" /> : <PageCoverFallback name={page.name} />}
-                    {page.cover && <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />}
-                    <span className="absolute top-2 right-2 text-[10px] font-bold bg-white/90 text-slate-800 px-2 py-0.5 rounded-full">
-                      {page.category}
-                    </span>
+                    {page.cover && <img src={page.cover} alt="" className="h-full w-full object-cover" />}
                   </div>
 
-                  <div className="p-4 pt-0 relative">
-                    <div className="flex items-end gap-3 -mt-8 mb-2">
-                      <img
+                  <div className="px-4 pb-4">
+                    {/* Profile picture overlaps the cover by 20px only */}
+                    <img
+                      onClick={() => setSelectedPageId(page.id)}
+                      src={page.avatar || initialsAvatar(page.name)}
+                      alt={page.name}
+                      className="relative -mt-5 h-14 w-14 cursor-pointer rounded-md border-2 border-white bg-white object-cover"
+                    />
+                    {/* Name fully below the cover and the picture, never cut */}
+                    <div className="pt-2">
+                      <h3
                         onClick={() => setSelectedPageId(page.id)}
-                        src={page.avatar || initialsAvatar(page.name)}
-                        alt={page.name}
-                        className="w-14 h-14 rounded-md object-cover border-2 border-white bg-white cursor-pointer"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <h3
-                          onClick={() => setSelectedPageId(page.id)}
-                          className="flex min-w-0 items-center gap-1 text-sm font-bold text-slate-900 hover:text-[#0B5C3F] cursor-pointer"
-                        >
-                          <span className="truncate">{page.name}</span>
-                          {page.isVerified && <VerifiedBadge size={14} title="Verified Page" />}
-                        </h3>
-                        <p className="text-[11px] text-slate-400">
-                          {page.followers?.length || 0} {(page.followers?.length || 0) === 1 ? 'follower' : 'followers'} • {page.likes?.length || 0} {(page.likes?.length || 0) === 1 ? 'like' : 'likes'}
-                        </p>
-                      </div>
+                        className="cursor-pointer break-words text-[15px] font-bold leading-snug text-slate-900 hover:text-[#0B5C3F]"
+                      >
+                        {page.name}
+                        {page.isVerified && <span className="ml-1 inline-block align-[-2px]"><VerifiedBadge size={14} title="Verified Page" /></span>}
+                      </h3>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        {page.followers?.length || 0} {(page.followers?.length || 0) === 1 ? 'follower' : 'followers'} • {page.likes?.length || 0} {(page.likes?.length || 0) === 1 ? 'like' : 'likes'}
+                        {page.category && <> • {page.category}</>}
+                      </p>
                     </div>
 
                     <p className="text-xs text-slate-600 line-clamp-2 mt-2 leading-relaxed">
