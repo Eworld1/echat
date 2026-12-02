@@ -1,6 +1,7 @@
 import { AvatarViewerHost } from './components/AvatarViewer';
 import { OPEN_PROFILE_EVENT } from './utils/profileNav';
 import { PushPermissionPrompt } from './components/PushNotifications';
+import { PermissionsWelcome } from './components/AppPermissions';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { badgeLabel, useUnreadCounts } from './services/unread';
 import React, { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
@@ -578,6 +579,7 @@ export function MainApp() {
 
       {/* "Turn on notifications?" after login (push works with eChat closed) */}
       <PushPermissionPrompt userId={user?.id ?? null} />
+      <PermissionsWelcome userId={user?.id ?? null} />
 
       {/* Full-screen profile picture viewer (tap any avatar) */}
       <AvatarViewerHost

@@ -9,6 +9,7 @@ import { setChatSoundVolume } from '../utils/sounds';
 import { listenBlockIds, unblockLiveUser } from '../services/liveDiscovery';
 import { LowDataSettingsCard } from '../components/LowData';
 import { PushNotificationsCard } from '../components/PushNotifications';
+import { AppPermissionsCard } from '../components/AppPermissions';
 import { ProfilePhotoEditor } from '../components/ProfilePhotoEditor';
 import {
   Settings as SettingsIcon,
@@ -544,6 +545,12 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
             <div id="data-storage" className="space-y-3 pt-4 border-t border-slate-100">
               <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Data &amp; Storage</h3>
               <LowDataSettingsCard />
+            </div>
+
+            {/* App permissions: what is on / off, turn on again */}
+            <div id="app-permissions" className="space-y-3 pt-4 border-t border-slate-100">
+              <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">App permissions</h3>
+              <AppPermissionsCard />
             </div>
 
             {/* Notifications Toggle */}
