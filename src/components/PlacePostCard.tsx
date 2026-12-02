@@ -13,6 +13,7 @@ import { OnTop } from './PlaceSettings';
 import type { Comment, Group, GroupPost, PagePost, SharedPlacePost, User } from '../types';
 import { echatConfirm } from './EchatDialog';
 import { friendlyError } from '../services/friendlyError';
+import { RichText } from './RichText';
 
 /**
  * One Group / Page post, like Facebook: Like / Comment / Share (counts, who liked), comments with replies,
@@ -171,7 +172,7 @@ export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, pla
       </div>
 
       {/* body */}
-      {p.content && <p className="whitespace-pre-wrap break-words px-4 pt-2 text-[15px] leading-relaxed text-[#1A1A1A]">{p.content}</p>}
+      {p.content && <p className="whitespace-pre-wrap break-words px-4 pt-2 text-[15px] leading-relaxed text-[#1A1A1A]"><RichText text={p.content} /></p>}
       {p.sharedFrom && <SharedFromBox shared={p.sharedFrom} />}
       <div className="px-4 pt-2"><PostPhotosView images={p.images} mediaUrl={p.mediaUrl} mediaType={p.mediaType} alt={`Photo by ${authorName}`} /></div>
       {pending && <div className="px-4 pt-2"><WaitingBadge /></div>}
@@ -237,7 +238,7 @@ export const SharedFromBox: React.FC<{ shared: SharedPlacePost }> = ({ shared })
       <UserAvatar src={shared.authorAvatar} name={shared.authorName} size={28} />
       <div className="min-w-0"><p className="truncate text-[13px] font-semibold text-[#1A1A1A]">{shared.authorName}</p><p className="text-[11px] text-[#65676B]">{when(shared.createdAt)}</p></div>
     </div>
-    {shared.content && <p className="whitespace-pre-wrap break-words px-3 pt-2 text-sm text-[#1A1A1A]">{shared.content}</p>}
+    {shared.content && <p className="whitespace-pre-wrap break-words px-3 pt-2 text-sm text-[#1A1A1A]"><RichText text={shared.content} /></p>}
     <div className="px-3 pb-3 pt-2">{shared.images.length > 0 && <PostPhotosView images={shared.images} alt={`Photo by ${shared.authorName}`} />}</div>
   </div>
 );
@@ -327,7 +328,7 @@ const CommentsBlock: React.FC<{
           ) : (
             <div className={`inline-block max-w-full rounded-2xl bg-[#F0F2F5] px-3 py-2 ${comment.sending ? 'opacity-70' : ''}`}>
               <p className="text-[13px] font-semibold text-[#1A1A1A]">{name}</p>
-              <p className="whitespace-pre-wrap break-words text-sm text-[#1A1A1A]">{comment.content}</p>
+              <p className="whitespace-pre-wrap break-words text-sm text-[#1A1A1A]"><RichText text={comment.content} /></p>
             </div>
           )}
           {editingId !== comment.id && (

@@ -8,6 +8,9 @@ import { isUnlocked, useLowDataMode } from '../../services/lowData';
 import { reelSound, recordReelView, type Reel } from '../../services/reels/reelsStore';
 import type { Viewer } from './ReelSheets';
 import { useAuthor } from '../../services/liveProfiles';
+import { RichText } from '../RichText';
+import { openHashtag } from '../../utils/mentions';
+import { openUserProfile } from '../../utils/profileNav';
 
 const MARQUEE_CSS = '@keyframes echatMarquee { from { transform: translateX(0); } to { transform: translateX(-50%); } } @keyframes echatSoundFlash { 0% { opacity: 0; transform: translate(-50%,-50%) scale(.7); } 20% { opacity: 1; transform: translate(-50%,-50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; } } @keyframes echatHeartPop { 0% { transform: translate(-50%,-50%) scale(0.3); opacity: 0; } 15% { transform: translate(-50%,-50%) scale(1.2); opacity: 1; } 30% { transform: translate(-50%,-50%) scale(0.95); } 80% { opacity: 1; } 100% { transform: translate(-50%,-70%) scale(1); opacity: 0; } }';
 let cssInjected = false;
@@ -129,7 +132,6 @@ export const ReelView: React.FC<ReelViewProps> = ({ reel, active, autoplay: auto
     finally { setFollowBusy(false); }
   };
 
-  const captionParts = reel.caption.split(/(#[\p{L}\p{N}_]+)/u);
   const actionButton = (label: string, icon: React.ReactNode, onClick: () => void, count?: number | string, pressed?: boolean) => (
     <button type="button" onClick={onClick} aria-label={label} aria-pressed={pressed} className="flex min-w-12 flex-col items-center gap-1 text-white [text-shadow:0_1px_2px_rgba(0,0,0,.6)]">
       <span className="grid h-12 w-12 place-items-center rounded-full bg-black/40 transition hover:bg-black/55">{icon}</span>
@@ -185,13 +187,13 @@ export const ReelView: React.FC<ReelViewProps> = ({ reel, active, autoplay: auto
         </div>
         {(reel.caption || reel.hashtags.length > 0) && (
           <p className="mt-2 line-clamp-3 whitespace-pre-wrap break-words text-sm">
-            {captionParts.map((part, index) => part.startsWith('#') ? <span key={index} className="font-bold">{part}</span> : part)}
-            {reel.hashtags.filter(tag => !reel.caption.toLowerCase().includes(tag)).map(tag => <span key={tag} className="font-bold"> {tag}</span>)}
+            <RichText text={reel.caption} dark />
+            {reel.hashtags.filter(tag => !reel.caption.toLowerCase().includes(tag)).map(tag => <span key={tag} role="link" tabIndex={0} onClick={event => { event.stopPropagation(); openHashtag(tag); }} onKeyDown={event => { if (event.key === 'Enter') openHashtag(tag); }} className="cursor-pointer font-semibold ec-tag-dark hover:underline"> {tag}</span>)}
           </p>
         )}
         <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[11px] text-white/80">
           {reel.location && <span>📍 {reel.location}</span>}
-          {reel.taggedNames.length > 0 && <span>with {reel.taggedNames.slice(0, 3).join(', ')}{reel.taggedNames.length > 3 ? ` +${reel.taggedNames.length - 3}` : ''}</span>}
+          {reel.taggedNames.length > 0 && <span>with {reel.taggedNames.slice(0, 3).map((name, index) => <React.Fragment key={`${name}-${index}`}>{index > 0 && ', '}<span role="link" tabIndex={0} onClick={event => { event.stopPropagation(); openUserProfile(reel.taggedUserIds[index]); }} onKeyDown={event => { if (event.key === 'Enter') openUserProfile(reel.taggedUserIds[index]); }} className="cursor-pointer font-semibold ec-tag-dark hover:underline">@{name}</span></React.Fragment>)}{reel.taggedNames.length > 3 ? ` +${reel.taggedNames.length - 3}` : ''}</span>}
           <span className="flex items-center gap-1"><Eye size={12} />{compact(reel.views)} views</span>
         </div>
         {sound && (

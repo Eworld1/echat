@@ -968,6 +968,15 @@ class Database {
     return post;
   }
 
+  /** Saves who is @mentioned in a post (commentId empty) or in one of its comments. */
+  setMentions(postId: string, commentId: string, mentions: { id: string; name: string }[]): void {
+    const post = this.getPostById(postId);
+    if (!post) return;
+    if (!commentId) post.mentions = mentions;
+    else { const comment = post.comments?.find(item => item.id === commentId); if (!comment) return; comment.mentions = mentions; }
+    this.save();
+  }
+
   addComment(postId: string, authorId: string, content: string, audio?: { url: string; duration: number }): { post: Post; comment: Comment } | null {
     const post = this.getPostById(postId);
     if (!post) return null;

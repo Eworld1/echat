@@ -15,6 +15,7 @@ import { VoiceStoryRecorder, type VoiceRecording } from './VoiceStoryRecorder';
 import { api } from '../../services/api';
 import { echatConfirm } from '../EchatDialog';
 import { friendlyError } from '../../services/friendlyError';
+import { useMentions } from '../MentionPicker';
 
 /**
  * TikTok-style story composer: up to 10 photos (drag to reorder) or 1 video (max 60 s),
@@ -56,6 +57,7 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
   const [preparing, setPreparing] = useState(false);
   const [notice, setNotice] = useState('');
   const [caption, setCaption] = useState('');
+  const captionMention = useMentions<HTMLTextAreaElement>(caption, setCaption);
   const [hashtagInput, setHashtagInput] = useState('');
   const [music, setMusic] = useState<ChosenMusic | null>(presetSound || null);
   const [musicOpen, setMusicOpen] = useState(false);
@@ -212,7 +214,7 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
       if (cancelled.current) return;
       setProgress(95);
       const friends = Array.isArray(user.friends) ? user.friends : [];
-      await createCarouselStory({
+      const storyId = await createCarouselStory({
         ...edit(),
         soundUrl: musicUrl,
         userId: uid,
@@ -228,6 +230,7 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
         fromReelId: ''
       });
       setProgress(100);
+      void api.notifyMentions('story', storyId, caption);
       onCreated(items.length > 1 ? `Story shared (${items.length} photos)` : 'Story shared');
     } catch (err) {
       if (cancelled.current) return;
@@ -353,7 +356,8 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
             {/* caption + hashtags */}
             <label className="block">
               <span className="mb-1 block text-xs font-bold uppercase tracking-wider text-white/70">Caption</span>
-              <textarea value={caption} onChange={event => setCaption(event.target.value)} maxLength={2200} rows={3} placeholder="Say something about your story…"
+              {captionMention.popup}
+              <textarea ref={captionMention.ref} onKeyDown={event => { captionMention.onKeyDown(event); }} value={caption} onChange={event => setCaption(event.target.value)} maxLength={2200} rows={3} placeholder="Say something… #hashtags @friends"
                 className="w-full rounded-lg border border-white/15 bg-white/5 p-3 text-sm text-white placeholder:text-white/40 focus:border-white focus:outline-none" />
             </label>
             <label className="block">

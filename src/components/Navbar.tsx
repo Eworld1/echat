@@ -54,7 +54,7 @@ import {
 import { VerifiedBadge } from './VerifiedBadge';
 import { useBackButton } from '../hooks/useBackButton';
 
-export type AppView = 'feed' | 'live' | 'reels' | 'friends' | 'messages' | 'admin' | 'profile' | 'pages' | 'groups' | 'jobs' | 'events' | 'wallet' | 'adminWallet' | 'games' | 'myTickets' | 'settings' | 'saved' | 'dashboard' | 'marketplace' | 'orders' | 'search' | 'notifications' | 'verification';
+export type AppView = 'feed' | 'live' | 'reels' | 'friends' | 'messages' | 'admin' | 'profile' | 'pages' | 'groups' | 'jobs' | 'events' | 'wallet' | 'adminWallet' | 'games' | 'myTickets' | 'settings' | 'saved' | 'dashboard' | 'marketplace' | 'orders' | 'search' | 'notifications' | 'verification' | 'hashtag';
 
 interface NavbarProps {
   currentView: AppView;
@@ -1013,6 +1013,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                         onClick={() => {
                           setShowNotifications(false);
                           if (n.type === 'message') onOpenMessenger();
+                          else if (n.link && /^\/(reels|home)\?(r|story)=/.test(n.link)) {
+                            // Reels / Stories tags: open that reel or story.
+                            window.history.pushState({ echatApp: true }, '', n.link);
+                            window.dispatchEvent(new Event('echat:navigate'));
+                          }
                           else if (n.type === 'birthday' || n.type === 'birthday_reminder' || n.type === 'birthday_today') onNavigate('profile', n.actorId);
                           else if ((n.type === 'post_tag' || n.type === 'post_share' || n.type === 'post_reaction' || n.type === 'post_comment' || n.type === 'post_new') && n.targetId) {
                             onNavigate('feed', undefined, n.targetId);

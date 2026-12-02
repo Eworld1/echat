@@ -30,6 +30,7 @@ import type {
 import { auth } from './firebase';
 import { withoutStoryReactions } from './chatCache';
 import { cleanMessage, isTechnicalMessage } from './friendlyError';
+import { mentionedNames, mentionIdsFor } from '../utils/mentions';
 
 const API_READ_CACHE_TTL_MS = 30_000;
 type ApiReadCacheEntry = { expiresAt: number; value?: unknown; promise?: Promise<unknown> };
@@ -674,13 +675,30 @@ export const api = {
     const res = await fetchWithTimeout(apiUrl('/api/posts'), {
       method: 'POST',
       headers: getHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify({ ...data, mentionIds: mentionIdsFor(data.content || '') }),
       signal
     }, signal, 60_000);
     const post = await readResponse<Post>(res, 'Failed to create post');
     invalidateApiReadCache('posts');
     invalidateApiReadCache('dashboard');
     return post;
+  },
+
+  /** Every post you may see that has this #hashtag, newest first. */
+  async getHashtagPosts(tag: string): Promise<Post[]> {
+    const res = await fetch(apiUrl(`/api/hashtags/${encodeURIComponent(tag.replace(/^#/, ''))}`), { headers: getHeaders() });
+    const data = await readResponse<{ posts: Post[] }>(res, 'Could not load these posts');
+    return Array.isArray(data.posts) ? data.posts : [];
+  },
+
+  /** Tell people @mentioned (or tagged) in a reel / story / their comments. Never blocks posting. */
+  async notifyMentions(kind: 'reel' | 'reel_comment' | 'story' | 'story_comment', targetId: string, text: string, alsoTagged = false): Promise<void> {
+    if (!targetId || (!alsoTagged && !mentionedNames(text).length)) return;
+    try {
+      await fetch(apiUrl('/api/notifications/mention'), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ kind, targetId, userIds: mentionIdsFor(text) }) });
+    } catch (error) {
+      console.warn('[eChat] mention notification failed', error);
+    }
   },
 
   async toggleSavePost(postId: string): Promise<{ saved: boolean; savedPosts: string[] }> {
@@ -731,7 +749,7 @@ export const api = {
     const res = await fetch(apiUrl(`/api/posts/${postId}/comment`), {
       method: 'POST',
       headers: getHeaders(),
-      body: JSON.stringify(audio ? { content, audioUrl: audio.url, audioDuration: audio.duration } : { content })
+      body: JSON.stringify(audio ? { content, audioUrl: audio.url, audioDuration: audio.duration, mentionIds: mentionIdsFor(content) } : { content, mentionIds: mentionIdsFor(content) })
     });
     const post = await readResponse<Post>(res, 'Failed to post comment');
     invalidateApiReadCache('posts');

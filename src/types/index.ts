@@ -33,6 +33,8 @@ export interface Comment {
   audioUrl?: string; audioDuration?: number;
   /** Reply to another comment (one level, like Facebook). */
   parentId?: string; editedAt?: number;
+  /** People @mentioned in this comment. */
+  mentions?: { id: string; name: string }[];
 }
 
 /** A Page / Group post shared somewhere else (profile, page, group): a copy shown as "Shared from …". */
@@ -51,6 +53,8 @@ export interface Post {
   reportReason?: string; createdAt: number; editedAt?: number;
   taggedUserIds?: string[];
   taggedUsers?: { id: string; name: string; avatar: string }[];
+  /** People @mentioned in the text. */
+  mentions?: { id: string; name: string }[];
   sharedPostId?: string;
   /** Embedded original when this post is a re-share (null when the original was deleted/private). */
   sharedPost?: { id: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video' | 'audio'; createdAt: number; author: { id?: string; name: string; avatar: string } } | null;

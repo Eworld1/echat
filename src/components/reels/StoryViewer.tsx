@@ -14,11 +14,14 @@ import {
   type MediaEdit, type StoryComment, type StoryLikeRecord, type StorySticker, type StoryViewRecord
 } from '../../services/reels/reelsStore';
 import { UserAvatar } from '../UserAvatar';
-import { openUserProfile } from '../../utils/profileNav';
+import { OPEN_PROFILE_EVENT, openUserProfile } from '../../utils/profileNav';
 import type { User } from '../../types';
 import { useLiveList } from '../../services/liveProfiles';
 import { echatCopyLink } from '../EchatDialog';
 import { friendlyError } from '../../services/friendlyError';
+import { RichText } from '../RichText';
+import { useMentions } from '../MentionPicker';
+import { openHashtag } from '../../utils/mentions';
 const NO_COMMENTS: StoryComment[] = [];
 
 /* ------------------------------------------------------------------ types */
@@ -406,14 +409,24 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
   /* ---- story comment ("Reply to Story..."): saved on the story, never sent to DM ---- */
   const [commentOpen, setCommentOpen] = useState(false);
   const [commentText, setCommentText] = useState('');
+  const commentMention = useMentions<HTMLInputElement>(commentText, setCommentText);
   const [commentBusy, setCommentBusy] = useState(false);
+  // Tapping a #hashtag or @name opens another page: close the story so that page is visible.
+  useEffect(() => {
+    if (preview) return;
+    const close = () => onClose();
+    window.addEventListener('echat:navigate', close);
+    window.addEventListener(OPEN_PROFILE_EVENT, close);
+    return () => { window.removeEventListener('echat:navigate', close); window.removeEventListener(OPEN_PROFILE_EVENT, close); };
+  }, [onClose, preview]);
   useEffect(() => { setCommentOpen(false); setCommentText(''); }, [story?.id]);
   const sendComment = async () => {
     const text = commentText.trim();
     if (!story || !text || commentBusy || !user) return;
     setCommentBusy(true);
     try {
-      await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, text);
+      const commentId = await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, text);
+      void api.notifyMentions('story_comment', commentId, text);
       setCommentText(''); setCommentOpen(false); setTyping(false);
       setToast('Comment added');
     } catch (err) {
@@ -631,8 +644,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
               </button>
               <span className="shrink-0 text-xs text-white/70">· {timeAgo(story.createdAt)}</span>
             </div>
-            {story.caption && <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm leading-snug">{story.caption}</p>}
-            {Boolean(story.hashtags?.length) && <p className="line-clamp-1 text-sm font-semibold text-white">{story.hashtags!.join(' ')}</p>}
+            {story.caption && <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm leading-snug"><RichText text={story.caption} dark /></p>}
+            {Boolean(story.hashtags?.filter(tag => !(story.caption || '').toLowerCase().includes(tag)).length) && <p className="line-clamp-1 text-sm font-semibold">{story.hashtags!.filter(tag => !(story.caption || '').toLowerCase().includes(tag)).map(tag => <span key={tag} role="link" tabIndex={0} onClick={event => { event.stopPropagation(); openHashtag(tag); }} onKeyDown={event => { if (event.key === 'Enter') openHashtag(tag); }} className="mr-1.5 cursor-pointer ec-tag-dark hover:underline">{tag}</span>)}</p>}
             {music && (
               <div className="flex items-center gap-2">
                 <p className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold">
@@ -659,7 +672,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
               </div>
               <div className="flex gap-2">
                 <button type="button" onClick={() => { setCommentOpen(false); setCommentText(''); setTyping(false); }} aria-label="Cancel comment" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-black/40 text-white"><X size={18} /></button>
-                <input autoFocus value={commentText} onChange={event => setCommentText(event.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} maxLength={500} placeholder="Reply to Story..." aria-label="Reply to Story" className="min-h-11 min-w-0 flex-1 rounded-full border border-white bg-white px-4 text-sm text-[#1A1A1A] placeholder:text-[#65676B] focus:outline-none" />
+                {commentMention.popup}
+                <input ref={commentMention.ref} onKeyDown={event => { commentMention.onKeyDown(event); }} autoFocus value={commentText} onChange={event => setCommentText(event.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} maxLength={500} placeholder="Reply to Story..." aria-label="Reply to Story" className="min-h-11 min-w-0 flex-1 rounded-full border border-white bg-white px-4 text-sm text-[#1A1A1A] placeholder:text-[#65676B] focus:outline-none" />
                 <button type="submit" disabled={!commentText.trim() || commentBusy} aria-label="Post comment" className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-white disabled:opacity-40" style={{ background: ECHAT_GREEN }}>{commentBusy ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}</button>
               </div>
             </form>
@@ -756,7 +770,7 @@ const OwnerActivitySheet: React.FC<{ story: ViewerStory; ownerId: string; onClos
   const actions = useCommentActions(ownerId, true, setError);
   const commentChip = (comment: StoryComment) => (
     <PressableComment key={comment.id} canAct label={`Comment: ${comment.text}. Press and hold for options`} onMenu={() => actions.open(comment)} className="mt-1 rounded-md bg-[#F0F2F5] px-2.5 py-1.5">
-      <span className="block whitespace-pre-wrap break-words text-sm text-[#1A1A1A]">{comment.text}</span>
+      <span className="block whitespace-pre-wrap break-words text-sm text-[#1A1A1A]"><RichText text={comment.text} /></span>
       {comment.edited && <span className="block text-[11px] text-[#65676B]">(edited)</span>}
     </PressableComment>
   );
@@ -819,6 +833,7 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<StoryComment | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const sheetMention = useMentions<HTMLInputElement>(text, setText, inputRef);
   const listRef = useRef<HTMLUListElement>(null);
   const actions = useCommentActions(uid, isOwnStory, setError, comment => { setEditing(comment); setText(comment.text); setError(''); window.setTimeout(() => inputRef.current?.focus(), 0); });
   const stopEditing = () => { setEditing(null); setText(''); };
@@ -831,7 +846,7 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
     setBusy(true);
     try {
       if (editing) { await editStoryComment(editing.id, text); stopEditing(); }
-      else { await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, text); setText(''); }
+      else { const commentId = await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, text); void api.notifyMentions('story_comment', commentId, text); setText(''); }
     }
     catch (err) { setError(editing ? 'Could not save your comment.' : /permission/i.test(String((err as Error)?.message)) ? 'Verify your account to comment.' : 'Could not post your comment.'); }
     finally { setBusy(false); }
@@ -855,7 +870,7 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
                 <UserAvatar src={comment.authorAvatar} name={comment.authorName} size={32} />
                 <div className="min-w-0 flex-1">
                   <p className="text-xs text-[#65676B]"><span className="font-bold text-[#1A1A1A]">{comment.authorName}</span> · {timeAgo(comment.createdAt)}<EditedMark comment={comment} /></p>
-                  <p className="whitespace-pre-wrap break-words text-sm">{comment.text}</p>
+                  <p className="whitespace-pre-wrap break-words text-sm"><RichText text={comment.text} /></p>
                 </div>
               </PressableComment>
             </li>
@@ -869,7 +884,8 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
           </div>
         )}
         <form onSubmit={submit} className="flex gap-2 border-t border-slate-100 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <input ref={inputRef} value={text} onChange={event => setText(event.target.value)} onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} maxLength={500} placeholder={editing ? 'Edit your comment…' : 'Add a comment…'} aria-label={editing ? 'Edit your comment' : 'Add a comment'} className="min-h-11 min-w-0 flex-1 rounded-full border border-transparent bg-[#F0F2F5] px-4 text-sm outline-none focus:border-[#0B5C3F]" />
+          {sheetMention.popup}
+          <input ref={inputRef} onKeyDown={event => { sheetMention.onKeyDown(event); }} value={text} onChange={event => setText(event.target.value)} onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} maxLength={500} placeholder={editing ? 'Edit your comment…' : 'Add a comment…'} aria-label={editing ? 'Edit your comment' : 'Add a comment'} className="min-h-11 min-w-0 flex-1 rounded-full border border-transparent bg-[#F0F2F5] px-4 text-sm outline-none focus:border-[#0B5C3F]" />
           {editing
             ? <button type="submit" disabled={!text.trim() || busy || text.trim() === editing.text} className="flex h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-white disabled:opacity-40" style={{ background: ECHAT_GREEN }}>{busy && <Loader2 size={16} className="animate-spin" />}Save</button>
             : <button type="submit" disabled={!text.trim() || busy} aria-label="Post comment" className="grid h-11 w-11 place-items-center rounded-full text-white disabled:opacity-40" style={{ background: ECHAT_GREEN }}>{busy ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}</button>}

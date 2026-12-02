@@ -15,6 +15,7 @@ import { makeVideoThumbnail, compressVideoInBrowser } from '../utils/video';
 import { useBackButton } from '../hooks/useBackButton';
 import { PostPhotoGrid } from './PostPhotoGrid';
 import { friendlyError } from '../services/friendlyError';
+import { useMentions } from './MentionPicker';
 
 interface CreatePostModalProps {
   isOpen: boolean;
@@ -54,6 +55,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   const { user } = useAuth();
   const { t } = usePreferences();
   const [content, setContent] = useState('');
+  const contentMention = useMentions<HTMLTextAreaElement>(content, setContent);
   const [mediaUrl, setMediaUrl] = useState('');
   const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [uploadedReelUrl, setUploadedReelUrl] = useState('');
@@ -506,7 +508,10 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
 
         {/* Text input */}
         <div className="p-4 flex-1 overflow-y-auto">
+          {contentMention.popup}
           <textarea
+            ref={contentMention.ref}
+            onKeyDown={event => { contentMention.onKeyDown(event); }}
             value={content}
             maxLength={videoOnly ? 2200 : undefined}
             disabled={isSubmitting}
@@ -599,7 +604,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         {/* Tagged friends */}
         {taggedFriends.length > 0 && !showTagPicker && (
           <p className="px-4 pb-2 text-sm text-[#65676B]">
-            with <span className="font-semibold text-[#1A1A1A]">{taggedFriends.map(f => f.name).join(', ')}</span>
+            with <span className="ec-tag font-semibold">{taggedFriends.map(f => `@${f.name}`).join(', ')}</span>
           </p>
         )}
         {showTagPicker && (
@@ -639,11 +644,11 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowTagPicker(v => !v)}
-                className={`p-2 rounded-full transition ${taggedFriends.length ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'text-[#3E7B62] hover:bg-[#F0F2F5]'}`}
+                className={`flex items-center gap-1.5 rounded-full px-2.5 py-2 transition ${taggedFriends.length ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'text-[#3E7B62] hover:bg-[#F0F2F5]'}`}
                 title="Tag friends"
                 aria-label="Tag friends"
               >
-                <UserPlus size={20} />
+                <UserPlus size={20} /><span className="text-sm font-semibold">Tag Friends{taggedFriends.length ? ` (${taggedFriends.length})` : ''}</span>
               </button>
 
               <button

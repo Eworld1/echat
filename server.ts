@@ -17,13 +17,14 @@ import { verifyFirebaseIdToken } from './server/firebase-token.js';
 import { cleanNotificationText, isStoryReactionText, messagePreview } from './server/messagePreview.js';
 import { canManage, canModerateLevel, canPostAsPage, contentProblem, deviceName, isOwner, isShutOut, levelOf, logActivity, mutedUntil } from './server/placeRules.js';
 import type { DirectMessageRecord } from './server/persistence.js';
-import type { Comment, Group, GroupPost, Message, Page, PagePost } from './server/types.js';
+import type { Comment, Group, GroupPost, Message, Page, PagePost, User } from './server/types.js';
 import { isValidPushToken, pushReady, removePushToken, savePushToken, sendPush, type PushPayload } from './server/push.js';
 import { RESPONSE_TIMING, VerificationError, completeReset, completeSignup, completeVerify, normalizeEmail, sendResetCode, sendSignupCode, sendVerifyCode, verificationStatus } from './server/verification.js';
 import { startLiveNotifier } from './server/liveNotifier.js';
 import { migrateEmbeddedProfilesOnce, publicProfile, refreshEmbeddedProfile } from './server/profileSync.js';
 import { resolveLiveCreatedAt } from './serverless/live-age.js';
 import { fileMatchesType, hideServerErrors, isDangerousFile, originCheck, rateLimit, securityHeaders, validateForms } from './server/security.js';
+import { hasHashtag, resolveMentions } from './server/mentions.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
 
 const isProd = process.env.NODE_ENV === 'production' || process.argv.includes('--production');
@@ -1312,6 +1313,22 @@ function populateNotification(n: any) {
   return { ...n, message: cleanNotificationText(String(n.message || '')), actor: actor ? db.sanitizeUser(actor) : null };
 }
 
+/** People really @mentioned in a text (see server/mentions.ts). */
+function findMentions(text: string, requestedIds: unknown, author: User) {
+  return resolveMentions(text, requestedIds, author.id, id => db.getUserById(id), () => db.getUsers(false), user => !user.isBlocked && !db.isBlockedBetween(author.id, user.id));
+}
+
+/** "<name> tagged you in a …": bell + push, once per person and place. */
+function notifyMentions(author: User, people: { id: string }[], message: string, targetId: string, link?: string) {
+  for (const person of people) {
+    if (person.id === author.id) continue;
+    if (db.getNotifications(person.id).some(n => n.type === 'post_tag' && n.actorId === author.id && n.targetId === targetId && n.message === message)) continue;
+    const notification = db.addNotification({ userId: person.id, actorId: author.id, type: 'post_tag', message, targetId, ...(link ? { link } : {}), read: false });
+    socketManager.sendToUser(person.id, { type: 'new_notification', notification: populateNotification(notification) });
+    pushTo([person.id], { kind: 'activity', title: 'eChat', body: message, url: link || `/post/${encodeURIComponent(targetId)}`, tag: `tag-${targetId}`, icon: pushIcon(author.avatar) });
+  }
+}
+
 function populatePost(post: any) {
   const author = db.getUserById(post.authorId);
   const pageIdentity = post.pageId ? db.getPageById(post.pageId) : null;
@@ -1600,9 +1617,12 @@ app.post('/api/posts', (req: Request, res: Response) => {
     { taggedUserIds: cleanTaggedIds, mediaUrls, images: safeMediaType === 'image' ? mediaUrls : undefined, imagesCount: safeMediaType === 'image' ? mediaUrls.length || (primaryMediaUrl ? 1 : 0) : undefined, v2: v2 ? { feeling: typeof v2.feeling === 'string' ? v2.feeling.slice(0, 80) : undefined, privacy: safePrivacy } : undefined, type: requestedType, isReel: requestedType === 'reel', thumbnailUrl: safeThumbnail, mediaDuration: safeDuration, mediaSize: safeMediaSize }
   );
   if (actingPage) db.assignPostPageIdentity(post.id, actingPage.id);
+  const mentions = findMentions(String(content || ''), req.body.mentionIds, authUser);
+  if (mentions.length) db.setMentions(post.id, '', mentions);
 
   // Tell each tagged friend (not for private "only me" posts)
   if (safePrivacy !== 'only_me') {
+    notifyMentions(authUser, mentions.filter(person => !cleanTaggedIds.includes(person.id) && db.canViewPost(post, person.id)), `${authUser.name} tagged you in a post`, post.id);
     for (const uid of cleanTaggedIds) {
       const n = db.addNotification({
         userId: uid,
@@ -1617,7 +1637,7 @@ app.post('/api/posts', (req: Request, res: Response) => {
   }
 
   if (safePrivacy === 'public' || safePrivacy === 'friends') {
-    for (const uid of authUser.friends.filter(id => !cleanTaggedIds.includes(id) && !db.isBlockedBetween(authUser.id, id))) {
+    for (const uid of authUser.friends.filter(id => !cleanTaggedIds.includes(id) && !mentions.some(person => person.id === id) && !db.isBlockedBetween(authUser.id, id))) {
       const notification = db.addNotification({
         userId: uid,
         actorId: authUser.id,
@@ -1678,6 +1698,11 @@ app.post('/api/posts/:id/comment', (req: Request, res: Response) => {
 
   const result = db.addComment(req.params.id, authUser.id, text, audioUrl ? { url: audioUrl, duration: Math.round(audioDuration) } : undefined);
   if (!result) return res.status(404).json({ error: 'Post not found' });
+  const mentions = findMentions(text, req.body.mentionIds, authUser);
+  if (mentions.length) {
+    db.setMentions(result.post.id, result.comment.id, mentions);
+    notifyMentions(authUser, mentions.filter(person => person.id !== result.post.authorId && db.canViewPost(result.post, person.id)), `${authUser.name} tagged you in a comment`, result.post.id);
+  }
 
   const populated = populatePost(result.post);
   socketManager.broadcast({ type: 'post_updated', post: populated });
@@ -2383,6 +2408,74 @@ app.post('/api/notifications/read', (req: Request, res: Response) => {
  * gets a notification. The server checks in Firestore that the like or comment really exists.
  */
 const notifyRate = new Map<string, number[]>();
+
+/** #hashtag page: every post you may see whose text has this hashtag, newest first. */
+app.get('/api/hashtags/:tag', (req: Request, res: Response) => {
+  const tag = String(req.params.tag || '').replace(/^#/, '').trim();
+  if (!/^[\p{L}\p{N}_]{1,40}$/u.test(tag)) return res.status(400).json({ error: 'Choose a hashtag.' });
+  const viewer = getAuthUser(req);
+  const posts = db.getPosts(viewer?.id)
+    .filter(post => hasHashtag(post.content, tag))
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 100)
+    .map(post => populatePost(post));
+  res.json({ tag: tag.toLowerCase(), posts });
+});
+
+/**
+ * @mentions (and tagged friends) in Reels and Stories, which live in Firestore. The server reads the
+ * reel / story / comment itself, checks you wrote it, and only tells people named in it who may see it.
+ */
+app.post('/api/notifications/mention', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const kind = String(req.body?.kind || '');
+  const targetId = String(req.body?.targetId || '');
+  if (!['reel', 'reel_comment', 'story', 'story_comment'].includes(kind) || !/^[\w-]{1,200}$/.test(targetId)) return res.status(400).json({ error: 'Invalid notification.' });
+  if (!firestore) return res.json({ success: false });
+  const recent = (notifyRate.get(authUser.id) || []).filter(at => Date.now() - at < 60_000);
+  if (recent.length >= 30) return res.status(429).json({ error: 'Too many actions. Slow down a little.' });
+  notifyRate.set(authUser.id, [...recent, Date.now()]);
+  try {
+    const actorUid = (await verifyIdTokenCached(String(req.get('x-firebase-id-token')))).uid;
+    const store = firestore;
+    const read = async (collection: string, id: string) => { const snap = await store.collection(collection).doc(id).get(); return snap.exists ? snap.data() || {} : null; };
+    let text = '';
+    let owner = '';
+    let parent: Record<string, unknown> | null = null;
+    let parentId = '';
+    let tagged: string[] = [];
+    if (kind === 'reel' || kind === 'story') {
+      parent = await read(kind === 'reel' ? 'reels' : 'stories', targetId);
+      parentId = targetId;
+      text = String(parent?.caption || '');
+      owner = String(kind === 'reel' ? parent?.creatorId || '' : parent?.userId || '');
+      if (kind === 'reel' && Array.isArray(parent?.taggedUserIds)) tagged = (parent!.taggedUserIds as unknown[]).filter((id): id is string => typeof id === 'string').slice(0, 20);
+    } else {
+      const comment = await read(kind === 'reel_comment' ? 'reelComments' : 'storyComments', targetId);
+      text = String(comment?.text || '');
+      owner = String(comment?.authorId || comment?.userId || '');
+      parentId = String(kind === 'reel_comment' ? comment?.reelId || '' : comment?.storyId || '');
+      parent = parentId ? await read(kind === 'reel_comment' ? 'reels' : 'stories', parentId) : null;
+    }
+    if (!parent || !owner || (owner !== actorUid && owner !== authUser.id)) return res.json({ success: false });
+    const viewers = Array.isArray(parent.allowedViewers) ? parent.allowedViewers as string[] : [];
+    const canSee = (user: User) => (kind.startsWith('reel') && parent!.audience === 'public') || viewers.includes(user.id) || Boolean(user.firebaseUid && viewers.includes(user.firebaseUid));
+    const isReel = kind.startsWith('reel');
+    const link = isReel ? `/reels?r=${encodeURIComponent(parentId)}` : `/home?story=${encodeURIComponent(parentId)}`;
+    const place = kind.endsWith('comment') ? 'a comment' : isReel ? 'a reel' : 'a story';
+    const people = findMentions(text, req.body?.userIds, authUser).map(person => db.getUserById(person.id)).filter((user): user is User => Boolean(user));
+    for (const id of tagged) {
+      const user = db.getUserById(id) || db.getUserByFirebaseUid(id);
+      if (user && authUser.friends.includes(user.id) && !db.isBlockedBetween(authUser.id, user.id) && !people.some(person => person.id === user.id)) people.push(user);
+    }
+    notifyMentions(authUser, people.filter(canSee), `${authUser.name} tagged you in ${place}`, isReel ? parentId : `story_${parentId}`, link);
+    res.json({ success: true });
+  } catch (error) {
+    console.warn('[Notify] Could not send mention notifications:', error instanceof Error ? error.message : error);
+    res.status(503).json({ error: 'Could not send the notification.' });
+  }
+});
 app.post('/api/notifications/notify', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req)!;
   const kind = String(req.body?.kind || '');

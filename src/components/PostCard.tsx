@@ -42,6 +42,8 @@ import {
 } from 'lucide-react';
 import { echatAlert } from './EchatDialog';
 import { friendlyError } from '../services/friendlyError';
+import { RichText } from './RichText';
+import { useMentions } from './MentionPicker';
 
 interface PostCardProps {
   post: Post;
@@ -101,6 +103,7 @@ export const PostCard: React.FC<PostCardProps> = ({
   const [textExpanded, setTextExpanded] = useState(false);
   const [likePop, setLikePop] = useState(0);
   const [commentInput, setCommentInput] = useState('');
+  const commentMention = useMentions<HTMLInputElement>(commentInput, setCommentInput);
   const [voiceComment, setVoiceComment] = useState<VoiceClip | null>(null);
   const [sendingVoiceComment, setSendingVoiceComment] = useState(false);
   const [voiceCommentError, setVoiceCommentError] = useState('');
@@ -114,6 +117,7 @@ export const PostCard: React.FC<PostCardProps> = ({
   const [isDeleting, setIsDeleting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [editText, setEditText] = useState(post.content || '');
+  const editMention = useMentions<HTMLTextAreaElement>(editText, setEditText);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [editError, setEditError] = useState('');
   const cardRef = useRef<HTMLDivElement>(null);
@@ -501,8 +505,8 @@ export const PostCard: React.FC<PostCardProps> = ({
                   {post.taggedUsers.slice(0, 2).map((u, i, arr) => (
                     <span key={u.id}>
                       {i > 0 && (arr.length === 2 ? ' and ' : ', ')}
-                      <span onClick={() => onViewProfile(u.id)} className={`font-bold hover:underline cursor-pointer ${reelMode ? 'text-white' : 'text-slate-700'}`}>
-                        {u.name}
+                      <span role="link" tabIndex={0} onClick={() => onViewProfile(u.id)} onKeyDown={event => { if (event.key === 'Enter') onViewProfile(u.id); }} className={`font-bold hover:underline cursor-pointer ${reelMode ? 'ec-tag-dark' : 'ec-tag'}`}>
+                        @{u.name}
                       </span>
                     </span>
                   ))}
@@ -646,9 +650,12 @@ export const PostCard: React.FC<PostCardProps> = ({
       {/* Inline editor (author only) */}
       {isEditing && (
         <div className="px-4 pb-3">
+          {editMention.popup}
           <textarea
+            ref={editMention.ref}
             value={editText}
             onChange={e => setEditText(e.target.value)}
+            onKeyDown={event => { editMention.onKeyDown(event); }}
             rows={4}
             className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
@@ -675,7 +682,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       {!isEditing && post.content && (
         <div className={reelMode ? 'absolute bottom-28 left-3 right-16 z-20 max-h-[20dvh] overflow-hidden drop-shadow-md' : 'px-4 pb-3'}>
           <p className={`whitespace-pre-line break-words leading-relaxed ${reelMode ? 'line-clamp-4 text-sm text-white' : 'text-[15px] text-slate-800'}`}>
-            {!reelMode && isLongText && !textExpanded ? `${post.content.slice(0, SEE_MORE_CHARS).trimEnd()}… ` : post.content}
+            <RichText text={!reelMode && isLongText && !textExpanded ? `${post.content.slice(0, SEE_MORE_CHARS).trimEnd()}… ` : post.content} mentions={post.mentions} dark={reelMode} />
             {!reelMode && isLongText && (
               <button type="button" onClick={event => { event.stopPropagation(); setTextExpanded(value => !value); }} className="font-semibold text-slate-500 hover:underline">
                 {textExpanded ? ' See less' : 'See more'}
@@ -922,14 +929,17 @@ export const PostCard: React.FC<PostCardProps> = ({
       {showComments && (
         <div className={reelMode ? 'absolute inset-x-0 bottom-0 z-30 max-h-[45%] overflow-y-auto overscroll-contain bg-white p-4 text-slate-900 shadow-2xl' : 'p-4 bg-slate-50/70 border-t border-slate-100 space-y-3'}>
           {/* Add comment input */}
+          {commentMention.popup}
           <form onSubmit={handleAddComment} className="flex items-center gap-2.5">
             <UserAvatar src={user?.avatar} name={user?.name || 'You'} size={32} />
             <div className="flex-1 relative flex items-center">
               <input
+                ref={commentMention.ref}
                 type="text"
                 value={commentInput}
                 onChange={(e) => setCommentInput(e.target.value)}
-                placeholder="Write a comment..."
+                onKeyDown={event => { commentMention.onKeyDown(event); }}
+                placeholder="Write a comment... (@ to tag)"
                 aria-label="Write a comment"
                 className="min-h-[44px] w-full rounded-full border border-slate-200 bg-[#F0F2F5] py-2 pl-4 pr-28 text-base text-slate-800 transition focus:border-blue-400 focus:bg-white focus:outline-hidden"
               />
@@ -973,7 +983,7 @@ export const PostCard: React.FC<PostCardProps> = ({
                         {commentAuthor.name}
                       </p>
                       {comment.content && <p className="text-xs text-slate-700 mt-0.5 leading-relaxed break-words">
-                        {comment.content}
+                        <RichText text={comment.content} mentions={[...(comment.mentions || []), ...(post.mentions || [])]} />
                       </p>}
                       {comment.audioUrl && <div className="mt-1 w-64 max-w-full"><VoicePlayer compact src={assetUrl(comment.audioUrl)} duration={comment.audioDuration} /></div>}
                       <VideoLinkCard text={comment.content} />

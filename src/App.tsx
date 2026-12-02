@@ -31,6 +31,7 @@ import { Film, Home, Menu, MessageSquare, ShoppingBag } from 'lucide-react';
 const GuestExplore = lazy(() => import('./components/GuestExplore').then(module => ({ default: module.GuestExplore })));
 const DesktopLanding = lazy(() => import('./components/DesktopLanding').then(module => ({ default: module.DesktopLanding })));
 const AuthModal = lazy(() => import('./components/AuthModal').then(module => ({ default: module.AuthModal })));
+const HashtagPage = lazy(() => import('./pages/HashtagPage').then(module => ({ default: module.HashtagPage })));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
 const ChatFloatingWindow = lazy(() => import('./components/ChatFloatingWindow').then(module => ({ default: module.ChatFloatingWindow })));
 const Events = lazy(() => import('./pages/Events').then(module => ({ default: module.Events })));
@@ -72,6 +73,7 @@ export function MainApp() {
   const [splashElapsed, setSplashElapsed] = useState(false);
   // ?group=<id> / ?page=<id> in the address: notification and push links open that group or page.
   const [routeSearch, setRouteSearch] = useState(() => window.location.search);
+  const [hashtagTag, setHashtagTag] = useState('');
   const linkParam = (name: string): string | null => new URLSearchParams(routeSearch).get(name);
   const [splashHidden, setSplashHidden] = useState(false);
   useEffect(() => { const timer = window.setTimeout(() => setSplashElapsed(true), 2000); return () => window.clearTimeout(timer); }, []);
@@ -121,9 +123,10 @@ export function MainApp() {
         setCurrentView('feed');
         return;
       }
-      const route = path === '/admin/wallet' || path === '/admin/wallet/' ? 'adminWallet' : path.startsWith('/admin/') ? 'admin' : path.startsWith('/live/') ? 'feed' : path.startsWith('/marketplace/') ? 'marketplace' : path.startsWith('/events/') ? 'events' : path.startsWith('/games/') ? 'games' : classicRoutes[path];
+      const route = path === '/admin/wallet' || path === '/admin/wallet/' ? 'adminWallet' : path.startsWith('/admin/') ? 'admin' : path.startsWith('/live/') ? 'feed' : path.startsWith('/marketplace/') ? 'marketplace' : path.startsWith('/events/') ? 'events' : path.startsWith('/games/') ? 'games' : path.startsWith('/hashtag/') ? 'hashtag' : classicRoutes[path];
       if (route) {
         if (route === 'marketplace') setMarketRoute(path);
+        if (route === 'hashtag') { try { setHashtagTag(decodeURIComponent(path.slice('/hashtag/'.length)).replace(/^#/, '').toLowerCase()); } catch { setHashtagTag(''); } }
         if (route === 'admin' && !isLoading && !canAdmin) {
           window.history.replaceState({ echatApp: true, tab: 'feed' }, '', '/home');
           setCurrentView('feed');
@@ -253,7 +256,7 @@ export function MainApp() {
   ) => {
     if (view === 'admin' && !canAdmin) return;
     if (view !== currentView) previousViewRef.current = currentView;
-    const routeByView:Record<AppView,string>={feed:'/home',live:'/live',reels:'/reels',friends:'/friends',messages:'/messages',admin:'/admin',profile:'/profile',pages:'/pages',groups:'/groups',jobs:'/jobs',events:'/events',wallet:'/wallet',games:'/games',adminWallet:'/admin/wallet',myTickets:'/my-tickets',settings:'/settings',saved:'/saved',dashboard:'/dashboard',marketplace:'/marketplace',orders:'/orders',search:'/search',notifications:'/notifications',verification:'/verification'};
+    const routeByView:Record<AppView,string>={feed:'/home',live:'/live',reels:'/reels',friends:'/friends',messages:'/messages',admin:'/admin',profile:'/profile',pages:'/pages',groups:'/groups',jobs:'/jobs',events:'/events',wallet:'/wallet',games:'/games',adminWallet:'/admin/wallet',myTickets:'/my-tickets',settings:'/settings',saved:'/saved',dashboard:'/dashboard',marketplace:'/marketplace',orders:'/orders',search:'/search',notifications:'/notifications',verification:'/verification',hashtag:'/hashtag'};
     const routePath=view==='marketplace' ? (targetRoute?.startsWith('/marketplace/') ? targetRoute : '/marketplace') : routeByView[view];
     if(view==='marketplace')setMarketRoute(routePath);
     // Profiles get a shareable address (/profile?user=<id>); other pages drop it.
@@ -533,6 +536,10 @@ export function MainApp() {
                 window.dispatchEvent(new Event('echat:navigate'));
               }}
             />
+          )}
+
+          {currentView === 'hashtag' && hashtagTag && (
+            <Suspense fallback={null}><HashtagPage key={hashtagTag} tag={hashtagTag} onViewProfile={uid => handleNavigate('profile', uid)} /></Suspense>
           )}
 
           {currentView === 'saved' && (

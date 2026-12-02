@@ -166,8 +166,17 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
 
   // Share links: /reels?r=<id> opens that reel first.
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get('r');
-    if (id) void getReel(id).then(reel => { if (reel) setDeepLinked(reel); else setSuccessToast('That reel is not available.'); });
+    const open = () => {
+      const id = new URLSearchParams(window.location.search).get('r');
+      if (id) void getReel(id).then(reel => {
+        if (!reel) { setSuccessToast('That reel is not available.'); return; }
+        setDeepLinked(reel); setTab('foryou'); setActiveIndex(0); feedRef.current?.scrollTo({ top: 0 });
+      });
+    };
+    open();
+    // Opening another reel from inside the app (hashtag page, notification) while Reels is already open.
+    window.addEventListener('echat:navigate', open);
+    return () => window.removeEventListener('echat:navigate', open);
   }, []);
 
   // Saved tab: resolve saved reels that aren't in the loaded feed.

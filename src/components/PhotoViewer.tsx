@@ -9,6 +9,7 @@ import { initialsAvatar } from '../utils/avatar';
 import { saveImageToDevice, shareImageFile } from '../utils/saveImage';
 import { useBackButton } from '../hooks/useBackButton';
 import { friendlyError } from '../services/friendlyError';
+import { RichText } from './RichText';
 
 interface Props { post: Post; images: string[]; initialIndex: number; onClose: () => void; onPostUpdated: (post: Post) => void; }
 const photoPath=(postId:string,index:number)=>`/photo/${encodeURIComponent(postId)}/${index}`;
@@ -89,7 +90,7 @@ export const PhotoViewer:React.FC<Props>=({post,images,initialIndex,onClose,onPo
     </section>
     <aside className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white text-slate-900 md:h-full md:w-[30%] md:flex-none">
       <header className="flex items-center gap-3 border-b border-slate-200 p-4"><img src={post.author?.avatar||initialsAvatar(post.author?.name||'Echat User')} alt="" className="h-11 w-11 rounded-full object-cover"/><div className="min-w-0 flex-1"><b className="block truncate text-sm">{post.author?.name||'Echat member'}</b><time className="text-xs text-slate-500">{new Date(post.createdAt).toLocaleString()}</time></div><button disabled={busy} onClick={()=>void savePost()} aria-label={isSaved?'Remove saved post':'Save post'} className="grid h-10 w-10 place-items-center rounded-full bg-slate-100"><Bookmark size={18} fill={isSaved?'currentColor':'none'}/></button></header>
-      {post.content&&<p className="whitespace-pre-wrap break-words px-4 py-3 text-sm leading-6">{post.content}</p>}
+      {post.content&&<p className="whitespace-pre-wrap break-words px-4 py-3 text-sm leading-6"><RichText text={post.content} mentions={post.mentions} /></p>}
       {error&&<p role="alert" className="mx-4 rounded-lg bg-rose-50 p-2 text-xs text-rose-700">{error}</p>}
       {toast&&<p role="status" className="mx-4 rounded-lg bg-emerald-50 p-2 text-xs font-semibold text-emerald-800">{toast}</p>}
       <div className="sticky top-0 flex items-center gap-2 border-y border-slate-200 bg-white px-3 py-2"><button onClick={()=>void react()} className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg font-semibold text-slate-700 hover:bg-slate-100"><ThumbsUp size={17}/>Like</button><button onClick={()=>document.getElementById('photo-comment-input')?.focus()} className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg font-semibold text-slate-700 hover:bg-slate-100"><Send size={17}/>Comment</button><button onClick={()=>void sharePost()} className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg font-semibold text-slate-700 hover:bg-slate-100"><Share2 size={17}/>Share</button></div>

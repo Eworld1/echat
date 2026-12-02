@@ -10,6 +10,8 @@ import type { StudioPreset } from './CreateStudio';
 import type { SoundInfo } from '../../services/reels/soundCatalog';
 import { useLiveList } from '../../services/liveProfiles';
 import { friendlyError } from '../../services/friendlyError';
+import { RichText } from '../RichText';
+import { useMentions } from '../MentionPicker';
 
 export interface Viewer { uid: string; name: string; avatar: string; friends: string[] }
 
@@ -35,6 +37,7 @@ export const CommentsSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClos
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const mention = useMentions<HTMLInputElement>(text, setText, inputRef);
 
   useEffect(() => listenReelComments(reel.id, setComments, err => setError(friendlyError(err))), [reel.id]);
   useEffect(() => listenMyCommentLikes(viewer?.uid || '', setLikedIds), [viewer?.uid]);
@@ -53,7 +56,8 @@ export const CommentsSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClos
     setBusy(true);
     setError('');
     try {
-      await addReelComment(reel.id, { id: viewer.uid, name: viewer.name, avatar: viewer.avatar }, text, replyTo ? (replyTo.parentId || replyTo.id) : '');
+      const commentId = await addReelComment(reel.id, { id: viewer.uid, name: viewer.name, avatar: viewer.avatar }, text, replyTo ? (replyTo.parentId || replyTo.id) : '');
+      void api.notifyMentions('reel_comment', commentId, text);
       setText('');
       setReplyTo(null);
     } catch (err) {
@@ -73,7 +77,7 @@ export const CommentsSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClos
       <UserAvatar src={comment.authorAvatar} name={comment.authorName} size={isReply ? 28 : 36} />
       <div className="min-w-0 flex-1">
         <p className="text-xs font-bold text-slate-900">{comment.authorName} <span className="font-normal text-slate-400">· {ago(comment.createdAt)}</span></p>
-        <p className="whitespace-pre-wrap break-words text-sm text-slate-800">{comment.text}</p>
+        <p className="whitespace-pre-wrap break-words text-sm text-slate-800"><RichText text={comment.text} /></p>
         <button type="button" onClick={() => { setReplyTo(comment); inputRef.current?.focus(); }} className="mt-0.5 text-xs font-semibold text-slate-500">Reply</button>
       </div>
       <button type="button" onClick={() => toggleLike(comment)} aria-pressed={likedIds.has(comment.id)} aria-label="Like comment" className="flex shrink-0 flex-col items-center text-xs text-slate-500">
@@ -92,7 +96,8 @@ export const CommentsSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClos
       <form onSubmit={submit} className="border-t border-slate-100 p-3">
         {replyTo && <p className="mb-1 flex items-center justify-between text-xs text-slate-500">Replying to {replyTo.authorName}<button type="button" onClick={() => setReplyTo(null)} className="font-semibold">Cancel</button></p>}
         <div className="flex gap-2">
-          <input ref={inputRef} value={text} onChange={event => setText(event.target.value)} maxLength={500} placeholder={viewer ? 'Add a comment…' : 'Sign in to comment'} disabled={!viewer} className="min-h-11 min-w-0 flex-1 rounded-full bg-[#F0F2F5] px-4 text-sm focus:outline-none" />
+          {mention.popup}
+          <input ref={inputRef} value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { mention.onKeyDown(event); }} maxLength={500} placeholder={viewer ? 'Add a comment… (@ to tag)' : 'Sign in to comment'} disabled={!viewer} className="min-h-11 min-w-0 flex-1 rounded-full bg-[#F0F2F5] px-4 text-sm focus:outline-none" />
           <button type="submit" disabled={busy || !text.trim()} aria-label="Post comment" className="grid h-11 w-11 place-items-center rounded-full bg-[#0B5C3F] text-white disabled:opacity-50"><Send size={17} /></button>
         </div>
       </form>
@@ -196,6 +201,7 @@ export const MoreSheet: React.FC<{
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [caption, setCaption] = useState(reel.caption);
+  const captionMention = useMentions<HTMLTextAreaElement>(caption, setCaption);
 
   const option = (icon: React.ReactNode, label: string, onClick: () => void, danger = false) => (
     <button type="button" onClick={onClick} className={`flex min-h-12 w-full items-center gap-3 rounded-md px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5] ${danger ? 'text-rose-600' : 'text-slate-800'}`}>{icon}{label}</button>
@@ -228,6 +234,7 @@ export const MoreSheet: React.FC<{
     setError('');
     try {
       await updateReelCaption(reel.id, caption);
+      void api.notifyMentions('reel', reel.id, caption);
       onToast('Caption updated');
       onClose();
     } catch (err) {
@@ -271,7 +278,8 @@ export const MoreSheet: React.FC<{
       <Sheet title="Edit reel" onClose={onClose}>
         <p className="px-4 pt-3 text-xs font-bold uppercase tracking-wider text-slate-500">Caption</p>
         <div className="space-y-3 p-4">
-          <textarea value={caption} onChange={event => setCaption(event.target.value)} maxLength={2200} rows={5} autoFocus placeholder="Write a caption… #hashtags"
+          {captionMention.popup}
+          <textarea ref={captionMention.ref} onKeyDown={event => { captionMention.onKeyDown(event); }} value={caption} onChange={event => setCaption(event.target.value)} maxLength={2200} rows={5} autoFocus placeholder="Write a caption… #hashtags @friends"
             className="w-full resize-none rounded-md border border-slate-300 p-3 text-sm outline-none focus:border-[#0B5C3F]" />
           <p className="text-right text-xs text-slate-500">{caption.length}/2200</p>
           {error && <p role="alert" className="rounded-md bg-rose-50 p-2 text-sm text-rose-700">{error}</p>}

@@ -63,3 +63,8 @@ html.dark .ec-human .border-\[\#DADDE1\] { border-color: #3a3b3c; }
 html.dark .ec-human .text-\[\#1A1A1A\] { color: #e4e6eb; }
 html.dark .ec-human .text-\[\#65676B\] { color: #b0b3b8; }
 html.dark .ec-human .bg-white { background-color: #242526; }
+
+/* #hashtags and @mentions stay BLUE (like Facebook / TikTok): the one blue the design keeps, so tags stand out. */
+.ec-tag, .ec-human .ec-tag { color: #1877F2; }
+.ec-tag-dark, .ec-human .ec-tag-dark { color: #8AC4FF; }
+html.dark .ec-tag, html.dark .ec-human .ec-tag { color: #4599FF; }

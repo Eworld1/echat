@@ -373,6 +373,21 @@ export function listenReels(uid: string, onReels: (reels: Reel[]) => void, onErr
   return () => { stopPublic(); stopShared(); };
 }
 
+/** Public reels with this #hashtag (newest first), for the hashtag page. */
+export async function getReelsByHashtag(tag: string): Promise<Reel[]> {
+  const clean = `#${tag.replace(/^#/, '').toLowerCase()}`;
+  const reels = collection(db, 'reels');
+  const run = async (q: Query) => (await getDocs(q)).docs.map(item => toReel(item.id, item.data()));
+  let list: Reel[];
+  try {
+    list = await run(query(reels, where('audience', '==', 'public'), where('hashtags', 'array-contains', clean), limit(60)));
+  } catch {
+    // No index for this pair yet: read recent public reels and pick the ones with the tag.
+    list = (await run(query(reels, where('audience', '==', 'public'), limit(300)))).filter(reel => reel.hashtags.includes(clean));
+  }
+  return list.sort((a, b) => b.createdAt - a.createdAt);
+}
+
 export async function getReel(id: string): Promise<Reel | null> {
   try {
     const snapshot = await getDoc(doc(db, 'reels', id));
@@ -449,7 +464,7 @@ export function listenReelComments(reelId: string, onComments: (comments: ReelCo
     }).sort((a, b) => a.createdAt - b.createdAt));
   }, onError);
 }
-export async function addReelComment(reelId: string, author: { id: string; name: string; avatar: string }, text: string, parentId = ''): Promise<void> {
+export async function addReelComment(reelId: string, author: { id: string; name: string; avatar: string }, text: string, parentId = ''): Promise<string> {
   const body = text.trim().slice(0, 500);
   if (!body) throw new Error('Write a comment first.');
   const commentRef = doc(collection(db, 'reelComments'));
@@ -457,6 +472,7 @@ export async function addReelComment(reelId: string, author: { id: string; name:
   batch.set(commentRef, { reelId, parentId, authorId: author.id, authorName: author.name.slice(0, 120), authorAvatar: author.avatar.slice(0, 1000), text: body, likesCount: 0, createdAt: Date.now() });
   batch.update(doc(db, 'reels', reelId), { commentsCount: increment(1), lastCommentId: commentRef.id });
   await batch.commit();
+  return commentRef.id;
 }
 export function listenMyCommentLikes(uid: string, onIds: (ids: Set<string>) => void): Unsubscribe {
   if (!uid) { onIds(new Set()); return () => {}; }
@@ -660,7 +676,7 @@ export function listenStoryComments(storyId: string, onComments: (comments: Stor
  * Comment on a story. The comment stays on the story (storyComments), it never goes to DM / Messages.
  * Saved as: storyId, userId, userName, userPhoto, text, createdAt.
  */
-export async function addStoryComment(storyId: string, author: { id: string; name: string; avatar: string }, text: string): Promise<void> {
+export async function addStoryComment(storyId: string, author: { id: string; name: string; avatar: string }, text: string): Promise<string> {
   const body = text.trim().slice(0, 500);
   if (!body) throw new Error('Write a comment first.');
   const now = Date.now();
@@ -670,13 +686,14 @@ export async function addStoryComment(storyId: string, author: { id: string; nam
     batch.set(commentRef, data);
     batch.update(doc(db, 'stories', storyId), { commentsCount: increment(1), lastCommentId: commentRef.id });
     await batch.commit();
+    return commentRef.id;
   };
   try {
-    await write({ storyId, userId: author.id, userName: author.name.slice(0, 100), userPhoto: author.avatar.slice(0, 1000), text: body, createdAt: now });
+    return await write({ storyId, userId: author.id, userName: author.name.slice(0, 100), userPhoto: author.avatar.slice(0, 1000), text: body, createdAt: now });
   } catch (error) {
     // Until the new firestore.rules are deployed, the server only accepts the older comment shape.
     if ((error as { code?: string })?.code !== 'permission-denied') throw error;
-    await write({ storyId, authorId: author.id, authorName: author.name.slice(0, 120), authorAvatar: author.avatar.slice(0, 1000), text: body, createdAt: now });
+    return await write({ storyId, authorId: author.id, authorName: author.name.slice(0, 120), authorAvatar: author.avatar.slice(0, 1000), text: body, createdAt: now });
   }
 }
 /** Edit my own story comment (only the writer can edit). Same comment, marked edited. Never goes to DM. */

@@ -88,7 +88,14 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerSound, setComposerSound] = useState<StoryMusic | null>(null);
   const [composerMode, setComposerMode] = useState<StoryComposerMode>('photo');
-  const [linkedStory] = useState(takeStoryParam);
+  const [linkedStory, setLinkedStory] = useState(takeStoryParam);
+  // A notification or link inside the app can ask for another story later (?story=…).
+  useEffect(() => {
+    const check = () => { const id = takeStoryParam(); if (id) setLinkedStory(id); };
+    window.addEventListener('echat:navigate', check);
+    window.addEventListener('popstate', check);
+    return () => { window.removeEventListener('echat:navigate', check); window.removeEventListener('popstate', check); };
+  }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [textOpen, setTextOpen] = useState(false);

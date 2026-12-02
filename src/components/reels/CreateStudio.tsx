@@ -14,6 +14,8 @@ import {
   type Audience, type DuetSource, type MediaEdit, type MediaType, type Overlay, type PlaybackSpeed, type SavedSound, type StorySticker
 } from '../../services/reels/reelsStore';
 import { friendlyError } from '../../services/friendlyError';
+import { useMentions } from '../MentionPicker';
+import { api } from '../../services/api';
 
 export interface StudioPreset {
   sound?: Pick<SoundInfo, 'id' | 'name' | 'artist' | 'audioUrl'> | null;
@@ -101,6 +103,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
 
   // details
   const [caption, setCaption] = useState(preset?.caption || '');
+  const captionMention = useMentions<HTMLTextAreaElement>(caption, setCaption);
   const [hashtagInput, setHashtagInput] = useState('');
   const [location, setLocation] = useState('');
   const [tagged, setTagged] = useState<User[]>([]);
@@ -293,6 +296,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
         await createStory({ ...finalEdit, userId: uid, userName: user.name, userAvatar: user.avatar || '', mediaUrl, mediaType, coverUrl, stickers: [], allowedViewers: storyViewers({ id: uid, friends }), fromReelId: reelId }).catch(error => console.error('[EChat upload] could not also share to Story', error));
       }
       setProgress(100);
+      void api.notifyMentions('reel', reelId, caption, tagged.length > 0);
       onCreated(alsoStory ? 'Reel posted and shared to your Story' : 'Reel posted');
     } catch (error) {
       console.error('[EChat upload] publish failed', error);
@@ -521,7 +525,8 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
             <div className="flex gap-3">
               {(coverPreview || mediaType === 'image') && <img src={coverPreview || previewUrl} alt="" className="h-28 w-20 shrink-0 rounded-lg object-cover" style={{ filter: filterCss(edit.filter) }} />}
               <label className="min-w-0 flex-1 text-xs font-bold uppercase tracking-wider text-slate-600">Caption
-                <textarea value={caption} onChange={event => setCaption(event.target.value)} maxLength={2200} rows={4} placeholder="Describe your reel… #hashtags work here too" className="mt-1 w-full rounded-xl border border-slate-300 p-2 text-sm font-normal normal-case tracking-normal" />
+                {captionMention.popup}
+                <textarea ref={captionMention.ref} onKeyDown={event => { captionMention.onKeyDown(event); }} value={caption} onChange={event => setCaption(event.target.value)} maxLength={2200} rows={4} placeholder="Describe your reel… #hashtags and @friends work here" className="mt-1 w-full rounded-xl border border-slate-300 p-2 text-sm font-normal normal-case tracking-normal" />
               </label>
             </div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">Hashtags
