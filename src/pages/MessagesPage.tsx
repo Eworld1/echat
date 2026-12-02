@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { ArrowLeft, Camera, Check, Download, MoreVertical, Pencil, Trash2, ExternalLink, FileArchive, FileAudio, FileText, Image as ImageIcon, Mic, MessageSquare, Paperclip, Phone, Play, SendHorizontal, Share2, Smile, Square, Video, X } from 'lucide-react';
+import { ArrowLeft, Camera, Check, Download, MoreVertical, Pencil, Trash2, ExternalLink, FileArchive, FileAudio, FileText, Image as ImageIcon, Mic, MessageSquare, Paperclip, Phone, Play, SendHorizontal, Share2, Smile, Video, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
@@ -13,7 +13,8 @@ import { messagePreview } from '../../server/messagePreview';
 import { clearUnreadMessages } from '../services/unread';
 import { dmChatId, useActivitySender, useChatActivity } from '../services/chatActivity';
 import { ChatActivityIndicator } from '../components/ChatActivityIndicator';
-import { ConfirmDialog, DeleteMessageModal, MessageActionSheet, ReplyQuote, SwipeableMessage, VoiceNotePreview } from '../components/chat/ChatActions';
+import { ConfirmDialog, DeleteMessageModal, MessageActionSheet, ReplyQuote, SwipeableMessage } from '../components/chat/ChatActions';
+import { VoiceNoteBubble, VoiceNotePreview, VoiceRecordingBar } from '../components/chat/VoiceNote';
 import { useLiveProfiles, withLive } from '../services/liveProfiles';
 import { readCachedConversations, readCachedMessages, saveCachedConversations, saveCachedMessages } from '../services/chatCache';
 
@@ -53,7 +54,6 @@ const messagesAreEqual = (c: DirectMessage[], n: DirectMessage[]) => c.length===
 const EDIT_WINDOW_MS = 15 * 60 * 1000;
 const MEDIA_TEXT = /^(\[(VOICE|AUDIO|IMAGE|VIDEO|FILE|CALL|SIGNAL)\]|data:|__echat_missed_call__)/;
 const isPlainText = (m: DirectMessage) => Boolean(m.text) && !MEDIA_TEXT.test(m.text) && !m.mediaUrl && !m.attachments?.length && !m.deletedForEveryone;
-const fmtCall = (s:number)=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
 
 const fileSizeLabel = (size:number) => size < 1024 ? `${size} B` : size < 1024*1024 ? `${(size/1024).toFixed(1)} KB` : `${(size/(1024*1024)).toFixed(1)} MB`;
 // Same safe preview as notifications: never base64 (voice -> "🎤 Voice message"), text -> first 50 characters.
@@ -116,7 +116,7 @@ const MessageBubble: React.FC<{
   const text = message.text || '';
   if (message.deletedForEveryone) return <div className={`flex items-center gap-1.5 rounded-2xl px-3 py-2.5 text-sm italic ${isMine ? 'rounded-br-md bg-[#0B5C3F]/70 text-white/90' : 'rounded-bl-md bg-[#F0F2F5] text-slate-500'}`}><span aria-hidden="true">🚫</span>{isMine ? 'You deleted this message' : 'This message was deleted'}</div>;
   const quote = message.replyTo ? <ReplyQuote isMine={isMine} name={message.replyTo.senderId === myId ? 'You' : (message.replyTo.senderName || partnerName || 'Message')} preview={message.replyTo.preview} onClick={() => onQuoteClick?.(message.replyTo!.id)} /> : null;
-  if (text.startsWith('[VOICE]')) return <div className={`rounded-2xl px-3 py-2.5 ${isMine?'rounded-br-md bg-[#0B5C3F]':'rounded-bl-md bg-[#F0F2F5]'}`}>{quote}<audio controls src={text.slice(7)} className="w-56 max-w-full" /></div>;
+  if (text.startsWith('[VOICE]')) return <VoiceNoteBubble src={text.slice(7)} isMine={isMine} quote={quote} />;
   const attachments = getMessageAttachments(message);
   const displayText = text.startsWith('[IMAGE]') || text.startsWith('[FILE]') ? '' : text;
   const cls = `whitespace-pre-wrap break-words rounded-2xl px-3 py-2.5 text-sm leading-relaxed ${isMine ? 'rounded-br-md bg-[#0B5C3F] text-white' : 'rounded-bl-md bg-[#F0F2F5] text-slate-900'}`;
@@ -225,6 +225,9 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
   const videoRef = useRef<HTMLVideoElement>(null);
   const camStreamRef = useRef<MediaStream|null>(null);
   const recRef = useRef<MediaRecorder|null>(null);
+  const [recStream, setRecStream] = useState<MediaStream|null>(null);
+  // What to do when the recorder stops: listen first (preview), send at once, or throw away.
+  const afterStopRef = useRef<'preview'|'send'|'discard'>('preview');
   const chunksRef = useRef<Blob[]>([]);
   const recTimerRef = useRef<number|null>(null);
   const pendingRef = useRef(pendingAttachments);
@@ -273,20 +276,38 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
     void onSend();
     window.setTimeout(() => textareaRef.current?.focus(), 0);
   };
-  const startRecording = async () => {
-    try { const stream=await navigator.mediaDevices.getUserMedia({audio:true}); const rec=new MediaRecorder(stream); chunksRef.current=[]; recRef.current=rec; rec.ondataavailable=e=>{ if(e.data.size) chunksRef.current.push(e.data); }; rec.onstop=()=>{ stream.getTracks().forEach(tr=>tr.stop()); const blob=new Blob(chunksRef.current,{type:rec.mimeType||'audio/webm'}); if(blob.size>=1200&&recSecsRef.current>=1) setVoicePreview({ blob, seconds: recSecsRef.current }); else setNotice('Recording too short. Hold the mic a bit longer.'); }; rec.start(250); setRecording(true); onRecording?.(true); setRecSecs(0); recTimerRef.current=window.setInterval(()=>setRecSecs(s=>s+1),1000); }
-    catch { setNotice('Mic permission denied. Allow microphone in browser.'); }
-  };
-  const stopRecording = () => { if(recTimerRef.current) window.clearInterval(recTimerRef.current); recRef.current?.stop(); setRecording(false); onRecording?.(false); };
-  const sendVoicePreview = async () => {
-    if(!voicePreview||voiceSending) return;
+  const sendVoiceBlob = async (blob: Blob): Promise<boolean> => {
     setVoiceSending(true);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => { const reader=new FileReader(); reader.onload=()=>resolve(String(reader.result)); reader.onerror=()=>reject(reader.error); reader.readAsDataURL(voicePreview.blob); });
-      const ok = await onSendMedia(`[VOICE]${dataUrl}`);
-      if(ok!==false) setVoicePreview(null);
-    } catch { setNotice('Could not read the recording. Please record again.'); }
+      const dataUrl = await new Promise<string>((resolve, reject) => { const reader=new FileReader(); reader.onload=()=>resolve(String(reader.result)); reader.onerror=()=>reject(reader.error); reader.readAsDataURL(blob); });
+      return (await onSendMedia(`[VOICE]${dataUrl}`)) !== false;
+    } catch { setNotice('Could not read the recording. Please record again.'); return false; }
     finally { setVoiceSending(false); }
+  };
+  const startRecording = async () => {
+    try {
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      const rec=new MediaRecorder(stream);
+      chunksRef.current=[]; recRef.current=rec; afterStopRef.current='preview';
+      rec.ondataavailable=e=>{ if(e.data.size) chunksRef.current.push(e.data); };
+      rec.onstop=()=>{
+        stream.getTracks().forEach(tr=>tr.stop()); setRecStream(null);
+        const then=afterStopRef.current;
+        if(then==='discard') return;
+        const blob=new Blob(chunksRef.current,{type:rec.mimeType||'audio/webm'});
+        if(blob.size<1200||recSecsRef.current<1) { setNotice('Recording too short. Hold the mic a bit longer.'); return; }
+        if(then==='send') { void sendVoiceBlob(blob).then(ok=>{ if(!ok) setVoicePreview({ blob, seconds: recSecsRef.current }); }); return; }
+        setVoicePreview({ blob, seconds: recSecsRef.current });
+      };
+      rec.start(250); setRecStream(stream); setRecording(true); onRecording?.(true); setRecSecs(0);
+      recTimerRef.current=window.setInterval(()=>setRecSecs(s=>s+1),1000);
+    }
+    catch { setNotice('Mic permission denied. Allow microphone in browser.'); }
+  };
+  const stopRecording = (then: 'preview'|'send'|'discard' = 'preview') => { afterStopRef.current=then; if(recTimerRef.current) window.clearInterval(recTimerRef.current); recRef.current?.stop(); setRecording(false); onRecording?.(false); };
+  const sendVoicePreview = async () => {
+    if(!voicePreview||voiceSending) return;
+    if(await sendVoiceBlob(voicePreview.blob)) setVoicePreview(null);
   };
   const takePhoto = () => { const v=videoRef.current; if(!v) return; const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight; c.getContext('2d')?.drawImage(v,0,0); void onSendMedia(`[IMAGE]${c.toDataURL('image/jpeg',0.85)}`); setShowCamera(false); };
   return (
@@ -315,16 +336,16 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
       </div>}
       <input ref={photoVideoFileRef} type="file" accept="image/*,video/*" multiple className="hidden" disabled={sending} onChange={addFiles} />
       <input ref={fileRef} type="file" accept="*/*" multiple className="hidden" disabled={sending} onChange={addFiles} />
-      {voicePreview ? <VoiceNotePreview blob={voicePreview.blob} seconds={voicePreview.seconds} sending={voiceSending||sending} onSend={()=>void sendVoicePreview()} onDelete={()=>setVoicePreview(null)} /> :
+      {recording ? <VoiceRecordingBar seconds={recSecs} stream={recStream} onCancel={()=>stopRecording('discard')} onStop={()=>stopRecording('preview')} onSend={()=>stopRecording('send')} />
+      : voicePreview ? <VoiceNotePreview blob={voicePreview.blob} seconds={voicePreview.seconds} sending={voiceSending||sending} onSend={()=>void sendVoicePreview()} onDelete={()=>setVoicePreview(null)} /> :
       <div className="flex min-w-0 items-end gap-0.5 sm:gap-1">
         <button ref={emojiButtonRef} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>setPickerOpen(o=>!o)} aria-label="Emoji" className={`${iconButton} ${pickerOpen?'bg-[#E7F1EC] text-[#0B5C3F]':''}`}><Smile size={22}/></button>
         {!editing && <button type="button" onClick={()=>{setPickerOpen(false);setAttachSheetOpen(o=>!o);}} aria-label="Attach files" aria-expanded={attachSheetOpen} title="Attach files, images, or videos" className={iconButton} disabled={sending}><Paperclip size={21}/></button>}
         <div className="flex min-w-0 flex-1 items-end rounded-full border border-transparent bg-[#F0F2F5] px-3 py-2 focus-within:border-[#0B5C3F] focus-within:bg-white sm:px-4">
-          {recording ? <div className="flex w-full items-center gap-2 text-sm text-red-600"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-600"/> Recording {fmtCall(recSecs)} — tap ■ to stop and listen</div> : pendingAttachments.length ? <span className="w-full py-1 text-xs text-slate-500">{pendingAttachments.length} file{pendingAttachments.length===1?'':'s'} ready to send</span> : <textarea key={inputKey} ref={textareaRef} value={value} rows={1} maxLength={MAX_MESSAGE_LENGTH} placeholder="Type a message" aria-label="Type a message" onChange={e=>onChange(e.target.value.slice(0,MAX_MESSAGE_LENGTH))} onKeyDown={e=>{ if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); void submit(); } }} className="block max-h-[100px] w-full resize-none bg-transparent text-sm leading-5 text-slate-900 outline-none placeholder:text-slate-400" />}
+          {pendingAttachments.length ? <span className="w-full py-1 text-xs text-slate-500">{pendingAttachments.length} file{pendingAttachments.length===1?'':'s'} ready to send</span> : <textarea key={inputKey} ref={textareaRef} value={value} rows={1} maxLength={MAX_MESSAGE_LENGTH} placeholder="Type a message" aria-label="Type a message" onChange={e=>onChange(e.target.value.slice(0,MAX_MESSAGE_LENGTH))} onKeyDown={e=>{ if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); void submit(); } }} className="block max-h-[100px] w-full resize-none bg-transparent text-sm leading-5 text-slate-900 outline-none placeholder:text-slate-400" />}
         </div>
         {!editing && <button type="button" onClick={()=>setShowCamera(s=>!s)} aria-label="Camera" title="Take photo" className={`${iconButton} max-[399px]:hidden`} disabled={sending}><Camera size={21}/></button>}
-        {recording ? <button type="button" onClick={stopRecording} aria-label="Stop recording" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-600 text-white"><Square size={18}/></button>
-        : hasText || pendingAttachments.length ? <button type="submit" disabled={sending} aria-label={editing ? 'Save edit' : 'Send message'} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B5C3F] text-white shadow-sm hover:bg-[#094A33] disabled:opacity-60">{editing ? <Check size={20}/> : <SendHorizontal size={19}/>}</button>
+        {hasText || pendingAttachments.length ? <button type="submit" disabled={sending} aria-label={editing ? 'Save edit' : 'Send message'} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B5C3F] text-white shadow-sm hover:bg-[#094A33] disabled:opacity-60">{editing ? <Check size={20}/> : <SendHorizontal size={19}/>}</button>
         : editing ? null
         : <button type="button" onClick={startRecording} aria-label="Record a voice message" title="Voice message" className={iconButton}><Mic size={21}/></button>}
       </div>}

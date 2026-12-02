@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Copy, CornerUpLeft, Loader2, Pause, Pencil, Play, Reply, SendHorizontal, Trash2, X } from 'lucide-react';
+import { Copy, CornerUpLeft, Loader2, Pencil, Reply, Trash2, X } from 'lucide-react';
 
 /**
  * WhatsApp-style chat actions shared by the private chat (and group chat when it exists):
@@ -175,72 +175,3 @@ export const ConfirmDialog: React.FC<{ title: string; message: string; confirmLa
     </div>
   </div>
 );
-
-const fmt = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
-
-/** Bar heights (0..1) from the recorded audio, so the preview looks like WhatsApp's waveform. */
-async function waveformOf(blob: Blob, bars = 36): Promise<number[]> {
-  try {
-    // Offline context: decodes without opening the speaker / audio device (lighter, never blocks the mic).
-    const Offline = window.OfflineAudioContext || (window as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext }).webkitOfflineAudioContext;
-    const context = new Offline(1, 1, 44100);
-    const audio = await context.decodeAudioData(await blob.arrayBuffer());
-    const data = audio.getChannelData(0);
-    const step = Math.max(1, Math.floor(data.length / bars));
-    const peaks = Array.from({ length: bars }, (_, i) => {
-      let max = 0;
-      for (let j = i * step; j < Math.min(data.length, (i + 1) * step); j += 16) max = Math.max(max, Math.abs(data[j]));
-      return max;
-    });
-    const top = Math.max(...peaks, 0.01);
-    return peaks.map(p => Math.max(0.12, p / top));
-  } catch {
-    return Array.from({ length: bars }, (_, i) => 0.3 + 0.5 * Math.abs(Math.sin(i * 1.7)));
-  }
-}
-
-/** After recording: listen first, then Send - or Delete and record again. Nothing is sent automatically. */
-export const VoiceNotePreview: React.FC<{ blob: Blob; seconds: number; sending: boolean; onSend: () => void; onDelete: () => void }> = ({ blob, seconds, sending, onSend, onDelete }) => {
-  const [url] = useState(() => URL.createObjectURL(blob));
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const [position, setPosition] = useState(0);
-  const [duration, setDuration] = useState(seconds);
-  const [bars, setBars] = useState<number[]>([]);
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
-  useEffect(() => { let alive = true; void waveformOf(blob).then(result => { if (alive) setBars(result); }); return () => { alive = false; }; }, [blob]);
-
-  const toggle = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (audio.paused) void audio.play().catch(() => setPlaying(false));
-    else audio.pause();
-  };
-  const progress = duration > 0 ? Math.min(1, position / duration) : 0;
-  return (
-    <div className="flex w-full min-w-0 items-center gap-2" aria-label="Voice message preview">
-      <button type="button" onClick={onDelete} disabled={sending} aria-label="Delete voice message" className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-red-600 hover:bg-red-50 disabled:opacity-50"><Trash2 size={20} /></button>
-      <div className="flex min-w-0 flex-1 items-center gap-2 rounded-3xl bg-slate-100 px-2 py-1.5">
-        <button type="button" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue-600 text-white">{playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" className="ml-0.5" />}</button>
-        <div className="flex h-8 min-w-0 flex-1 items-center gap-[2px]" aria-hidden="true">
-          {(bars.length ? bars : Array.from({ length: 36 }, () => 0.2)).map((height, i, all) => (
-            <span key={i} className={`w-[3px] shrink-0 rounded-full ${i / all.length <= progress ? 'bg-blue-600' : 'bg-slate-400'}`} style={{ height: `${Math.round(height * 100)}%` }} />
-          ))}
-        </div>
-        <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-600">{fmt(playing || position ? position : duration)}</span>
-        <audio
-          ref={audioRef}
-          src={url}
-          preload="metadata"
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onEnded={() => { setPlaying(false); setPosition(0); }}
-          onTimeUpdate={event => setPosition(event.currentTarget.currentTime)}
-          onLoadedMetadata={event => { const d = event.currentTarget.duration; if (Number.isFinite(d) && d > 0) setDuration(d); }}
-          className="hidden"
-        />
-      </div>
-      <button type="button" onClick={onSend} disabled={sending} aria-label="Send voice message" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-blue-600 text-white shadow-sm hover:bg-blue-700 disabled:opacity-60">{sending ? <Loader2 size={18} className="animate-spin" /> : <SendHorizontal size={19} />}</button>
-    </div>
-  );
-};
