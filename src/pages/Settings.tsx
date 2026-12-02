@@ -31,6 +31,7 @@ import {
 import { ConfirmIdentityDialog } from '../components/PlaceSettings';
 import { echatAlert } from '../components/EchatDialog';
 import { friendlyError } from '../services/friendlyError';
+import { SoundsToggle } from '../components/SoundsToggle';
 
 interface SettingsProps {
   onNavigateHome?: () => void;
@@ -546,6 +547,12 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
             <div id="data-storage" className="space-y-3 pt-4 border-t border-slate-100">
               <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Data &amp; Storage</h3>
               <LowDataSettingsCard />
+            </div>
+
+            {/* eChat sounds (Like pop, post chime, new message chime) */}
+            <div id="sounds" className="space-y-3 pt-4 border-t border-slate-100">
+              <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Sounds</h3>
+              <SoundsToggle />
             </div>
 
             {/* App permissions: what is on / off, turn on again */}

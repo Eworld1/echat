@@ -18,6 +18,7 @@ import {
   type Reel, type SavedSound
 } from '../services/reels/reelsStore';
 import { friendlyError } from '../services/friendlyError';
+import { playSound } from '../utils/sounds';
 
 interface ReelsProps {
   onViewProfile: (userId: string) => void;
@@ -316,7 +317,7 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
                 saved={savedIds.has(item.reel.id)}
                 onSetMuted={applyMuted}
                 onActivePlayer={setActivePlayer}
-                onLike={liked => { if (requireViewer()) void setReelLike(item.reel.id, uid, liked).catch(error => setSuccessToast(friendlyError(error, 'Could not like.'))); }}
+                onLike={liked => { if (!requireViewer()) return; if (liked) playSound('like_pop'); void setReelLike(item.reel.id, uid, liked).catch(error => setSuccessToast(friendlyError(error, 'Could not like.'))); }}
                 onSave={saved => { if (requireViewer()) void setReelSave(item.reel.id, uid, saved).then(() => setSuccessToast(saved ? 'Saved to Saved Reels' : 'Removed from Saved Reels')).catch(error => setSuccessToast(friendlyError(error, 'Could not save.'))); }}
                 onComments={() => setSheet({ type: 'comments', reelId: item.reel.id })}
                 onShare={() => setSheet({ type: 'share', reelId: item.reel.id })}

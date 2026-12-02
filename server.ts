@@ -1667,9 +1667,14 @@ app.post('/api/posts/:id/react', (req: Request, res: Response) => {
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
 
   const { type } = req.body;
+  const REACTIONS = ['like', 'love', 'haha', 'wow', 'sad', 'angry'];
+  const safeType = REACTIONS.includes(type) ? type : 'like';
   const before = db.getPostById(req.params.id);
   const hadReaction = Boolean(before?.reactions.some(reaction => reaction.userId === authUser.id));
-  const post = db.toggleReaction(req.params.id, authUser.id, type || 'like');
+  // New apps send the exact state they show ("on" / "off"), so quick taps can never flip the wrong way.
+  const post = req.body.state === 'on' || req.body.state === 'off'
+    ? db.setReaction(req.params.id, authUser.id, safeType, req.body.state === 'on')
+    : db.toggleReaction(req.params.id, authUser.id, safeType);
   if (!post) return res.status(404).json({ error: 'Post not found' });
 
   const populated = populatePost(post);
@@ -1680,6 +1685,17 @@ app.post('/api/posts/:id/react', (req: Request, res: Response) => {
   }
 
   res.json(populated);
+});
+
+app.post('/api/posts/:id/comments/:commentId/like', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+  const post = db.getPostById(req.params.id);
+  if (!post || !db.canViewPost(post, authUser.id)) return res.status(404).json({ error: 'Post not found' });
+  const comment = db.setCommentLike(post.id, String(req.params.commentId), authUser.id, req.body?.liked !== false);
+  if (!comment) return res.status(404).json({ error: 'Comment not found' });
+  socketManager.broadcast({ type: 'post_updated', post: populatePost(post) });
+  res.json({ liked: comment.likes.includes(authUser.id), likes: comment.likes });
 });
 
 app.post('/api/posts/:id/comment', (req: Request, res: Response) => {

@@ -77,7 +77,7 @@ export async function compressVideoInBrowser(file: File, onProgress: (percent: n
     const shortSide = Math.min(video.videoWidth, video.videoHeight);
     const scale = lowData
       ? Math.min(1, 854 / longSide, 480 / shortSide)
-      : Math.min(1, 1280 / video.videoWidth, 720 / video.videoHeight);
+      : Math.min(1, 1280 / longSide, 720 / shortSide); // 720p, also for tall phone videos
     canvas.width = Math.max(2, Math.floor(video.videoWidth * scale / 2) * 2);
     canvas.height = Math.max(2, Math.floor(video.videoHeight * scale / 2) * 2);
     const context = canvas.getContext('2d');
@@ -121,5 +121,30 @@ export async function compressVideoInBrowser(file: File, onProgress: (percent: n
     video.pause();
     video.removeAttribute('src');
     URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * Before a video post uploads: big or high-resolution videos are made 720p (480p on a slow network)
+ * so they send fast. Long videos (over 3 minutes) and phones that can't do it send the original.
+ */
+export async function prepareVideoForUpload(file: File, onProgress: (percent: number) => void, small: boolean): Promise<File> {
+  try {
+    const info = await new Promise<{ width: number; height: number; duration: number }>((resolve, reject) => {
+      const probe = document.createElement('video');
+      const url = URL.createObjectURL(file);
+      probe.preload = 'metadata';
+      probe.onloadedmetadata = () => { resolve({ width: probe.videoWidth, height: probe.videoHeight, duration: probe.duration }); URL.revokeObjectURL(url); };
+      probe.onerror = () => { reject(new Error('unreadable')); URL.revokeObjectURL(url); };
+      probe.src = url;
+    });
+    const shortSide = Math.min(info.width, info.height);
+    const needs = small ? file.size > 3 * 1024 * 1024 || shortSide > 480 : file.size > 20 * 1024 * 1024 || shortSide > 720;
+    if (!needs || !Number.isFinite(info.duration) || info.duration > 180) return file;
+    const smaller = await compressVideoInBrowser(file, onProgress, { lowData: small });
+    return smaller.size > 0 && smaller.size < file.size ? smaller : file;
+  } catch (error) {
+    console.warn('[EChat video] could not make the video smaller, sending the original', error);
+    return file;
   }
 }

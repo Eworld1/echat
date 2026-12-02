@@ -44,6 +44,7 @@ import { echatAlert } from './EchatDialog';
 import { friendlyError } from '../services/friendlyError';
 import { RichText } from './RichText';
 import { useMentions } from './MentionPicker';
+import { playSound } from '../utils/sounds';
 
 interface PostCardProps {
   post: Post;
@@ -55,6 +56,8 @@ interface PostCardProps {
   detailMode?: boolean;
   reelPreload?: 'metadata' | 'auto';
 }
+
+type PostComment = Post['comments'][number];
 
 const SEE_MORE_CHARS = 280;
 
@@ -87,7 +90,7 @@ const REACTIONS: { type: ReactionType; label: string; emoji: string; color: stri
 ];
 
 export const PostCard: React.FC<PostCardProps> = ({
-  post,
+  post: postFromFeed,
   onPostUpdated,
   onPostDeleted,
   onViewProfile,
@@ -98,6 +101,27 @@ export const PostCard: React.FC<PostCardProps> = ({
 }) => {
   const { user, isDeveloper, updateUser } = useAuth();
   const { t } = usePreferences();
+
+  /*
+   * Instant actions (like Facebook / TikTok): my Like, new comments and comment likes show at once and stay
+   * on screen while the server saves them, even if the feed refreshes in between. When the server confirms,
+   * its copy takes over; if it fails, the change is undone.
+   */
+  const [myReactionOverride, setMyReactionOverride] = useState<{ type: ReactionType | null } | null>(null);
+  const [tempComments, setTempComments] = useState<PostComment[]>([]);
+  const [commentLikeOverrides, setCommentLikeOverrides] = useState<Record<string, string[]>>({});
+  const post: Post = React.useMemo(() => {
+    let reactions = postFromFeed.reactions || [];
+    if (myReactionOverride && user) {
+      reactions = reactions.filter(r => r.userId !== user.id);
+      if (myReactionOverride.type) reactions = [...reactions, { userId: user.id, type: myReactionOverride.type, createdAt: Date.now() }];
+    }
+    const saved = postFromFeed.comments || [];
+    // A temp comment hides as soon as the real one (same person, same words) is in the feed's copy.
+    const waiting = tempComments.filter(temp => !saved.some(item => item.authorId === temp.authorId && item.content === temp.content && item.createdAt >= temp.createdAt - 60_000));
+    const comments = [...saved, ...waiting].map(item => commentLikeOverrides[item.id] ? { ...item, likes: commentLikeOverrides[item.id] } : item);
+    return { ...postFromFeed, reactions, comments };
+  }, [postFromFeed, myReactionOverride, tempComments, commentLikeOverrides, user]);
   const [showReactionsBar, setShowReactionsBar] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const [textExpanded, setTextExpanded] = useState(false);
@@ -175,7 +199,7 @@ export const PostCard: React.FC<PostCardProps> = ({
     const observer = new IntersectionObserver(entries => {
       if (recorded || !entries.some(entry => entry.isIntersecting)) return;
       recorded = true;
-      api.recordPostView(post.id).then(({ viewsCount }) => onPostUpdated({ ...post, viewsCount })).catch(() => {});
+      api.recordPostView(post.id).then(({ viewsCount }) => onPostUpdated({ ...postFromFeedRef.current, viewsCount })).catch(() => {});
       observer.disconnect();
     }, { threshold: 0.6 });
     observer.observe(node);
@@ -322,15 +346,35 @@ export const PostCard: React.FC<PostCardProps> = ({
   const myReaction = user ? post.reactions.find(r => r.userId === user.id) : null;
   const currentReactionMeta = myReaction ? REACTIONS.find(r => r.type === myReaction.type) : null;
 
-  const handleReact = async (type: ReactionType) => {
+  // Instant Like (like Facebook / TikTok): the screen changes at once, the server is told in the background.
+  // Taps are sent one after another with the exact state, so fast taps never end up wrong.
+  const postRef = useRef(post);
+  postRef.current = post;
+  const postFromFeedRef = useRef(postFromFeed);
+  postFromFeedRef.current = postFromFeed;
+  const reactQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const reactSeq = useRef(0);
+  const handleReact = (type: ReactionType) => {
     setShowReactionsBar(false);
-    try {
-      const updated = await api.reactToPost(post.id, type);
-      onPostUpdated(updated);
-    } catch (err) {
-      console.error('Failed to react to post:', err);
-      echatAlert(friendlyError(err, 'Could not react to this post. Please try again.'));
-    }
+    if (!user) return;
+    const mine = (postRef.current.reactions || []).find(r => r.userId === user.id);
+    const on = !(mine && mine.type === type);
+    if (on) playSound('like_pop');
+    setMyReactionOverride({ type: on ? type : null });
+    const seq = ++reactSeq.current;
+    const postId = postRef.current.id;
+    reactQueue.current = reactQueue.current.catch(() => {}).then(() => api.reactToPost(postId, type, on ? 'on' : 'off'))
+      .then(updated => {
+        if (seq !== reactSeq.current) return; // a newer tap is still on its way
+        onPostUpdated(updated);
+        setMyReactionOverride(null);
+      })
+      .catch(err => {
+        console.warn('Like not saved, undoing it:', err);
+        if (seq !== reactSeq.current) return;
+        setMyReactionOverride(null); // back to what the server has
+        setImageToast(navigator.onLine === false ? 'No internet. Your like was not saved.' : 'Could not save your like. Please try again.');
+      });
   };
 
   const isSaved = Boolean(user?.savedPosts?.includes(post.id));
@@ -425,22 +469,49 @@ export const PostCard: React.FC<PostCardProps> = ({
     }
   };
 
-  const handleAddComment = async (e: React.FormEvent) => {
+  // Instant comment: it shows in the list at once ("Posting…"), the server saves it in the background.
+  const handleAddComment = (e: React.FormEvent) => {
     e.preventDefault();
     if (voiceComment) { void sendVoiceComment(); return; }
-    if (!commentInput.trim() || !user) return;
-    try {
-      const updated = await api.commentPost(post.id, commentInput.trim());
-      setCommentInput('');
-      onPostUpdated(updated);
-    } catch (err) {
-      console.error('Failed to comment:', err);
-    }
+    const text = commentInput.trim();
+    if (!text || !user) return;
+    const tempId = `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const temp = { id: tempId, postId: post.id, authorId: user.id, author: { id: user.id, name: user.name, avatar: user.avatar }, content: text, createdAt: Date.now(), likes: [] as string[], pending: true } as PostComment;
+    setCommentInput('');
+    setTempComments(list => [...list, temp]);
+    api.commentPost(post.id, text)
+      .then(updated => {
+        onPostUpdated(updated);
+        setTempComments(list => list.filter(item => item.id !== tempId));
+      })
+      .catch(err => {
+        console.warn('Comment not saved:', err);
+        setTempComments(list => list.filter(item => item.id !== tempId));
+        setCommentInput(current => current || text);
+        setImageToast(navigator.onLine === false ? 'No internet. Your comment was not sent.' : 'Could not send your comment. Please try again.');
+      });
+  };
+
+  // Instant comment Like (heart fills at once, saved in the background, undone only if it fails).
+  const toggleCommentLike = (comment: PostComment) => {
+    if (!user || (comment as { pending?: boolean }).pending) return;
+    const likes = comment.likes || [];
+    const liked = !likes.includes(user.id);
+    if (liked) playSound('like_pop');
+    const clear = () => setCommentLikeOverrides(current => { const next = { ...current }; delete next[comment.id]; return next; });
+    setCommentLikeOverrides(current => ({ ...current, [comment.id]: liked ? [...likes, user.id] : likes.filter(id => id !== user.id) }));
+    api.likePostComment(post.id, comment.id, liked)
+      .then(result => {
+        const latest = postFromFeedRef.current;
+        onPostUpdated({ ...latest, comments: (latest.comments || []).map(item => item.id === comment.id ? { ...item, likes: result.likes } : item) });
+        clear();
+      })
+      .catch(() => { clear(); setImageToast('Could not save your like. Please try again.'); });
   };
 
   const handleSharedCount = (sharesCount: number) => {
     confetti({ particleCount: 35, spread: 50, origin: { y: 0.8 } });
-    onPostUpdated({ ...post, sharesCount });
+    onPostUpdated({ ...postFromFeedRef.current, sharesCount });
   };
 
   const handleDelete = async () => {
@@ -990,8 +1061,8 @@ export const PostCard: React.FC<PostCardProps> = ({
                       <LinkPreviewCard text={comment.content} compact />
                     </div>
                     <div className="flex items-center gap-3 px-2 mt-0.5 text-[10px] text-slate-400 font-semibold">
-                      <span>{new Date(comment.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                      <button className="hover:text-blue-600 hover:underline cursor-pointer">{t('like')}</button>
+                      <span>{(comment as { pending?: boolean }).pending ? 'Posting…' : new Date(comment.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                      <button type="button" onClick={() => toggleCommentLike(comment)} aria-pressed={Boolean(user && comment.likes?.includes(user.id))} className={`cursor-pointer hover:underline ${user && comment.likes?.includes(user.id) ? 'text-[#E41E3F]' : 'hover:text-blue-600'}`}>{user && comment.likes?.includes(user.id) ? '♥ ' : ''}{t('like')}{comment.likes?.length ? ` · ${comment.likes.length}` : ''}</button>
                       <button className="hover:text-blue-600 hover:underline cursor-pointer">{t('reply')}</button>
                     </div>
                   </div>

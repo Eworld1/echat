@@ -16,6 +16,7 @@ import { api } from '../../services/api';
 import { echatConfirm } from '../EchatDialog';
 import { friendlyError } from '../../services/friendlyError';
 import { useMentions } from '../MentionPicker';
+import { playSound } from '../../utils/sounds';
 
 /**
  * TikTok-style story composer: up to 10 photos (drag to reorder) or 1 video (max 60 s),
@@ -231,6 +232,7 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
       });
       setProgress(100);
       void api.notifyMentions('story', storyId, caption);
+      playSound('post_done');
       onCreated(items.length > 1 ? `Story shared (${items.length} photos)` : 'Story shared');
     } catch (err) {
       if (cancelled.current) return;

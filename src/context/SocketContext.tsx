@@ -6,6 +6,8 @@ import { Message, Post, Story, LiveStream, LiveComment, Notification as AppNotif
 import { auth, firestore } from '../services/firebase';
 import { registerActivitySocket } from '../services/chatActivity';
 import { playSound } from '../utils/sounds';
+
+let lastNotificationChime = 0;
 import {
   collection,
   addDoc,
@@ -827,7 +829,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             window.dispatchEvent(new CustomEvent('echat:unread', { detail: { messages: Number(data.messages) || 0, notifications: Number(data.notifications) || 0 } }));
             break;
           case 'new_notification':
-            if (data.notification) notificationListeners.current.forEach(cb => cb(data.notification));
+            if (data.notification) {
+              notificationListeners.current.forEach(cb => cb(data.notification));
+              // Soft eChat chime (messages already chime on their own; at most one chime every 2 s).
+              if (data.notification.type !== 'message' && Date.now() - lastNotificationChime > 2000) { lastNotificationChime = Date.now(); playSound('notification'); }
+            }
             break;
 
           case 'post_deleted':

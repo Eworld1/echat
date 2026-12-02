@@ -27,6 +27,7 @@ import { ECHAT_V2_ENABLED } from './config/featureFlags';
 // TEMP DISABLED FOR V2 ROLLBACK: import { EchatV2Boundary } from './components/EchatV2Boundary';
 import type { V2MarketListing } from './services/v2Market';
 import { Film, Home, Menu, MessageSquare, ShoppingBag } from 'lucide-react';
+import { PostingTopBar } from './components/PendingPosts';
 
 const GuestExplore = lazy(() => import('./components/GuestExplore').then(module => ({ default: module.GuestExplore })));
 const DesktopLanding = lazy(() => import('./components/DesktopLanding').then(module => ({ default: module.DesktopLanding })));
@@ -587,6 +588,7 @@ export function MainApp() {
       {/* "Turn on notifications?" after login (push works with eChat closed) */}
       <PushPermissionPrompt userId={user?.id ?? null} />
       <PermissionsWelcome userId={user?.id ?? null} />
+      {user && <PostingTopBar />}
 
       {/* Full-screen profile picture viewer (tap any avatar) */}
       <AvatarViewerHost

@@ -1,13 +1,15 @@
 import { UploadCancelledError, UploadNetworkError, uploadToCloudinary } from './upload';
 import { apiUrl } from './apiBase';
 import { relayUploadHeaders } from './api';
+import { shouldSendSmall } from './lowData';
 
 /**
  * One photo uploader for every place that posts photos (personal posts, Page / Group posts, Stories,
  * Marketplace…), also when posting AS a Page:
  *
  * 1. Accept JPG / JPEG / PNG / WEBP / GIF / HEIC. WEBP and HEIC become JPG on the phone.
- * 2. Shrink to max 1920 px, quality 80 %, aiming under 2 MB (big originals are shrunk, never refused).
+ * 2. Shrink to 1080p (max 1920 × 1080), aiming under 500 KB; on a slow network 720p, under 250 KB
+ *    (big originals are shrunk, never refused).
  * 3. Upload with real % progress. If the phone can't reach Cloudinary (Orange SL blocks it), send the
  *    photo through the eChat server instead. Network drops are retried 3 times quietly.
  * 4. Fail only with a real reason (offline, too large, type, permission, server) — never a vague one.
@@ -16,8 +18,11 @@ import { relayUploadHeaders } from './api';
 export const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif';
 export const MAX_PHOTO_PICK_BYTES = 40 * 1024 * 1024; // originals up to 40 MB are shrunk on the phone
 const MAX_SEND_BYTES = 10 * 1024 * 1024; // eChat server / Cloudinary image limit (after shrinking)
-const TARGET_BYTES = 2 * 1024 * 1024;
-const MAX_SIDE = 1920;
+const TARGET_BYTES = 500 * 1024;
+const SLOW_TARGET_BYTES = 250 * 1024;
+/** 1080p: long side 1920, short side 1080. Slow network: 720p. */
+const MAX_SIDE = 1920, MAX_SHORT = 1080;
+const SLOW_SIDE = 1280, SLOW_SHORT = 720;
 const RETRIES = 3;
 
 export const PHOTO_ERRORS = {
@@ -52,10 +57,10 @@ export function photoPickProblem(file: File): string {
   return '';
 }
 
-async function drawToJpeg(file: File, quality: number, maxSide: number): Promise<Blob | null> {
+async function drawToJpeg(file: File, quality: number, maxSide: number, maxShort = maxSide): Promise<Blob | null> {
   const bitmap = await createImageBitmap(file);
   try {
-    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height), maxShort / Math.min(bitmap.width, bitmap.height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -68,7 +73,7 @@ async function drawToJpeg(file: File, quality: number, maxSide: number): Promise
   } finally { bitmap.close(); }
 }
 
-/** Shrink + convert to JPG (max 1920 px, 80 %, under ~2 MB). GIFs stay GIFs (animation). */
+/** Shrink + convert to JPG (1080p and ~500 KB; 720p and ~250 KB on a slow network). GIFs stay GIFs (animation). */
 export async function preparePhoto(file: File): Promise<File> {
   if (!isSupportedPhoto(file)) throw new PhotoUploadError('type');
   if (/gif/i.test(file.type) || /\.gif$/i.test(file.name)) {
@@ -77,13 +82,16 @@ export async function preparePhoto(file: File): Promise<File> {
   }
   const base = file.name.replace(/\.[^.]+$/, '') || 'photo';
   try {
-    let side = MAX_SIDE;
-    let quality = 0.8;
-    let blob = await drawToJpeg(file, quality, side);
+    const slow = shouldSendSmall();
+    const target = slow ? SLOW_TARGET_BYTES : TARGET_BYTES;
+    let side = slow ? SLOW_SIDE : MAX_SIDE;
+    let short = slow ? SLOW_SHORT : MAX_SHORT;
+    let quality = slow ? 0.72 : 0.82;
+    let blob = await drawToJpeg(file, quality, side, short);
     // Still big (very detailed photo)? Step quality, then size, down until it fits.
-    for (let step = 0; blob && blob.size > TARGET_BYTES && step < 4; step += 1) {
-      if (quality > 0.6) quality -= 0.1; else side = Math.round(side * 0.8);
-      blob = await drawToJpeg(file, quality, side);
+    for (let step = 0; blob && blob.size > target && step < 6; step += 1) {
+      if (quality > 0.62) quality -= 0.08; else { side = Math.round(side * 0.85); short = Math.round(short * 0.85); }
+      blob = await drawToJpeg(file, quality, side, short);
     }
     if (blob && blob.size > 0) return new File([blob], `${base}.jpg`, { type: 'image/jpeg' });
   } catch (error) {

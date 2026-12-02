@@ -14,6 +14,7 @@ import type { Comment, Group, GroupPost, PagePost, SharedPlacePost, User } from 
 import { echatConfirm } from './EchatDialog';
 import { friendlyError } from '../services/friendlyError';
 import { RichText } from './RichText';
+import { playSound } from '../utils/sounds';
 
 /**
  * One Group / Page post, like Facebook: Like / Comment / Share (counts, who liked), comments with replies,
@@ -101,6 +102,7 @@ export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, pla
   const toggleLike = () => {
     if (!uid || pending) return;
     const want = !liked;
+    if (want) playSound('like_pop');
     const before = latest.current.likes || [];
     commit({ ...latest.current, likes: want ? [...before.filter(id => id !== likerId), likerId] : before.filter(id => id !== likerId) });
     const seq = ++likeSeq.current;
@@ -282,6 +284,7 @@ const CommentsBlock: React.FC<{
   const toggleLike = (comment: LocalComment) => {
     if (comment.sending || !uid) return;
     const want = !comment.likes?.includes(likerId);
+    if (want) playSound('like_pop');
     const before = comment.likes || [];
     const patch = (likes: string[]) => onComments(commentsRef.current.map(item => item.id === comment.id ? { ...item, likes } : item));
     patch(want ? [...before, likerId] : before.filter(id => id !== likerId));

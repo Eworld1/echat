@@ -733,16 +733,22 @@ export const api = {
     invalidateApiReadCache('dashboard');
     return post;
   },
-  async reactToPost(postId: string, type: ReactionType | string): Promise<Post> {
+  /** state: 'on' / 'off' sets my reaction exactly (used by the instant Like); without it the server toggles. */
+  async reactToPost(postId: string, type: ReactionType | string, state?: 'on' | 'off'): Promise<Post> {
     const res = await fetch(apiUrl(`/api/posts/${postId}/react`), {
       method: 'POST',
       headers: getHeaders(),
-      body: JSON.stringify({ type })
+      body: JSON.stringify(state ? { type, state } : { type })
     });
     const post = await readResponse<Post>(res);
     invalidateApiReadCache('posts');
     invalidateApiReadCache('dashboard');
     return post;
+  },
+
+  async likePostComment(postId: string, commentId: string, liked: boolean): Promise<{ liked: boolean; likes: string[] }> {
+    const res = await fetch(apiUrl(`/api/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/like`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ liked }) });
+    return readResponse<{ liked: boolean; likes: string[] }>(res, 'Could not like this comment');
   },
 
   async commentPost(postId: string, content: string, audio?: { url: string; duration: number }): Promise<Post> {

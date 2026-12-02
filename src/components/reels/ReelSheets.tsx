@@ -12,6 +12,7 @@ import { useLiveList } from '../../services/liveProfiles';
 import { friendlyError } from '../../services/friendlyError';
 import { RichText } from '../RichText';
 import { useMentions } from '../MentionPicker';
+import { playSound } from '../../utils/sounds';
 
 export interface Viewer { uid: string; name: string; avatar: string; friends: string[] }
 
@@ -35,7 +36,6 @@ export const CommentsSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClos
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<ReelComment | null>(null);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const mention = useMentions<HTMLInputElement>(text, setText, inputRef);
 
@@ -52,23 +52,25 @@ export const CommentsSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClos
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!viewer) { setError('Sign in to comment.'); return; }
-    if (!text.trim()) return;
-    setBusy(true);
+    const body = text;
+    if (!body.trim()) return;
+    const parent = replyTo ? (replyTo.parentId || replyTo.id) : '';
+    // Instant: the box clears and the comment shows at once (Firestore shows it before the save finishes).
     setError('');
+    setText('');
+    setReplyTo(null);
     try {
-      const commentId = await addReelComment(reel.id, { id: viewer.uid, name: viewer.name, avatar: viewer.avatar }, text, replyTo ? (replyTo.parentId || replyTo.id) : '');
-      void api.notifyMentions('reel_comment', commentId, text);
-      setText('');
-      setReplyTo(null);
+      const commentId = await addReelComment(reel.id, { id: viewer.uid, name: viewer.name, avatar: viewer.avatar }, body, parent);
+      void api.notifyMentions('reel_comment', commentId, body);
     } catch (err) {
+      setText(current => current || body);
       setError(friendlyError(err, 'Could not post comment.'));
-    } finally {
-      setBusy(false);
     }
   };
 
   const toggleLike = (comment: ReelComment) => {
     if (!viewer) { setError('Sign in to like comments.'); return; }
+    if (!likedIds.has(comment.id)) playSound('like_pop');
     void setCommentLike(comment.id, viewer.uid, !likedIds.has(comment.id)).catch(err => setError(friendlyError(err, 'Could not like comment.')));
   };
 
@@ -98,7 +100,7 @@ export const CommentsSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClos
         <div className="flex gap-2">
           {mention.popup}
           <input ref={inputRef} value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { mention.onKeyDown(event); }} maxLength={500} placeholder={viewer ? 'Add a comment… (@ to tag)' : 'Sign in to comment'} disabled={!viewer} className="min-h-11 min-w-0 flex-1 rounded-full bg-[#F0F2F5] px-4 text-sm focus:outline-none" />
-          <button type="submit" disabled={busy || !text.trim()} aria-label="Post comment" className="grid h-11 w-11 place-items-center rounded-full bg-[#0B5C3F] text-white disabled:opacity-50"><Send size={17} /></button>
+          <button type="submit" disabled={!text.trim()} aria-label="Post comment" className="grid h-11 w-11 place-items-center rounded-full bg-[#0B5C3F] text-white disabled:opacity-50"><Send size={17} /></button>
         </div>
       </form>
     </Sheet>

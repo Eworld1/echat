@@ -65,6 +65,11 @@ export function isSlowNetwork(): boolean {
   return typeof info.downlink === 'number' && info.downlink > 0 && info.downlink < 1;
 }
 
+/** Send smaller photos / videos: slow network or Low data mode is on. */
+export function shouldSendSmall(): boolean {
+  return isLowDataMode() || isSlowNetwork();
+}
+
 export function onNetworkChange(listener: () => void): () => void {
   const info = connection();
   info?.addEventListener?.('change', listener);

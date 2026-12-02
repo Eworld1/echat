@@ -22,6 +22,7 @@ import { friendlyError } from '../../services/friendlyError';
 import { RichText } from '../RichText';
 import { useMentions } from '../MentionPicker';
 import { openHashtag } from '../../utils/mentions';
+import { playSound } from '../../utils/sounds';
 const NO_COMMENTS: StoryComment[] = [];
 
 /* ------------------------------------------------------------------ types */
@@ -304,6 +305,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
   const setLike = (value: boolean) => {
     if (!story || !interactive || value === liked) return;
     const id = story.id;
+    if (value) playSound('like_pop');
     setPending(current => ({ ...current, [id]: { ...current[id], liked: value } }));
     setStoryLike(id, uid, value, { name: user?.name, photo: user?.avatar }, story.authorId)
       .catch(() => setToast('Could not update like'))
@@ -410,7 +412,6 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
   const [commentOpen, setCommentOpen] = useState(false);
   const [commentText, setCommentText] = useState('');
   const commentMention = useMentions<HTMLInputElement>(commentText, setCommentText);
-  const [commentBusy, setCommentBusy] = useState(false);
   // Tapping a #hashtag or @name opens another page: close the story so that page is visible.
   useEffect(() => {
     if (preview) return;
@@ -422,16 +423,17 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
   useEffect(() => { setCommentOpen(false); setCommentText(''); }, [story?.id]);
   const sendComment = async () => {
     const text = commentText.trim();
-    if (!story || !text || commentBusy || !user) return;
-    setCommentBusy(true);
+    if (!story || !text || !user) return;
+    // Instant: close the box and say "Comment added" at once; the save finishes in the background.
+    setCommentText(''); setCommentOpen(false); setTyping(false);
+    setToast('Comment added');
     try {
       const commentId = await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, text);
       void api.notifyMentions('story_comment', commentId, text);
-      setCommentText(''); setCommentOpen(false); setTyping(false);
-      setToast('Comment added');
     } catch (err) {
+      setCommentText(text); setCommentOpen(true);
       setToast(/permission/i.test(String((err as Error)?.message)) ? 'Verify your account to comment.' : 'Could not add your comment.');
-    } finally { setCommentBusy(false); }
+    }
   };
   /** Question-sticker answer: saved as a comment on the story (never sent to DM / Messages). */
   const answerSticker = async (prompt: string, text: string) => {
@@ -674,7 +676,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
                 <button type="button" onClick={() => { setCommentOpen(false); setCommentText(''); setTyping(false); }} aria-label="Cancel comment" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-black/40 text-white"><X size={18} /></button>
                 {commentMention.popup}
                 <input ref={commentMention.ref} onKeyDown={event => { commentMention.onKeyDown(event); }} autoFocus value={commentText} onChange={event => setCommentText(event.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} maxLength={500} placeholder="Reply to Story..." aria-label="Reply to Story" className="min-h-11 min-w-0 flex-1 rounded-full border border-white bg-white px-4 text-sm text-[#1A1A1A] placeholder:text-[#65676B] focus:outline-none" />
-                <button type="submit" disabled={!commentText.trim() || commentBusy} aria-label="Post comment" className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-white disabled:opacity-40" style={{ background: ECHAT_GREEN }}>{commentBusy ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}</button>
+                <button type="submit" disabled={!commentText.trim()} aria-label="Post comment" className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-white disabled:opacity-40" style={{ background: ECHAT_GREEN }}><Send size={18} /></button>
               </div>
             </form>
           )}
@@ -846,7 +848,12 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
     setBusy(true);
     try {
       if (editing) { await editStoryComment(editing.id, text); stopEditing(); }
-      else { const commentId = await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, text); void api.notifyMentions('story_comment', commentId, text); setText(''); }
+      else {
+        const body = text;
+        setText(''); setBusy(false); // instant: the comment shows in the list right away
+        try { const commentId = await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, body); void api.notifyMentions('story_comment', commentId, body); }
+        catch (err) { setText(current => current || body); throw err; }
+      }
     }
     catch (err) { setError(editing ? 'Could not save your comment.' : /permission/i.test(String((err as Error)?.message)) ? 'Verify your account to comment.' : 'Could not post your comment.'); }
     finally { setBusy(false); }

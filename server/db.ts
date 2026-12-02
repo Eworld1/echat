@@ -938,6 +938,30 @@ class Database {
     return newPost;
   }
 
+  /** Sets my reaction exactly (on = this type, off = none). Safe to send twice: same result. */
+  setReaction(postId: string, userId: string, type: ReactionType, on: boolean): Post | null {
+    const post = this.getPostById(postId);
+    if (!post) return null;
+    if (!post.reactions) post.reactions = [];
+    const existing = post.reactions.find(r => r.userId === userId);
+    if (!on) { if (!existing) return post; post.reactions = post.reactions.filter(r => r.userId !== userId); }
+    else if (existing) { if (existing.type === type) return post; existing.type = type; existing.createdAt = Date.now(); }
+    else post.reactions.push({ userId, type, createdAt: Date.now() });
+    this.save();
+    return post;
+  }
+
+  /** Like / unlike a comment on a feed post (exact state, safe to repeat). */
+  setCommentLike(postId: string, commentId: string, userId: string, liked: boolean): Comment | null {
+    const comment = this.getPostById(postId)?.comments?.find(item => item.id === commentId);
+    if (!comment) return null;
+    const likes = new Set(Array.isArray(comment.likes) ? comment.likes : []);
+    if (liked) likes.add(userId); else likes.delete(userId);
+    comment.likes = [...likes];
+    this.save();
+    return comment;
+  }
+
   toggleReaction(postId: string, userId: string, type: ReactionType): Post | null {
     const post = this.getPostById(postId);
     if (!post) return null;

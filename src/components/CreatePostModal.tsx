@@ -11,7 +11,8 @@ import { TagFriendsPicker } from './TagFriendsPicker';
 import { parseVideoLink } from '../utils/embedVideo';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import type { Post, User } from '../types';
-import { makeVideoThumbnail, compressVideoInBrowser } from '../utils/video';
+import { makeVideoThumbnail, compressVideoInBrowser, prepareVideoForUpload } from '../utils/video';
+import { shouldSendSmall } from '../services/lowData';
 import { useBackButton } from '../hooks/useBackButton';
 import { PostPhotoGrid } from './PostPhotoGrid';
 import { friendlyError } from '../services/friendlyError';
@@ -317,41 +318,51 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
     uploadAbortControllerRef.current = uploadController;
     let submittedReelUrl = uploadedReelUrl;
     try {
-      if (!videoOnly && voiceClip) {
-        const audioUrl = await api.uploadFile(voiceClip.file);
-        const voicePost = await api.createPost({
-          content: content.trim(),
-          mediaUrl: audioUrl,
-          mediaType: 'audio',
-          mediaDuration: voiceClip.duration,
-          mediaSize: voiceClip.file.size,
-          feeling: feeling || undefined,
-          privacy: forcePublic ? 'public' : privacy,
-          taggedUserIds: taggedFriends.map(f => f.id)
-        });
-        setContent('');
-        discardVoice();
-        setShowVoice(false);
-        setTaggedFriends([]);
-        setFeeling(null);
-        onPostCreated(voicePost);
-        onClose();
-        return;
-      }
-      const files = [mediaFile, ...additionalMediaFiles].filter((file): file is File => Boolean(file));
-      // Photo posts: post in the background like Facebook ("Posting…" card with progress in the feed).
-      if (!videoOnly && mediaType === 'image' && files.length && user) {
+      // Every post (text, photos, voice, video): the composer closes at once and the post shows at the top
+      // of the feed as "Posting…" while it uploads in the background, like Facebook / TikTok.
+      if (!videoOnly && user) {
         const text = content.trim();
         const extra = { feeling: feeling || undefined, privacy: forcePublic ? 'public' as const : privacy, taggedUserIds: taggedFriends.map(f => f.id) };
-        startBackgroundPost({
-          scope: `personal:${user.id}`, text, files, folder: 'echat/posts',
-          publish: urls => api.createPost({ content: text, mediaUrl: urls[0], mediaUrls: urls, images: urls, imagesCount: urls.length, mediaType: 'image', type: 'post', ...extra }),
-          onPosted: post => onPostCreated(post)
-        });
+        const scope = `personal:${user.id}`;
+        const files = [mediaFile, ...additionalMediaFiles].filter((file): file is File => Boolean(file));
+        const onPosted = (post: Post) => onPostCreated(post);
+        if (voiceClip) {
+          const clip = voiceClip;
+          startBackgroundPost({
+            scope, text, files: [clip.file], folder: 'echat/voice',
+            upload: async signal => [await api.uploadFile(clip.file, signal)],
+            publish: urls => api.createPost({ content: text, mediaUrl: urls[0], mediaType: 'audio', mediaDuration: clip.duration, mediaSize: clip.file.size, ...extra }),
+            onPosted
+          });
+        } else if (mediaType === 'video' && files.length) {
+          const video = files[0];
+          const small = shouldSendSmall();
+          const duration = mediaDuration || undefined;
+          startBackgroundPost({
+            scope, text, files: [video], folder: 'echat/posts',
+            // Big / HD videos become 720p first (480p on a slow network), then upload.
+            upload: async (signal, onProgress) => {
+              const ready = await prepareVideoForUpload(video, percent => onProgress(percent * 0.5), small);
+              onProgress(55);
+              return [await api.uploadFile(ready, signal)];
+            },
+            publish: urls => api.createPost({ content: text, mediaUrl: urls[0], mediaUrls: urls, mediaType: 'video', type: 'post', mediaDuration: duration, mediaSize: video.size, ...extra }),
+            onPosted
+          });
+        } else if (files.length) {
+          startBackgroundPost({
+            scope, text, files, folder: 'echat/posts',
+            publish: urls => api.createPost({ content: text, mediaUrl: urls[0], mediaUrls: urls, images: urls, imagesCount: urls.length, mediaType: 'image', type: 'post', ...extra }),
+            onPosted
+          });
+        } else {
+          startBackgroundPost({ scope, text, files: [], folder: 'echat/posts', publish: () => api.createPost({ content: text, ...extra }), onPosted });
+        }
         setContent('');
         [mediaUrl, ...additionalMediaUrls].forEach(revokePreviewUrl);
         setMediaUrl(''); setMediaFile(null); setAdditionalMediaUrls([]); setAdditionalMediaFiles([]);
-        setTaggedFriends([]); setShowTagPicker(false); setFeeling(null);
+        if (voiceClip) { discardVoice(); setShowVoice(false); }
+        setTaggedFriends([]); setShowTagPicker(false); setFeeling(null); setMediaDuration(0);
         setIsSubmitting(false);
         onClose();
         return;
@@ -382,7 +393,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         uploadedUrls = [result.url];
         }
       } else {
-        uploadedUrls = await Promise.all(files.map(file => api.uploadFile(file)));
+        uploadedUrls = await Promise.all([mediaFile, ...additionalMediaFiles].filter((file): file is File => Boolean(file)).map(file => api.uploadFile(file)));
       }
       const uploadedThumbnail = videoOnly && thumbnailFile ? await api.uploadFile(thumbnailFile, uploadController?.signal) : undefined;
       if (videoOnly) setUploadStage('publishing');

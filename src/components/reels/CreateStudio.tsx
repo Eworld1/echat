@@ -16,6 +16,7 @@ import {
 import { friendlyError } from '../../services/friendlyError';
 import { useMentions } from '../MentionPicker';
 import { api } from '../../services/api';
+import { playSound } from '../../utils/sounds';
 
 export interface StudioPreset {
   sound?: Pick<SoundInfo, 'id' | 'name' | 'artist' | 'audioUrl'> | null;
@@ -270,6 +271,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
       if (mode === 'story') {
         await createStory({ ...finalEdit, userId: uid, userName: user.name, userAvatar: user.avatar || '', mediaUrl, mediaType, coverUrl, stickers, allowedViewers: storyViewers({ id: uid, friends }), fromReelId: '' });
         setProgress(100);
+        playSound('post_done');
         onCreated('Story shared');
         return;
       }
@@ -297,6 +299,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
       }
       setProgress(100);
       void api.notifyMentions('reel', reelId, caption, tagged.length > 0);
+      playSound('post_done');
       onCreated(alsoStory ? 'Reel posted and shared to your Story' : 'Reel posted');
     } catch (error) {
       console.error('[EChat upload] publish failed', error);
