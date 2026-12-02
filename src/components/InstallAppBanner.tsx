@@ -36,7 +36,7 @@ export const InstallAppBanner: React.FC = () => {
             {ios ? 'Add it to your Home Screen for the full app experience.' : 'Get the app on your device: faster, full screen, no browser bar.'}
           </p>
         </div>
-        <button onClick={handleInstall} className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5">
+        <button onClick={handleInstall} className="px-3.5 py-2 rounded-xl bg-[#0B5C3F] hover:bg-[#094A33] text-white text-xs font-bold inline-flex items-center gap-1.5">
           <Download size={14} /> Install
         </button>
         <button onClick={dismiss} aria-label="Not now" className="text-slate-400 hover:text-slate-600">
@@ -55,19 +55,19 @@ export const IosInstallHelp: React.FC<{ onClose: () => void }> = ({ onClose }) =
       <h3 className="text-lg font-extrabold text-slate-900">Install Echat on iPhone / iPad</h3>
       <ol className="mt-4 space-y-3 text-sm text-slate-700">
         <li className="flex items-start gap-3">
-          <span className="w-7 h-7 rounded-full bg-blue-100 text-blue-700 font-bold flex items-center justify-center flex-shrink-0">1</span>
+          <span className="w-7 h-7 rounded-full bg-[#E7F1EC] text-[#0B5C3F] font-bold flex items-center justify-center flex-shrink-0">1</span>
           <span>Open this page in <strong>Safari</strong>, then tap the <Share size={14} className="inline -mt-1 mx-0.5" /> <strong>Share</strong> button.</span>
         </li>
         <li className="flex items-start gap-3">
-          <span className="w-7 h-7 rounded-full bg-blue-100 text-blue-700 font-bold flex items-center justify-center flex-shrink-0">2</span>
+          <span className="w-7 h-7 rounded-full bg-[#E7F1EC] text-[#0B5C3F] font-bold flex items-center justify-center flex-shrink-0">2</span>
           <span>Scroll down and tap <PlusSquare size={14} className="inline -mt-1 mx-0.5" /> <strong>Add to Home Screen</strong>.</span>
         </li>
         <li className="flex items-start gap-3">
-          <span className="w-7 h-7 rounded-full bg-blue-100 text-blue-700 font-bold flex items-center justify-center flex-shrink-0">3</span>
+          <span className="w-7 h-7 rounded-full bg-[#E7F1EC] text-[#0B5C3F] font-bold flex items-center justify-center flex-shrink-0">3</span>
           <span>Tap <strong>Add</strong>. Echat now opens like a normal app.</span>
         </li>
       </ol>
-      <button onClick={onClose} className="mt-5 w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">Got it</button>
+      <button onClick={onClose} className="mt-5 w-full py-2.5 rounded-xl bg-[#0B5C3F] hover:bg-[#094A33] text-white text-sm font-bold">Got it</button>
     </div>
   </div>
 );
