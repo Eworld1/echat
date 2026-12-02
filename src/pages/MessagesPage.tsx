@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { ArrowLeft, Camera, Check, CheckCheck, Download, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Mic, MessageSquare, Paperclip, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
+import { ArrowLeft, Camera, Check, CheckCheck, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Mic, MessageSquare, Paperclip, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
@@ -19,6 +19,7 @@ import { useLiveProfiles, withLive } from '../services/liveProfiles';
 import { readCachedConversations, readCachedMessages, saveCachedConversations, saveCachedMessages } from '../services/chatCache';
 import { friendlyError } from '../services/friendlyError';
 import { savedMessage } from '../utils/saveMedia';
+import { readInlineMedia } from '../services/inlineMediaStore';
 
 interface MessagesPageProps {
   initialUserId: string | null;
@@ -155,6 +156,16 @@ const MessageBubble: React.FC<{
   partnerName?: string;
   myId?: string;
 }> = ({message, isMine, tail = false, onOpenMedia, onDownload, onQuoteClick, partnerName, myId}) => {
+  // Opened from the phone's saved copy: voice notes / camera photos come back from IndexedDB at once.
+  const placeholder = message.text === '[VOICE]' || message.text === '[IMAGE]';
+  const [restored, setRestored] = useState<string | null>(null);
+  useEffect(() => {
+    if (!placeholder) return;
+    let alive = true;
+    void readInlineMedia(message._id).then(full => { if (alive && full) setRestored(full); });
+    return () => { alive = false; };
+  }, [placeholder, message._id]);
+  if (placeholder && restored) message = { ...message, text: restored };
   const text = message.text || '';
   const meta = <MessageMeta message={message} isMine={isMine} />;
   const bubble = `relative rounded-lg text-[14.5px] leading-[19px] text-[#111B21] ${BUBBLE_SHADOW} ${isMine ? 'bg-[#D9FDD3]' : 'bg-white'} ${tail ? (isMine ? 'rounded-tr-none' : 'rounded-tl-none') : ''}`;
@@ -162,9 +173,13 @@ const MessageBubble: React.FC<{
   const spacer = <span aria-hidden="true" className="inline-block" style={{ width: (isMine ? 62 : 44) + (message.editedAt ? 40 : 0) }} />;
   if (message.deletedForEveryone) return <div className={`${bubble} px-2 py-1.5 italic text-[#667781]`}><span aria-hidden="true">🚫 </span>{isMine ? 'You deleted this message' : 'This message was deleted'}{spacer}<span className="absolute bottom-1 right-2">{meta}</span></div>;
   const quote = message.replyTo ? <div className="mb-1"><ReplyQuote isMine={isMine} name={message.replyTo.senderId === myId ? 'You' : (message.replyTo.senderName || partnerName || 'Message')} preview={message.replyTo.preview} onClick={() => onQuoteClick?.(message.replyTo!.id)} /></div> : null;
-  if (text.startsWith('[VOICE]')) return <VoiceNoteBubble src={text.slice(7)} isMine={isMine} tail={tail} quote={quote} meta={meta} />;
+  if (text.startsWith('[VOICE]')) return <VoiceNoteBubble src={text.slice(7)} messageId={message._id} isMine={isMine} tail={tail} quote={quote} meta={meta} />;
+  if (text === '[IMAGE]') return <div className={`${bubble} w-[280px] max-w-full p-[3px]`}>
+    {quote && <div className="px-1 pt-1">{quote}</div>}
+    <div role="status" aria-label="Photo loading" className="relative grid h-[200px] w-full place-items-center rounded-md bg-[#E9EDEF] text-[#667781]"><Loader2 size={26} className="animate-spin" /><span className="absolute bottom-1.5 right-2"><MessageMeta message={message} isMine={isMine} /></span></div>
+  </div>;
   const attachments = getMessageAttachments(message);
-  const displayText = text.startsWith('[IMAGE]') || text.startsWith('[FILE]') ? '' : text.startsWith('[CALL]') ? `📞 ${text.slice(6)}` : text;
+  const displayText = text === '[FILE]' ? '📎 File' : text.startsWith('[IMAGE]') || text.startsWith('[FILE]') ? '' : text.startsWith('[CALL]') ? `📞 ${text.slice(6)}` : text;
 
   // Only emoji: big, floating, no bubble.
   if (!attachments.length && !quote && isEmojiOnly(displayText)) {

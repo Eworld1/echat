@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, Pause, Play, SendHorizontal, Square, Trash2, Volume2 } from 'lucide-react';
 
 /**
@@ -37,8 +37,6 @@ export async function waveformOf(source: Blob | string, bars = BARS): Promise<nu
   return peaks.map(p => Math.max(0.12, p / top));
 }
 
-const waveformCache = new Map<string, number[]>();
-
 /** Only one voice note plays at a time (like WhatsApp). */
 let playingNow: HTMLAudioElement | null = null;
 
@@ -57,94 +55,172 @@ function Waveform({ bars, progress, played, rest, onSeek }: { bars: number[]; pr
   );
 }
 
-/** A player for one recording: play / pause, position, length (works around webm files with no length). */
-function usePlayer(src: string, knownSeconds?: number) {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [position, setPosition] = useState(0);
-  const [duration, setDuration] = useState(knownSeconds || 0);
+/*
+ * One stable player per voice note, kept for the whole visit (not re-made on every render or refresh of
+ * the chat). As soon as a chat shows a voice note it is prepared in the background: the recording is read
+ * once into memory (a local file the phone can seek instantly), its real length and waveform are measured
+ * from the sound itself. Tapping Play works at once, even before that finishes.
+ */
+interface VoiceEntry {
+  audio: HTMLAudioElement;
+  /** '' until the recording itself is here (e.g. the chat opened from the phone's saved copy). */
+  src: string;
+  duration: number;
+  bars: number[] | null;
+  objectUrl: string;
+  listeners: Set<() => void>;
+  /** Play was tapped before the sound arrived: start as soon as it does. */
+  playWhenReady: boolean;
+}
+const voices = new Map<string, VoiceEntry>();
+const MAX_VOICES = 80;
+let running = 0;
+const waiting: (() => void)[] = [];
+/** At most two notes are prepared at the same time, so a long chat never freezes the phone. */
+async function limited<T>(job: () => Promise<T>): Promise<T> {
+  if (running >= 2) await new Promise<void>(resolve => waiting.push(resolve));
+  running += 1;
+  try { return await job(); }
+  finally { running -= 1; waiting.shift()?.(); }
+}
+const notify = (entry: VoiceEntry) => entry.listeners.forEach(listener => listener());
 
-  useEffect(() => {
-    const audio = new Audio();
-    audio.preload = 'metadata';
-    audio.src = src;
-    audioRef.current = audio;
-    const fixLength = () => {
-      if (Number.isFinite(audio.duration) && audio.duration > 0) { setDuration(audio.duration); return; }
-      // Chrome's recordings have no length until the end is read: jump far, read it, come back.
-      const back = () => { audio.removeEventListener('timeupdate', back); if (Number.isFinite(audio.duration)) setDuration(audio.duration); audio.currentTime = 0; };
-      audio.addEventListener('timeupdate', back);
-      audio.currentTime = 1e7;
-    };
-    const onTime = () => { if (!audio.paused || audio.currentTime < 1e6) setPosition(Math.min(audio.currentTime, Number.isFinite(audio.duration) ? audio.duration : audio.currentTime)); };
-    const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
-    const onEnd = () => { setPlaying(false); setPosition(0); audio.currentTime = 0; };
-    audio.addEventListener('loadedmetadata', fixLength);
-    audio.addEventListener('timeupdate', onTime);
-    audio.addEventListener('play', onPlay);
-    audio.addEventListener('pause', onPause);
-    audio.addEventListener('ended', onEnd);
-    return () => {
-      audio.pause();
-      if (playingNow === audio) playingNow = null;
-      audio.removeEventListener('loadedmetadata', fixLength);
-      audio.removeEventListener('timeupdate', onTime);
-      audio.removeEventListener('play', onPlay);
-      audio.removeEventListener('pause', onPause);
-      audio.removeEventListener('ended', onEnd);
-      audio.src = '';
-    };
-  }, [src]);
-
-  const toggle = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (audio.paused) {
-      if (playingNow && playingNow !== audio) playingNow.pause();
-      playingNow = audio;
-      void audio.play().catch(() => setPlaying(false));
-    } else audio.pause();
-  };
-  const seek = (fraction: number) => {
-    const audio = audioRef.current;
-    if (!audio || !duration) return;
-    audio.currentTime = fraction * duration;
-    setPosition(audio.currentTime);
-  };
-  return { playing, position, duration, toggle, seek, progress: duration > 0 ? Math.min(1, position / duration) : 0 };
+async function measure(blob: Blob, entry: VoiceEntry) {
+  const Offline = window.OfflineAudioContext || (window as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+  if (!Offline) return;
+  const decoded = await new Offline(1, 1, 44100).decodeAudioData(await blob.arrayBuffer());
+  if (Number.isFinite(decoded.duration) && decoded.duration > 0) entry.duration = decoded.duration;
+  const data = decoded.getChannelData(0);
+  const step = Math.max(1, Math.floor(data.length / BARS));
+  const peaks = Array.from({ length: BARS }, (_, i) => {
+    let max = 0;
+    for (let j = i * step; j < Math.min(data.length, (i + 1) * step); j += 16) max = Math.max(max, Math.abs(data[j]));
+    return max;
+  });
+  const top = Math.max(...peaks, 0.01);
+  entry.bars = peaks.map(p => Math.max(0.12, p / top));
 }
 
-function useBars(key: string, source: Blob | string): number[] {
-  const [bars, setBars] = useState<number[]>(() => waveformCache.get(key) || placeholderBars(key));
+function attachSource(entry: VoiceEntry, src: string) {
+  const audio = entry.audio;
+  entry.src = src;
+  audio.src = src; // playable right away; swapped for the in-memory copy when it is ready
+  if (entry.playWhenReady) { entry.playWhenReady = false; startPlaying(audio); }
+  void limited(async () => {
+    const blob = await (await fetch(src)).blob();
+    entry.objectUrl = URL.createObjectURL(blob);
+    if (audio.paused && audio.currentTime === 0) { audio.src = entry.objectUrl; audio.load(); }
+    await measure(blob, entry).catch(() => { /* keep the placeholder bars */ });
+    notify(entry);
+  }).catch(() => { /* network: the original address still plays */ });
+  notify(entry);
+}
+
+function startPlaying(audio: HTMLAudioElement) {
+  if (playingNow && playingNow !== audio) playingNow.pause();
+  playingNow = audio;
+  void audio.play().catch(() => { void audio.play().catch(() => audio.dispatchEvent(new Event('pause'))); });
+}
+
+function voiceFor(key: string, src: string, knownSeconds?: number): VoiceEntry {
+  let entry = voices.get(key);
+  if (entry) { voices.delete(key); voices.set(key, entry); } // most recently used last
+  else {
+    const audio = new Audio();
+    audio.preload = 'auto';
+    const created: VoiceEntry = { audio, src: '', duration: knownSeconds || 0, bars: null, objectUrl: '', listeners: new Set(), playWhenReady: false };
+    entry = created;
+    voices.set(key, created);
+    if (voices.size > MAX_VOICES) {
+      const [oldKey, old] = voices.entries().next().value as [string, VoiceEntry];
+      if (old.audio.paused) { old.audio.removeAttribute('src'); old.audio.load(); if (old.objectUrl) URL.revokeObjectURL(old.objectUrl); voices.delete(oldKey); }
+    }
+    // The length straight from the file when the browser knows it (Chrome recordings: measure() does it).
+    audio.addEventListener('loadedmetadata', () => { if (!created.duration && Number.isFinite(audio.duration) && audio.duration > 0) { created.duration = audio.duration; notify(created); } });
+  }
+  if (src && !entry.src) attachSource(entry, src);
+  return entry;
+}
+
+/** Play / pause, position, length and "loading" for one voice note. */
+function usePlayer(key: string, src: string, knownSeconds?: number) {
+  const entry = useMemo(() => voiceFor(key, src, knownSeconds), [key, src, knownSeconds]);
+  const audio = entry.audio;
+  const [, redraw] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [position, setPosition] = useState(() => (audio.paused ? 0 : audio.currentTime));
+  const [playing, setPlaying] = useState(() => !audio.paused);
+
   useEffect(() => {
-    const cached = waveformCache.get(key);
-    if (cached) { setBars(cached); return; }
+    const update = () => redraw(value => value + 1);
+    const onTime = () => setPosition(audio.currentTime);
+    const onPlaying = () => { setPlaying(true); setLoading(false); };
+    const onPause = () => { setPlaying(false); setLoading(false); };
+    const onWaiting = () => { if (!audio.paused) setLoading(true); };
+    const onEnd = () => { setPlaying(false); setLoading(false); setPosition(0); try { audio.currentTime = 0; } catch { /* not seekable yet */ } };
+    const onError = () => { setPlaying(false); setLoading(false); };
+    entry.listeners.add(update);
+    audio.addEventListener('timeupdate', onTime);
+    audio.addEventListener('playing', onPlaying);
+    audio.addEventListener('pause', onPause);
+    audio.addEventListener('waiting', onWaiting);
+    audio.addEventListener('ended', onEnd);
+    audio.addEventListener('error', onError);
+    return () => {
+      entry.listeners.delete(update);
+      audio.removeEventListener('timeupdate', onTime);
+      audio.removeEventListener('playing', onPlaying);
+      audio.removeEventListener('pause', onPause);
+      audio.removeEventListener('waiting', onWaiting);
+      audio.removeEventListener('ended', onEnd);
+      audio.removeEventListener('error', onError);
+      if (!entry.listeners.size && !audio.paused) audio.pause(); // left the chat
+    };
+  }, [entry, audio]);
+
+  const duration = entry.duration || (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0) || knownSeconds || 0;
+  const toggle = () => {
+    if (!audio.paused) { audio.pause(); return; }
+    if (!entry.src) { entry.playWhenReady = true; setLoading(true); return; } // sound still on its way
+    if (audio.readyState < 3) setLoading(true); // spinner only while the sound is really loading
+    startPlaying(audio);
+  };
+  const seek = (fraction: number) => {
+    if (!duration) return;
+    try { audio.currentTime = fraction * duration; setPosition(audio.currentTime); } catch { /* not seekable yet */ }
+  };
+  return { playing, loading: loading || (entry.playWhenReady && !entry.src), waiting: !entry.src, position, duration, toggle, seek, bars: entry.bars, progress: duration > 0 ? Math.min(1, position / duration) : 0 };
+}
+
+/** Bars for the recording preview (before sending). */
+function useBars(key: string, source: Blob): number[] {
+  const [bars, setBars] = useState<number[]>(() => placeholderBars(key));
+  useEffect(() => {
     let alive = true;
-    void waveformOf(source).then(result => { waveformCache.set(key, result); if (alive) setBars(result); }).catch(() => { /* keep the placeholder */ });
+    void waveformOf(source).then(result => { if (alive) setBars(result); }).catch(() => { /* keep the placeholder */ });
     return () => { alive = false; };
   }, [key, source]);
   return bars;
 }
 
 /** The voice note inside a chat. Mine: light green bubble; theirs: light grey. */
-export const VoiceNoteBubble: React.FC<{ src: string; isMine: boolean; quote?: React.ReactNode; tail?: boolean; meta?: React.ReactNode }> = ({ src, isMine, quote, tail = false, meta }) => {
-  const key = useMemo(() => `${src.length}:${src.slice(-64)}`, [src]);
-  const bars = useBars(key, src);
-  const player = usePlayer(src);
+export const VoiceNoteBubble: React.FC<{ src: string; messageId?: string; isMine: boolean; quote?: React.ReactNode; tail?: boolean; meta?: React.ReactNode }> = ({ src, messageId, isMine, quote, tail = false, meta }) => {
+  const key = useMemo(() => messageId || `${src.length}:${src.slice(-64)}`, [messageId, src]);
+  const player = usePlayer(key, src);
+  const bars = useMemo(() => player.bars || placeholderBars(key), [player.bars, key]);
   const shown = player.playing || player.position > 0 ? player.position : player.duration;
   return (
     <div className={`relative w-[260px] max-w-full rounded-lg px-2 pb-1.5 pt-1.5 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] ${isMine ? 'bg-[#D9FDD3]' : 'bg-white'} ${tail ? (isMine ? 'rounded-tr-none' : 'rounded-tl-none') : ''}`}>
       {quote}
       <div className="flex items-center gap-2" aria-label="Voice message">
-        <button type="button" onClick={player.toggle} aria-label={player.playing ? 'Pause voice message' : 'Play voice message'} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-black/5">
-          {player.playing ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-0.5" />}
+        <button type="button" onClick={player.toggle} aria-busy={player.loading} aria-label={player.playing ? 'Pause voice message' : 'Play voice message'} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-black/5">
+          {player.loading ? <Loader2 size={22} className="animate-spin" /> : player.playing ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-0.5" />}
         </button>
         <Waveform bars={bars} progress={player.progress} played={isMine ? '#0B5C3F' : '#00A884'} rest={isMine ? '#9CC5A8' : '#B5BDC2'} onSeek={player.seek} />
         <Volume2 size={14} aria-hidden="true" className={`shrink-0 ${player.playing ? 'text-[#0B5C3F]' : 'text-[#8696A0]'}`} />
       </div>
       <div className="mt-0.5 flex items-center justify-between pl-11">
-        <span className="text-[11px] tabular-nums text-[#667781]">{fmtVoice(shown)}</span>
+        <span className="text-[11px] tabular-nums text-[#667781]">{player.waiting && !shown ? 'Loading…' : fmtVoice(shown)}</span>
         {meta}
       </div>
     </div>
@@ -191,7 +267,7 @@ export const VoiceNotePreview: React.FC<{ blob: Blob; seconds: number; sending: 
   const [url] = useState(() => URL.createObjectURL(blob));
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   const bars = useBars(url, blob);
-  const player = usePlayer(url, seconds);
+  const player = usePlayer(url, url, seconds);
   const shown = player.playing || player.position > 0 ? player.position : player.duration;
   return (
     <div className="flex w-full min-w-0 items-center gap-1.5" aria-label="Voice message preview">

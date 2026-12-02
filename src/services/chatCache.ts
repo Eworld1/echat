@@ -1,5 +1,6 @@
 import type { DirectConversation, DirectMessage } from './api';
 import type { User } from '../types';
+import { keepInlineMedia } from './inlineMediaStore';
 
 /**
  * Last chats saved on this phone (localStorage), so Messenger opens with old chats when offline.
@@ -17,10 +18,17 @@ const read = <T,>(name: string): T | null => {
 const write = (name: string, value: unknown) => {
   try { localStorage.setItem(name, JSON.stringify(value)); } catch { /* storage full or blocked: cache is optional */ }
 };
-/** Inline base64 (old voice notes / photos) would fill storage: keep a short placeholder instead. */
-const slim = (message: DirectMessage): DirectMessage => (message.text && message.text.length > MAX_TEXT
-  ? { ...message, text: /^\[VOICE\]|^\[AUDIO\]/.test(message.text) ? '[VOICE]' : '[FILE]' }
-  : message);
+/**
+ * Inline base64 voice notes / photos would fill localStorage: the quick cache keeps a short placeholder
+ * ("[VOICE]" / "[IMAGE]") and the real data goes to IndexedDB (services/inlineMediaStore), so after a
+ * refresh they still play / show at once.
+ */
+const slim = (message: DirectMessage): DirectMessage => {
+  if (!message.text || message.text.length <= MAX_TEXT) return message;
+  const kind = /^\[(VOICE|AUDIO)\]/.test(message.text) ? '[VOICE]' : /^\[IMAGE\]/.test(message.text) ? '[IMAGE]' : '[FILE]';
+  if (kind !== '[FILE]' && message._id) keepInlineMedia(message._id, message.text);
+  return { ...message, text: kind };
+};
 
 /**
  * Story likes, reactions and replies stay on the Story. Older app versions sent them to chat as text
