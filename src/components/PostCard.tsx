@@ -21,7 +21,7 @@ import { HoldToRecordButton, VoicePlayer, type VoiceClip } from './VoicePost';
 import { LowDataVideoCover } from './LowData';
 import { isUnlocked, lightVideoUrl, useLowDataMode } from '../services/lowData';
 import { getPostImageUrls } from '../utils/postImages';
-import { saveImageToDevice } from '../utils/saveImage';
+import { saveMediaToDevice, savedMessage } from '../utils/saveMedia';
 import {
   ThumbsUp,
   MessageCircle,
@@ -39,10 +39,13 @@ import {
   , Eye
   , Play
   , Loader2
+  , Volume2
+  , VolumeX
 } from 'lucide-react';
 import { echatAlert } from './EchatDialog';
 import { friendlyError } from '../services/friendlyError';
 import { RichText } from './RichText';
+import { VideoViewer } from './VideoViewer';
 import { useMentions } from './MentionPicker';
 import { playSound } from '../utils/sounds';
 
@@ -148,7 +151,6 @@ export const PostCard: React.FC<PostCardProps> = ({
   const videoRef = useRef<HTMLVideoElement>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [photoIndex, setPhotoIndex] = useState<number | null>(null);
-  const [imageMenuIndex, setImageMenuIndex] = useState<number | null>(null);
   const [imageToast, setImageToast] = useState('');
   const [showViewersModal, setShowViewersModal] = useState(false);
   const [postViewers, setPostViewers] = useState<{ id: string; name: string; avatar: string; viewedAt: number }[]>([]);
@@ -172,6 +174,38 @@ export const PostCard: React.FC<PostCardProps> = ({
   const videoGated = lowData && post.mediaType === 'video' && !videoUnlocked;
   const lightVideo = lowData && !lightVideoFailed ? lightVideoUrl(firstMediaUrl) : firstMediaUrl;
   const unlockVideo = () => { manualPauseRef.current = false; manualPlayRef.current = true; setPlayRequested(true); setVideoUnlocked(true); };
+
+  // Feed videos (like Facebook): play muted while on screen, pause when scrolled away, 🔇 / 🔊 button,
+  // tap = full-screen player with sound.
+  const [feedMuted, setFeedMuted] = useState(true);
+  const [feedPlaying, setFeedPlaying] = useState(false);
+  const [videoViewerAt, setVideoViewerAt] = useState<number | null>(null);
+  const [feedVideoEl, setFeedVideoEl] = useState<HTMLVideoElement | null>(null);
+  const openVideoViewer = () => { const video = videoRef.current; const at = video?.currentTime || 0; video?.pause(); setVideoViewerAt(at); };
+  useEffect(() => { if (!reelMode && videoRef.current) videoRef.current.muted = feedMuted; }, [feedMuted, reelMode]);
+  const viewerOpen = videoViewerAt !== null;
+  useEffect(() => {
+    const video = feedVideoEl;
+    if (reelMode || post.mediaType !== 'video' || !video || videoGated || viewerOpen || typeof IntersectionObserver === 'undefined') return;
+    const connection = (navigator as Navigator & { connection?: { type?: string; effectiveType?: string; saveData?: boolean } }).connection;
+    const onMobileData = connection?.type === 'cellular' || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType || '');
+    const mayAutoplay = !(wifiOnlyAutoplay && onMobileData) && !connection?.saveData;
+    const onPlay = () => {
+      setFeedPlaying(true);
+      document.querySelectorAll<HTMLVideoElement>('[data-echat-feed-video="true"]').forEach(other => { if (other !== video) other.pause(); });
+    };
+    const onPause = () => setFeedPlaying(false);
+    video.addEventListener('play', onPlay);
+    video.addEventListener('pause', onPause);
+    const observer = new IntersectionObserver(entries => {
+      const visible = entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= 0.6);
+      if (visible && mayAutoplay && document.visibilityState === 'visible') {
+        void video.play().catch(() => { video.muted = true; setFeedMuted(true); void video.play().catch(() => {}); });
+      } else if (!visible) video.pause();
+    }, { threshold: [0, 0.6] });
+    observer.observe(video);
+    return () => { observer.disconnect(); video.removeEventListener('play', onPlay); video.removeEventListener('pause', onPause); video.pause(); };
+  }, [reelMode, post.mediaType, videoGated, viewerOpen, wifiOnlyAutoplay, feedVideoEl]);
   // Live names/photos (Facebook-style): the author, the original of a share, and every commenter.
   const liveProfiles = useLiveProfiles([post.authorId, post.sharedPost?.author?.id, ...(post.comments || []).map(comment => comment.authorId)]);
 
@@ -383,38 +417,20 @@ export const PostCard: React.FC<PostCardProps> = ({
   const openPhoto = (index: number) => {
     if (!window.location.pathname.startsWith('/photo/')) window.history.pushState({ ...window.history.state, echatPhotoViewer: true }, '', `/photo/${encodeURIComponent(post.id)}/${index}`);
     setPhotoIndex(index);
-    setImageMenuIndex(null);
-  };
-  const saveTileImage = async (index: number) => {
-    try { await saveImageToDevice(assetUrl(postMediaUrls[index]), `echat-${post.id}-${index + 1}.jpg`); setImageToast('Image saved to your device'); }
-    catch (error) { setImageToast(friendlyError(error, 'Image download failed.')); }
-    finally { setImageMenuIndex(null); }
   };
   const network = typeof navigator !== 'undefined' ? (navigator as Navigator & { connection?: { type?: string; effectiveType?: string } }).connection : undefined;
   const autoplayBlockedByDataSaver = wifiOnlyAutoplay && (network?.type === 'cellular' || ['slow-2g', '2g', '3g'].includes(network?.effectiveType || ''));
 
+  // Save quietly to the phone's Gallery: no browser tab, no link, no file-host name.
   const handleDownloadMedia = async () => {
-    const url = assetUrl(postMediaUrls[0] || '');
-    if (!url) return;
-    if (post.mediaType !== 'video') {
-      for (let index = 0; index < postMediaUrls.length; index++) await saveTileImage(index);
-      return;
-    }
+    const urls = (post.mediaType === 'video' ? [post.mediaUrl || postMediaUrls[0]] : postMediaUrls).filter(Boolean).map(url => assetUrl(url as string));
+    if (!urls.length) return;
+    setImageToast(urls.length > 1 ? `Saving ${urls.length} photos…` : 'Saving…');
     try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error('download failed');
-      const blobUrl = URL.createObjectURL(await response.blob());
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = `echat-${post.id}.mp4`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10_000);
-      setImageToast('Video saved to your device');
-    } catch {
-      // Cross-origin or offline: open the file so the browser's own download/save works.
-      window.open(url, '_blank', 'noopener');
+      for (let index = 0; index < urls.length; index++) await saveMediaToDevice(urls[index], index);
+      setImageToast(savedMessage());
+    } catch (error) {
+      setImageToast(friendlyError(error, 'Could not save. Please try again.'));
     }
   };
 
@@ -625,16 +641,13 @@ export const PostCard: React.FC<PostCardProps> = ({
               </button>
 
               {postMediaUrls.length > 0 && (
-                <a
-                  href={assetUrl(postMediaUrls[0])}
-                  download
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() => setShowOptions(false)}
+                <button
+                  type="button"
+                  onClick={() => { setShowOptions(false); void handleDownloadMedia(); }}
                   className="w-full text-left px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2"
                 >
-                  <Download size={14} /> Download media
-                </a>
+                  <Download size={14} /> {post.mediaType === 'video' ? 'Save video' : postMediaUrls.length > 1 ? 'Save photos' : 'Save photo'}
+                </button>
               )}
 
               <button
@@ -818,20 +831,21 @@ export const PostCard: React.FC<PostCardProps> = ({
           {post.mediaType === 'video' && videoGated ? (
             <LowDataVideoCover url={firstMediaUrl} poster={post.thumbnailUrl ? assetUrl(post.thumbnailUrl) : undefined} onPlay={unlockVideo} countsAsSaving={reelMode} label={reelMode ? 'Play Reel' : 'Play video'} className={reelMode ? 'h-full min-h-full' : 'aspect-video max-h-[500px]'} />
           ) : post.mediaType === 'video' ? (
-            <video data-echat-reel-video={reelMode ? 'true' : undefined} ref={videoRef} src={lightVideo} autoPlay={playRequested} poster={post.thumbnailUrl ? assetUrl(post.thumbnailUrl) : undefined} controls={!reelMode} playsInline loop={reelMode} preload={reelMode ? (lowData ? 'none' : reelPreload) : 'none'} muted={reelMode ? isReelMuted : false} onClick={reelMode ? handleReelTap : undefined} onPointerDown={reelMode ? onReelPressStart : undefined} onPointerUp={reelMode ? onReelPressEnd : undefined} onPointerCancel={reelMode ? onReelPressEnd : undefined} onContextMenu={reelMode ? event => event.preventDefault() : undefined} onPlay={() => { setIsReelPlaying(true); setIsReelBuffering(false); }} onPause={() => setIsReelPlaying(false)} onLoadStart={() => { if (reelMode) { setIsReelBuffering(true); setReelPlaybackError(false); } }} onWaiting={() => reelMode && setIsReelBuffering(true)} onCanPlay={() => setIsReelBuffering(false)} onError={() => { if (lightVideo !== firstMediaUrl) { setLightVideoFailed(true); return; } if (reelMode) { setIsReelBuffering(false); setReelPlaybackError(true); } }} className={reelMode ? 'h-full w-full object-cover' : `w-full object-contain ${detailMode ? 'max-h-[78vh]' : 'max-h-[500px]'}`} />
-          ) : (
+            <video data-echat-reel-video={reelMode ? 'true' : undefined} data-echat-feed-video={reelMode ? undefined : 'true'} ref={element => { videoRef.current = element; if (!reelMode) setFeedVideoEl(element); }} src={lightVideo} autoPlay={playRequested} poster={post.thumbnailUrl ? assetUrl(post.thumbnailUrl) : undefined} controls={false} playsInline loop preload={reelMode ? (lowData ? 'none' : reelPreload) : 'metadata'} muted={reelMode ? isReelMuted : feedMuted} onClick={reelMode ? handleReelTap : event => { event.stopPropagation(); openVideoViewer(); }} onPointerDown={reelMode ? onReelPressStart : undefined} onPointerUp={reelMode ? onReelPressEnd : undefined} onPointerCancel={reelMode ? onReelPressEnd : undefined} onContextMenu={reelMode ? event => event.preventDefault() : undefined} onPlay={() => { setIsReelPlaying(true); setIsReelBuffering(false); }} onPause={() => setIsReelPlaying(false)} onLoadStart={() => { if (reelMode) { setIsReelBuffering(true); setReelPlaybackError(false); } }} onWaiting={() => reelMode && setIsReelBuffering(true)} onCanPlay={() => setIsReelBuffering(false)} onError={() => { if (lightVideo !== firstMediaUrl) { setLightVideoFailed(true); return; } if (reelMode) { setIsReelBuffering(false); setReelPlaybackError(true); } }} className={reelMode ? 'h-full w-full object-cover' : `w-full object-contain ${detailMode ? 'max-h-[78vh]' : 'max-h-[500px]'}`} />
+          ) : null}
+          {!reelMode && post.mediaType === 'video' && !videoGated && (
+            <>
+              {!feedPlaying && <button type="button" onClick={event => { event.stopPropagation(); openVideoViewer(); }} aria-label="Play video" className="absolute inset-0 grid place-items-center"><span className="grid h-14 w-14 place-items-center rounded-full bg-black/55 text-white"><Play size={28} fill="currentColor" className="ml-1" /></span></button>}
+              <button type="button" onClick={event => { event.stopPropagation(); setFeedMuted(value => !value); }} aria-label={feedMuted ? 'Turn sound on' : 'Turn sound off'} className="absolute bottom-3 right-3 z-10 grid h-9 w-9 place-items-center rounded-full bg-black/60 text-white">{feedMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}</button>
+            </>
+          )}
+          {post.mediaType !== 'video' && (
             <>
               {!reelMode && (
                 <PostPhotoGrid
                   urls={postMediaUrls.map(url => assetUrl(url))}
                   altPrefix="Post photo"
                   onSelect={openPhoto}
-                  renderTileControls={index => (
-                    <>
-                      <button type="button" onClick={event => { event.stopPropagation(); setImageMenuIndex(value => value === index ? null : index); }} aria-label={`Options for photo ${index + 1}`} className="absolute right-2 top-2 z-20 grid h-9 w-9 place-items-center rounded-full bg-black/65 text-white shadow sm:opacity-0 sm:group-hover:opacity-100"><MoreHorizontal size={19} /></button>
-                      {imageMenuIndex === index && <div className="absolute right-2 top-12 z-30 w-44 rounded-xl bg-white p-1 text-left text-xs font-semibold text-slate-800 shadow-xl"><button type="button" onClick={event => { event.stopPropagation(); void saveTileImage(index); }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 hover:bg-slate-100"><Download size={15} />Save This Image</button><button type="button" onClick={event => { event.stopPropagation(); openPhoto(index); }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 hover:bg-slate-100">View Full Screen</button></div>}
-                    </>
-                  )}
                 />
               )}
               {reelMode && <img src={assetUrl(postMediaUrls[0])} alt="Post image" className="max-h-[78vh] w-full object-contain" />}
@@ -1135,7 +1149,12 @@ export const PostCard: React.FC<PostCardProps> = ({
           </section>
         </div>
       )}
-      {photoIndex !== null && post.mediaType !== 'video' && <PhotoViewer post={post} images={postMediaUrls} initialIndex={photoIndex} onClose={() => setPhotoIndex(null)} onPostUpdated={onPostUpdated} />}
+      {videoViewerAt !== null && <VideoViewer src={lightVideo} poster={post.thumbnailUrl ? assetUrl(post.thumbnailUrl) : undefined} startAt={videoViewerAt}
+        onClose={time => { setVideoViewerAt(null); const video = videoRef.current; if (video) { try { video.currentTime = time; } catch { /* not seekable */ } } }} />}
+      {photoIndex !== null && post.mediaType !== 'video' && <PhotoViewer post={post} images={postMediaUrls} initialIndex={photoIndex} onClose={() => setPhotoIndex(null)}
+        liked={Boolean(myReaction)} onLike={() => handleReact(myReaction ? myReaction.type : 'like')}
+        onComment={() => { setShowComments(true); window.setTimeout(() => { const input = cardRef.current?.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'); input?.scrollIntoView({ block: 'center' }); input?.focus(); }, 120); }}
+        onShare={() => setShowShareModal(true)} />}
     </div>
   );
 };

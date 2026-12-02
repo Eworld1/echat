@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { UserAvatar } from '../UserAvatar';
-import { Bookmark, BookmarkCheck, Copy, EyeOff, Flag, Heart, Link2, Loader2, MessageCircle, Music2, Pause, Pencil, Play, Repeat2, Send, Share2, SquarePlus, Trash2, Users, X } from 'lucide-react';
+import { Bookmark, BookmarkCheck, EyeOff, Flag, Heart, Link2, Loader2, Music2, Pause, Pencil, Play, Repeat2, Send, Share2, SquarePlus, Trash2, Users, X } from 'lucide-react';
 import { api } from '../../services/api';
 import {
   addReelComment, createStory, deleteReel, hideReel, listenMyCommentLikes, listenReelComments, REEL_REPORT_REASONS, reelSound, reportReel, saveSound, setCommentLike, storyFromReel, unsaveSound, updateReelCaption,
@@ -13,6 +13,7 @@ import { friendlyError } from '../../services/friendlyError';
 import { RichText } from '../RichText';
 import { useMentions } from '../MentionPicker';
 import { playSound } from '../../utils/sounds';
+import { ShareAppsRow } from '../ShareApps';
 
 export interface Viewer { uid: string; name: string; avatar: string; friends: string[] }
 
@@ -111,7 +112,6 @@ export const CommentsSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClos
 export const ShareSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClose: () => void; onToast: (message: string) => void }> = ({ reel, viewer, onClose, onToast }) => {
   const [busy, setBusy] = useState('');
   const link = reelLink(reel.id);
-  const text = `${reel.caption ? `${reel.caption.slice(0, 120)} ` : ''}Watch on eChat: ${link}`;
   const run = async (key: string, action: () => Promise<void>, done: string) => {
     setBusy(key);
     try { await action(); onToast(done); onClose(); }
@@ -125,9 +125,7 @@ export const ShareSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClose: 
   );
   return (
     <Sheet title="Share" onClose={onClose}>
-      <div className="grid grid-cols-4 gap-1 p-4">
-        {item('copy', <Copy size={20} />, 'Copy link', () => void run('copy', () => navigator.clipboard.writeText(link), 'Link copied'))}
-        {item('whatsapp', <MessageCircle size={20} className="text-emerald-600" />, 'WhatsApp', () => { window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener'); onClose(); })}
+      <div className="grid grid-cols-2 gap-1 p-4">
         {item('story', <SquarePlus size={20} className="text-[#0B5C3F]" />, 'Share to story', () => {
           if (!viewer) { onToast('Sign in to share to your Story.'); return; }
           void run('story', async () => { await createStory(storyFromReel(reel, { id: viewer.uid, name: viewer.name, avatar: viewer.avatar, friends: viewer.friends })); }, 'Shared to your Story');
@@ -136,7 +134,10 @@ export const ShareSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClose: 
           if (!viewer) { onToast('Sign in to share to your Feed.'); return; }
           void run('feed', async () => { await api.createPost({ content: `🎬 ${reel.creatorName}'s reel${reel.caption ? `: ${reel.caption.slice(0, 200)}` : ''}\n${link}`, privacy: 'public' }); }, 'Shared to your Feed');
         })}
-        {typeof navigator.share === 'function' && item('more', <Link2 size={20} />, 'More apps', () => { void navigator.share({ title: 'eChat Reel', text: reel.caption, url: link }).then(onClose).catch(() => {}); })}
+      </div>
+      <div className="border-t border-[#E4E6EB] px-4 pb-4 pt-3">
+        <p className="mb-2 text-[15px] font-bold text-[#1A1A1A]">Share to</p>
+        <ShareAppsRow url={link} text={reel.caption ? reel.caption.slice(0, 120) : 'Watch this reel on eChat'} subject="A reel on eChat" onCopied={() => onToast('Link copied')} />
       </div>
     </Sheet>
   );

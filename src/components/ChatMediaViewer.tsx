@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Download, Maximize, Share2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { friendlyError } from '../services/friendlyError';
+import { saveMediaToDevice, savedMessage, shareMediaFile } from '../utils/saveMedia';
 
 export interface ChatAttachmentItem {
   id: string;
@@ -28,59 +29,12 @@ interface Props {
 const distance = (a: React.Touch, b: React.Touch) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
 
 export async function downloadChatAttachment(item: ChatAttachmentItem): Promise<void> {
-  try {
-    const response = await fetch(item.url, { mode: 'cors', credentials: 'omit' });
-    if (!response.ok) throw new Error(`Download failed (${response.status}).`);
-    const blobUrl = URL.createObjectURL(await response.blob());
-    const anchor = document.createElement('a');
-    anchor.href = blobUrl;
-    anchor.download = item.name;
-    anchor.rel = 'noopener';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
-  } catch (error) {
-    console.error('[Chat media] Download failed', {
-      url: item.url,
-      errorName: error instanceof Error ? error.name : 'UnknownError',
-      errorMessage: error instanceof Error ? error.message : String(error)
-    });
-    throw error;
-  }
+  await saveMediaToDevice(item.url, 0, item.name);
 }
 
-const absoluteMediaUrl = (url: string) => new URL(url, window.location.origin).href;
-
-async function copyLink(url: string): Promise<void> {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(url);
-    return;
-  }
-  const input = document.createElement('textarea');
-  input.value = url;
-  input.readOnly = true;
-  input.style.position = 'fixed';
-  input.style.opacity = '0';
-  document.body.appendChild(input);
-  input.select();
-  const copied = document.execCommand('copy');
-  input.remove();
-  if (!copied) throw new Error('Could not copy the media link.');
-}
-
-export async function shareChatAttachment(item: ChatAttachmentItem): Promise<'shared' | 'copied' | 'cancelled'> {
-  const url = absoluteMediaUrl(item.url);
-  if (navigator.share) {
-    try {
-      await navigator.share({ title: item.name, url });
-      return 'shared';
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return 'cancelled';
-    }
-  }
-  await copyLink(url);
-  return 'copied';
+/** Share the file itself (never its web address). */
+export async function shareChatAttachment(item: ChatAttachmentItem): Promise<'shared' | 'cancelled'> {
+  return (await shareMediaFile(item.url, item.name)) ? 'shared' : 'cancelled';
 }
 
 export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, onClose, previewOnly = false, label = 'Chat media viewer' }) => {
@@ -116,7 +70,7 @@ export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, 
     setStatus('');
     try {
       await downloadChatAttachment(item);
-      setStatus('Downloaded');
+      setStatus(savedMessage());
     } catch (error) {
       setStatus(friendlyError(error, 'Could not download this media.'));
     }
@@ -125,7 +79,7 @@ export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, 
     setStatus('');
     try {
       const result = await shareChatAttachment(item);
-      setStatus(result === 'copied' ? 'Link copied' : result === 'shared' ? 'Shared' : '');
+      setStatus(result === 'shared' ? 'Shared' : '');
     } catch (error) {
       setStatus(friendlyError(error, 'Could not share this media.'));
     }

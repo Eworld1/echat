@@ -21,6 +21,7 @@ import {
 import { formatEventDate, navigateTo, shareEvent } from '../../utils/eventsNav';
 import type { EventItem, User } from '../../types';
 import { friendlyError } from '../../services/friendlyError';
+import { openImage } from '../../components/ImageLightbox';
 
 /** Must match isAdmin() in firestore.rules (role based), otherwise admin queries would be denied. */
 export const isEventsAdmin = (user: User | null | undefined) => Boolean(user && ['admin', 'super_admin', 'developer'].includes(user.role));
@@ -205,7 +206,7 @@ export const EventDetailPage: React.FC<{ eventId: string }> = ({ eventId }) => {
                   <div className="min-w-0 flex-1">
                     <p className="font-bold text-[#1A1A1A]">{ticket.buyerName || 'Buyer'} <span className="font-normal text-[#65676B]">× {ticket.qty}</span></p>
                     <p className="text-xs text-[#65676B]"><span className="font-mono">{ticket.ticketId}</span> · {formatLeones(ticket.totalPrice)}{ticket.transactionId && <> · Txn <span className="font-mono">{ticket.transactionId}</span></>}</p>
-                    {ticket.proofUrl && <a href={ticket.proofUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-[#0B5C3F] underline">View payment proof</a>}
+                    {ticket.proofUrl && <button type="button" onClick={() => openImage(ticket.proofUrl!)} className="text-xs font-semibold text-[#0B5C3F] underline">View payment proof</button>}
                   </div>
                   <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${statusBadge(ticket.status)}`}>{ticket.status}</span>
                   {ticket.status === 'Pending' && <button type="button" onClick={() => void confirm(ticket)} disabled={confirmingId === ticket.ticketId} className="flex min-h-10 items-center gap-1.5 rounded-md bg-[#0B5C3F] hover:bg-[#094A33] px-3 text-sm font-bold text-white disabled:opacity-60"><CheckCircle2 size={16} />{confirmingId === ticket.ticketId ? 'Confirming…' : 'Confirm'}</button>}

@@ -5,7 +5,7 @@ import { api } from '../services/api';
 import { auth } from '../services/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
-import { Images, Mic, Plus, Shapes, Type, X } from 'lucide-react';
+import { Images, Mic, Plus, Shapes, Type, X, Play } from 'lucide-react';
 import { CreateStoryModal } from './CreateStoryModal';
 import { CreateStudio } from './reels/CreateStudio';
 import { StoryViewer, type StoryGroup, type StoryMusic, type ViewerStory } from './reels/StoryViewer';
@@ -211,7 +211,10 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
           const index = groups.indexOf(group);
           return (
             <button key={group.authorId} type="button" onClick={() => setViewerGroup(index)} aria-label={`${group.authorName}'s story`} className="flex w-[68px] shrink-0 flex-col items-center gap-1.5 text-center sm:w-[76px]">
-              <span className={`block h-[68px] w-[68px] rounded-full p-[3px] sm:h-[76px] sm:w-[76px] ${ring(group)}`}><UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-white" /></span>
+              <span className={`relative block h-[68px] w-[68px] rounded-full p-[3px] sm:h-[76px] sm:w-[76px] ${ring(group)}`}>
+                <UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-white" />
+                {group.stories[group.stories.length - 1]?.kind === 'video' && <span aria-label="Video story" className="absolute bottom-0 right-0 grid h-6 w-6 place-items-center rounded-full border-2 border-white bg-[#1A1A1A] text-white"><Play size={11} fill="currentColor" className="ml-px" /></span>}
+              </span>
               <span className="w-full truncate text-xs font-medium text-[#1A1A1A] dark:text-slate-200" aria-hidden="true">{(group.authorName || 'eChat member').trim().split(/\s+/)[0]}</span>
             </button>
           );

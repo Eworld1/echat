@@ -892,6 +892,35 @@ app.post('/api/net-test', express.raw({ type: () => true, limit: '1mb' }), (req:
   res.json({ bytes: Buffer.isBuffer(req.body) ? req.body.length : 0 });
 });
 
+/**
+ * "Download" for phones that can't reach the photo host directly (some networks block it): the server
+ * fetches the eChat photo / video and hands it over as a file. Only eChat's own media, signed-in members only.
+ */
+app.get('/api/media/download', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  let target: URL;
+  try { target = new URL(String(req.query.url || '')); } catch { return res.status(400).json({ error: 'This file is not available.' }); }
+  const ours = target.protocol === 'https:' && target.hostname === 'res.cloudinary.com' && target.pathname.startsWith(`/${RELAY_CLOUD}/`);
+  if (!ours) return res.status(400).json({ error: 'This file is not available.' });
+  try {
+    const response = await fetch(target.href);
+    const type = String(response.headers.get('content-type') || '').split(';')[0];
+    if (!response.ok || !response.body || !/^(image|video|audio)\//.test(type)) return res.status(404).json({ error: 'This file is not available.' });
+    const size = Number(response.headers.get('content-length') || 0);
+    if (size > 150 * 1024 * 1024) return res.status(413).json({ error: 'This file is too large to save.' });
+    res.setHeader('Content-Type', type);
+    if (size) res.setHeader('Content-Length', String(size));
+    res.setHeader('Content-Disposition', 'attachment; filename="eChat-media"');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    const { Readable } = await import('node:stream');
+    Readable.fromWeb(response.body as unknown as import('node:stream/web').ReadableStream).pipe(res);
+  } catch (error) {
+    console.warn('[Download] could not fetch media:', error instanceof Error ? error.message : error);
+    if (!res.headersSent) res.status(503).json({ error: 'Could not save. Please try again.' });
+  }
+});
+
 app.post('/api/upload-relay', express.raw({ type: () => true, limit: RELAY_MAX_BYTES }), async (req: Request, res: Response) => {
   const authUser = getAuthUser(req)!;
   const mime = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();

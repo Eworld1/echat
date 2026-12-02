@@ -32,6 +32,8 @@ import {
 import { playSound, setChatSoundVolume } from '../utils/sounds';
 import { echatAlert } from './EchatDialog';
 import { friendlyError } from '../services/friendlyError';
+import { saveMediaToDevice, savedMessage } from '../utils/saveMedia';
+import { ChatMediaViewer } from './ChatMediaViewer';
 
 interface ChatFloatingWindowProps {
   partner: User;
@@ -65,6 +67,12 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
   const [isUploadingFiles, setIsUploadingFiles] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem('echat_chat_sound') !== 'false');
+  const [photoOpen, setPhotoOpen] = useState<string | null>(null);
+  // Save to the phone quietly (no browser tab, no link), then a short "Saved to Gallery".
+  const saveAttachment = async (url: string, name?: string) => {
+    try { await saveMediaToDevice(url, 0, name); echatAlert(savedMessage()); }
+    catch (error) { echatAlert(friendlyError(error, 'Could not save. Please try again.')); }
+  };
   const [messageMenuId, setMessageMenuId] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -442,10 +450,10 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
                   const isImage = attachment.mimeType.startsWith('image/');
                   const isVideo = attachment.mimeType.startsWith('video/');
                   return <div key={`${msg.id}-file-${attachmentIndex}`} className="mb-2 min-w-36 max-w-full">
-                    {isImage ? <ChatMediaGate url={url} kind="image" size={attachment.size} name={attachment.name}><a href={url} target="_blank" rel="noreferrer"><img src={url} alt={attachment.name} loading="lazy" className="max-h-48 rounded-lg object-cover" /></a></ChatMediaGate>
+                    {isImage ? <ChatMediaGate url={url} kind="image" size={attachment.size} name={attachment.name}><button type="button" onClick={() => setPhotoOpen(url)} aria-label="Open photo full screen" className="block"><img src={url} alt="Photo" loading="lazy" className="max-h-48 rounded-lg object-cover" /></button></ChatMediaGate>
                       : isVideo ? <ChatMediaGate url={url} kind="video" size={attachment.size} name={attachment.name}><video src={url} controls playsInline preload="metadata" className="max-h-48 max-w-full rounded-lg" /></ChatMediaGate>
-                      : <a href={url} download={attachment.name} className="flex items-center gap-2 rounded-lg border border-current/20 p-2 text-xs underline"><Download size={14} />{attachment.name}</a>}
-                    <div className="mt-1 flex items-center justify-between gap-3 text-[10px] opacity-70"><span className="truncate">{attachment.name}</span><span className="shrink-0">{(attachment.size / (1024 * 1024)).toFixed(2)} MB</span><a href={url} download={attachment.name} aria-label={`Download ${attachment.name}`} className="shrink-0 underline">Download</a></div>
+                      : <button type="button" onClick={() => void saveAttachment(url, attachment.name)} className="flex items-center gap-2 rounded-lg border border-current/20 p-2 text-xs"><Download size={14} />{attachment.name}</button>}
+                    {(isImage || isVideo) && <div className="mt-1 flex justify-end text-[10px] opacity-80"><button type="button" onClick={() => void saveAttachment(url)} aria-label="Save to phone" className="underline">Save</button></div>}
                   </div>;
                 })}
 
@@ -624,6 +632,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
           </div>
         )}
       </div>
+      {photoOpen && <ChatMediaViewer items={[{ id: 'photo', url: photoOpen, name: 'Photo', mimeType: 'image/*', size: 0, kind: 'image' }]} index={0} onIndexChange={() => {}} onClose={() => setPhotoOpen(null)} />}
     </div>
   );
 };

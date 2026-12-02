@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, Check, ChevronDown, ChevronUp, Copy, Eye, Heart, Loader2, MessageCircle, MoreVertical, Pencil, Send, Share2, SlidersHorizontal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Bookmark, Check, ChevronDown, ChevronUp, Eye, Heart, Loader2, MessageCircle, MoreVertical, Pencil, Send, Share2, SlidersHorizontal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { auth } from '../../services/firebase';
 import { api } from '../../services/api';
@@ -17,12 +17,12 @@ import { UserAvatar } from '../UserAvatar';
 import { OPEN_PROFILE_EVENT, openUserProfile } from '../../utils/profileNav';
 import type { User } from '../../types';
 import { useLiveList } from '../../services/liveProfiles';
-import { echatCopyLink } from '../EchatDialog';
 import { friendlyError } from '../../services/friendlyError';
 import { RichText } from '../RichText';
 import { useMentions } from '../MentionPicker';
 import { openHashtag } from '../../utils/mentions';
 import { playSound } from '../../utils/sounds';
+import { ShareAppsRow } from '../ShareApps';
 const NO_COMMENTS: StoryComment[] = [];
 
 /* ------------------------------------------------------------------ types */
@@ -1012,11 +1012,6 @@ const ShareSheet: React.FC<{ story: ViewerStory; onClose: () => void; onDone: (m
     api.getUsers().then(all => setFriends(all.filter(person => ids.has(person.id)).slice(0, 50))).catch(() => setFriends([]));
   }, [user?.friends]);
 
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(link); } catch { void echatCopyLink(link); }
-    countStoryShare(story.id);
-    onDone('Link copied');
-  };
   const sendTo = async (friend: User) => {
     setSending(friend.id);
     try { await api.sendMessage({ receiverId: friend.id, text: `${text}\n${link}` }); countStoryShare(story.id); onDone(`Sent to ${friend.name}`); }
@@ -1028,14 +1023,7 @@ const ShareSheet: React.FC<{ story: ViewerStory; onClose: () => void; onDone: (m
     <div className="absolute inset-0 z-50 flex flex-col justify-end bg-black/40" onClick={onClose}>
       <div className="rounded-t-lg bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#1A1A1A]" onClick={event => event.stopPropagation()} role="dialog" aria-label="Share story">
         <div className="mb-3 flex items-center justify-between"><p className="font-bold">Share story</p><button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button></div>
-        <div className="grid grid-cols-3 gap-2">
-          <a href={`https://wa.me/?text=${encodeURIComponent(`${text}\n${link}`)}`} target="_blank" rel="noopener noreferrer" onClick={() => { countStoryShare(story.id); onDone('Opening WhatsApp…'); }}
-            className="flex flex-col items-center gap-1.5 rounded-lg bg-[#F0F2F5] py-3 text-xs font-semibold text-[#1A1A1A]"><span className="grid h-11 w-11 place-items-center rounded-full bg-[#25D366] text-white"><MessageCircle size={22} /></span>WhatsApp</a>
-          <button type="button" onClick={() => void copy()} className="flex flex-col items-center gap-1.5 rounded-lg bg-[#F0F2F5] py-3 text-xs font-semibold text-[#1A1A1A]"><span className="grid h-11 w-11 place-items-center rounded-full text-white" style={{ background: ECHAT_GREEN }}><Copy size={20} /></span>Copy Link</button>
-          {typeof navigator.share === 'function'
-            ? <button type="button" onClick={() => void navigator.share({ title: 'eChat story', text, url: link }).then(() => { countStoryShare(story.id); onDone('Shared'); }).catch(() => {})} className="flex flex-col items-center gap-1.5 rounded-lg bg-[#F0F2F5] py-3 text-xs font-semibold text-[#1A1A1A]"><span className="grid h-11 w-11 place-items-center rounded-full bg-slate-800 text-white"><Share2 size={20} /></span>More…</button>
-            : <span />}
-        </div>
+        <ShareAppsRow url={link} text={text} subject="A story on eChat" onShared={() => countStoryShare(story.id)} onCopied={() => { countStoryShare(story.id); onDone('Link copied'); }} />
         <p className="mb-2 mt-4 text-sm font-semibold text-[#65676B]">Send in Messages</p>
         {friends === null ? <p className="py-3 text-center text-sm text-slate-400">Loading friends…</p>
           : friends.length === 0 ? <p className="py-3 text-center text-sm text-slate-500">Add friends to share stories in chat.</p>

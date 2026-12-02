@@ -18,6 +18,7 @@ import { VoiceNoteBubble, VoiceNotePreview, VoiceRecordingBar } from '../compone
 import { useLiveProfiles, withLive } from '../services/liveProfiles';
 import { readCachedConversations, readCachedMessages, saveCachedConversations, saveCachedMessages } from '../services/chatCache';
 import { friendlyError } from '../services/friendlyError';
+import { savedMessage } from '../utils/saveMedia';
 
 interface MessagesPageProps {
   initialUserId: string | null;
@@ -799,13 +800,13 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     if(index>=0)setViewerIndex(index);
   };
   const downloadAttachment = async (item:ChatAttachmentItem) => {
-    try { await downloadChatAttachment(item); setMediaNotice('Downloaded'); }
+    try { await downloadChatAttachment(item); setMediaNotice(savedMessage()); }
     catch(err) { setMediaNotice(friendlyError(err, 'Could not download this file.')); }
   };
   const shareAttachment = async (item:ChatAttachmentItem) => {
     try {
       const result=await shareChatAttachment(item);
-      if(result==='copied')setMediaNotice('Media link copied');
+      if(result==='shared')setMediaNotice('Shared');
     } catch(err) {
       if(!(err instanceof DOMException&&err.name==='AbortError'))setMediaNotice(friendlyError(err, 'Could not share this media.'));
     }

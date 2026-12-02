@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Copy, Mail, Send, Share2, X, Check } from 'lucide-react';
+import { X, Check } from 'lucide-react';
+import { ShareAppsRow } from './ShareApps';
 import { api } from '../services/api';
 import { Post } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -19,12 +20,6 @@ export function postPermalink(postId: string): string {
   return `${window.location.origin}/post/${encodeURIComponent(postId)}`;
 }
 
-const Badge: React.FC<{ color: string; children: React.ReactNode }> = ({ color, children }) => (
-  <span className="w-12 h-12 rounded-full flex items-center justify-center text-white text-base font-extrabold" style={{ backgroundColor: color }}>
-    {children}
-  </span>
-);
-
 export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, onShared }) => {
   const { user } = useAuth();
   const [comment, setComment] = useState('');
@@ -39,44 +34,16 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
   const url = postPermalink(post.id);
   const authorName = post.author?.name || 'Echat user';
   const text = `${authorName} on Echat: ${(post.content || '').slice(0, 120)}`.trim();
-  const e = encodeURIComponent;
-
-  const targets: { name: string; color: string; glyph: React.ReactNode; href: string }[] = [
-    { name: 'WhatsApp', color: '#25D366', glyph: 'W', href: `https://wa.me/?text=${e(`${text} ${url}`)}` },
-    { name: 'Facebook', color: '#1877F2', glyph: 'f', href: `https://www.facebook.com/sharer/sharer.php?u=${e(url)}` },
-    { name: 'X', color: '#111827', glyph: 'X', href: `https://twitter.com/intent/tweet?text=${e(text)}&url=${e(url)}` },
-    { name: 'Telegram', color: '#229ED9', glyph: <Send size={20} />, href: `https://t.me/share/url?url=${e(url)}&text=${e(text)}` },
-    { name: 'LinkedIn', color: '#0A66C2', glyph: 'in', href: `https://www.linkedin.com/sharing/share-offsite/?url=${e(url)}` },
-    { name: 'Email', color: '#64748B', glyph: <Mail size={20} />, href: `mailto:?subject=${e(`${authorName} shared a post on Echat`)}&body=${e(`${text}\n\n${url}`)}` }
-  ];
-
   const countExternalShare = () => {
     api.sharePost(post.id).then(r => {
       const n = (r as { sharesCount?: number })?.sharesCount;
       if (typeof n === 'number') onShared(n);
     }).catch(() => {});
   };
-
-  const openTarget = (href: string) => {
-    window.open(href, '_blank', 'noopener,noreferrer');
-    countExternalShare();
-  };
-
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch {
-      void echatCopyLink(url);
-    }
+    try { await navigator.clipboard.writeText(url); } catch { void echatCopyLink(url); }
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const nativeShare = async () => {
-    try {
-      await navigator.share({ title: 'Echat', text, url });
-      countExternalShare();
-    } catch { /* user closed the share sheet */ }
+    window.setTimeout(() => setCopied(false), 2000);
   };
 
   const shareToTimeline = async () => {
@@ -95,87 +62,59 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
   };
 
   return (
-    <div className="fixed inset-0 z-[90] bg-black/50 flex items-end sm:items-center justify-center p-3" onClick={() => !busy && onClose()}>
-      <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl max-h-[92vh] overflow-y-auto" onClick={ev => ev.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-          <h3 className="text-base font-extrabold text-slate-900">Share post</h3>
-          <button onClick={onClose} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-full" aria-label="Close"><X size={18} /></button>
+    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 sm:items-center sm:p-4" onClick={() => !busy && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label="Share post" className="ec-human max-h-[92dvh] w-full max-w-[520px] overflow-y-auto rounded-t-2xl bg-white pb-[max(1rem,env(safe-area-inset-bottom))] text-[#1A1A1A] sm:rounded-2xl" onClick={ev => ev.stopPropagation()}>
+        <div className="sticky top-0 z-10 bg-white pt-2">
+          <div className="mx-auto h-1 w-9 rounded-full bg-[#CED0D4] sm:hidden" aria-hidden="true" />
+          <div className="relative flex items-center justify-center border-b border-[#E4E6EB] px-4 py-3">
+            <h3 className="text-[17px] font-bold">Share</h3>
+            <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#65676B] hover:bg-[#D8DADF]"><X size={20} /></button>
+          </div>
         </div>
 
-        {/* 1. Re-share on your own timeline */}
-        <div className="p-5 border-b border-slate-100">
-          <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Share to your timeline</p>
+        {/* 1. Share to your Feed (like Facebook) */}
+        <div className="px-4 pt-4">
           {canReshare ? (
             <>
-              <div className="flex items-start gap-2.5">
-                <img src={user?.avatar || initialsAvatar(user?.name || '')} alt="" className="w-9 h-9 rounded-full object-cover" />
-                <textarea
-                  value={comment}
-                  onChange={ev => setComment(ev.target.value)}
-                  rows={2}
-                  placeholder="Say something about this..."
-                  className="flex-1 p-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
+              <div className="flex items-center gap-2.5">
+                <img src={user?.avatar || initialsAvatar(user?.name || '')} alt="" className="h-10 w-10 rounded-full object-cover" />
+                <div className="min-w-0">
+                  <p className="truncate text-[15px] font-semibold">{user?.name || 'You'}</p>
+                  <select value={privacy} onChange={ev => setPrivacy(ev.target.value as 'public' | 'friends' | 'only_me')} aria-label="Who can see it"
+                    className="mt-0.5 rounded-md bg-[#E4E6EB] px-2 py-1 text-xs font-semibold">
+                    <option value="public">Public</option>
+                    <option value="friends">Friends</option>
+                    <option value="only_me">Only me</option>
+                  </select>
+                </div>
               </div>
-              <div className="mt-2.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-600 line-clamp-3">
-                <span className="font-bold text-slate-800">{authorName}: </span>
-                {post.content || (post.mediaUrl ? '[photo/video]' : '')}
+              <textarea value={comment} onChange={ev => setComment(ev.target.value)} rows={2} placeholder="Say something about this..."
+                className="mt-3 w-full resize-none bg-transparent text-[16px] outline-none placeholder:text-[#65676B]" />
+              <div className="rounded-lg border border-[#E4E6EB] bg-[#F7F8FA] p-2.5 text-[13px] text-[#65676B] line-clamp-2">
+                <span className="font-semibold text-[#1A1A1A]">{authorName}: </span>{post.content || (post.mediaUrl ? 'Photo / video' : '')}
               </div>
-              <div className="mt-3 flex items-center justify-between gap-2">
-                <select
-                  value={privacy}
-                  onChange={ev => setPrivacy(ev.target.value as 'public' | 'friends' | 'only_me')}
-                  className="text-xs font-bold bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-2"
-                >
-                  <option value="public">Public</option>
-                  <option value="friends">Friends</option>
-                  <option value="only_me">Only me</option>
-                </select>
-                <button
-                  onClick={shareToTimeline}
-                  disabled={busy || done}
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-1.5"
-                >
-                  {done ? <><Check size={15} /> Shared</> : busy ? 'Sharing...' : <><Share2 size={15} /> Share now</>}
+              <div className="mt-3 flex justify-end">
+                <button type="button" onClick={shareToTimeline} disabled={busy || done}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#0B5C3F] px-5 text-sm font-semibold text-white hover:bg-[#094A33] disabled:opacity-60">
+                  {done ? <><Check size={15} /> Shared</> : busy ? 'Sharing…' : 'Share now'}
                 </button>
               </div>
-              {error && <p className="mt-2 text-xs font-semibold text-red-600">{error}</p>}
+              {error && <p className="mt-2 text-xs font-semibold text-[#C62828]">{error}</p>}
             </>
           ) : (
-            <p className="text-sm text-slate-500">Only public posts can be shared. This post is limited to its audience.</p>
+            <p className="text-sm text-[#65676B]">Only public posts can be shared to your Feed. This post is limited to its audience.</p>
           )}
         </div>
 
-        {/* 2. Send to other apps */}
-        <div className="p-5">
-          <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Share to other apps</p>
-          {isPublic ? (
-            <div className="grid grid-cols-4 gap-y-4 gap-x-2 text-center">
-              {targets.map(t => (
-                <button key={t.name} onClick={() => openTarget(t.href)} className="flex flex-col items-center gap-1.5">
-                  <Badge color={t.color}>{t.glyph}</Badge>
-                  <span className="text-[11px] font-semibold text-slate-600">{t.name}</span>
-                </button>
-              ))}
-              <button onClick={copyLink} className="flex flex-col items-center gap-1.5">
-                <Badge color={copied ? '#16A34A' : '#475569'}>{copied ? <Check size={20} /> : <Copy size={20} />}</Badge>
-                <span className="text-[11px] font-semibold text-slate-600">{copied ? 'Copied' : 'Copy link'}</span>
-              </button>
-              {typeof navigator !== 'undefined' && 'share' in navigator && (
-                <button onClick={nativeShare} className="flex flex-col items-center gap-1.5">
-                  <Badge color="#7C3AED"><Share2 size={20} /></Badge>
-                  <span className="text-[11px] font-semibold text-slate-600">More...</span>
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-sm text-slate-500">This post is not public, so it can't be sent to other apps.</p>
-              <button onClick={copyLink} className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold whitespace-nowrap">
-                {copied ? 'Copied' : 'Copy link'}
-              </button>
-            </div>
-          )}
+        {/* 2. Send with other apps */}
+        <div className="mt-4 border-t border-[#E4E6EB] px-4 pt-3">
+          <p className="mb-2 text-[17px] font-bold">Share to</p>
+          {isPublic
+            ? <ShareAppsRow url={url} text={text} subject={`${authorName} shared a post on eChat`} onShared={countExternalShare} />
+            : <div className="flex items-center justify-between gap-3">
+                <p className="text-sm text-[#65676B]">This post is not public, so it can't be sent to other apps.</p>
+                <button type="button" onClick={() => void copyLink()} className="whitespace-nowrap rounded-md bg-[#E4E6EB] px-3.5 py-2 text-xs font-semibold">{copied ? 'Copied' : 'Copy link'}</button>
+              </div>}
         </div>
       </div>
     </div>

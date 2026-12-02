@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Check, ExternalLink, Loader2, ShieldAlert, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
   formatLe,
@@ -12,6 +12,7 @@ import {
   type WalletTransaction
 } from '../services/wallet';
 import { navigateWallet, txStatusClass, useFirebaseUid } from './Wallet';
+import { openImage } from '../components/ImageLightbox';
 
 /** Proof links come from users: only allow http(s) and same-site /uploads URLs (never javascript: etc). */
 const safeProofUrl = (value: string) => (/^(https?:\/\/|\/uploads\/)/i.test(value) ? value : '');
@@ -41,16 +42,16 @@ const PendingCard: React.FC<{ tx: WalletTransaction; adminId: string; duplicates
     <li className="rounded-lg border border-[#DADDE1] bg-white p-4">
       <div className="flex gap-3">
         {proofUrl ? (
-          <a href={proofUrl} target="_blank" rel="noopener noreferrer" className="block h-20 w-16 shrink-0 overflow-hidden rounded-lg border border-[#DADDE1] bg-slate-100" aria-label={`Open payment proof from ${tx.userName}`}>
+          <button type="button" onClick={() => openImage(proofUrl)} className="block h-20 w-16 shrink-0 overflow-hidden rounded-lg border border-[#DADDE1] bg-slate-100" aria-label={`Open payment proof from ${tx.userName}`}>
             <img src={proofUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
-          </a>
+          </button>
         ) : <div className="grid h-20 w-16 shrink-0 place-items-center rounded-lg bg-slate-100 text-[10px] text-slate-500">No proof</div>}
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-bold text-slate-900">{tx.userName || 'Unknown user'}</p>
           <p className="text-xl font-bold text-[#0B5C3F]">{formatLe(tx.amount)}</p>
           <p className="break-all text-xs text-slate-600">Transaction ID: <span className="font-mono font-bold text-slate-800">{tx.transactionId}</span></p>
           <p className="text-xs text-slate-500">{formatTxDate(tx.createdAt)}</p>
-          {proofUrl && <a href={proofUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[#0B5C3F]">View proof<ExternalLink size={12} /></a>}
+          {proofUrl && <button type="button" onClick={() => openImage(proofUrl)} className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[#0B5C3F]">View proof</button>}
         </div>
       </div>
 
