@@ -175,6 +175,8 @@ const TEXT_LIMITS: Record<string, number> = {
   content: 10000, text: 5000, caption: 2200, comment: 2000, message: 5000, reply: 2000,
   title: 200, description: 10000, bio: 500, name: 100, note: 1000, location: 300, reason: 1000
 };
+/** A media file sent as text: optional [VOICE] / [IMAGE] tag, then a base64 data URL of audio, image or video. */
+const MEDIA_PAYLOAD = /^(\[(VOICE|AUDIO|IMAGE|VIDEO)\])?data:(audio|image|video)\/[a-z0-9.+-]+(;[a-z0-9=.+-]+)*;base64,[A-Za-z0-9+/=]+$/i;
 const MONEY_FIELDS = ['price', 'amount', 'total', 'unitPrice', 'totalPrice'];
 const COUNT_FIELDS = ['quantity', 'qty'];
 
@@ -190,6 +192,9 @@ export function validateForms(req: Request, res: Response, next: NextFunction) {
     const value = body[field];
     if (value === undefined || value === null) continue;
     if (typeof value !== 'string') return res.status(400).json({ error: `Please check the ${field} and try again.` });
+    // Voice notes and camera photos travel inside the text as "[VOICE]data:audio/…;base64,…". They are
+    // files, not words: their size is capped by the request limit (3 MB) and by each route.
+    if (MEDIA_PAYLOAD.test(value)) continue;
     if (value.length > max) return res.status(400).json({ error: `Your ${field} is too long (max ${max} letters).` });
   }
   for (const field of MONEY_FIELDS) {
