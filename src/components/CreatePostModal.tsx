@@ -14,6 +14,7 @@ import type { Post, User } from '../types';
 import { makeVideoThumbnail, compressVideoInBrowser } from '../utils/video';
 import { useBackButton } from '../hooks/useBackButton';
 import { PostPhotoGrid } from './PostPhotoGrid';
+import { friendlyError } from '../services/friendlyError';
 
 interface CreatePostModalProps {
   isOpen: boolean;
@@ -209,7 +210,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
     try {
       newFiles = await Promise.all(pickedFiles.map(file => isVideo(file) ? file : preparePhoto(file)));
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'This photo type is not supported');
+      setError(friendlyError(problem, 'This photo type is not supported'));
       return;
     }
     const files = appendImages ? [...existingFiles, ...newFiles] : newFiles;
@@ -422,7 +423,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
       } else onClose();
     } catch (err) {
       console.error('Failed to create post:', err);
-      const reason = err instanceof Error ? err.message : 'Could not publish your post.';
+      const reason = friendlyError(err, 'Could not publish your post.');
       if (uploadController?.signal.aborted) {
         setUploadError(false);
         setUploadStatus('');

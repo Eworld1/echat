@@ -5,6 +5,7 @@ import { auth } from '../services/firebase';
 import { formatLeones, isPastEvent, listenMyTickets, type EventTicket } from '../services/eventTickets';
 import { TicketQr } from '../components/events/TicketQr';
 import { formatEventDate, navigateTo } from '../utils/eventsNav';
+import { friendlyError } from '../services/friendlyError';
 
 const statusClass: Record<EventTicket['status'], string> = {
   Pending: 'bg-amber-100 text-amber-800',
@@ -21,7 +22,7 @@ export const MyTickets: React.FC = () => {
 
   useEffect(() => {
     if (!uid) { setTickets([]); return; }
-    return listenMyTickets(uid, items => { setTickets(items); setError(''); }, err => { setError(err.message); setTickets([]); });
+    return listenMyTickets(uid, items => { setTickets(items); setError(''); }, err => { setError(friendlyError(err)); setTickets([]); });
   }, [uid]);
 
   if (!user) return <div className="ec-human mx-auto max-w-xl rounded-lg border border-[#DADDE1] bg-white p-8 text-center text-sm text-[#65676B]">Sign in to see your tickets.</div>;

@@ -4,16 +4,17 @@ import type { Post } from '../../types';
 import { api } from '../../services/api';
 import { assetUrl } from '../../services/apiBase';
 import { ImageViewerV2 } from './ImageViewerV2';
+import { friendlyError } from '../../services/friendlyError';
 
 interface Props { post:Post; onUpdated?:(post:Post)=>void; }
 export const V2PostCard:React.FC<Props> = ({post,onUpdated})=>{
   const [current,setCurrent]=useState(post);const [comment,setComment]=useState('');const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [viewerIndex,setViewerIndex]=useState<number|null>(null);
   const images=(current.mediaUrls?.length?current.mediaUrls:[current.mediaUrl]).filter((url):url is string=>Boolean(url));
   const update= (next:Post)=>{setCurrent(next);onUpdated?.(next);};
-  const fire=async()=>{setBusy(true);setError('');try{update(await api.reactToPost(current.id,'love'));}catch(e){setError(e instanceof Error?e.message:'Could not Fire this post.');}finally{setBusy(false);}};
-  const sendComment=async(event:React.FormEvent)=>{event.preventDefault();if(!comment.trim())return;setBusy(true);setError('');try{update(await api.commentPost(current.id,comment.trim()));setComment('');}catch(e){setError(e instanceof Error?e.message:'Could not comment.');}finally{setBusy(false);}};
+  const fire=async()=>{setBusy(true);setError('');try{update(await api.reactToPost(current.id,'love'));}catch(e){setError(friendlyError(e, 'Could not Fire this post.'));}finally{setBusy(false);}};
+  const sendComment=async(event:React.FormEvent)=>{event.preventDefault();if(!comment.trim())return;setBusy(true);setError('');try{update(await api.commentPost(current.id,comment.trim()));setComment('');}catch(e){setError(friendlyError(e, 'Could not comment.'));}finally{setBusy(false);}};
   const spread=async()=>{try{await api.sharePost(current.id);if(navigator.share)await navigator.share({title:'Echat',text:current.content,url:location.href});else await navigator.clipboard.writeText(location.href); }catch(e){if(!(e instanceof DOMException&&e.name==='AbortError'))setError('Could not spread this post.');}};
-  const save=async()=>{setBusy(true);setError('');try{await api.toggleSavePost(current.id);}catch(e){setError(e instanceof Error?e.message:'Could not save post.');}finally{setBusy(false);}};
+  const save=async()=>{setBusy(true);setError('');try{await api.toggleSavePost(current.id);}catch(e){setError(friendlyError(e, 'Could not save post.'));}finally{setBusy(false);}};
   return <article className="echat-v2-card overflow-hidden p-4 sm:p-5">
     <div className="flex items-center gap-3"><img src={current.author?.avatar} alt="" className="h-11 w-11 rounded-full object-cover"/><div className="min-w-0 flex-1"><p className="truncate font-extrabold">{current.author?.name||'Echat member'} {current.feeling&&<span className="font-medium text-slate-500">· {current.feeling}</span>}</p><p className="text-xs text-slate-500">{new Date(current.createdAt).toLocaleString()}</p></div><span className="rounded-full bg-[#FFF2C7] px-3 py-1 text-xs font-bold text-[#735000]">{current.privacy==='public'?'Public':'Circle'}</span></div>
     {current.content&&<p className="mt-4 whitespace-pre-wrap text-[15px] leading-7">{current.content}</p>}

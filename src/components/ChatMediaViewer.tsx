@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Download, Maximize, Share2, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { friendlyError } from '../services/friendlyError';
 
 export interface ChatAttachmentItem {
   id: string;
@@ -117,7 +118,7 @@ export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, 
       await downloadChatAttachment(item);
       setStatus('Downloaded');
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not download this media.');
+      setStatus(friendlyError(error, 'Could not download this media.'));
     }
   };
   const share = async () => {
@@ -126,7 +127,7 @@ export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, 
       const result = await shareChatAttachment(item);
       setStatus(result === 'copied' ? 'Link copied' : result === 'shared' ? 'Shared' : '');
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not share this media.');
+      setStatus(friendlyError(error, 'Could not share this media.'));
     }
   };
 
@@ -145,7 +146,7 @@ export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, 
             <button type="button" onClick={() => changeZoom(-0.5)} disabled={zoom <= 1} aria-label="Zoom out" className="grid h-10 w-10 place-items-center rounded-full bg-white/10 disabled:opacity-40"><ZoomOut size={19}/></button>
             <button type="button" onClick={() => changeZoom(0.5)} disabled={zoom >= 4} aria-label="Zoom in" className="grid h-10 w-10 place-items-center rounded-full bg-white/10 disabled:opacity-40"><ZoomIn size={19}/></button>
           </>}
-          {item.kind === 'video' && <button type="button" onClick={() => { void videoRef.current?.requestFullscreen().catch(error => setStatus(error instanceof Error ? error.message : 'Fullscreen is unavailable.')); }} aria-label="Fullscreen video" className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><Maximize size={19}/></button>}
+          {item.kind === 'video' && <button type="button" onClick={() => { void videoRef.current?.requestFullscreen().catch(error => setStatus(friendlyError(error, 'Fullscreen is unavailable.'))); }} aria-label="Fullscreen video" className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><Maximize size={19}/></button>}
           {!previewOnly && <>
             <button type="button" onClick={download} aria-label="Download media" className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><Download size={19}/></button>
             <button type="button" onClick={() => void share()} aria-label="Share media" className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><Share2 size={19}/></button>

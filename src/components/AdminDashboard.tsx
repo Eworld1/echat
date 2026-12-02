@@ -39,6 +39,7 @@ import {
   Shield
 } from 'lucide-react';
 import { echatConfirm, echatAlert } from './EchatDialog';
+import { friendlyError } from '../services/friendlyError';
 
 interface AdminDashboardProps {
   onViewProfile: (userId: string) => void;
@@ -85,12 +86,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
   }, [user]);
 
   useEffect(() => {
-    if (canAdmin) api.getSiteConfig().then(setWelcomeConfig).catch(err => setErrorMsg(err.message || 'Could not load welcome page settings'));
+    if (canAdmin) api.getSiteConfig().then(setWelcomeConfig).catch(err => setErrorMsg(friendlyError(err, 'Could not load welcome page settings')));
   }, [canAdmin]);
 
   useEffect(() => {
     if (!canAdmin) { setLiveReports([]); return; }
-    return listenAdminLiveReports(setLiveReports, error => setErrorMsg(error.message || 'Could not load live reports'));
+    return listenAdminLiveReports(setLiveReports, error => setErrorMsg(friendlyError(error, 'Could not load live reports')));
   }, [canAdmin]);
 
   const handleClaimAdmin = async (e: React.FormEvent) => {
@@ -105,7 +106,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
       setSuccessMsg('Admin access activated.');
       await loadAdminData();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not claim admin access');
+      setErrorMsg(friendlyError(err, 'Could not claim admin access'));
     } finally {
       setIsClaiming(false);
     }
@@ -138,7 +139,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
       setPendingLiveRequests(live);
       setStatsSyncedAt(writeAdminCache<Snapshot>('dashboard', { s, u, r, live }));
     } catch (err: any) {
-      setErrorMsg(err.message || 'Access denied');
+      setErrorMsg(friendlyError(err, 'Access denied'));
     } finally {
       setIsRefreshing(false);
     }
@@ -180,7 +181,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
       setUsersList(prev => prev.map(u => u.id === updated.id ? updated : u));
       loadAdminData();
     } catch (err: any) {
-      echatAlert(err.message);
+      echatAlert(friendlyError(err));
     }
   };
 
@@ -190,7 +191,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
       setReportedPosts(prev => prev.filter(p => p.id !== postId));
       loadAdminData();
     } catch (err: any) {
-      echatAlert(err.message);
+      echatAlert(friendlyError(err));
     }
   };
 
@@ -201,19 +202,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
       setReportedPosts(prev => prev.filter(p => p.id !== postId));
       loadAdminData();
     } catch (err: any) {
-      echatAlert(err.message);
+      echatAlert(friendlyError(err));
     }
   };
 
   const handleResolveLiveReport = async (reportId: string, status: 'reviewed' | 'dismissed') => {
     try { await resolveLiveReport(reportId, status); }
-    catch (err) { setErrorMsg(err instanceof Error ? err.message : 'Could not update live report'); }
+    catch (err) { setErrorMsg(friendlyError(err, 'Could not update live report')); }
   };
 
   const handleEndReportedLive = async (report: typeof liveReports[number]) => {
     if (!report.streamId || !(await echatConfirm({ title: 'End this live?', message: 'The reported live broadcast will stop for everyone.', confirmLabel: 'End live', danger: true }))) return;
     try { await api.stopLive(report.streamId); await handleResolveLiveReport(report.id, 'reviewed'); }
-    catch (err) { setErrorMsg(err instanceof Error ? err.message : 'Could not end live stream'); }
+    catch (err) { setErrorMsg(friendlyError(err, 'Could not end live stream')); }
   };
 
   const handleBanReportedUser = async (report: typeof liveReports[number]) => {
@@ -222,7 +223,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
       await banLiveUser(report.targetUserId);
       if (report.streamId) await api.stopLive(report.streamId).catch(() => {});
       await handleResolveLiveReport(report.id, 'reviewed');
-    } catch (err) { setErrorMsg(err instanceof Error ? err.message : 'Could not block user'); }
+    } catch (err) { setErrorMsg(friendlyError(err, 'Could not block user')); }
   };
 
   const handleSaveDeveloperProfile = async (e: React.FormEvent) => {
@@ -241,7 +242,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
       setSuccessMsg('Profile saved.');
       loadAdminData();
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to update developer profile');
+      setErrorMsg(friendlyError(err, 'Failed to update developer profile'));
     } finally {
       setIsSavingProfile(false);
     }
@@ -256,7 +257,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
       setSuccessMsg('Your account is verified.');
       loadAdminData();
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to verify account');
+      setErrorMsg(friendlyError(err, 'Failed to verify account'));
     } finally {
       setIsVerifying(false);
     }
@@ -272,7 +273,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
       setWelcomeConfig(saved);
       setSuccessMsg('Welcome page saved.');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not save welcome page settings');
+      setErrorMsg(friendlyError(err, 'Could not save welcome page settings'));
     } finally {
       setIsSavingWelcome(false);
     }

@@ -8,6 +8,7 @@ import { createReel, DEFAULT_EDIT, MAX_REEL_SECONDS } from '../../services/reels
 import { formatLeones } from '../../config/liveMoney';
 import type { LiveRecord, LiveReplay, User } from '../../types';
 import { LiveConfirm } from './LiveConfirm';
+import { friendlyError } from '../../services/friendlyError';
 
 const durationText = (ms: number) => {
   const total = Math.max(0, Math.round(ms / 1000));
@@ -100,7 +101,7 @@ export const LiveEndSummary: React.FC<{
   const deleteReplay = async () => {
     setBusy(true);
     try { await api.liveRoomAction(streamId, 'replay-delete'); onMessage('Replay deleted'); }
-    catch (error) { onMessage(error instanceof Error ? error.message : 'Could not delete the replay'); }
+    catch (error) { onMessage(friendlyError(error, 'Could not delete the replay')); }
     finally { setBusy(false); setConfirmDelete(false); }
   };
   const shareAsReel = async () => {
@@ -117,7 +118,7 @@ export const LiveEndSummary: React.FC<{
         duration: seconds, creatorId: host.id, creatorName: host.name, creatorAvatar: host.avatar || '', isStoryAlso: false, duetOf: null, remixOf: ''
       });
       onMessage(`Shared to Reels (first ${seconds} seconds)`);
-    } catch (error) { onMessage(error instanceof Error ? error.message : 'Could not share to Reels'); }
+    } catch (error) { onMessage(friendlyError(error, 'Could not share to Reels')); }
     finally { setBusy(false); }
   };
   const close = () => { if (saving) { onMessage('Please wait — your replay is still saving.'); return; } onClose(); };

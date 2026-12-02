@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Calendar, Radio, X } from 'lucide-react';
 import { api, type ScheduledLive } from '../../services/api';
 import { LiveConfirm } from './LiveConfirm';
+import { friendlyError } from '../../services/friendlyError';
 
 const countdown = (ms: number) => {
   if (ms <= 0) return 'Starting soon';
@@ -46,7 +47,7 @@ export const ScheduledLiveCard: React.FC<{ hostId: string; isOwn: boolean }> = (
       await api.cancelScheduledLive(next.id);
       setItems(list => list.filter(item => item.id !== next.id));
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : 'Could not cancel it.');
+      setProblem(friendlyError(error, 'Could not cancel it.'));
     } finally {
       setBusy(false);
       setConfirmOpen(false);

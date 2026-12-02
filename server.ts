@@ -926,7 +926,7 @@ app.post('/api/upload-relay', express.raw({ type: () => true, limit: RELAY_MAX_B
     return res.status(201).json({ url: `${proto === 'http' && !/localhost|127\.0\.0\.1/.test(req.get('host') || '') ? 'https' : proto}://${req.get('host')}/uploads/${fileName}`, via: 'server' });
   } catch (err) {
     console.error('[Echat upload-relay] local fallback failed:', err);
-    return res.status(500).json({ error: 'Upload failed on the server. Please retry.' });
+    return res.status(500).json({ error: 'Upload failed. Please try again.' });
   }
 });
 
@@ -2029,7 +2029,7 @@ app.get('/api/dm/conversations', async (req: Request, res: Response) => {
     return res.json({ conversations });
   } catch (error) {
     console.error('[DM] Could not list conversations:', error);
-    return res.status(503).json({ error: 'Direct messaging storage is unavailable' });
+    return res.status(503).json({ error: 'Messages are not available right now. Please try again.' });
   }
 });
 
@@ -2044,7 +2044,7 @@ app.get('/api/dm/:userId', async (req: Request, res: Response) => {
     return res.json(merged.sort((a, b) => Number(a.createdAt) - Number(b.createdAt)));
   } catch (error) {
     console.error('[DM] Could not load conversation:', error);
-    return res.status(503).json({ error: 'Direct messaging storage is unavailable' });
+    return res.status(503).json({ error: 'Messages are not available right now. Please try again.' });
   }
 });
 
@@ -2068,7 +2068,7 @@ app.post('/api/dm/:userId/read', async (req: Request, res: Response) => {
     return res.json({ success: true });
   } catch (error) {
     console.error('[DM] Could not mark conversation read:', error);
-    return res.status(503).json({ error: 'Direct messaging storage is unavailable' });
+    return res.status(503).json({ error: 'Messages are not available right now. Please try again.' });
   }
 });
 
@@ -2166,7 +2166,7 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     return res.status(201).json(message);
   } catch (error) {
     console.error('[DM] Could not send message:', error);
-    return res.status(503).json({ error: 'Direct messaging storage is unavailable' });
+    return res.status(503).json({ error: 'Messages are not available right now. Please try again.' });
   }
 });
 
@@ -2449,7 +2449,7 @@ app.post('/api/admin/claim', (req: Request, res: Response) => {
 
     const secret = process.env.ADMIN_BOOTSTRAP_PASSWORD;
     if (!secret) {
-      return res.status(503).json({ error: 'Admin setup is not configured. Set ADMIN_BOOTSTRAP_PASSWORD on the server.' });
+      return res.status(503).json({ error: 'Admin setup is not available right now.' });
     }
     const { setupPassword } = req.body as { setupPassword?: unknown };
     if (typeof setupPassword !== 'string' || !safeEqual(setupPassword, secret)) {
@@ -2678,11 +2678,11 @@ app.post('/api/users/:id/boost', (req: Request, res: Response) => {
 // ----------------- GO-LIVE SYSTEM (GATED) -----------------
 app.post('/api/live/auth', async (req: Request, res: Response) => {
   const firebaseIdToken = req.get('x-firebase-id-token');
-  if (!firebaseIdToken) return res.status(401).json({ error: 'Firebase sign-in is required.' });
+  if (!firebaseIdToken) return res.status(401).json({ error: 'Please sign in again.' });
   try {
     const decoded = await verifyFirebaseIdToken(firebaseIdToken, firebaseProjectId);
     const email = String(decoded.email || '').toLowerCase().trim();
-    if (!email) return res.status(403).json({ error: 'The Firebase account has no email associated with it.' });
+    if (!email) return res.status(403).json({ error: 'This account has no email. Please sign in with email.' });
 
     // The configured developer identity is trusted from the verified Firebase ID token and
     // deliberately bypasses local mirror / Firestore reads, which may be unavailable or denied.
@@ -3749,7 +3749,7 @@ app.post('/api/groups/:id/posts/:postId/decline', (req: Request, res: Response) 
     if (declined.authorId !== authUser.id) notifyPostApproval(declined.authorId, authUser.id, `Your post was declined by admin in ${group.name}`, groupLink(group.id));
     res.json({ success: true, post: declined, group: placeOut(group, authUser) });
   } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : 'Server error' });
+    res.status(500).json({ error: e instanceof Error ? e.message : 'Something went wrong. Please try again.' });
   }
 });
 
@@ -3772,7 +3772,7 @@ app.post('/api/pages/:id/posts/:postId/:action(approve|decline)', (req: Request,
     if (action === 'approve') socketManager.broadcast({ type: 'page_post_created', pageId: page.id, post });
     res.json({ success: true, post, page: placeOut(page, authUser) });
   } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : 'Server error' });
+    res.status(500).json({ error: e instanceof Error ? e.message : 'Something went wrong. Please try again.' });
   }
 });
 
@@ -4739,7 +4739,7 @@ app.delete('/api/users/:id', (req: Request, res: Response) => {
 // ----------------- VITE & SERVER STARTUP -----------------
 async function startServer() {
   app.use('/api', (_req: Request, res: Response) => {
-    res.status(404).json({ error: 'API route not found' });
+    res.status(404).json({ error: 'Not found' });
   });
 
   // Clear corrupted vite cache if present

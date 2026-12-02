@@ -18,6 +18,7 @@ import { openUserProfile } from '../../utils/profileNav';
 import type { User } from '../../types';
 import { useLiveList } from '../../services/liveProfiles';
 import { echatCopyLink } from '../EchatDialog';
+import { friendlyError } from '../../services/friendlyError';
 const NO_COMMENTS: StoryComment[] = [];
 
 /* ------------------------------------------------------------------ types */
@@ -821,7 +822,7 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
   const listRef = useRef<HTMLUListElement>(null);
   const actions = useCommentActions(uid, isOwnStory, setError, comment => { setEditing(comment); setText(comment.text); setError(''); window.setTimeout(() => inputRef.current?.focus(), 0); });
   const stopEditing = () => { setEditing(null); setText(''); };
-  useEffect(() => listenStoryComments(story.id, items => { setComments(items); setError(''); }, err => setError(err.message)), [story.id]);
+  useEffect(() => listenStoryComments(story.id, items => { setComments(items); setError(''); }, err => setError(friendlyError(err))), [story.id]);
   useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [comments?.length]);
 
   const submit = async (event: React.FormEvent) => {

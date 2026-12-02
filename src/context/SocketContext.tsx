@@ -1036,7 +1036,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (closed() || isUp()) return;
         console.warn('[Call] Not connected after 10s', callDiagnostics.get());
         callDiagnostics.note('Not connected after 10s');
-        setCallNotice('Still connecting… switching to the relay server.');
+        setCallNotice('Still connecting… trying another way.');
         // Both sides do this on their own: TURN relay restart AND the eChat server voice relay; first one to carry audio wins.
         void restartIce('not connected after 10s', true);
         startRelayRef.current(callId, 'not connected after 10s');
@@ -1588,14 +1588,14 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const roomId = `gc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
       const partnerId = call.group || directGoneRef.current ? '' : call.partnerId;
       if (!wsSend(socketRef.current, { type: 'conf_create', roomId, partnerId, muted: micMutedRef.current, video: cameraOnRef.current })) {
-        setCallNotice('No connection to the eChat server. Check your internet and try again.');
+        setCallNotice('No connection. Check your internet and try again.');
         return;
       }
       room = { roomId, hostId: user.id, linked: partnerId ? [user.id, partnerId] : null, members: [], pending: [] };
       groupRef.current = room;
     }
     if (!wsSend(socketRef.current, { type: 'conf_invite', roomId: room.roomId, userIds: people.map(person => person.id) })) {
-      setCallNotice('No connection to the eChat server. Check your internet and try again.');
+      setCallNotice('No connection. Check your internet and try again.');
       return;
     }
     setCallNotice(people.length === 1 ? `Calling ${people[0].name}…` : `Calling ${people.length} people…`);
@@ -1627,7 +1627,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setPartnerMedia({ muted: false, video: false });
     groupRef.current = { roomId: invite.roomId, hostId: '', linked: null, members: [], pending: [] };
     if (!wsSend(socketRef.current, { type: 'conf_join', roomId: invite.roomId, muted: false, video: false })) {
-      setCallNotice('No connection to the eChat server. Check your internet and try again.');
+      setCallNotice('No connection. Check your internet and try again.');
       cleanUpCallMedia();
     }
   };

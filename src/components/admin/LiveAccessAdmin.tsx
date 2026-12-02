@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Search, Shield, X } from 'lucide-react';
 import { api } from '../../services/api';
 import type { LiveAccessMode, LiveAccessRequest, User } from '../../types';
+import { friendlyError } from '../../services/friendlyError';
 
 type UserFilter = 'all' | 'pending' | 'approved' | 'not_approved';
 const ageInDays = (createdAt?: number) => Number.isFinite(createdAt) && createdAt! > 0 ? Math.max(0, Math.floor((Date.now() - createdAt!) / 86_400_000)) : 0;
@@ -23,26 +24,26 @@ export const LiveAccessAdmin: React.FC<{ onPendingCount?: (count: number) => voi
       setUsers(data.users);
       setMode(data.mode);
       onPendingCount?.(data.requests.length);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load live access settings.'); }
+    } catch (reason) { setError(friendlyError(reason, 'Could not load live access settings.')); }
   };
   useEffect(() => { void load(); }, []);
 
   const review = async (requestId: string, decision: 'approved' | 'rejected' | 'blocked') => {
     setBusyId(requestId); setError('');
     try { await api.reviewLiveAccessRequest(requestId, decision); await load(); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not review request.'); }
+    catch (reason) { setError(friendlyError(reason, 'Could not review request.')); }
     finally { setBusyId(''); }
   };
   const updateUser = async (userId: string, action: 'grant' | 'revoke' | 'block' | 'unblock') => {
     setBusyId(userId); setError('');
     try { await api.updateUserLiveAccess(userId, action); await load(); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update user access.'); }
+    catch (reason) { setError(friendlyError(reason, 'Could not update user access.')); }
     finally { setBusyId(''); }
   };
   const changeMode = async (next: LiveAccessMode) => {
     setMode(next); setError('');
     try { await api.updateLiveAccessMode(next); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update live settings.'); await load(); }
+    catch (reason) { setError(friendlyError(reason, 'Could not update live settings.')); await load(); }
   };
 
   const filteredUsers = useMemo(() => {

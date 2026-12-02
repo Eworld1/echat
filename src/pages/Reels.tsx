@@ -17,6 +17,7 @@ import {
   getHiddenReels, getReel, listenMyReelLikes, listenMyReelSaves, listenReels, listenSavedSounds, setReelLike, setReelSave,
   type Reel, type SavedSound
 } from '../services/reels/reelsStore';
+import { friendlyError } from '../services/friendlyError';
 
 interface ReelsProps {
   onViewProfile: (userId: string) => void;
@@ -112,7 +113,7 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
       hasLoaded.current = true;
     } catch (error) {
       if (generation !== feedGeneration.current) return;
-      setLoadError(error instanceof Error ? error.message : 'Could not load older Reels.');
+      setLoadError(friendlyError(error, 'Could not load older Reels.'));
     } finally {
       if (generation === feedGeneration.current) {
         refreshInFlight.current = false;
@@ -136,7 +137,7 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
       nextCursor.current = page.nextCursor;
       setHasMore(Boolean(page.nextCursor));
     } catch (error) {
-      if (generation === feedGeneration.current) setLoadError(error instanceof Error ? error.message : 'Could not load more Reels.');
+      if (generation === feedGeneration.current) setLoadError(friendlyError(error, 'Could not load more Reels.'));
     } finally {
       if (generation === feedGeneration.current) {
         moreInFlight.current = false;
@@ -157,7 +158,7 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
   }, [load, onNewPost, onPostUpdated, onPostDeleted]);
 
   // Firebase listeners
-  useEffect(() => listenReels(uid, items => { setReels(items); setReelsReady(true); }, error => { setReelsReady(true); setLoadError(error.message); }), [uid]);
+  useEffect(() => listenReels(uid, items => { setReels(items); setReelsReady(true); }, error => { setReelsReady(true); setLoadError(friendlyError(error)); }), [uid]);
   useEffect(() => listenMyReelLikes(uid, setLikedIds), [uid]);
   useEffect(() => listenMyReelSaves(uid, setSavedIds), [uid]);
   useEffect(() => listenSavedSounds(uid, setSavedSounds), [uid]);
@@ -306,8 +307,8 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
                 saved={savedIds.has(item.reel.id)}
                 onSetMuted={applyMuted}
                 onActivePlayer={setActivePlayer}
-                onLike={liked => { if (requireViewer()) void setReelLike(item.reel.id, uid, liked).catch(error => setSuccessToast(error instanceof Error ? error.message : 'Could not like.')); }}
-                onSave={saved => { if (requireViewer()) void setReelSave(item.reel.id, uid, saved).then(() => setSuccessToast(saved ? 'Saved to Saved Reels' : 'Removed from Saved Reels')).catch(error => setSuccessToast(error instanceof Error ? error.message : 'Could not save.')); }}
+                onLike={liked => { if (requireViewer()) void setReelLike(item.reel.id, uid, liked).catch(error => setSuccessToast(friendlyError(error, 'Could not like.'))); }}
+                onSave={saved => { if (requireViewer()) void setReelSave(item.reel.id, uid, saved).then(() => setSuccessToast(saved ? 'Saved to Saved Reels' : 'Removed from Saved Reels')).catch(error => setSuccessToast(friendlyError(error, 'Could not save.'))); }}
                 onComments={() => setSheet({ type: 'comments', reelId: item.reel.id })}
                 onShare={() => setSheet({ type: 'share', reelId: item.reel.id })}
                 onSound={() => setSheet({ type: 'sound', reelId: item.reel.id })}
@@ -336,7 +337,7 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
     {sheet && sheetReel && sheet.type === 'comments' && <CommentsSheet reel={sheetReel} viewer={viewer} onClose={() => setSheet(null)} />}
     {sheet && sheetReel && sheet.type === 'share' && <ShareSheet reel={sheetReel} viewer={viewer} onClose={() => setSheet(null)} onToast={setSuccessToast} />}
     {sheet && sheetReel && sheet.type === 'sound' && <SoundSheet reel={sheetReel} viewer={viewer} savedSounds={savedSounds} onClose={() => setSheet(null)} onUse={sound => openStudio({ sound })} onToast={setSuccessToast} />}
-    {sheet && sheetReel && sheet.type === 'more' && <MoreSheet reel={sheetReel} viewer={viewer} onClose={() => setSheet(null)} onStudio={openStudio} onToast={setSuccessToast} onDeleted={removeReel} onHidden={removeReel} onShare={() => setSheet({ type: 'share', reelId: sheetReel.id })} saved={savedIds.has(sheetReel.id)} onSave={saved => { if (requireViewer()) void setReelSave(sheetReel.id, uid, saved).then(() => setSuccessToast(saved ? 'Saved to Saved Reels' : 'Removed from Saved Reels')).catch(error => setSuccessToast(error instanceof Error ? error.message : 'Could not save.')); }} />}
+    {sheet && sheetReel && sheet.type === 'more' && <MoreSheet reel={sheetReel} viewer={viewer} onClose={() => setSheet(null)} onStudio={openStudio} onToast={setSuccessToast} onDeleted={removeReel} onHidden={removeReel} onShare={() => setSheet({ type: 'share', reelId: sheetReel.id })} saved={savedIds.has(sheetReel.id)} onSave={saved => { if (requireViewer()) void setReelSave(sheetReel.id, uid, saved).then(() => setSuccessToast(saved ? 'Saved to Saved Reels' : 'Removed from Saved Reels')).catch(error => setSuccessToast(friendlyError(error, 'Could not save.'))); }} />}
 
     {studio && <CreateStudio mode="reel" preset={studio} onClose={() => setStudio(null)} onCreated={message => { setStudio(null); setTab('foryou'); setActiveIndex(0); feedRef.current?.scrollTo({ top: 0 }); setSuccessToast(message); }} />}
   </div>;

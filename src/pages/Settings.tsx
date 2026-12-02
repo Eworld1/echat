@@ -30,6 +30,7 @@ import {
   Smartphone, BadgeCheck, FileText } from 'lucide-react';
 import { ConfirmIdentityDialog } from '../components/PlaceSettings';
 import { echatAlert } from '../components/EchatDialog';
+import { friendlyError } from '../services/friendlyError';
 
 interface SettingsProps {
   onNavigateHome?: () => void;
@@ -135,7 +136,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       setPrivacySaved(true);
       setTimeout(() => setPrivacySaved(false), 3000);
     } catch (e: any) {
-      echatAlert(e.message || 'Failed to save privacy settings');
+      echatAlert(friendlyError(e, 'Failed to save privacy settings'));
     }
   };
 
@@ -162,7 +163,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
     } catch (error) {
       setBirthdayRemindersEnabled(!next);
       localStorage.setItem('echat_birthday_reminders', String(!next));
-      echatAlert(error instanceof Error ? error.message : 'Could not save birthday reminder preference');
+      echatAlert(friendlyError(error, 'Could not save birthday reminder preference'));
     }
   };
 
@@ -184,7 +185,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       localStorage.setItem('reels_autoplay', String(!nextAutoplay));
       localStorage.setItem('reels_wifi_only', String(!nextWifiOnly));
       window.dispatchEvent(new Event('echat:reels-settings'));
-      echatAlert(error instanceof Error ? error.message : 'Could not save Reel settings');
+      echatAlert(friendlyError(error, 'Could not save Reel settings'));
     }
   };
 
@@ -222,7 +223,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       setProfileSuccessMsg('Profile updated successfully!');
       setTimeout(() => setProfileSuccessMsg(''), 3000);
     } catch (e: any) {
-      echatAlert(e.message || 'Failed to update profile');
+      echatAlert(friendlyError(e, 'Failed to update profile'));
     } finally {
       setIsUpdatingProfile(false);
     }
@@ -256,7 +257,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       setConfirmPassword('');
       setTimeout(() => setPasswordSuccess(''), 4000);
     } catch (e: any) {
-      setPasswordError(e.message || 'Failed to update password');
+      setPasswordError(friendlyError(e, 'Failed to update password'));
     } finally {
       setIsChangingPassword(false);
     }
@@ -272,7 +273,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       await logout();
       window.location.replace('/home');
     } catch (e: any) {
-      echatAlert(e.message || 'Failed to delete account');
+      echatAlert(friendlyError(e, 'Failed to delete account'));
       setIsDeletingAccount(false);
       setShowDeleteModal(false);
     }

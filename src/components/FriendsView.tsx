@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { UserCheck, UserPlus, MessageCircle, X, Search, Users } from 'lucide-react';
 import { VerifiedBadge } from './VerifiedBadge';
 import { echatConfirm, echatAlert } from './EchatDialog';
+import { friendlyError } from '../services/friendlyError';
 
 interface FriendsViewProps {
   onOpenChat: (user: User) => void;
@@ -78,7 +79,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
         next.delete(toUserId);
         return next;
       });
-      echatAlert(err instanceof Error ? err.message : 'Could not send the friend request. Please try again.');
+      echatAlert(friendlyError(err, 'Could not send the friend request. Please try again.'));
     }
   };
 

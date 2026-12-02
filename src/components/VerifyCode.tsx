@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Loader2, MailCheck, Smartphone } from 'lucide-react';
+import { friendlyError } from '../services/friendlyError';
 
 /** Shared look for the login / sign-up / reset screens (exact hex so the dark theme never repaints them). */
 export const AUTH_GREEN = 'text-[#0B5C3F]';
@@ -109,7 +110,7 @@ export const SmsCodeStep: React.FC<{
       setCode('');
       setInfo(`New SMS code sent to ${maskTarget(phoneNumber)}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send the SMS code.');
+      setError(friendlyError(err, 'Could not send the SMS code.'));
     } finally { setResending(false); }
   };
 
@@ -118,7 +119,7 @@ export const SmsCodeStep: React.FC<{
     if (value.length !== 6) { setError('Enter the full SMS code.'); return; }
     setBusy(true); setError(''); setInfo('');
     try { await onVerify(value); }
-    catch (err) { setError(err instanceof Error ? err.message : 'That code didn\'t work.'); setCode(''); }
+    catch (err) { setError(friendlyError(err, 'That code didn\'t work.')); setCode(''); }
     finally { setBusy(false); }
   };
 
@@ -173,7 +174,7 @@ export const CheckEmailStep: React.FC<{
       const verified = await onCheck();
       if (!verified && manual) setError('Not verified yet. Open the email from Echat and click the link, then try again.');
     } catch (err) {
-      if (manual) setError(err instanceof Error ? err.message : 'Could not check right now.');
+      if (manual) setError(friendlyError(err, 'Could not check right now.'));
     } finally {
       busy.current = false;
       if (manual) setChecking(false);
@@ -191,7 +192,7 @@ export const CheckEmailStep: React.FC<{
   const resend = async () => {
     setResending(true); setError(''); setInfo('');
     try { restart(await onResend()); setInfo(`New verification link sent to ${maskTarget(email)}.`); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not send the email.'); }
+    catch (err) { setError(friendlyError(err, 'Could not send the email.')); }
     finally { setResending(false); }
   };
 

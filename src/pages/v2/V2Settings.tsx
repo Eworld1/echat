@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import { V2MarketSettings } from './V2MarketSettings';
+import { friendlyError } from '../../services/friendlyError';
 
 export const V2Settings:React.FC<{onWatchIntro?:()=>void}>=({onWatchIntro})=>{
   const {user,updateUser}=useAuth();
@@ -9,8 +10,8 @@ export const V2Settings:React.FC<{onWatchIntro?:()=>void}>=({onWatchIntro})=>{
   const [error,setError]=useState('');
   const toggleDark=()=>{const next=!dark;setDark(next);localStorage.setItem('echat_v2_dark',String(next));document.documentElement.classList.toggle('echat-v2-dark',location.pathname.startsWith('/v2/')&&next);};
   const visibility=user?.privacySettings?.postVisibility||'public';
-  const changeVisibility=async(value:'public'|'friends'|'only_me')=>{if(!user)return;setError('');try{updateUser(await api.updateProfile(user.id,{privacySettings:{...user.privacySettings,postVisibility:value}}));}catch(e){setError(e instanceof Error?e.message:'Could not update privacy settings.');}};
-  const unblock=async(id:string)=>{if(!user)return;setError('');try{updateUser(await api.updateProfile(user.id,{blockedUsers:(user.blockedUsers||[]).filter(item=>item!==id)}));}catch(e){setError(e instanceof Error?e.message:'Could not unblock this account.');}};
+  const changeVisibility=async(value:'public'|'friends'|'only_me')=>{if(!user)return;setError('');try{updateUser(await api.updateProfile(user.id,{privacySettings:{...user.privacySettings,postVisibility:value}}));}catch(e){setError(friendlyError(e, 'Could not update privacy settings.'));}};
+  const unblock=async(id:string)=>{if(!user)return;setError('');try{updateUser(await api.updateProfile(user.id,{blockedUsers:(user.blockedUsers||[]).filter(item=>item!==id)}));}catch(e){setError(friendlyError(e, 'Could not unblock this account.'));}};
   return <div className="echat-v2-page mx-auto max-w-[760px] space-y-4">
     <header className="rounded-[26px] bg-[#0F1B2D] p-6 text-white"><p className="text-xs font-extrabold uppercase tracking-[.2em] text-[#FFC107]">Settings</p><h1 className="mt-2 text-3xl font-extrabold">Your account</h1><p className="mt-2 text-sm text-slate-300">Account, privacy, appearance, and Market preferences.</p></header>
     <section className="echat-v2-card space-y-4 p-5"><div className="flex items-center gap-3"><img src={user?.avatar} alt="" className="h-14 w-14 rounded-full object-cover"/><div className="min-w-0"><h2 className="font-extrabold">{user?.name}</h2><p className="truncate text-sm text-slate-500">{user?.email}</p><p className="text-xs text-slate-500">{user?.location||'Location not set'}</p></div></div>

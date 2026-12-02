@@ -192,7 +192,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     ...(canAdmin ? [{
       id: 'page_admin',
       title: 'Developer Mode & Admin',
-      description: 'System metrics, user moderation, database inspection',
+      description: 'System numbers, user moderation and data tools',
       category: 'Administration',
       icon: <Shield size={18} className="text-purple-600" />,
       action: () => onNavigate('admin'),

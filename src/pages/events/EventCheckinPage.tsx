@@ -6,6 +6,7 @@ import { auth } from '../../services/firebase';
 import { checkInTicket, listenEvent, parseTicketQr, type CheckInResult, type EchatEvent } from '../../services/eventTickets';
 import { formatEventDate, navigateTo } from '../../utils/eventsNav';
 import { isEventsAdmin } from './EventDetailPage';
+import { friendlyError } from '../../services/friendlyError';
 
 const SCANNER_ID = 'echat-ticket-scanner';
 
@@ -36,7 +37,7 @@ export const EventCheckinPage: React.FC<{ eventId: string }> = ({ eventId }) => 
       setResult(await checkInTicket(parsed, eventId, uid));
       if ('vibrate' in navigator) navigator.vibrate?.(120);
     } catch (error) {
-      setResult({ ok: false, reason: error instanceof Error ? error.message : 'Check-in failed.' });
+      setResult({ ok: false, reason: friendlyError(error, 'Check-in failed.') });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -55,7 +56,7 @@ export const EventCheckinPage: React.FC<{ eventId: string }> = ({ eventId }) => 
       text => { void handleCodeRef.current(text); },
       () => { /* no QR in this frame */ }
     ).then(() => { started = true; setCameraError(''); })
-      .catch(error => setCameraError(error instanceof Error ? error.message : 'Camera unavailable. Allow camera access or enter the ticket ID below.'));
+      .catch(error => setCameraError(friendlyError(error, 'Camera unavailable. Allow camera access or enter the ticket ID below.')));
     return () => {
       if (started) void scanner.stop().then(() => scanner.clear()).catch(() => {});
     };

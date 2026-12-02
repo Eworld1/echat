@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Megaphone, Send } from 'lucide-react';
 import { api } from '../../services/api';
 import type { AuditEntry } from '../../types/admin';
+import { friendlyError } from '../../services/friendlyError';
 
 const MAX = 500;
 
@@ -25,7 +26,7 @@ export const AdminAnnouncements: React.FC = () => {
       setConfirming(false);
       void loadHistory();
     } catch (e) {
-      setNotice({ ok: false, text: e instanceof Error ? e.message : 'Could not send the announcement' });
+      setNotice({ ok: false, text: friendlyError(e, 'Could not send the announcement') });
     } finally {
       setBusy(false);
     }

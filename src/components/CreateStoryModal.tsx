@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../services/api';
 import { Check, Image as ImageIcon, LoaderCircle, Type, Video, Volume2, VolumeX, X } from 'lucide-react';
+import { friendlyError } from '../services/friendlyError';
 
 interface CreateStoryModalProps {
   isOpen: boolean;
@@ -158,7 +159,7 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onCl
       onClose();
       onStoryCreated();
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Failed to share this story. Please try again.');
+      setError(friendlyError(submitError, 'Failed to share this story. Please try again.'));
     } finally {
       setIsSubmitting(false);
     }

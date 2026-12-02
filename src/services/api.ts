@@ -29,6 +29,7 @@ import type {
 } from '../types';
 import { auth } from './firebase';
 import { withoutStoryReactions } from './chatCache';
+import { cleanMessage, isTechnicalMessage } from './friendlyError';
 
 const API_READ_CACHE_TTL_MS = 30_000;
 type ApiReadCacheEntry = { expiresAt: number; value?: unknown; promise?: Promise<unknown> };
@@ -138,18 +139,15 @@ async function readResponse<T>(res: Response, fallbackMessage = 'Request failed'
   if (!res.ok) {
     if (!isJson && (res.status === 404 || res.status === 405)) {
       throw new Error(
-        'Cannot reach the Echat server. Set VITE_API_URL to your deployed backend and redeploy.'
+        'Could not connect. Please check your internet and try again.'
       );
     }
-    const detailText =
-      payload && typeof payload === 'object' && 'detail' in payload && typeof (payload as { detail?: unknown }).detail === 'string'
-        ? ` (${(payload as { detail: string }).detail})`
-        : '';
     const message =
       payload && typeof payload === 'object' && 'error' in payload
         ? String((payload as { error?: unknown }).error || fallbackMessage)
         : (typeof payload === 'string' && payload.length < 200 && payload ? payload : fallbackMessage);
-    const error = new Error(message + detailText) as Error & { code?: string; status?: number };
+    if (isTechnicalMessage(message)) console.error('[eChat] request failed', { status: res.status, message });
+    const error = new Error(cleanMessage(message, fallbackMessage)) as Error & { code?: string; status?: number };
     if (payload && typeof payload === 'object') {
       const serverCode = (payload as { code?: unknown }).code;
       if (typeof serverCode === 'string') error.code = serverCode;
@@ -162,7 +160,7 @@ async function readResponse<T>(res: Response, fallbackMessage = 'Request failed'
 
   if (!isJson && typeof payload === 'string') {
     throw new Error(
-      'Cannot reach the Echat server. Set VITE_API_URL to your deployed backend and redeploy.'
+      'Could not connect. Please check your internet and try again.'
     );
   }
 
@@ -269,7 +267,7 @@ async function uploadImageViaServer(file: File, folder: string, signal?: AbortSi
     method: 'POST', body: file, signal,
     headers: { ...headers, 'Content-Type': (file.type || 'image/jpeg').split(';')[0] }
   });
-  const data = await readResponse<{ url: string; via: string }>(res, 'Upload failed through the eChat server');
+  const data = await readResponse<{ url: string; via: string }>(res, 'Upload failed. Please try again.');
   console.info('[EChat upload] sent via eChat server →', data.via);
   return data.url;
 }
@@ -638,7 +636,7 @@ export const api = {
     const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
     const res = await fetch(apiUrl(`/api/posts${query}`), { headers: getHeaders(), cache: 'no-store' });
     const data = await readResponse<{ posts: Post[]; nextCursor: string | null }>(res, 'Could not load posts');
-    if (!Array.isArray(data.posts) || (data.nextCursor !== null && typeof data.nextCursor !== 'string')) throw new Error('The server returned an invalid feed page. Refresh and try again.');
+    if (!Array.isArray(data.posts) || (data.nextCursor !== null && typeof data.nextCursor !== 'string')) throw new Error('Could not load the feed. Refresh and try again.');
     return data;
   },
   async getReels(cursor?: string): Promise<{ reels: Post[]; nextCursor: string | null }> {
@@ -646,7 +644,7 @@ export const api = {
     const res = await fetch(apiUrl(`/api/reels${query}`), { headers: getHeaders(), cache: 'no-store' });
     const data = await readResponse<{ reels: Post[]; nextCursor: string | null }>(res, 'Could not load Reels');
     if (!data || !Array.isArray(data.reels) || (data.nextCursor !== null && typeof data.nextCursor !== 'string')) {
-      throw new Error('The server returned an invalid Reels page. Refresh to try again.');
+      throw new Error('Could not load Reels. Refresh to try again.');
     }
     return data;
   },
@@ -1195,7 +1193,7 @@ export const api = {
   /** Which live settings the server has (booleans only). */
   async getLiveConfigStatus(): Promise<{ ready: boolean; missing: string[]; liveKitUrlLooksValid: boolean; webhookUrl: string; liveKitAuthOk?: boolean | null; liveKitError?: string }> {
     const res = await fetch(apiUrl('/api/live/status'), { cache: 'no-store' });
-    return readResponse(res, 'Could not check the live server configuration');
+    return readResponse(res, 'Could not check Live right now');
   },
 
   /** Count this user as a viewer of a LiveKit live (one per account). */

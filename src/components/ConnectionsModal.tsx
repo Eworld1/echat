@@ -8,6 +8,7 @@ import { followCreator, listenFollowerIds, listenFollowingIds, unfollowCreator }
 import { useAuth } from '../context/AuthContext';
 import { useBackButton } from '../hooks/useBackButton';
 import { echatConfirm } from './EchatDialog';
+import { friendlyError } from '../services/friendlyError';
 
 /**
  * Facebook-style "Friends | Following | Followers" list for a profile.
@@ -72,8 +73,8 @@ export const ConnectionsModal: React.FC<ConnectionsModalProps> = ({ profileUser,
   const [followerIds, setFollowerIds] = useState<string[] | null>(null);
   const [myFollowingIds, setMyFollowingIds] = useState<string[]>([]);
   const [listError, setListError] = useState('');
-  useEffect(() => listenFollowingIds(profileUser.id, setFollowingIds, error => { setFollowingIds([]); setListError(error.message); }), [profileUser.id]);
-  useEffect(() => listenFollowerIds(profileUser.id, setFollowerIds, error => { setFollowerIds([]); setListError(error.message); }), [profileUser.id]);
+  useEffect(() => listenFollowingIds(profileUser.id, setFollowingIds, error => { setFollowingIds([]); setListError(friendlyError(error)); }), [profileUser.id]);
+  useEffect(() => listenFollowerIds(profileUser.id, setFollowerIds, error => { setFollowerIds([]); setListError(friendlyError(error)); }), [profileUser.id]);
   useEffect(() => (me?.id ? listenFollowingIds(me.id, setMyFollowingIds) : undefined), [me?.id]);
 
   // Instant feedback before Firestore confirms: id → following?
@@ -134,7 +135,7 @@ export const ConnectionsModal: React.FC<ConnectionsModalProps> = ({ profileUser,
     } catch (error) {
       setPendingFollow(current => ({ ...current, [person.id]: !follow }));
       setRemoved(current => { const next = new Set(current); next.delete(`following:${person.id}`); return next; });
-      setNotice(error instanceof Error ? error.message : 'Could not update. Please try again.');
+      setNotice(friendlyError(error, 'Could not update. Please try again.'));
     } finally { setBusyId(''); }
   };
 
@@ -150,7 +151,7 @@ export const ConnectionsModal: React.FC<ConnectionsModalProps> = ({ profileUser,
       setNotice(`${person.name} was removed from your friends.`);
     } catch (error) {
       setRemoved(current => { const next = new Set(current); next.delete(`friends:${person.id}`); return next; });
-      setNotice(error instanceof Error ? error.message : 'Could not unfriend. Please try again.');
+      setNotice(friendlyError(error, 'Could not unfriend. Please try again.'));
     } finally { setBusyId(''); }
   };
 

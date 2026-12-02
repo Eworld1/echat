@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Check, Copy } from 'lucide-react';
+import { cleanMessage } from '../services/friendlyError';
 
 /**
  * eChat's own pop-ups. The app never uses the browser's alert() / confirm() / prompt(), which show
@@ -52,6 +53,7 @@ export function echatConfirm(options: string | { title?: string; message: string
 /** A short message at the bottom of the screen (disappears by itself). */
 export function echatAlert(message: string) {
   if (!message) return;
+  message = cleanMessage(message); // never show service names or server words
   ensureHost();
   if (showToast) showToast(message); else waitingToasts.push(message);
 }

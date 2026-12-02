@@ -8,6 +8,7 @@ import { assetUrl } from '../services/apiBase';
 import { initialsAvatar } from '../utils/avatar';
 import { saveImageToDevice, shareImageFile } from '../utils/saveImage';
 import { useBackButton } from '../hooks/useBackButton';
+import { friendlyError } from '../services/friendlyError';
 
 interface Props { post: Post; images: string[]; initialIndex: number; onClose: () => void; onPostUpdated: (post: Post) => void; }
 const photoPath=(postId:string,index:number)=>`/photo/${encodeURIComponent(postId)}/${index}`;
@@ -56,19 +57,19 @@ export const PhotoViewer:React.FC<Props>=({post,images,initialIndex,onClose,onPo
   async function saveImage(){
     setBusy(true);setError('');
     try{await saveImageToDevice(currentUrl,`echat-${post.id}-${index+1}.jpg`);setToast('Image saved to your device');}
-    catch(e){setError(e instanceof Error?e.message:'Image download failed. Open the image and save it from your browser.');}
+    catch(e){setError(friendlyError(e, 'Image download failed. Open the image and save it from your browser.'));}
     finally{setBusy(false);setMenuOpen(false);}
   }
   async function shareImage(){
     setBusy(true);setError('');
     try{await shareImageFile(currentUrl,`echat-${post.id}-${index+1}.jpg`);setToast('Image shared');}
-    catch(e){try{await navigator.clipboard.writeText(currentUrl);setToast('Image link copied');}catch{setError(e instanceof Error?e.message:'Could not share this image.');}}
+    catch(e){try{await navigator.clipboard.writeText(currentUrl);setToast('Image link copied');}catch{setError(friendlyError(e, 'Could not share this image.'));}}
     finally{setBusy(false);setMenuOpen(false);}
   }
   async function copyImageLink(){try{await navigator.clipboard.writeText(currentUrl);setToast('Image link copied');}catch{setError('Could not copy the image link.');}setMenuOpen(false);}
-  async function savePost(){if(!user)return;setBusy(true);setError('');try{const result=await api.toggleSavePost(post.id);updateUser({...user,savedPosts:result.savedPosts});setToast(result.savedPosts.includes(post.id)?'Post saved':'Post removed from Saved Posts');}catch(e){setError(e instanceof Error?e.message:'Could not update Saved Posts.');}finally{setBusy(false);}}
-  async function react(){try{onPostUpdated(await api.reactToPost(post.id,'like'));}catch(e){setError(e instanceof Error?e.message:'Could not like this post.');}}
-  async function addComment(event:React.FormEvent){event.preventDefault();if(!comment.trim())return;setBusy(true);try{onPostUpdated(await api.commentPost(post.id,comment.trim()));setComment('');}catch(e){setError(e instanceof Error?e.message:'Could not send comment.');}finally{setBusy(false);}}
+  async function savePost(){if(!user)return;setBusy(true);setError('');try{const result=await api.toggleSavePost(post.id);updateUser({...user,savedPosts:result.savedPosts});setToast(result.savedPosts.includes(post.id)?'Post saved':'Post removed from Saved Posts');}catch(e){setError(friendlyError(e, 'Could not update Saved Posts.'));}finally{setBusy(false);}}
+  async function react(){try{onPostUpdated(await api.reactToPost(post.id,'like'));}catch(e){setError(friendlyError(e, 'Could not like this post.'));}}
+  async function addComment(event:React.FormEvent){event.preventDefault();if(!comment.trim())return;setBusy(true);try{onPostUpdated(await api.commentPost(post.id,comment.trim()));setComment('');}catch(e){setError(friendlyError(e, 'Could not send comment.'));}finally{setBusy(false);}}
   async function sharePost(){try{const url=`${location.origin}/post/${encodeURIComponent(post.id)}`;if(navigator.share)await navigator.share({title:post.author?.name||'Echat photo',text:post.content,url});else{await navigator.clipboard.writeText(url);setToast('Post link copied');}}catch(e){if(!(e instanceof DOMException&&e.name==='AbortError'))setError('Could not share this post.');}}
 
   return createPortal(<div className="fixed inset-0 z-[120] flex h-[100dvh] w-full flex-col bg-black text-white md:flex-row" role="dialog" aria-modal="true" aria-label="Photo viewer">

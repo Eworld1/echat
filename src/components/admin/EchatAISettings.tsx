@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../../services/api';
 import { AiAvatar } from '../askechat/AskEchatChat';
+import { friendlyError } from '../../services/friendlyError';
 
 type Stats = {
   enabled: boolean; testMode: boolean; keyConfigured: boolean; model: string;
@@ -28,14 +29,14 @@ export const EchatAISettings: React.FC = () => {
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
     try { setStats(await api.askEchat<Stats>('admin-stats', {}, 'GET')); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load Ask eChat stats.'); }
+    catch (reason) { setError(friendlyError(reason, 'Could not load Ask eChat stats.')); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
   const change = async (update: { enabled?: boolean; testMode?: boolean }) => {
     setBusy(true); setError('');
     try { const result = await api.askEchat<{ enabled: boolean; testMode: boolean }>('admin-settings', update); setStats(current => current ? { ...current, ...result } : current); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save.'); }
+    catch (reason) { setError(friendlyError(reason, 'Could not save.')); }
     finally { setBusy(false); }
   };
 

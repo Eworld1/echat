@@ -3,6 +3,7 @@ import { Check, RefreshCw, X } from 'lucide-react';
 import { api, type VerificationRequestItem } from '../../services/api';
 import { UserAvatar } from '../UserAvatar';
 import { echatConfirm } from '../EchatDialog';
+import { friendlyError } from '../../services/friendlyError';
 
 const when = (ms?: number) => (ms ? new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 
@@ -22,7 +23,7 @@ export const VerificationRequestsAdmin: React.FC<{ onPendingCount?: (count: numb
       const data = await api.getVerificationRequests();
       setPending(data.pending); setRecent(data.recent); setError('');
       onPendingCount?.(data.pending.length);
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not load requests.'); }
+    } catch (err) { setError(friendlyError(err, 'Could not load requests.')); }
     finally { setLoading(false); }
   }, [onPendingCount]);
   useEffect(() => { void load(); }, [load]);
@@ -36,7 +37,7 @@ export const VerificationRequestsAdmin: React.FC<{ onPendingCount?: (count: numb
       setNotice(decision === 'approved' ? `${item.name} now has the blue tick for 30 days.` : `${item.name}'s request was rejected.`);
       window.setTimeout(() => setNotice(''), 4000);
       await load();
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); }
+    } catch (err) { setError(friendlyError(err, 'Could not save.')); }
     finally { setBusyId(''); }
   };
 

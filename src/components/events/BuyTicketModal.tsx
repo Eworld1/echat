@@ -5,6 +5,7 @@ import { compressImage } from '../../utils/image';
 import { buyTickets, formatLeones, MAX_TICKETS_PER_ORDER, ticketsRemaining, type EchatEvent, type EventTicket } from '../../services/eventTickets';
 import { TicketQr } from './TicketQr';
 import { navigateTo, formatEventDate } from '../../utils/eventsNav';
+import { friendlyError } from '../../services/friendlyError';
 
 const PAYMENT_NUMBER = String(import.meta.env.VITE_ECHAT_PAYMENT_NUMBER || '').trim();
 
@@ -58,7 +59,7 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({ event, buyer, on
       const proofUrl = !isFree && proofFile ? await api.uploadFile(proofFile) : '';
       setTicket(await buyTickets(event.id, buyer, { qty, transactionId, proofUrl }));
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not get your ticket.';
+      const message = friendlyError(err, 'Could not get your ticket.');
       setError(/permission|insufficient/i.test(message) ? 'Could not save your ticket. Please sign in again and retry.' : message);
     } finally {
       setBusy(false);

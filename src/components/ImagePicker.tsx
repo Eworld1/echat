@@ -3,6 +3,7 @@ import { Camera, Loader2 } from 'lucide-react';
 import { api } from '../services/api';
 import { compressImage } from '../utils/image';
 import { gradientCover, initialsAvatar } from '../utils/avatar';
+import { friendlyError } from '../services/friendlyError';
 
 interface ImagePickerProps {
   label: string;
@@ -36,7 +37,7 @@ export const ImagePicker: React.FC<ImagePickerProps> = ({ label, value, onChange
       const file = await compressImage(picked, variant === 'avatar' ? 640 : 1600);
       onChange(await api.uploadFile(file));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Upload failed. Please try again.');
+      setError(friendlyError(err, 'Upload failed. Please try again.'));
     } finally {
       setBusy(false);
     }

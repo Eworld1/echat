@@ -14,6 +14,7 @@ import { StoryViewer, type StoryGroup, type StoryMusic } from './StoryViewer';
 import { VoiceStoryRecorder, type VoiceRecording } from './VoiceStoryRecorder';
 import { api } from '../../services/api';
 import { echatConfirm } from '../EchatDialog';
+import { friendlyError } from '../../services/friendlyError';
 
 /**
  * TikTok-style story composer: up to 10 photos (drag to reorder) or 1 video (max 60 s),
@@ -90,7 +91,7 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
         const item: Item = { id: newId(), file: videos[0], url, kind: 'video', duration };
         setItems([item]);
         setSelected(item.id);
-      } catch (err) { setError(err instanceof Error ? err.message : 'Could not use this video.'); }
+      } catch (err) { setError(friendlyError(err, 'Could not use this video.')); }
       return;
     }
     if (isVideo) { setError('A story can have 1 video, or up to 10 photos, not both.'); return; }
@@ -105,7 +106,7 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
         validateMediaFile(file, 'story');
         const small = await compressImage(file, 1080, 0.8);
         added.push({ id: newId(), file: small, url: localUrl(small), kind: 'image', duration: IMAGE_SECONDS });
-      } catch (err) { setError(err instanceof Error ? `${file.name}: ${err.message}` : 'Some photos could not be used.'); }
+      } catch (err) { setError(err instanceof Error ? `${file.name}: ${friendlyError(err, 'This photo could not be used.')}` : 'Some photos could not be used.'); }
     }
     setPreparing(false);
     if (added.length) { setItems(currentItems => [...currentItems, ...added].slice(0, MAX_PHOTOS)); setSelected(selectedId => selectedId || added[0].id); }
@@ -231,7 +232,7 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
     } catch (err) {
       if (cancelled.current) return;
       setProgress(null);
-      const message = err instanceof Error ? err.message : 'Upload failed. Please try again.';
+      const message = friendlyError(err, 'Upload failed. Please try again.');
       setError(/permission/i.test(message) ? 'Could not post. Verify your account, then try again.' : message);
     }
   };

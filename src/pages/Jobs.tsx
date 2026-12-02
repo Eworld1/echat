@@ -6,6 +6,7 @@ import type { JobItem, JobType } from "../types";
 import { ListingImage, ListingPhotoPicker, canManageListing, timeAgo, type PhotoSelection } from "../components/ListingPhoto";
 import { APPLY_SECONDARY, ApplyActionsCard, ApplyMethodField, encodeApply, splitApply, validateApply, type ApplyMethod } from "../components/ApplyActions";
 import { echatConfirm, echatAlert } from '../components/EchatDialog';
+import { friendlyError } from '../services/friendlyError';
 
 const JOB_TYPES: JobType[] = ["Full-time", "Part-time", "Remote", "Contract"];
 const COMMON_LOCATIONS = ["Freetown", "Bo", "Kenema", "Makeni", "Koidu", "Remote"];
@@ -81,7 +82,7 @@ export default function Jobs() {
     try {
       setJobs(await api.getJobs());
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : "Could not load jobs.");
+      setLoadError(friendlyError(e, "Could not load jobs."));
     } finally {
       setIsLoading(false);
     }
@@ -127,7 +128,7 @@ export default function Jobs() {
       setJobs(prev => prev.filter(j => j.id !== job.id));
       if (selectedJobId === job.id) setSelectedJobId(null);
     } catch (e) {
-      echatAlert(e instanceof Error ? e.message : "Could not delete job.");
+      echatAlert(friendlyError(e, "Could not delete job."));
     }
   };
 
@@ -151,7 +152,7 @@ export default function Jobs() {
       setShowForm(false);
       setEditingJob(null);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Could not save job.");
+      setFormError(friendlyError(err, "Could not save job."));
     } finally {
       setIsSaving(false);
     }

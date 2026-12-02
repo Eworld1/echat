@@ -38,6 +38,7 @@ import {
   Users,
   TrendingUp, Film, Share2, BadgeCheck } from 'lucide-react';
 import { echatConfirm } from './EchatDialog';
+import { friendlyError } from '../services/friendlyError';
 
 interface ProfileViewProps {
   userId: string;
@@ -222,7 +223,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       loadProfile();
     } catch (err) {
       console.error('Failed to update profile:', err);
-      setProfileNotice(err instanceof Error ? err.message : 'Could not update profile');
+      setProfileNotice(friendlyError(err, 'Could not update profile'));
     } finally {
       setIsSavingProfile(false);
     }

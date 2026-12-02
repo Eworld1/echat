@@ -11,6 +11,7 @@ import { MarketHome } from '../market/MarketHome';
 import { ListingDetail } from '../market/ListingDetail';
 import { ListingForm } from '../market/ListingForm';
 import { MyListings, SavedListings } from '../market/MyMarket';
+import { friendlyError } from '../../services/friendlyError';
 
 /**
  * EChat Marketplace router. Listings live in Firestore (echat_v2_market_listings); photos on Cloudinary.
@@ -63,7 +64,7 @@ export const V2Market:React.FC<Props>=({route,onNavigate,onChat,onViewProfile})=
     catch(e){setFavorites(current=>{const next=new Set(current);if(on)next.delete(item.id);else next.add(item.id);return next;});setToast(marketErrorMessage(e));}
   },[uid,favorites]);
 
-  const saveProfile=async(event:React.FormEvent)=>{event.preventDefault();if(!user)return;setBusy(true);setSavedNotice('');setError('');try{await saveMarketSellerProfile(user.id,sellerProfile);setSavedNotice('Seller profile saved. Your Marketplace listings will show the updated details.');setSellerProfiles(current=>({...current,[user.id]:sellerProfile}));}catch(e){setError(e instanceof Error?e.message:'Could not save seller profile.');}finally{setBusy(false);}};
+  const saveProfile=async(event:React.FormEvent)=>{event.preventDefault();if(!user)return;setBusy(true);setSavedNotice('');setError('');try{await saveMarketSellerProfile(user.id,sellerProfile);setSavedNotice('Seller profile saved. Your Marketplace listings will show the updated details.');setSellerProfiles(current=>({...current,[user.id]:sellerProfile}));}catch(e){setError(friendlyError(e, 'Could not save seller profile.'));}finally{setBusy(false);}};
   const toggleDelivery=(choice:string)=>setSellerProfile(current=>({...current,deliveryOptions:current.deliveryOptions.includes(choice)?current.deliveryOptions.filter(item=>item!==choice):[...current.deliveryOptions,choice]}));
 
   const toastView=toast&&<div role="status" aria-live="polite" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[95] -translate-x-1/2 rounded-full bg-slate-900 px-5 py-3 text-sm font-semibold text-white shadow-md">{toast}</div>;

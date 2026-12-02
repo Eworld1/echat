@@ -41,6 +41,7 @@ import {
   , Loader2
 } from 'lucide-react';
 import { echatAlert } from './EchatDialog';
+import { friendlyError } from '../services/friendlyError';
 
 interface PostCardProps {
   post: Post;
@@ -300,7 +301,7 @@ export const PostCard: React.FC<PostCardProps> = ({
     setShowViewersModal(true);
     setLoadingViewers(true);
     try { setPostViewers(await api.getPostViewers(post.id)); }
-    catch (err) { echatAlert(err instanceof Error ? err.message : 'Could not load viewers.'); }
+    catch (err) { echatAlert(friendlyError(err, 'Could not load viewers.')); }
     finally { setLoadingViewers(false); }
   };
 
@@ -324,7 +325,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       onPostUpdated(updated);
     } catch (err) {
       console.error('Failed to react to post:', err);
-      echatAlert(err instanceof Error ? err.message : 'Could not react to this post. Please try again.');
+      echatAlert(friendlyError(err, 'Could not react to this post. Please try again.'));
     }
   };
 
@@ -338,7 +339,7 @@ export const PostCard: React.FC<PostCardProps> = ({
   };
   const saveTileImage = async (index: number) => {
     try { await saveImageToDevice(assetUrl(postMediaUrls[index]), `echat-${post.id}-${index + 1}.jpg`); setImageToast('Image saved to your device'); }
-    catch (error) { setImageToast(error instanceof Error ? error.message : 'Image download failed.'); }
+    catch (error) { setImageToast(friendlyError(error, 'Image download failed.')); }
     finally { setImageMenuIndex(null); }
   };
   const network = typeof navigator !== 'undefined' ? (navigator as Navigator & { connection?: { type?: string; effectiveType?: string } }).connection : undefined;
@@ -378,7 +379,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       setShowOptions(false);
       setImageToast(savedPosts.includes(post.id) ? 'Saved to Menu > Saved' : 'Removed from Saved');
     } catch (err) {
-      echatAlert(err instanceof Error ? err.message : 'Could not update your saved posts.');
+      echatAlert(friendlyError(err, 'Could not update your saved posts.'));
     } finally {
       setIsSaving(false);
     }
@@ -392,7 +393,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       onPostUpdated(updated);
       setIsEditing(false);
     } catch (err) {
-      setEditError(err instanceof Error ? err.message : 'Could not save your changes.');
+      setEditError(friendlyError(err, 'Could not save your changes.'));
     } finally {
       setIsSavingEdit(false);
     }
@@ -414,7 +415,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       setCommentInput('');
       onPostUpdated(updated);
     } catch (err) {
-      setVoiceCommentError(err instanceof Error ? err.message : 'Could not send voice comment.');
+      setVoiceCommentError(friendlyError(err, 'Could not send voice comment.'));
     } finally {
       setSendingVoiceComment(false);
     }
@@ -446,7 +447,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       onPostDeleted(post.id);
     } catch (err) {
       console.error('Failed to delete post:', err);
-      echatAlert(err instanceof Error ? err.message : 'Could not delete this post. Please try again.');
+      echatAlert(friendlyError(err, 'Could not delete this post. Please try again.'));
     } finally {
       setIsDeleting(false);
     }

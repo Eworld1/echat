@@ -4,6 +4,7 @@ import { Bookmark, Loader2 } from 'lucide-react';
 import { api } from '../services/api';
 import { Post } from '../types';
 import { PostCard } from './PostCard';
+import { friendlyError } from '../services/friendlyError';
 
 interface SavedPostsProps {
   onViewProfile: (userId: string) => void;
@@ -21,7 +22,7 @@ export const SavedPosts: React.FC<SavedPostsProps> = ({ onViewProfile }) => {
     try {
       setPosts(await api.getSavedPosts());
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load your saved posts.');
+      setError(friendlyError(err, 'Could not load your saved posts.'));
     } finally {
       setIsLoading(false);
     }

@@ -10,6 +10,7 @@ import { navigateTo, shareEvent, usePathname } from '../utils/eventsNav';
 import { CreateEventPage } from './events/CreateEventPage';
 import { EventDetailPage, legacyToEchatEvent } from './events/EventDetailPage';
 import type { EventItem } from '../types';
+import { friendlyError } from '../services/friendlyError';
 
 // The QR scanner library is only loaded when a creator opens the check-in page.
 const EventCheckinPage = lazy(() => import('./events/EventCheckinPage').then(module => ({ default: module.EventCheckinPage })));
@@ -48,7 +49,7 @@ const EventsFeed: React.FC = () => {
   const [buyEvent, setBuyEvent] = useState<EchatEvent | null>(null);
   const [notice, setNotice] = useState('');
 
-  useEffect(() => listenEvents(items => { setEvents(items); setLoadError(''); }, err => { setLoadError(err.message || 'Could not load events.'); setEvents([]); }), []);
+  useEffect(() => listenEvents(items => { setEvents(items); setLoadError(''); }, err => { setLoadError(friendlyError(err, 'Could not load events.')); setEvents([]); }), []);
   useEffect(() => { void api.getEvents().then(setLegacyEvents).catch(() => setLegacyEvents([])); }, []);
   useEffect(() => listenMyGoing(uid, setGoingIds), [uid]);
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(''), 3000); return () => window.clearTimeout(timer); }, [notice]);
@@ -87,7 +88,7 @@ const EventsFeed: React.FC = () => {
         await setGoing(event.id, uid, !goingIds.has(event.id));
       }
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Could not update.');
+      setNotice(friendlyError(err, 'Could not update.'));
     } finally {
       setBusyGoingId('');
     }

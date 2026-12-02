@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { playSound, setChatSoundVolume } from '../utils/sounds';
 import { echatAlert } from './EchatDialog';
+import { friendlyError } from '../services/friendlyError';
 
 interface ChatFloatingWindowProps {
   partner: User;
@@ -213,7 +214,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
       console.error('Failed to send message:', err);
       setMessages(prev => prev.filter(message => message.id !== pendingId));
       if (payload.text) setInputText(current => current || payload.text || '');
-      echatAlert(err instanceof Error ? err.message : 'Message could not be sent. Please try again.');
+      echatAlert(friendlyError(err, 'Message could not be sent. Please try again.'));
     }
   };
 
@@ -233,7 +234,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
       setMessages(current => current.map(item => item.id === updated.id ? updated : item));
       setEditingMessageId(null);
     } catch (error) {
-      echatAlert(error instanceof Error ? error.message : 'Could not edit this message.');
+      echatAlert(friendlyError(error, 'Could not edit this message.'));
     }
   };
 
@@ -262,7 +263,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
       setMessages(current => current.filter(item => item.id !== messageId));
       setMessageMenuId(null);
     } catch (error) {
-      echatAlert(error instanceof Error ? error.message : 'Could not delete this message.');
+      echatAlert(friendlyError(error, 'Could not delete this message.'));
     }
   };
 
@@ -283,7 +284,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
       }
       await handleSend(undefined, attachments);
     } catch (error) {
-      echatAlert(error instanceof Error ? error.message : 'Could not upload the selected files.');
+      echatAlert(friendlyError(error, 'Could not upload the selected files.'));
     } finally {
       setIsUploadingFiles(false);
       setUploadProgress(0);

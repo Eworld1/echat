@@ -12,6 +12,7 @@ import {
   type Unsubscribe
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { friendlyError } from './friendlyError';
 
 /**
  * EChat Wallet — Step 1: balance, manual Orange Money / Africell Money top-ups, admin approval.
@@ -213,7 +214,7 @@ export async function reviewTopUp(tx: WalletTransaction, decision: 'Approved' | 
 /** Readable message for Firestore permission errors. */
 export function walletErrorMessage(error: unknown): string {
   const code = (error as { code?: string })?.code || '';
-  if (code === 'permission-denied') return 'Permission denied. Make sure you are signed in (and that the latest Firestore rules are deployed).';
+  if (code === 'permission-denied') return 'Please sign in again, then try once more.';
   if (code === 'unavailable') return 'You appear to be offline. Check your connection and try again.';
-  return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+  return friendlyError(error, 'Something went wrong. Please try again.');
 }

@@ -19,6 +19,7 @@ import { db } from '../services/firebase';
 import { api } from '../services/api';
 import type { GameId, Outcome } from './engine';
 import { ENGINES } from './registry';
+import { friendlyError } from '../services/friendlyError';
 
 /**
  * Online game rooms on Firestore: gameRooms/{CODE} (+ messages subcollection), gameStats/{uid}.
@@ -470,8 +471,8 @@ export async function roomExists(id: string): Promise<boolean> {
 
 export function gameErrorMessage(error: unknown): string {
   const code = (error as { code?: string })?.code || '';
-  if (code === 'permission-denied') return 'Permission denied. Sign in again (and make sure the latest Firestore rules are deployed).';
+  if (code === 'permission-denied') return 'Please sign in again, then try once more.';
   if (code === 'unavailable') return 'You appear to be offline. Check your connection.';
   if (code === 'failed-precondition' || code === 'aborted') return 'Someone else moved at the same time. Try again.';
-  return error instanceof Error ? error.message : 'Something went wrong.';
+  return friendlyError(error, 'Something went wrong.');
 }

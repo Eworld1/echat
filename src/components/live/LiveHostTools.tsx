@@ -8,6 +8,7 @@ import { uploadToCloudinary } from '../../services/upload';
 import { SLOW_MODE_OPTIONS, formatLeones } from '../../config/liveMoney';
 import type { LiveComment, LiveFeatures, LiveRecord, LiveRoomState } from '../../types';
 import { PollCard, QaSheet, ShopSheet, Sheet, useLiveProducts } from './LiveViewerExtras';
+import { friendlyError } from '../../services/friendlyError';
 
 /** liveStreams/{id}: the room state plus the setup's features and Live Shopping items. */
 export function useLiveRoomDoc(streamId: string) {
@@ -56,7 +57,7 @@ export const LiveHostTools: React.FC<{
   const action = async (name: string, data: Record<string, unknown> = {}, done = '') => {
     setBusy(true);
     try { await api.liveRoomAction(streamId, name, data); if (done) onMessage(done); return true; }
-    catch (error) { onMessage(error instanceof Error ? error.message : 'Could not update the live'); return false; }
+    catch (error) { onMessage(friendlyError(error, 'Could not update the live')); return false; }
     finally { setBusy(false); }
   };
   const createPoll = async () => {

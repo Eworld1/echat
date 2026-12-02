@@ -52,6 +52,7 @@ import confetti from 'canvas-confetti';
 import { useBackButton } from '../hooks/useBackButton';
 import { getGoLiveEligibility } from '../config/featureFlags';
 import { AudioPresets, ConnectionQuality, ParticipantEvent, Room, RoomEvent, Track, VideoPresets, type LocalTrackPublication, type LocalVideoTrack } from 'livekit-client';
+import { friendlyError } from '../services/friendlyError';
 
 type VideoQuality = 'auto' | '1080p' | '720p' | '480p' | 'saver';
 /**
@@ -322,7 +323,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       console.info('[Go Live] Access check', { uid: firebaseUser?.uid || user?.id, liveAccess: info.liveAccess, role: user?.role || 'user', accountAgeDays: info.accountAgeDays });
     } catch (error) {
       const liveError = error as Error & { code?: string };
-      setAccessError(error instanceof Error ? error.message : 'Could not check Go Live access.');
+      setAccessError(friendlyError(error, 'Could not check Go Live access.'));
       setAccessErrorCode(liveError.code || 'unknown');
       setAccessCheckAttempts(count => count + 1);
       console.error('[Go Live] Access check failed', { uid: firebaseUser?.uid || user?.id, code: liveError.code || 'unknown', error });
@@ -354,7 +355,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     api.getLiveAccess(true).then(info => {
       if (active) setAccessInfo(info);
     }).catch(error => {
-      if (active) setAccessError(error instanceof Error ? error.message : 'Could not check Go Live access.');
+      if (active) setAccessError(friendlyError(error, 'Could not check Go Live access.'));
     }).finally(() => {
       if (active) setAccessLoading(false);
     });
@@ -369,14 +370,14 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       setAccessNotice('Request sent to Admin');
       const updated = await api.getLiveAccess();
       setAccessInfo(updated);
-    } catch (error) { setAccessError(error instanceof Error ? error.message : 'Could not send your request.'); }
+    } catch (error) { setAccessError(friendlyError(error, 'Could not send your request.')); }
     finally { setAccessBusy(false); }
   };
 
   const cancelAccessRequest = async () => {
     setAccessBusy(true); setAccessError('');
     try { await api.cancelLiveAccessRequest(); setAccessInfo(await api.getLiveAccess()); }
-    catch (error) { setAccessError(error instanceof Error ? error.message : 'Could not cancel your request.'); }
+    catch (error) { setAccessError(friendlyError(error, 'Could not cancel your request.')); }
     finally { setAccessBusy(false); }
   };
 
@@ -470,7 +471,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       setStreamKeyIngestConfigured(result.ingestConfigured);
       setStreamKeyVisible(false);
     }).catch(error => {
-      if (active && streamKeyOwnerRef.current === ownerId) setStreamKeyError(error instanceof Error ? error.message : 'Could not load your stream key.');
+      if (active && streamKeyOwnerRef.current === ownerId) setStreamKeyError(friendlyError(error, 'Could not load your stream key.'));
     }).finally(() => {
       if (active) setStreamKeyLoading(false);
     });
@@ -751,7 +752,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       const res = await api.startLive(title, taggedPageIds, { category, location, ...(details ? setupPayload(details) : {}) });
       if (res.success && res.live) {
         const liveKitInfo = res as typeof res & { liveKitUrl?: string; liveKitToken?: string };
-        if (!liveKitInfo.liveKitUrl || !liveKitInfo.liveKitToken) throw new Error('The live server did not return a LiveKit connection token.');
+        if (!liveKitInfo.liveKitUrl || !liveKitInfo.liveKitToken) throw new Error('Could not start your live. Please try again.');
         createdLiveId = res.live.id;
         // Dynacast pauses layers nobody watches; simulcast lets every viewer get the layer their internet allows.
         newRoom = new Room({ adaptiveStream: true, dynacast: true });
@@ -798,16 +799,16 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       return '';
     } catch (err: unknown) {
       // Show the server's real reason. Only a network failure gets the connection hint.
-      const message = err instanceof Error ? err.message : 'Failed to start live stream.';
+      const message = friendlyError(err, 'Failed to start live stream.');
       const isNetwork = err instanceof TypeError && /fetch|network/i.test(err.message);
-      setLiveStartError(isNetwork ? 'Could not reach the live server. Check your connection and try Go Live again.' : /[.!?]$/.test(message) ? message : `${message}.`);
+      setLiveStartError(isNetwork ? 'Could not connect. Check your internet and try Go Live again.' : /[.!?]$/.test(message) ? message : `${message}.`);
       if (!isNetwork) void api.getLiveConfigStatus().then(setLiveConfig).catch(() => {});
       newRoom?.disconnect();
       liveKitRoomRef.current?.disconnect();
       liveKitRoomRef.current = null;
       if (createdLiveId) await api.stopLive(createdLiveId).catch(() => {});
       console.error('[Go Live] Could not start broadcast', err);
-      return isNetwork ? 'Could not reach the live server. Check your connection and try Go Live again.' : message;
+      return isNetwork ? 'Could not connect. Check your internet and try Go Live again.' : message;
     }
   };
 
@@ -908,7 +909,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       setReplayProgress({ phase: 'done', percent: 100 });
       uploadRecorderRef.current = null;
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Upload failed.';
+      const message = friendlyError(error, 'Upload failed.');
       setReplayProgress({ phase: 'failed', percent: 0, message: `Replay upload stopped: ${message}` });
       void api.liveRoomAction(streamId, 'replay-status', { status: 'failed', reason: 'Upload did not finish.' }).catch(() => {});
     }
@@ -922,7 +923,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       setStreamKeyNotice(`${label} copied.`);
       if (label === 'Stream key') setStreamKeyVisible(false);
     } catch (error) {
-      setStreamKeyError(error instanceof Error ? error.message : `Could not copy ${label.toLowerCase()}.`);
+      setStreamKeyError(friendlyError(error, `Could not copy ${label.toLowerCase()}.`));
     }
   };
 
@@ -946,7 +947,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       setStreamKeyVisible(true);
       setLiveToast('New stream key created');
     } catch (error) {
-      setStreamKeyError(error instanceof Error ? error.message : 'Could not reset your stream key.');
+      setStreamKeyError(friendlyError(error, 'Could not reset your stream key.'));
     } finally {
       setStreamKeyLoading(false);
       setResetKeyConfirmOpen(false);
@@ -1058,7 +1059,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     if (!softwareLive) return;
     setEndingSoftware(true);
     try { await api.stopLive(softwareLive.id); setLiveToast('Live ended. Stop streaming in your app too.'); }
-    catch (error) { setLiveToast(error instanceof Error ? error.message : 'Could not end the live.'); }
+    catch (error) { setLiveToast(friendlyError(error, 'Could not end the live.')); }
     finally { setEndingSoftware(false); setEndSoftwareConfirmOpen(false); }
   };
 
@@ -1174,7 +1175,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     setCommentMenuId(null);
     if (!id) return;
     try { await api.liveRoomAction(id, action, data); setLiveToast(done); }
-    catch (error) { setLiveToast(error instanceof Error ? error.message : 'Could not update the live'); }
+    catch (error) { setLiveToast(friendlyError(error, 'Could not update the live')); }
   };
 
   const moderateLiveComment = async (comment: LiveComment, action: 'delete' | 'timeout' | 'block') => {
@@ -1185,7 +1186,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       if (action === 'timeout') await timeoutLiveUser(liveId, user?.id || '', comment.userId, 10);
       if (action === 'block' && user?.id) await blockLiveUser(user.id, comment.userId);
       setCommentMenuId(null);
-    } catch (error) { setLiveToast(error instanceof Error ? error.message : 'Could not moderate this comment.'); }
+    } catch (error) { setLiveToast(friendlyError(error, 'Could not moderate this comment.')); }
   };
 
   const hostChatItem = (c: LiveComment) => (
@@ -1608,20 +1609,20 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
               </details>
 
               {liveConfig && !liveConfig.ready && <div role="alert" className="rounded-xl border border-amber-700/70 bg-amber-950/60 p-3 text-sm leading-5 text-amber-200">
-                <p className="font-bold">Live server setup is incomplete.</p>
-                <p className="mt-1">Missing on the server: <code className="font-mono">{liveConfig.missing.join(', ')}</code>. An admin must add these to the live server settings.</p>
+                <p className="font-bold">Live is not available right now.</p>
+                <p className="mt-1">Please try again later.</p>
               </div>}
               {liveConfig?.ready && liveConfig.liveKitAuthOk === false && <div role="alert" className="rounded-xl border border-amber-700/70 bg-amber-950/60 p-3 text-sm leading-5 text-amber-200">
-                <p className="font-bold">Live server keys are not working.</p>
-                <p className="mt-1">{liveConfig.liveKitError || 'LiveKit rejected the server keys. An admin must check the LiveKit keys in the live server settings.'}</p>
+                <p className="font-bold">Live is not available right now.</p>
+                <p className="mt-1">Please try again later.</p>
               </div>}
-              {liveConfig?.ready && !liveConfig.liveKitUrlLooksValid && <p role="alert" className="rounded-xl border border-amber-700/70 bg-amber-950/60 p-3 text-sm text-amber-200">LIVEKIT_URL should start with wss:// (for example wss://your-project.livekit.cloud).</p>}
+              {liveConfig?.ready && !liveConfig.liveKitUrlLooksValid && <p role="alert" className="rounded-xl border border-amber-700/70 bg-amber-950/60 p-3 text-sm text-amber-200">Live is not available right now. Please try again later.</p>}
             </div>
           </section>}
 
           {!isBroadcasting && studioMode === 'camera' && <div className="sticky bottom-0 z-40 shrink-0 border-t border-slate-800 bg-slate-950 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             {liveStartError && <p role="alert" className="mb-2 rounded-lg border border-rose-800 bg-rose-950/70 p-2 text-xs leading-5 text-rose-200">{liveStartError}</p>}
-            {liveStartError && liveConfig && !liveConfig.ready && <p className="mb-2 rounded-lg border border-amber-700/70 bg-amber-950/60 p-2 text-xs leading-5 text-amber-200">Live server setup is incomplete. Missing: <code className="font-mono">{liveConfig.missing.join(', ')}</code></p>}
+            {liveStartError && liveConfig && !liveConfig.ready && <p className="mb-2 rounded-lg border border-amber-700/70 bg-amber-950/60 p-2 text-xs leading-5 text-amber-200">Live is not available right now. Please try again later.</p>}
             <div className="flex gap-2">
             <button type="button" onClick={onClose} className="rounded-xl border border-slate-700 px-5 py-3 font-bold text-slate-200">Cancel</button>
             <button type="button" onClick={() => void handleStartBroadcast()} disabled={!mediaStreamRef.current?.getVideoTracks().length || hasCameraPermission === false} className="flex-1 rounded-md bg-[#E41E3F] hover:bg-[#C8102E] px-5 py-3 text-base font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Radio size={18} className="mr-2 inline" />Go Live</button>

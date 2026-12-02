@@ -9,6 +9,7 @@ import {
 import type { StudioPreset } from './CreateStudio';
 import type { SoundInfo } from '../../services/reels/soundCatalog';
 import { useLiveList } from '../../services/liveProfiles';
+import { friendlyError } from '../../services/friendlyError';
 
 export interface Viewer { uid: string; name: string; avatar: string; friends: string[] }
 
@@ -35,7 +36,7 @@ export const CommentsSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClos
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => listenReelComments(reel.id, setComments, err => setError(err.message)), [reel.id]);
+  useEffect(() => listenReelComments(reel.id, setComments, err => setError(friendlyError(err))), [reel.id]);
   useEffect(() => listenMyCommentLikes(viewer?.uid || '', setLikedIds), [viewer?.uid]);
 
   const topLevel = comments.filter(comment => !comment.parentId);
@@ -56,7 +57,7 @@ export const CommentsSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClos
       setText('');
       setReplyTo(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not post comment.');
+      setError(friendlyError(err, 'Could not post comment.'));
     } finally {
       setBusy(false);
     }
@@ -64,7 +65,7 @@ export const CommentsSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClos
 
   const toggleLike = (comment: ReelComment) => {
     if (!viewer) { setError('Sign in to like comments.'); return; }
-    void setCommentLike(comment.id, viewer.uid, !likedIds.has(comment.id)).catch(err => setError(err instanceof Error ? err.message : 'Could not like comment.'));
+    void setCommentLike(comment.id, viewer.uid, !likedIds.has(comment.id)).catch(err => setError(friendlyError(err, 'Could not like comment.')));
   };
 
   const row = (comment: ReelComment, isReply = false) => (
@@ -107,7 +108,7 @@ export const ShareSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClose: 
   const run = async (key: string, action: () => Promise<void>, done: string) => {
     setBusy(key);
     try { await action(); onToast(done); onClose(); }
-    catch (error) { onToast(error instanceof Error ? error.message : 'Could not share.'); }
+    catch (error) { onToast(friendlyError(error, 'Could not share.')); }
     finally { setBusy(''); }
   };
   const item = (key: string, icon: React.ReactNode, label: string, onClick: () => void) => (
@@ -153,7 +154,7 @@ export const SoundSheet: React.FC<{ reel: Reel; viewer: Viewer | null; savedSoun
     try {
       if (saved) { await unsaveSound(viewer.uid, sound.id); onToast('Removed from Saved Sounds'); }
       else { await saveSound(viewer.uid, sound); onToast('Saved! Find it in Create Reel → Saved Sounds'); }
-    } catch (error) { onToast(error instanceof Error ? error.message : 'Could not save sound.'); }
+    } catch (error) { onToast(friendlyError(error, 'Could not save sound.')); }
   };
   return (
     <Sheet title="Sound" onClose={onClose}>
@@ -204,7 +205,7 @@ export const MoreSheet: React.FC<{
   };
   const addToStory = () => {
     if (!viewer) { onToast('Sign in to add to your Story.'); return; }
-    void createStory(storyFromReel(reel, { id: viewer.uid, name: viewer.name, avatar: viewer.avatar, friends: viewer.friends })).then(() => { onToast('Added to your Story'); onClose(); }).catch(err => onToast(err instanceof Error ? err.message : 'Could not add to Story.'));
+    void createStory(storyFromReel(reel, { id: viewer.uid, name: viewer.name, avatar: viewer.avatar, friends: viewer.friends })).then(() => { onToast('Added to your Story'); onClose(); }).catch(err => onToast(friendlyError(err, 'Could not add to Story.')));
   };
 
   const confirmDelete = async () => {
@@ -217,7 +218,7 @@ export const MoreSheet: React.FC<{
       onClose();
     } catch (err) {
       const code = (err as { code?: string })?.code;
-      setError(code === 'permission-denied' ? 'Only the owner can delete this reel.' : err instanceof Error ? err.message : 'Could not delete. Try again.');
+      setError(code === 'permission-denied' ? 'Only the owner can delete this reel.' : friendlyError(err, 'Could not delete. Try again.'));
       setBusy(false);
     }
   };
@@ -230,7 +231,7 @@ export const MoreSheet: React.FC<{
       onToast('Caption updated');
       onClose();
     } catch (err) {
-      setError((err as { code?: string })?.code === 'permission-denied' ? 'Could not save (deploy the latest Firestore rules).' : err instanceof Error ? err.message : 'Could not save.');
+      setError((err as { code?: string })?.code === 'permission-denied' ? 'Please sign in again, then try once more.' : friendlyError(err, 'Could not save.'));
       setBusy(false);
     }
   };

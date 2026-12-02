@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../../services/api';
 import type { AuditEntry } from '../../types/admin';
+import { friendlyError } from '../../services/friendlyError';
 
 const LABELS: Record<string, { text: string; color: string }> = {
   'user.block': { text: 'Blocked a user', color: 'bg-red-100 text-red-700' },
@@ -27,7 +28,7 @@ export const AdminActivity: React.FC = () => {
   const load = useCallback(async () => {
     setLoading(true);
     try { setLogs(await api.getAdminAudit(500)); setError(''); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not load the activity log'); }
+    catch (e) { setError(friendlyError(e, 'Could not load the activity log')); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);

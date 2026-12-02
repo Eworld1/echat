@@ -25,7 +25,7 @@ export const PHOTO_ERRORS = {
   offline: 'No internet connection. Your post is saved as draft.',
   tooLarge: 'Photo is too large. Try a smaller photo.',
   auth: 'Permission denied. Please log in again.',
-  server: 'Server error. Please try again in 1 minute.'
+  server: 'Something went wrong. Please try again in 1 minute.'
 } as const;
 
 export type PhotoErrorKind = keyof typeof PHOTO_ERRORS | 'cancelled';
@@ -118,8 +118,8 @@ async function uploadViaServer(file: File, folder: string, onProgress?: (percent
       console.error('Upload error:', { via: 'eChat server', status: xhr.status, message: data.error || xhr.statusText });
       done(new PhotoUploadError(xhr.status === 401 || xhr.status === 403 ? 'auth' : xhr.status === 413 ? 'tooLarge' : xhr.status === 415 ? 'type' : 'server'));
     };
-    xhr.onerror = () => done(new UploadNetworkError('Could not reach the eChat server.'));
-    xhr.ontimeout = () => done(new UploadNetworkError('The eChat server did not answer in 60 seconds.'));
+    xhr.onerror = () => done(new UploadNetworkError('Could not connect. Please check your internet and try again.'));
+    xhr.ontimeout = () => done(new UploadNetworkError('Upload took too long. Please check your internet and try again.'));
     xhr.onabort = () => done(new PhotoUploadError('cancelled'));
     xhr.send(file);
   });

@@ -4,6 +4,7 @@ import {
   DEFAULT_VOICE_COLOR, ECHAT_GREEN, VOICE_COLORS, VOICE_MAX_SECONDS, VOICE_MIN_SECONDS, canRecordVoice, compressWaveform,
   extensionForMime, formatSeconds, pickRecorderMime
 } from './voiceStory';
+import { friendlyError } from '../../services/friendlyError';
 
 export interface VoiceRecording { file: File; duration: number; backgroundColor: string; waveform: number[] }
 
@@ -179,7 +180,7 @@ export const VoiceStoryRecorder: React.FC<{ onCancel: () => void; onSend: (recor
     audioRef.current?.pause(); setPlaying(false);
     setSending(true); setError('');
     try { await onSend({ file: recording.file, duration: recording.duration, backgroundColor: color, waveform: recording.waveform }); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not send. Please try again.'); }
+    catch (err) { setError(friendlyError(err, 'Could not send. Please try again.')); }
     finally { setSending(false); }
   };
 

@@ -52,21 +52,14 @@ export function uploadSizeError(file: Blob & { name?: string }): string {
   return file.size > MAX_FILE_UPLOAD_BYTES ? 'File must be 10MB or less' : '';
 }
 
-/** Turns Cloudinary's error into something the user (or admin) can act on. */
+/** A plain message for a rejected upload (the real reason is logged to the console). */
 function explainCloudinaryError(status: number, message: string): string {
   const text = message.toLowerCase();
-  if (text.includes('upload preset') || text.includes('unsigned')) {
-    return `Upload failed: Cloudinary upload preset "${CLOUDINARY_UPLOAD_PRESET}" is wrong or not set to Unsigned. ` +
-      'Fix it in Cloudinary → Settings → Upload → Upload presets (Signing mode: Unsigned), or set NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET.';
-  }
-  if (text.includes('cloud_name') || text.includes('cloud name') || status === 404) {
-    return `Upload failed: Cloudinary cloud name "${CLOUDINARY_CLOUD_NAME}" was not found. Check NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME.`;
-  }
-  if (text.includes('file size too large') || status === 413) return `Upload failed: file is too large for Cloudinary. ${message}`;
-  if (text.includes('format') || text.includes('invalid image file') || text.includes('unsupported')) return `Upload failed: this file type is not allowed. ${message}`;
-  if (status === 420 || text.includes('rate limit')) return 'Upload limit reached for now. Please try again later.';
-  if (status >= 500) return 'Cloudinary is having problems right now. Please retry in a minute.';
-  return `Upload failed: ${message || `HTTP ${status}`}`;
+  if (text.includes('file size too large') || status === 413) return 'File is too large. Please try a smaller file.';
+  if (text.includes('video is too long') || text.includes('duration')) return 'Video is too long. Please upload a video of 60 seconds or less.';
+  if (text.includes('format') || text.includes('invalid image file') || text.includes('unsupported')) return 'This file type is not supported. Please choose another file.';
+  if (status === 420 || text.includes('rate limit')) return 'Too many uploads right now. Please try again later.';
+  return 'Upload failed. Please try again.';
 }
 
 type UploadBlob = Blob & { name?: string };
@@ -126,7 +119,7 @@ function startCloudinaryUpload(file: UploadBlob, options: UploadOptions = {}): C
   const sizeError = uploadSizeError(file);
   if (sizeError) return { promise: Promise.reject(new Error(sizeError)), cancel: () => {} };
   if (!CLOUDINARY_CLOUD_NAME || !CLOUDINARY_UPLOAD_PRESET) {
-    return { promise: Promise.reject(new Error('Uploads are not configured. Set NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME and NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET.')), cancel: () => {} };
+    return { promise: Promise.reject(new Error('Uploads are not available right now. Please try again later.')), cancel: () => {} };
   }
 
   const xhr = new XMLHttpRequest();
@@ -184,7 +177,7 @@ function startCloudinaryUpload(file: UploadBlob, options: UploadOptions = {}): C
     };
     xhr.onerror = () => {
       console.error('[EChat upload] network error talking to Cloudinary', { name: file.name, size: file.size });
-      finish(new UploadNetworkError(typeof navigator !== 'undefined' && !navigator.onLine ? 'You are offline. Check your connection and retry.' : 'Upload failed: could not reach Cloudinary. Check your connection and retry.'));
+      finish(new UploadNetworkError(typeof navigator !== 'undefined' && !navigator.onLine ? 'No internet connection. Please check your connection and try again.' : 'Upload failed. Please check your internet and try again.'));
     };
     xhr.onabort = () => { if (cancelled) finish(new UploadCancelledError()); };
 

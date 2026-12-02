@@ -5,6 +5,7 @@ import { Post } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { initialsAvatar } from '../utils/avatar';
 import { echatCopyLink } from './EchatDialog';
+import { friendlyError } from '../services/friendlyError';
 
 interface SharePostModalProps {
   post: Post;
@@ -87,7 +88,7 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
       setDone(true);
       setTimeout(onClose, 1200);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not share this post.');
+      setError(friendlyError(err, 'Could not share this post.'));
     } finally {
       setBusy(false);
     }

@@ -7,6 +7,7 @@ import { listenWallet } from '../../services/wallet';
 import { UserAvatar } from '../UserAvatar';
 import { LIVE_GIFTS, LIVE_STICKERS, SUPER_CHAT_TIERS, formatLeones, superChatTier } from '../../config/liveMoney';
 import type { LiveComment, LiveRoomState } from '../../types';
+import { friendlyError } from '../../services/friendlyError';
 
 /** A paid message only counts when the live server listed its id (a typed copy never looks paid). */
 export const isPaid = (comment: LiveComment, room: LiveRoomState | null) =>
@@ -108,12 +109,12 @@ export const PollCard: React.FC<{ room: LiveRoomState | null; streamId: string; 
       setVoted(option);
       try { localStorage.setItem(storageKey, String(option)); } catch { /* private mode */ }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Could not vote';
+      const message = friendlyError(error, 'Could not vote');
       if (/already voted/i.test(message)) setVoted(-1);
       onMessage(message);
     } finally { setBusy(false); }
   };
-  const moderate = (action: string) => void api.liveRoomAction(streamId, action).catch(error => onMessage(error instanceof Error ? error.message : 'Could not update the poll'));
+  const moderate = (action: string) => void api.liveRoomAction(streamId, action).catch(error => onMessage(friendlyError(error, 'Could not update the poll')));
   return (
     <section aria-label="Live poll" className="rounded-lg bg-white/10 p-3 text-sm">
       <p className="flex items-center gap-1.5 text-xs font-semibold text-neutral-300"><BarChart3 size={14} />{poll.open ? 'Live poll' : 'Poll closed'} · {poll.total} {poll.total === 1 ? 'vote' : 'votes'}</p>
@@ -236,7 +237,7 @@ export const PaySheet: React.FC<{
       await api.liveRoomAction(streamId, 'pay', tab === 'superchat' ? { kind: 'superchat', amount, text: message.trim() } : tab === 'sticker' ? { kind: 'sticker', stickerId: choice } : { kind: 'gift', giftId: choice });
       onSent(tab === 'superchat' ? `Super Chat sent · ${formatLeones(amount)}` : tab === 'gift' ? 'Gift sent' : 'Sticker sent');
       onClose();
-    } catch (error) { setProblem(error instanceof Error ? error.message : 'Could not send. Try again.'); }
+    } catch (error) { setProblem(friendlyError(error, 'Could not send. Try again.')); }
     finally { setBusy(false); }
   };
   if (!tabs.length) return <Sheet title="Support" onClose={onClose}><p className="text-sm text-neutral-300">{hostName} turned off Super Chat and Gifts for this live.</p></Sheet>;
@@ -275,10 +276,10 @@ export const QaSheet: React.FC<{ comments: LiveComment[]; room: LiveRoomState | 
   const ask = async () => {
     if (!draft.trim()) return;
     setBusy(true);
-    try { await onAsk(draft.trim()); setDraft(''); onMessage('Question sent'); } catch (error) { onMessage(error instanceof Error ? error.message : 'Could not send your question'); }
+    try { await onAsk(draft.trim()); setDraft(''); onMessage('Question sent'); } catch (error) { onMessage(friendlyError(error, 'Could not send your question')); }
     finally { setBusy(false); }
   };
-  const show = (id: string) => void api.liveRoomAction(streamId, id ? 'show-question' : 'hide-question', { commentId: id }).catch(error => onMessage(error instanceof Error ? error.message : 'Could not show it'));
+  const show = (id: string) => void api.liveRoomAction(streamId, id ? 'show-question' : 'hide-question', { commentId: id }).catch(error => onMessage(friendlyError(error, 'Could not show it')));
   return (
     <Sheet title={`Q&A · ${questions.length}`} onClose={onClose}>
       {signedIn && !canModerate && <div className="mb-4 flex gap-2">
@@ -316,7 +317,7 @@ export function useLiveProducts(productIds: string[] | undefined): ShopItem[] {
 }
 
 export const ShopSheet: React.FC<{ items: ShopItem[]; room: LiveRoomState | null; canModerate: boolean; streamId: string; onBuy: (id: string) => void; onClose: () => void; onMessage: (text: string) => void }> = ({ items, room, canModerate, streamId, onBuy, onClose, onMessage }) => {
-  const spotlight = (id: string) => void api.liveRoomAction(streamId, id ? 'spotlight' : 'spotlight-clear', { productId: id }).then(() => onMessage(id ? 'Showing on the live' : 'Removed from the live')).catch(error => onMessage(error instanceof Error ? error.message : 'Could not show it'));
+  const spotlight = (id: string) => void api.liveRoomAction(streamId, id ? 'spotlight' : 'spotlight-clear', { productId: id }).then(() => onMessage(id ? 'Showing on the live' : 'Removed from the live')).catch(error => onMessage(friendlyError(error, 'Could not show it')));
   return (
     <Sheet title="Shop this live" onClose={onClose}>
       {items.length === 0 ? <p className="py-6 text-center text-sm text-neutral-400">No items in this live.</p> : <ul className="space-y-2">

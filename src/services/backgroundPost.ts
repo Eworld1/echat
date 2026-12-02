@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PhotoUploadError, uploadPhotos, type PhotoErrorKind } from './photoUpload';
 import { clearDraft, saveDraft } from './postDraft';
+import { friendlyError } from './friendlyError';
 
 /**
  * Facebook-style posting: after Post, the composer closes at once and the post shows at the top of
@@ -51,7 +52,7 @@ async function run(job: Job<unknown>) {
     console.error('Upload error:', error);
     job.phase = 'failed';
     job.errorKind = error instanceof PhotoUploadError ? error.kind : 'publish';
-    job.error = error instanceof Error ? error.message : 'Server error. Please try again in 1 minute.';
+    job.error = friendlyError(error, 'Something went wrong. Please try again in 1 minute.');
     emit();
   }
 }

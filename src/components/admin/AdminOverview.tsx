@@ -5,6 +5,7 @@ import { api } from '../../services/api';
 import type { AdminAnalytics, AdminSystemInfo } from '../../types/admin';
 import { BarChart, Donut, LineChart, Sparkline } from './charts';
 import { readAdminCache, writeAdminCache } from './adminCache';
+import { friendlyError } from '../../services/friendlyError';
 
 const COLORS = ['#0B5C3F', '#E41E3F', '#F7B125', '#65676B', '#5FA883', '#B0B3B8'];
 
@@ -44,7 +45,7 @@ export const AdminOverview: React.FC<Props> = ({ onlineUsers, pendingReports, on
       setError('');
       setUpdatedAt(writeAdminCache(`overview_${days}`, { a, s }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load the overview');
+      setError(friendlyError(e, 'Could not load the overview'));
     } finally {
       setLoading(false);
     }

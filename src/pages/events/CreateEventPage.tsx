@@ -7,6 +7,7 @@ import { compressImage } from '../../utils/image';
 import { createEvent } from '../../services/eventTickets';
 import { navigateTo } from '../../utils/eventsNav';
 import { ApplyMethodField, encodeApply, validateApply, type ApplyMethod } from '../../components/ApplyActions';
+import { friendlyError } from '../../services/friendlyError';
 
 type Errors = Partial<Record<'title' | 'date' | 'time' | 'location' | 'description' | 'price' | 'totalTickets' | 'whatsapp' | 'cover', string>>;
 
@@ -109,7 +110,7 @@ export const CreateEventPage: React.FC = () => {
       }, { id: creatorId, name: user.name || 'eChat member' });
       navigateTo(`/events/${id}`);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not publish your event.';
+      const message = friendlyError(err, 'Could not publish your event.');
       setSubmitError(/permission|insufficient/i.test(message) ? 'Could not publish. Please sign in again and retry.' : message);
     } finally {
       setBusy(false);

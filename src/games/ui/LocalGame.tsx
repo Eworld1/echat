@@ -5,6 +5,7 @@ import { ENGINES } from '../registry';
 import { GameBoard, seatDecor, statusLine, winnerLine } from './GameTable';
 import { PlayerStrip, ResultBanner, type SeatInfo } from './common';
 import { playSound } from '../../utils/gameSounds';
+import { friendlyError } from '../../services/friendlyError';
 
 const BOT_NAMES = ['Computer', 'Bot Ama', 'Bot Sorie', 'Bot Fatu'];
 
@@ -30,7 +31,7 @@ export const LocalGame: React.FC<{ game: GameId; me: { name: string; avatar: str
       setState(next);
       setError('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Illegal move');
+      setError(friendlyError(err, 'Illegal move'));
       playSound('buzz');
     }
   }, [engine, humanSeat]);

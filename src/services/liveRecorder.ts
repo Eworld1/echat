@@ -1,4 +1,5 @@
 import { uploadToCloudinary } from './upload';
+import { friendlyError } from './friendlyError';
 
 /**
  * Live replay recorded on the host's own device (no paid cloud recording yet).
@@ -71,7 +72,7 @@ export class LiveReplayRecorder {
     if (!tracks.some(track => track.kind === 'video')) { this.error = 'Camera stopped, replay recording paused.'; return; }
     let recorder: MediaRecorder;
     try { recorder = new MediaRecorder(new MediaStream(tracks), { mimeType: this.mime, videoBitsPerSecond: VIDEO_BPS, audioBitsPerSecond: AUDIO_BPS }); }
-    catch (error) { this.error = error instanceof Error ? error.message : 'Recording is not supported here.'; return; }
+    catch (error) { this.error = friendlyError(error, 'Recording is not supported here.'); return; }
     this.parts = [];
     this.pieceStartedAt = Date.now();
     recorder.ondataavailable = event => { if (event.data?.size) this.parts.push(event.data); };

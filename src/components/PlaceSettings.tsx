@@ -9,6 +9,7 @@ import { ImagePicker } from './ImagePicker';
 import { UserAvatar } from './UserAvatar';
 import type { Group, Page, User } from '../types';
 import { echatConfirm } from './EchatDialog';
+import { friendlyError } from '../services/friendlyError';
 
 /**
  * Page / Group Settings, like Facebook: one clean list of sections (title, short explanation, control on the
@@ -211,7 +212,7 @@ export const ReportPlaceDialog: React.FC<{ kind: Kind; place: Place; target?: { 
     if (!reason) return;
     setBusy(true); setError('');
     try { await api.reportPlace(kind, place.id, { reason, note, ...(target ? { targetUserId: target.id } : {}) }); setDone(true); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not send the report'); }
+    catch (e) { setError(friendlyError(e, 'Could not send the report')); }
     finally { setBusy(false); }
   };
   return (
@@ -289,7 +290,7 @@ export const PlaceSettings: React.FC<PlaceSettingsProps> = ({ kind, place, onClo
   const set = (key: string, value: unknown) => setDraft(current => ({ ...current, [key]: value }));
   const str = (key: string) => String(draft[key] ?? '');
 
-  const reload = () => api.getPlaceManage(kind, place.id).then(setManage).catch(e => setLoadError(e instanceof Error ? e.message : 'Could not load settings'));
+  const reload = () => api.getPlaceManage(kind, place.id).then(setManage).catch(e => setLoadError(friendlyError(e, 'Could not load settings')));
   useEffect(() => { void reload(); }, [kind, place.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const close = async () => { if (dirty && !(await echatConfirm({ title: 'Discard changes?', message: 'Your changes will not be saved.', confirmLabel: 'Discard', danger: true }))) return; onClose(); };
@@ -301,14 +302,14 @@ export const PlaceSettings: React.FC<PlaceSettingsProps> = ({ kind, place, onClo
       setSaved(draft);
       onSaved({ ...place, ...updated, posts: place.posts } as Place);
       flash('Settings saved');
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save settings'); }
+    } catch (e) { setError(friendlyError(e, 'Could not save settings')); }
     finally { setSaving(false); }
   };
 
   const act = async (label: string, job: () => Promise<unknown>, done?: string) => {
     setBusy(label); setError('');
     try { await job(); await reload(); if (done) flash(done); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not do that'); }
+    catch (e) { setError(friendlyError(e, 'Could not do that')); }
     finally { setBusy(''); }
   };
   const member = (target: { id: string; name: string }, action: Parameters<typeof api.placeMemberAction>[3], done: string, days?: number) =>
@@ -595,7 +596,7 @@ export const InviteToGroupDialog: React.FC<{ group: Group; onClose: () => void }
   const invite = async (person: User) => {
     setError('');
     try { await api.inviteToGroup(group.id, person.id); setSent(current => [...current, person.name]); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not send the invite'); }
+    catch (e) { setError(friendlyError(e, 'Could not send the invite')); }
   };
   return (
     <Modal title={`Invite to ${group.name}`} onClose={onClose}>

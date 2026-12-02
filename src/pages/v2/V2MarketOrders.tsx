@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import type { User } from '../../types';
 import { getSellerWhatsApp, getV2Listing, listenV2Orders, updateV2Listing, updateV2Order, type V2MarketListing, type V2MarketOrder } from '../../services/v2Market';
 import { api } from '../../services/api';
+import { friendlyError } from '../../services/friendlyError';
 
 type Tab='pending'|'accepted'|'sold'|'declined';
 interface Props { onChat:(listing:V2MarketListing,partner:User)=>void; onShop:()=>void; }
@@ -16,7 +17,7 @@ export const V2MarketOrders:React.FC<Props>=({onChat,onShop})=>{
   const [error,setError]=useState('');
   const [busy,setBusy]=useState('');
 
-  useEffect(()=>{if(!user){setLoading(false);return;}setLoading(true);return listenV2Orders(user.id,items=>{setOrders(items);setLoading(false);},error=>{setError(error.message);setLoading(false);});},[user?.id]);
+  useEffect(()=>{if(!user){setLoading(false);return;}setLoading(true);return listenV2Orders(user.id,items=>{setOrders(items);setLoading(false);},error=>{setError(friendlyError(error));setLoading(false);});},[user?.id]);
   const filtered=useMemo(()=>orders.filter(order=>order.status===tab),[orders,tab]);
   const contact=async(order:V2MarketOrder)=>{
     if(!user)return;
@@ -25,7 +26,7 @@ export const V2MarketOrders:React.FC<Props>=({onChat,onShop})=>{
       const [listing,profile]=await Promise.all([getV2Listing(order.listingId),api.getUserProfile(user.id===order.sellerId?order.buyerId:order.sellerId)]);
       if(!listing)throw new Error('Listing is not available.');
       onChat(listing,profile.user);
-    }catch(e){setError(e instanceof Error?e.message:'Could not open order chat.');}
+    }catch(e){setError(friendlyError(e, 'Could not open order chat.'));}
     finally{setBusy('');}
   };
   const action=async(order:V2MarketOrder,status:'accepted'|'declined'|'sold')=>{
@@ -34,7 +35,7 @@ export const V2MarketOrders:React.FC<Props>=({onChat,onShop})=>{
       await updateV2Order(order.id,{status});
       if(status==='sold')await updateV2Listing(order.listingId,{status:'sold'});
       if(status==='accepted')await api.sendMessage({receiverId:order.buyerId,text:`Your order for ${order.listingTitle} was accepted.`,v2_market_order:{orderId:order.id,listingId:order.listingId,buyerId:order.buyerId,sellerId:order.sellerId,status,createdAt:order.createdAt,source:order.source}});
-    }catch(e){setError(e instanceof Error?e.message:'Could not update order.');}
+    }catch(e){setError(friendlyError(e, 'Could not update order.'));}
     finally{setBusy('');}
   };
   const whatsapp=async(order:V2MarketOrder)=>{
@@ -48,7 +49,7 @@ export const V2MarketOrders:React.FC<Props>=({onChat,onShop})=>{
       const phone=contactInfo.number.replace(/\D/g,'');
       const message=`Hi ${contactName}, I’m contacting you about my Echat Market order for ${order.listingTitle}.`;
       window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`,'_blank','noopener,noreferrer');
-    }catch(e){setError(e instanceof Error?e.message:'Could not open WhatsApp.');}
+    }catch(e){setError(friendlyError(e, 'Could not open WhatsApp.'));}
     finally{setBusy('');}
   };
 

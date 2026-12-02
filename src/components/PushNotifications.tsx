@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Bell, BellOff, BellRing, Loader2, X } from 'lucide-react';
 import { PUSH_CHANGED_EVENT, disablePush, enablePush, getPushState, isInstalledApp, shouldAskForPush, snoozePushPrompt, syncPushAfterLogin, type PushState } from '../services/push';
+import { friendlyError } from '../services/friendlyError';
 
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 
@@ -41,7 +42,7 @@ export const PushPermissionPrompt: React.FC<{ userId: string | null }> = ({ user
       const result = await enablePush();
       if (result === 'blocked') setError('Notifications are blocked for eChat. You can allow them in your browser\'s site settings.');
       else setVisible(false);
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not turn on notifications.'); }
+    } catch (err) { setError(friendlyError(err, 'Could not turn on notifications.')); }
     finally { setBusy(false); }
   };
 
@@ -80,7 +81,7 @@ export const PushNotificationsCard: React.FC = () => {
         const result = await enablePush();
         if (result === 'blocked') setError('Notifications are blocked. Allow them for this site in your browser settings, then try again.');
       }
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not update notifications.'); }
+    } catch (err) { setError(friendlyError(err, 'Could not update notifications.')); }
     finally { setBusy(false); refresh(); }
   };
 

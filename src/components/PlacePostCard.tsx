@@ -12,6 +12,7 @@ import { WaitingBadge } from './PostApproval';
 import { OnTop } from './PlaceSettings';
 import type { Comment, Group, GroupPost, PagePost, SharedPlacePost, User } from '../types';
 import { echatConfirm } from './EchatDialog';
+import { friendlyError } from '../services/friendlyError';
 
 /**
  * One Group / Page post, like Facebook: Like / Comment / Share (counts, who liked), comments with replies,
@@ -129,14 +130,14 @@ export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, pla
     const want = !pinned;
     onPinChange?.(want);
     try { await api.pinPlacePost(kind, placeId, p.id, want); flash(want ? 'Post pinned' : 'Post unpinned'); }
-    catch (e) { onPinChange?.(!want); flash(e instanceof Error ? e.message : 'Could not pin the post'); }
+    catch (e) { onPinChange?.(!want); flash(friendlyError(e, 'Could not pin the post')); }
   };
 
   const deletePost = async () => {
     setMenuOpen(false);
     if (!(await echatConfirm({ title: 'Delete post?', message: 'This post will be removed for everyone.', confirmLabel: 'Delete', danger: true }))) return;
     try { await api.deletePlacePost(kind, placeId, p.id); onRemoved(p.id); }
-    catch (e) { flash(e instanceof Error ? e.message : 'Could not delete the post'); }
+    catch (e) { flash(friendlyError(e, 'Could not delete the post')); }
   };
 
   return (
@@ -433,7 +434,7 @@ const ShareSheet: React.FC<{ kind: PlaceKindPath; placeId: string; post: PlacePo
       onShared(to === 'link' ? 'Link copied' : to === 'profile' ? 'Shared to your profile' : `Shared to ${label}`);
     } catch (e) {
       onCount(-1);
-      setError(e instanceof Error ? e.message : 'Share failed, try again');
+      setError(friendlyError(e, 'Share failed, try again'));
     } finally { setBusy(false); }
   };
 
@@ -550,7 +551,7 @@ const EditPostModal: React.FC<{ kind: PlaceKindPath; placeId: string; post: Plac
       const saved = await api.editPlacePost(kind, placeId, post.id, { content: content.trim(), images: urls });
       onSaved(saved);
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Server error. Please try again in 1 minute.');
+      setMessage(friendlyError(e, 'Something went wrong. Please try again in 1 minute.'));
       setSaving('');
     }
   };

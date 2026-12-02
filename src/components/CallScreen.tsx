@@ -447,7 +447,7 @@ const CallScreenView: React.FC = () => {
           <div className="min-w-0 flex-1 pt-1 text-center">
             <h2 className="truncate text-lg font-semibold">{title}</h2>
             <p className="flex items-center justify-center gap-1 text-xs text-white/70">
-              <Lock size={11} /> {viaServer ? `${anyVideo ? 'Video' : 'Voice'} through eChat server` : 'End-to-end encrypted'}
+              <Lock size={11} /> {viaServer ? `Secure ${anyVideo ? 'video' : 'voice'} connection` : 'End-to-end encrypted'}
             </p>
             <p className="mt-0.5 text-xs tabular-nums text-white/70">{status}{group ? ` · ${group.members.length} in call` : ''}</p>
           </div>

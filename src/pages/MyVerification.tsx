@@ -3,6 +3,7 @@ import { BadgeCheck, CheckCircle2, Clock, Copy, CreditCard, ImagePlus, RefreshCw
 import { api, type VerificationStatus } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { VerifiedBadge } from '../components/VerifiedBadge';
+import { friendlyError } from '../services/friendlyError';
 
 const dateLabel = (ms?: number | null) => (ms ? new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '—');
 const daysLeft = (ms?: number | null) => (ms ? Math.max(0, Math.ceil((ms - Date.now()) / 86_400_000)) : 0);
@@ -39,12 +40,12 @@ const PaymentForm: React.FC<{ info: VerificationStatus; renewing: boolean; onSen
       const url = await api.uploadFile(file);
       onSent(await api.submitVerificationRequest(url, txn.trim()));
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : 'Could not send. Please try again.');
+      setError(friendlyError(err, 'Could not send. Please try again.'));
     } finally { setBusy(false); }
   };
   const card = async () => {
     try { const { link } = await api.startFlutterwaveCheckout(); window.location.href = link; }
-    catch (err) { setError(err instanceof Error ? err.message : 'Card payment is not available yet.'); }
+    catch (err) { setError(friendlyError(err, 'Card payment is not available yet.')); }
   };
 
   return (
@@ -90,7 +91,7 @@ export const MyVerification: React.FC = () => {
 
   const load = useCallback(async () => {
     try { setInfo(await api.getMyVerification()); setError(''); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not load your verification.'); }
+    catch (err) { setError(friendlyError(err, 'Could not load your verification.')); }
   }, []);
   useEffect(() => { void load(); }, [load]);
   // Approved / rejected while this page is open: reload when the tick changes or a notification arrives.

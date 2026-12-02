@@ -3,6 +3,7 @@ import { Ban, Flag, MoreHorizontal, UserMinus, UserPlus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { LiveConfirm } from './live/LiveConfirm';
 import { blockLiveUser, followCreator, listenFollowerCount, listenFollowingState, LIVE_REPORT_REASONS, reportLiveTarget, unfollowCreator, type LiveReportReason } from '../services/liveDiscovery';
+import { friendlyError } from '../services/friendlyError';
 
 interface LiveUserActionsProps {
   targetUserId: string;
@@ -41,21 +42,21 @@ export const LiveUserActions: React.FC<LiveUserActionsProps> = ({ targetUserId, 
     try {
       if (following) await unfollowCreator(user.id, targetUserId);
       else await followCreator(user.id, targetUserId);
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not update follow.'); }
+    } catch (error) { setNotice(friendlyError(error, 'Could not update follow.')); }
     finally { setBusy(false); }
   };
 
   const block = async () => {
     setBusy(true); setNotice('');
     try { await blockLiveUser(user.id, targetUserId); onBlocked?.(); setMenuOpen(false); setNotice('User blocked'); }
-    catch (error) { setNotice(error instanceof Error ? error.message : 'Could not block this user.'); }
+    catch (error) { setNotice(friendlyError(error, 'Could not block this user.')); }
     finally { setBusy(false); setBlockConfirmOpen(false); }
   };
 
   const report = async () => {
     setBusy(true); setNotice('');
     try { await reportLiveTarget({ reporterId: user.id, targetUserId, streamId, reason }); setReportOpen(false); setMenuOpen(false); setNotice('Report sent for review'); }
-    catch (error) { setNotice(error instanceof Error ? error.message : 'Could not send report.'); }
+    catch (error) { setNotice(friendlyError(error, 'Could not send report.')); }
     finally { setBusy(false); }
   };
 

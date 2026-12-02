@@ -8,6 +8,7 @@ import { db } from '../../services/firebase';
 import { uploadToCloudinary } from '../../services/upload';
 import { api, type LiveSetupPayload } from '../../services/api';
 import { LIVE_CATEGORIES, LIVE_LOCATIONS } from '../../services/liveDiscovery';
+import { friendlyError } from '../../services/friendlyError';
 
 /** Everything the host chooses before going live (saved as a draft on this device). */
 export interface LiveSetupData extends LiveSetupPayload {
@@ -163,7 +164,7 @@ export const LiveSetup: React.FC<Props> = props => {
       const url = await uploadToCloudinary(file, { folder: 'echat/live-thumbnails' }).promise;
       update('thumbnailUrl', url);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not upload the thumbnail.');
+      setError(friendlyError(err, 'Could not upload the thumbnail.'));
     } finally {
       setThumbBusy('');
     }
@@ -228,7 +229,7 @@ export const LiveSetup: React.FC<Props> = props => {
         await props.onGoLive(data);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
+      setError(friendlyError(err, 'Something went wrong. Try again.'));
     } finally {
       setBusy(false);
     }

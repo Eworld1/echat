@@ -17,6 +17,7 @@ import { ConfirmDialog, DeleteMessageModal, MessageActionSheet, ReplyQuote, Swip
 import { VoiceNoteBubble, VoiceNotePreview, VoiceRecordingBar } from '../components/chat/VoiceNote';
 import { useLiveProfiles, withLive } from '../services/liveProfiles';
 import { readCachedConversations, readCachedMessages, saveCachedConversations, saveCachedMessages } from '../services/chatCache';
+import { friendlyError } from '../services/friendlyError';
 
 interface MessagesPageProps {
   initialUserId: string | null;
@@ -650,7 +651,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     if(text===target.text){ setEditing(null); setDraft(''); return; }
     setSending(true); setSendError('');
     try{ const updated=await api.editDm(target._id,text); setMessages(p=>p.map(m=>m._id===updated._id?updated:m)); setConversations(p=>p.map(c=>c.lastMessage._id===updated._id?{...c,lastMessage:updated}:c)); setEditing(null); setDraft(''); }
-    catch(err){ setSendError(err instanceof Error?err.message:'Could not edit this message.'); }
+    catch(err){ setSendError(friendlyError(err, 'Could not edit this message.')); }
     finally{ setSending(false); }
   };
   // Sending: the box empties at once (Send button and Enter). If the server refuses, the text comes
@@ -691,14 +692,14 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
       setDeleteFor(null);
       invalidateApiReadCache('dm:conversations', currentUser?.id);
       void loadConversations();
-    } catch(err) { setDeleteError(err instanceof Error?err.message:'Could not delete this message.'); }
+    } catch(err) { setDeleteError(friendlyError(err, 'Could not delete this message.')); }
     finally { setDeleteBusy(false); }
   };
   const confirmClearChat = async () => {
     if(!selectedUserId) return;
     setClearBusy(true); setClearError('');
     try { await api.clearDmChat(selectedUserId); setMessages([]); setReplyTo(null); cancelEdit(); setClearOpen(false); setMediaNotice('Chat cleared'); invalidateApiReadCache('dm:conversations', currentUser?.id); void loadConversations(); }
-    catch(err) { setClearError(err instanceof Error?err.message:'Could not clear this chat.'); }
+    catch(err) { setClearError(friendlyError(err, 'Could not clear this chat.')); }
     finally { setClearBusy(false); }
   };
   const scrollToMessage = (id:string) => {
@@ -751,14 +752,14 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   };
   const downloadAttachment = async (item:ChatAttachmentItem) => {
     try { await downloadChatAttachment(item); setMediaNotice('Downloaded'); }
-    catch(err) { setMediaNotice(err instanceof Error?err.message:'Could not download this file.'); }
+    catch(err) { setMediaNotice(friendlyError(err, 'Could not download this file.')); }
   };
   const shareAttachment = async (item:ChatAttachmentItem) => {
     try {
       const result=await shareChatAttachment(item);
       if(result==='copied')setMediaNotice('Media link copied');
     } catch(err) {
-      if(!(err instanceof DOMException&&err.name==='AbortError'))setMediaNotice(err instanceof Error?err.message:'Could not share this media.');
+      if(!(err instanceof DOMException&&err.name==='AbortError'))setMediaNotice(friendlyError(err, 'Could not share this media.'));
     }
   };
 

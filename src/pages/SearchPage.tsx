@@ -10,6 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import { PostCard } from '../components/PostCard';
 import type { AppView } from '../components/Navbar';
 import type { Group, Page, Post, User } from '../types';
+import { friendlyError } from '../services/friendlyError';
 
 type SearchTab = 'All' | 'People' | 'Posts' | 'Marketplace' | 'Pages' | 'Groups';
 type ResultSet = { users: User[]; posts: Post[]; listings: V2MarketListing[]; pages: Page[]; groups: Group[] };
@@ -66,7 +67,7 @@ export const SearchPage: React.FC<Props> = ({ onViewProfile, onOpenListing, onNa
           groups: allGroups.filter(group => `${group.name} ${group.description}`.toLowerCase().includes(lower))
         });
       } catch (reason) {
-        if (active) setError(reason instanceof Error ? reason.message : 'Search could not be completed. Try again.');
+        if (active) setError(friendlyError(reason, 'Search could not be completed. Try again.'));
       } finally { if (active) setLoading(false); }
     }, 300);
     return () => { active = false; window.clearTimeout(timer); };
@@ -84,11 +85,11 @@ export const SearchPage: React.FC<Props> = ({ onViewProfile, onOpenListing, onNa
 
   const togglePageFollow = async (page: Page) => {
     try { const updated = await api.togglePageFollow(page.id); setResults(current => ({ ...current, pages: current.pages.map(item => item.id === page.id ? updated : item) })); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not follow this Page.'); }
+    catch (reason) { setError(friendlyError(reason, 'Could not follow this Page.')); }
   };
   const joinGroup = async (group: Group) => {
     try { await api.joinGroup(group.id); setJoinedGroups(current => [...new Set([...current, group.id])]); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not join this group.'); }
+    catch (reason) { setError(friendlyError(reason, 'Could not join this group.')); }
   };
 
   const card = 'flex min-w-0 items-center gap-3 rounded-lg border border-[#DADDE1] bg-white p-3';

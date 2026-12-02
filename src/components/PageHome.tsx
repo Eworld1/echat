@@ -9,6 +9,7 @@ import { DraftBanner, PendingPostCards } from './PendingPosts';
 import { startBackgroundPost } from '../services/backgroundPost';
 import { PagePeopleSheet } from './PagePeopleSheet';
 import { VerifiedBadge } from './VerifiedBadge';
+import { friendlyError } from '../services/friendlyError';
 
 const greeting = () => {
   const hour = new Date().getHours();
@@ -76,7 +77,7 @@ export const PageHome: React.FC<{ page: Page; onGoLive: () => void; onOpenPage: 
       setComposerOpen(false);
       setNote(`Posted as ${page.name}`);
     } catch (error) {
-      photos.setMessage(error instanceof Error ? error.message : 'Could not publish the post. Try again.');
+      photos.setMessage(friendlyError(error, 'Could not publish the post. Try again.'));
     } finally {
       setPosting(false);
     }

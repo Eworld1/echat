@@ -33,6 +33,7 @@ import {
   VolumeX,
   Share2
 } from 'lucide-react';
+import { friendlyError } from '../services/friendlyError';
 
 interface LiveViewerModalProps {
   session?: LiveStream;
@@ -320,7 +321,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       const fail = (error: unknown) => {
         if (cancelled) return;
         console.warn('[Live] Could not connect to the live video:', error);
-        setConnectError(error instanceof Error ? error.message : 'Could not connect to the live video.');
+        setConnectError(friendlyError(error, 'Could not connect to the live video.'));
         if (connectAttempt < 3) {
           setConnectState('retrying');
           window.setTimeout(() => { if (!cancelled) { setConnectAttempt(value => value + 1); setRetryNonce(value => value + 1); } }, 2000 * (connectAttempt + 1));
@@ -609,7 +610,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     await addLiveComment(streamId, { userId: user.id, userName: user.name, userAvatar: user.avatar || '', text: text.slice(0, 200), createdAt: Date.now(), kind: 'question' });
   };
   const roomAction = (action: string, data: Record<string, unknown> = {}, done = '') =>
-    void api.liveRoomAction(streamId, action, data).then(() => { if (done) setToast(done); }).catch(error => setToast(error instanceof Error ? error.message : 'Could not update the live'));
+    void api.liveRoomAction(streamId, action, data).then(() => { if (done) setToast(done); }).catch(error => setToast(friendlyError(error, 'Could not update the live')));
   const openPay = (tab: 'superchat' | 'sticker' | 'gift') => { if (!user) { setToast('Sign in to send'); return; } setPayTab(tab); setSheet('pay'); };
   const goTopUp = () => {
     window.history.pushState({ echatApp: true, tab: 'wallet' }, '', '/wallet');
@@ -644,7 +645,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     } catch (error) {
       guestMediaRef.current?.getTracks().forEach(track => track.stop());
       guestMediaRef.current = null;
-      const message = error instanceof DOMException ? 'Allow camera and microphone to join the live.' : error instanceof Error ? error.message : 'Could not join the live';
+      const message = error instanceof DOMException ? 'Allow camera and microphone to join the live.' : friendlyError(error, 'Could not join the live');
       setToast(message);
       void api.liveRoomAction(streamId, 'guest-leave').catch(() => {});
     } finally { setGuestBusy(false); }
@@ -662,7 +663,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       if (action === 'timeout' && user) await timeoutLiveUser(streamId, user.id, comment.userId, 10);
       if (action === 'block' && user) await blockLiveUser(user.id, comment.userId);
       setCommentMenuId(null);
-    } catch (error) { setModerationProblem(error instanceof Error ? error.message : 'Could not moderate this comment.'); }
+    } catch (error) { setModerationProblem(friendlyError(error, 'Could not moderate this comment.')); }
   };
 
   const handleSendReaction = (emoji: string) => {
@@ -713,14 +714,14 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       likesCount: Math.max(0, previous.likesCount + (next === 1 ? 1 : 0) - (previous.myVote === 1 ? 1 : 0)),
       dislikesCount: Math.max(0, previous.dislikesCount + (next === -1 ? 1 : 0) - (previous.myVote === -1 ? 1 : 0))
     }));
-    try { setVotes(await api.voteLive(streamId, next)); } catch (error) { setToast(error instanceof Error ? error.message : 'Could not update your like'); }
+    try { setVotes(await api.voteLive(streamId, next)); } catch (error) { setToast(friendlyError(error, 'Could not update your like')); }
   };
   const toggleFollow = async () => {
     if (!user) { setToast('Sign in to subscribe'); return; }
     try {
       if (following) { await unfollowCreator(user.id, currentStream.hostId); setFollowing(false); setToast(`Unsubscribed from ${hostName}`); }
       else { await followCreator(user.id, currentStream.hostId); setFollowing(true); setToast(`Subscribed to ${hostName}`); }
-    } catch (error) { setToast(error instanceof Error ? error.message : 'Could not update your subscription'); }
+    } catch (error) { setToast(friendlyError(error, 'Could not update your subscription')); }
   };
   const share = async () => {
     const url = `${window.location.origin}/live/${encodeURIComponent(currentStream.hostId)}`;
@@ -987,7 +988,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       {marketChat && user && <div className="text-[#1A1A1A]"><MarketChatBox listing={marketChat.listing} seller={marketChat.seller} whatsappEnabled={Boolean(marketChat.listing.whatsappEnabled)} minimized={marketChat.minimized}
         onMinimize={() => setMarketChat(value => value ? { ...value, minimized: true } : value)} onRestore={() => setMarketChat(value => value ? { ...value, minimized: false } : value)}
         onClose={() => setMarketChat(null)} onExpand={() => setMarketChat(value => value ? { ...value, minimized: false } : value)}
-        onWhatsApp={() => void openWhatsAppOrder(marketChat.listing, user, () => setToast('Seller has no WhatsApp. Use eChat chat.')).then(result => setToast(result.message)).catch(error => setToast(error instanceof Error ? error.message : 'Could not open WhatsApp'))} /></div>}
+        onWhatsApp={() => void openWhatsAppOrder(marketChat.listing, user, () => setToast('Seller has no WhatsApp. Use eChat chat.')).then(result => setToast(friendlyError(result))).catch(error => setToast(friendlyError(error, 'Could not open WhatsApp')))} /></div>}
       <LiveToast message={moderationProblem} onDone={() => setModerationProblem('')} />
     </div>
   );

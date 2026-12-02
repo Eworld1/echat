@@ -9,10 +9,11 @@ import type { User } from '../../types';
 import { MediaPlayer, preloadEffects, type MediaPlayerHandle } from './MediaPlayer';
 import { SOUND_EFFECTS, TRENDING_SOUNDS, type SoundInfo } from '../../services/reels/soundCatalog';
 import {
-  DEFAULT_EDIT, FILTERS, IMAGE_SECONDS, MAX_REEL_SECONDS, MAX_STORY_SECONDS,
+  DEFAULT_EDIT, FILTERS, IMAGE_SECONDS, MAX_REEL_SECONDS, MAX_STORY_SECONDS, readVideoSeconds, VIDEO_TOO_LONG,
   createReel, createStory, ensureSoundsSeeded, extractHashtags, filterCss, listenSavedSounds, listenSoundUseCounts, storyViewers, uploadMedia, validateMediaFile,
   type Audience, type DuetSource, type MediaEdit, type MediaType, type Overlay, type PlaybackSpeed, type SavedSound, type StorySticker
 } from '../../services/reels/reelsStore';
+import { friendlyError } from '../../services/friendlyError';
 
 export interface StudioPreset {
   sound?: Pick<SoundInfo, 'id' | 'name' | 'artist' | 'audioUrl'> | null;
@@ -138,6 +139,11 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
     setPickError('');
     try {
       const { mediaType: type } = validateMediaFile(picked, mode);
+      if (type === 'video') {
+        // Check the length first: a long video is refused here, before any upload starts.
+        const seconds = await readVideoSeconds(picked);
+        if (seconds > maxSeconds + 0.5) { setPickError(VIDEO_TOO_LONG); return; }
+      }
       let chosen = picked;
       if (type === 'image') chosen = await compressImage(picked, 1600, 0.85); // client-side compression for photos
       if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -151,11 +157,17 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
       setCoverFile(null);
       setStep('edit');
     } catch (error) {
-      setPickError(error instanceof Error ? error.message : 'Could not use this file.');
+      setPickError(friendlyError(error, 'Could not use this file.'));
     }
   };
 
   const onVideoDuration = (seconds: number) => {
+    if (seconds > maxSeconds + 0.5) {
+      // The length could not be read when picked: refuse it now, before any upload.
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      setFile(null); setPreviewUrl(''); setStep('pick'); setPickError(VIDEO_TOO_LONG);
+      return;
+    }
     setDuration(seconds);
     setEdit(current => current.trimEnd > 0 ? current : { ...current, trimStart: 0, trimEnd: Math.min(seconds, maxSeconds) });
     if (mode === 'reel') {
@@ -233,7 +245,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
   const publish = async () => {
     if (!file || !user || !uid) { setSubmitError('Please sign in again.'); return; }
     if (caption.length > 2200) { setSubmitError('Caption must be 2,200 characters or less.'); return; }
-    if (mediaType === 'video' && edit.trimEnd - edit.trimStart > maxSeconds + 0.5) { setSubmitError(`Trim your video to ${maxSeconds} seconds or less.`); return; }
+    if (mediaType === 'video' && (duration > maxSeconds + 0.5 || edit.trimEnd - edit.trimStart > maxSeconds + 0.5)) { setSubmitError(VIDEO_TOO_LONG); return; }
     setSubmitError('');
     setPaused(true);
     setProgress(0);
@@ -285,7 +297,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
     } catch (error) {
       console.error('[EChat upload] publish failed', error);
       setProgress(null);
-      setSubmitError(error instanceof Error ? error.message : 'Upload failed. Please try again.');
+      setSubmitError(friendlyError(error, 'Upload failed. Please try again.'));
     }
   };
 

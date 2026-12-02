@@ -5,6 +5,7 @@ import { resolvePeople, type Person } from './ConnectionsModal';
 import { followCreator, listenFollowingIds, unfollowCreator } from '../services/liveDiscovery';
 import { useAuth } from '../context/AuthContext';
 import { useBackButton } from '../hooks/useBackButton';
+import { friendlyError } from '../services/friendlyError';
 
 /**
  * "Followers (3)" / "People who liked this Page": a bottom sheet on phones, a box on bigger screens.
@@ -44,7 +45,7 @@ export const PagePeopleSheet: React.FC<{ title: string; ids: string[]; emptyText
       else await unfollowCreator(me.id, person.id);
     } catch (error) {
       setPending(current => ({ ...current, [person.id]: !follow }));
-      setNotice(error instanceof Error ? error.message : 'Could not update. Please try again.');
+      setNotice(friendlyError(error, 'Could not update. Please try again.'));
     } finally { setBusyId(''); }
   };
 

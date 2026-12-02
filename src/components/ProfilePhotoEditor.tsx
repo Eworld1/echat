@@ -9,6 +9,7 @@ import { Camera, ImagePlus, Loader2, Trash2, X, ZoomIn, ZoomOut } from 'lucide-r
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { gradientCover, initialsAvatar, isGeneratedImage } from '../utils/avatar';
+import { friendlyError } from '../services/friendlyError';
 
 export type PhotoKind = 'avatar' | 'cover';
 
@@ -228,8 +229,7 @@ export function useProfilePhotoUpload(onSaved?: (kind: PhotoKind, url: string) =
       flash(kind === 'avatar' ? 'Profile picture updated' : 'Cover photo updated');
     } catch (err) {
       console.warn('Profile photo upload failed:', err);
-      const message = err instanceof Error && err.message ? err.message : '';
-      setError(`Upload failed${message && !/^upload failed$/i.test(message) ? `: ${message}` : ''}. Please check your connection and try again.`);
+      setError(friendlyError(err, 'Upload failed. Please check your connection and try again.'));
     } finally {
       setUploading(null);
     }
@@ -243,7 +243,7 @@ export function useProfilePhotoUpload(onSaved?: (kind: PhotoKind, url: string) =
       await save(kind, kind === 'avatar' ? initialsAvatar(user.name || '?') : gradientCover(user.name || 'echat'));
       flash(kind === 'avatar' ? 'Profile picture removed' : 'Cover photo removed');
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : 'Could not remove the photo. Please try again.');
+      setError(friendlyError(err, 'Could not remove the photo. Please try again.'));
     } finally {
       setUploading(null);
     }

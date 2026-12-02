@@ -3,6 +3,7 @@ import { collection, deleteDoc, doc, onSnapshot, query, setDoc, where, type Unsu
 import { db } from './firebase';
 import { createV2Listing, deleteV2Listing, reportV2Listing, updateV2Listing, type V2MarketListing } from './v2Market';
 import { api } from './api';
+import { friendlyError } from './friendlyError';
 
 /**
  * EChat Marketplace helpers. Listings stay in the existing Firestore collection
@@ -178,7 +179,7 @@ export async function migrateLocalFavorites(uid: string): Promise<void> {
 
 export function marketErrorMessage(error: unknown): string {
   const code = (error as { code?: string })?.code || '';
-  if (code === 'permission-denied') return 'Permission denied. Sign in again (and make sure the latest Firestore rules are deployed).';
+  if (code === 'permission-denied') return 'Please sign in again, then try once more.';
   if (code === 'unavailable') return 'You appear to be offline. Check your connection.';
-  return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+  return friendlyError(error, 'Something went wrong. Please try again.');
 }

@@ -6,6 +6,7 @@ import { initialsAvatar } from '../../utils/avatar';
 import { VerifiedBadge } from '../VerifiedBadge';
 import type { Group, Page, PlaceReport, User } from '../../types';
 import { echatConfirm } from '../EchatDialog';
+import { friendlyError } from '../../services/friendlyError';
 
 type Kind = 'pages' | 'groups';
 type Place = Page | Group;
@@ -39,7 +40,7 @@ export const PlaceVerificationAdmin: React.FC<{ kind: Kind; users: User[] }> = (
   const singular = kind === 'pages' ? 'page' : 'group';
   const flash = (text: string) => { setNotice(text); window.setTimeout(() => setNotice(''), 4000); };
   const loadReports = useCallback(() => api.getPlaceReports().then(all => setReports(all.filter(item => item.kind === singular))).catch(() => setReports([])), [singular]);
-  const loadTrash = useCallback(() => api.getPlaceTrash().then(all => setTrash(all.filter(item => item.kind === singular))).catch(err => { setTrash([]); setError(err instanceof Error ? err.message : 'Could not load Trash'); }), [singular]);
+  const loadTrash = useCallback(() => api.getPlaceTrash().then(all => setTrash(all.filter(item => item.kind === singular))).catch(err => { setTrash([]); setError(friendlyError(err, 'Could not load Trash')); }), [singular]);
   useEffect(() => { void loadReports(); }, [loadReports]);
   useEffect(() => { if (view === 'trash') void loadTrash(); }, [view, loadTrash]);
   const openReports = (reports || []).filter(item => item.status === 'open');
@@ -53,7 +54,7 @@ export const PlaceVerificationAdmin: React.FC<{ kind: Kind; users: User[] }> = (
       const order: Record<Status, number> = { pending: 0, not_verified: 1, verified: 2 };
       setPlaces([...list].sort((a, b) => order[statusOf(a)] - order[statusOf(b)] || b.createdAt - a.createdAt));
     }
-    catch (err) { setPlaces([]); setError(err instanceof Error ? err.message : `Could not load ${kind}.`); }
+    catch (err) { setPlaces([]); setError(friendlyError(err, `Could not load ${kind}.`)); }
   }, [kind]);
   useEffect(() => { void load(); }, [load]);
 
@@ -77,7 +78,7 @@ export const PlaceVerificationAdmin: React.FC<{ kind: Kind; users: User[] }> = (
       setPlaces(current => (current || []).map(item => item.id === place.id ? { ...item, ...updated, posts: item.posts } as Place : item));
       setNotice(verified ? `${place.name} is now verified.` : `Verification removed from ${place.name}.`);
       window.setTimeout(() => setNotice(''), 4000);
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); }
+    } catch (err) { setError(friendlyError(err, 'Could not save.')); }
     finally { setBusyId(''); }
   };
 
@@ -94,20 +95,20 @@ export const PlaceVerificationAdmin: React.FC<{ kind: Kind; users: User[] }> = (
         flash(`${place.name} was moved to Trash. You can restore it for 30 days.`);
       } else flash(`Warning sent to the owner of ${place.name}.`);
       setActing(null);
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not do that.'); }
+    } catch (err) { setError(friendlyError(err, 'Could not do that.')); }
     finally { setBusyId(''); }
   };
 
   const restore = async (item: PlaceTrashEntry) => {
     setBusyId(item.id); setError('');
     try { await api.restorePlace(item.id); setTrash(current => (current || []).filter(entry => entry.id !== item.id)); void load(); flash(`${item.placeName} was restored.`); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not restore.'); }
+    catch (err) { setError(friendlyError(err, 'Could not restore.')); }
     finally { setBusyId(''); }
   };
 
   const closeReport = async (report: PlaceReport) => {
     try { await api.closePlaceReport(report.id); setReports(current => (current || []).map(item => item.id === report.id ? { ...item, status: 'closed' } : item)); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not close the report.'); }
+    catch (err) { setError(friendlyError(err, 'Could not close the report.')); }
   };
 
   const openPlace = (place: Place) => {

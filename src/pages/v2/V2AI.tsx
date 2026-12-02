@@ -7,7 +7,7 @@ import { echatConfirm } from '../../components/EchatDialog';
 const starters = ['How do I go live?', 'Write a post for me', 'Help with my account'];
 const timeLabel = (stamp: number) => new Date(stamp).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const friendlyError = (reason: unknown, fallback: string) => {
-  const message = reason instanceof Error ? reason.message : '';
+  const message = friendlyError(reason, '');
   if (/sign in|log in|authentication/i.test(message)) return 'Please sign in again to continue using eChat AI.';
   if (/clipboard/i.test(message)) return 'Clipboard access is unavailable in this browser.';
   return fallback;

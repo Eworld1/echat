@@ -7,6 +7,7 @@ import { ReelThumbnail } from '../components/ReelThumbnail';
 import { CreatePostModal } from '../components/CreatePostModal';
 import { LiveAnalyticsTable } from '../components/live/LiveReplay';
 import { useAuth } from '../context/AuthContext';
+import { friendlyError } from '../services/friendlyError';
 
 const shortDate = (value?: string) => {
   const time = value ? Date.parse(value) : NaN;
@@ -25,7 +26,7 @@ export const Dashboard: React.FC = () => {
   const [error, setError] = useState('');
   useEffect(() => {
     let mounted = true;
-    const refresh = () => api.getDashboard().then(value => { if (mounted) setData(value); }).catch(err => { if (mounted) setError(err instanceof Error ? err.message : 'Could not load dashboard'); });
+    const refresh = () => api.getDashboard().then(value => { if (mounted) setData(value); }).catch(err => { if (mounted) setError(friendlyError(err, 'Could not load dashboard')); });
     void refresh();
     return () => { mounted = false; };
   }, []);
@@ -42,7 +43,7 @@ export const Dashboard: React.FC = () => {
   const updateReel = (updated: Post) => setData(current => current ? { ...current, reels: current.reels?.map(reel => reel.id === updated.id ? updated : reel) } : current);
   return <section className="ec-human mx-auto w-full max-w-[940px] space-y-3 pb-16">
     <header className="rounded-lg border border-[#DADDE1] bg-white px-4 py-3"><h1 className="text-2xl font-bold text-[#1A1A1A]">Creator dashboard</h1><p className="text-[13px] text-[#65676B]">How your posts and Reels are doing.</p></header>
-    {error && <div className="rounded-lg border border-[#DADDE1] bg-white p-4 text-center text-sm text-[#1A1A1A]"><p>Could not load your dashboard. Check your connection and try again.</p><button type="button" onClick={() => { setError(''); api.getDashboard().then(setData).catch(err => setError(err instanceof Error ? err.message : 'Could not load dashboard')); }} className="mt-3 rounded-md bg-[#E4E6EB] px-4 py-2 text-sm font-semibold text-[#1A1A1A] hover:bg-[#D8DADF]">Try again</button></div>}
+    {error && <div className="rounded-lg border border-[#DADDE1] bg-white p-4 text-center text-sm text-[#1A1A1A]"><p>Could not load your dashboard. Check your connection and try again.</p><button type="button" onClick={() => { setError(''); api.getDashboard().then(setData).catch(err => setError(friendlyError(err, 'Could not load dashboard'))); }} className="mt-3 rounded-md bg-[#E4E6EB] px-4 py-2 text-sm font-semibold text-[#1A1A1A] hover:bg-[#D8DADF]">Try again</button></div>}
     {!data && !error && <div className="flex justify-center py-10 text-[#65676B]"><Loader2 className="animate-spin" size={24} /></div>}
     {data && <>
     <div className="grid grid-cols-2 gap-2 md:grid-cols-5">{cards.map(({ label, value, Icon }) => <article key={label} className="rounded-lg border border-[#DADDE1] bg-white p-3 last:col-span-2 md:last:col-span-1"><div className="flex items-center gap-1.5 text-[#65676B]"><Icon size={15} /><span className="text-[13px]">{label}</span></div><p className="mt-1 text-2xl font-bold text-[#1A1A1A]">{value.toLocaleString()}</p></article>)}</div>

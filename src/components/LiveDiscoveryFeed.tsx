@@ -8,6 +8,7 @@ import { LIVE_CATEGORIES, LIVE_LOCATIONS, getLiveDiscoveryUserData, invalidateLi
 import { LiveUserActions } from './LiveUserActions';
 import { getGoLiveEligibility } from '../config/featureFlags';
 import { useLiveProfiles } from '../services/liveProfiles';
+import { friendlyError } from '../services/friendlyError';
 
 interface Props { onWatchLive: (stream: LiveStream) => void; onOpenGoLive: () => void; onBack: () => void; }
 type CategoryFilter = 'All' | LiveCategory;
@@ -34,7 +35,7 @@ export const LiveDiscoveryFeed: React.FC<Props> = ({ onWatchLive, onOpenGoLive, 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => listenLiveStreams(items => { setStreams(items); setLoading(false); setError(''); }, err => { setError(err.message || 'Could not load live streams.'); setLoading(false); }), []);
+  useEffect(() => listenLiveStreams(items => { setStreams(items); setLoading(false); setError(''); }, err => { setError(friendlyError(err, 'Could not load live streams.')); setLoading(false); }), []);
   useEffect(() => {
     if (!user?.id) { setFollowingIds([]); setBlockedIds([]); setBlockedByIds([]); setNotificationCount(0); return; }
     let active = true;
@@ -53,7 +54,7 @@ export const LiveDiscoveryFeed: React.FC<Props> = ({ onWatchLive, onOpenGoLive, 
       setBlockedByIds(data.blockedByIds);
       setNotificationCount(data.notificationCount + notificationsArrivedWhileLoading);
     }).catch(error => {
-      if (active) setError(error instanceof Error ? error.message : 'Could not load your live preferences.');
+      if (active) setError(friendlyError(error, 'Could not load your live preferences.'));
     });
     return () => {
       active = false;
@@ -88,7 +89,7 @@ export const LiveDiscoveryFeed: React.FC<Props> = ({ onWatchLive, onOpenGoLive, 
     <header className="flex flex-wrap items-center gap-2 rounded-lg border border-[#DADDE1] bg-white p-3 sm:p-4">
       <button type="button" onClick={onBack} aria-label="Back to Home" className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-slate-700 hover:bg-slate-100"><ArrowLeft size={20}/></button>
       <h1 className="mr-auto flex items-center gap-2 text-xl font-bold text-[#1A1A1A]"><Radio size={20} className="text-[#E41E3F]"/>Live</h1>
-      {notificationCount > 0 && <button type="button" onClick={() => user && void markLiveNotificationsRead(user.id).then(() => { invalidateLiveDiscoveryUserData(user.id); setNotificationCount(0); }).catch(error => setError(error instanceof Error ? error.message : 'Could not mark live notifications as read.'))} title="Mark live notifications as read" className="inline-flex min-h-9 items-center gap-1 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700"><Bell size={13}/>{notificationCount} new</button>}
+      {notificationCount > 0 && <button type="button" onClick={() => user && void markLiveNotificationsRead(user.id).then(() => { invalidateLiveDiscoveryUserData(user.id); setNotificationCount(0); }).catch(error => setError(friendlyError(error, 'Could not mark live notifications as read.')))} title="Mark live notifications as read" className="inline-flex min-h-9 items-center gap-1 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700"><Bell size={13}/>{notificationCount} new</button>}
       <div className="relative">
         <button type="button" aria-disabled={!canGoLive} onClick={() => canGoLive ? onOpenGoLive() : setShowLockedHint(true)} className={`inline-flex min-h-10 items-center gap-2 rounded-md px-4 text-sm font-semibold ${canGoLive ? 'bg-[#E41E3F] text-white hover:bg-[#C8102E]' : 'cursor-not-allowed bg-[#E4E6EB] text-[#65676B]'}`}>{!canGoLive && <LockKeyhole size={15}/>} {goLiveLabel}</button>
         {showLockedHint && !canGoLive && <div role="status" className="absolute right-0 top-full z-20 mt-2 w-64 rounded-md border border-[#DADDE1] bg-white px-3 py-2 text-xs font-semibold text-[#1A1A1A] shadow-sm">Your Go Live access is blocked. Contact an admin.<button type="button" onClick={() => setShowLockedHint(false)} aria-label="Dismiss message" className="ml-2 text-slate-500 underline">Dismiss</button></div>}

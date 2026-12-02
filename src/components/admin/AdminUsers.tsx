@@ -3,6 +3,7 @@ import { BadgeCheck, Ban, Download, RefreshCw, Search, Trash2, UserCheck } from 
 import { api } from '../../services/api';
 import type { User } from '../../types';
 import { initialsAvatar } from '../../utils/avatar';
+import { friendlyError } from '../../services/friendlyError';
 
 type AdminUser = User & { postsCount?: number };
 type Filter = 'all' | 'online' | 'blocked' | 'verified' | 'admins';
@@ -31,7 +32,7 @@ export const AdminUsers: React.FC<Props> = ({ currentUserId, onViewProfile, onCh
   const load = useCallback(async () => {
     setLoading(true);
     try { setUsers((await api.getAdminUsers()) as AdminUser[]); setError(''); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not load users'); }
+    catch (e) { setError(friendlyError(e, 'Could not load users')); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -74,14 +75,14 @@ export const AdminUsers: React.FC<Props> = ({ currentUserId, onViewProfile, onCh
   const toggleBlock = async (u: AdminUser) => {
     setBusyId(u.id);
     try { replaceUser(await api.toggleBlockUser(u.id)); flash(`${u.name} ${u.isBlocked ? 'unblocked' : 'blocked'}.`); onChanged?.(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Action failed'); }
+    catch (e) { setError(friendlyError(e, 'Action failed')); }
     finally { setBusyId(null); }
   };
 
   const toggleVerify = async (u: AdminUser) => {
     setBusyId(u.id);
     try { replaceUser(await api.toggleVerifyUser(u.id)); flash(`${u.name} ${u.isVerified ? 'is no longer verified' : 'is now verified'}.`); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Action failed'); }
+    catch (e) { setError(friendlyError(e, 'Action failed')); }
     finally { setBusyId(null); }
   };
 
@@ -94,7 +95,7 @@ export const AdminUsers: React.FC<Props> = ({ currentUserId, onViewProfile, onCh
       setConfirmDelete(null);
       flash(`${u.name}'s account was deleted.`);
       onChanged?.();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not delete the account'); }
+    } catch (e) { setError(friendlyError(e, 'Could not delete the account')); }
     finally { setBusyId(null); }
   };
 

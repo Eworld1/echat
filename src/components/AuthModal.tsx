@@ -6,6 +6,7 @@ import { initialsAvatar } from '../utils/avatar';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
 import { TermsModal } from './TermsModal';
 import { AUTH_GREEN, AUTH_LIGHT, CheckEmailStep, SmsCodeStep, authGoldButton, authIconClass, authInputClass } from './VerifyCode';
+import { friendlyError } from '../services/friendlyError';
 
 /**
  * eChat sign-in: plain grey page with a centred white card, like Facebook.
@@ -86,7 +87,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinu
     event.preventDefault();
     if (busy) return;
     setBusy('email'); setError('');
-    try { await login(email, password, remember); setResetDone(false); } catch (err) { fail(err instanceof Error ? err.message : 'Login failed. Please check your details.'); } finally { setBusy(''); }
+    try { await login(email, password, remember); setResetDone(false); } catch (err) { fail(friendlyError(err, 'Login failed. Please check your details.')); } finally { setBusy(''); }
   };
 
   const checkAdult = () => {
@@ -105,7 +106,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinu
     try {
       // Creates the Firebase account and emails a verification link; the app stays locked until it is clicked.
       await startEmailSignup({ name: name.trim(), email, password, dob, avatarFile: avatarFile ?? undefined, remember });
-    } catch (err) { fail(err instanceof Error ? err.message : 'Could not create your account.'); } finally { setBusy(''); }
+    } catch (err) { fail(friendlyError(err, 'Could not create your account.')); } finally { setBusy(''); }
   };
 
   const handlePhone = async (event: React.FormEvent) => {
@@ -113,7 +114,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinu
     if (busy) return;
     setBusy('phone'); setError('');
     try { await startPhoneSignIn(phone, RECAPTCHA_ID, remember); }
-    catch (err) { fail(err instanceof Error ? err.message : 'Could not send the SMS code.'); }
+    catch (err) { fail(friendlyError(err, 'Could not send the SMS code.')); }
     finally { setBusy(''); }
   };
 
@@ -122,7 +123,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinu
   const handleSocial = async (provider: SocialProvider) => {
     if (busy) return;
     setBusy(provider); setError('');
-    try { await loginWithProvider(provider, remember); } catch (err) { fail(err instanceof Error ? err.message : 'Sign-in failed. Please try again.'); } finally { setBusy(''); }
+    try { await loginWithProvider(provider, remember); } catch (err) { fail(friendlyError(err, 'Sign-in failed. Please try again.')); } finally { setBusy(''); }
   };
 
   const handleCompleteSocial = async (event: React.FormEvent) => {
@@ -131,7 +132,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinu
     const problem = (!name.trim() ? 'Please enter your name.' : '') || checkAdult();
     if (problem) { fail(problem); return; }
     setBusy('email'); setError('');
-    try { await completeSocialSignup({ name, dob }); onClose?.(); } catch (err) { fail(err instanceof Error ? err.message : 'Could not finish sign-up.'); } finally { setBusy(''); }
+    try { await completeSocialSignup({ name, dob }); onClose?.(); } catch (err) { fail(friendlyError(err, 'Could not finish sign-up.')); } finally { setBusy(''); }
   };
 
   const pickAvatar = (file: File | undefined) => {

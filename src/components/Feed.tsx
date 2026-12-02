@@ -18,6 +18,7 @@ import { useLowDataMode } from '../services/lowData';
 import { Video, Image, Smile, PenSquare, RefreshCw, ArrowDown, UserPlus, Users, Mic } from 'lucide-react';
 import { VerifiedBadge } from './VerifiedBadge';
 import { echatAlert } from './EchatDialog';
+import { friendlyError } from '../services/friendlyError';
 
 
 
@@ -106,7 +107,7 @@ export const Feed: React.FC<FeedProps> = ({
         next.delete(toUserId);
         return next;
       });
-      echatAlert(err instanceof Error ? err.message : 'Could not send the friend request. Please try again.');
+      echatAlert(friendlyError(err, 'Could not send the friend request. Please try again.'));
     }
   };
 

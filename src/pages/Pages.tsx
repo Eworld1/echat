@@ -30,6 +30,7 @@ import {
   Settings as SettingsIcon
 } from 'lucide-react';
 import { echatAlert } from '../components/EchatDialog';
+import { friendlyError } from '../services/friendlyError';
 
 interface PagesProps {
   initialPageId?: string | null;
@@ -144,7 +145,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
           : (p.posts || []).filter(post => post.id !== postId)
       }));
     } catch (e) {
-      echatAlert(e instanceof Error ? e.message : 'Could not update this post');
+      echatAlert(friendlyError(e, 'Could not update this post'));
     } finally {
       setModeratingId('');
     }
@@ -170,7 +171,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
       setNewAvatar('');
       setSelectedPageId(created.id);
     } catch (e: any) {
-      echatAlert(e.message || 'Failed to create page');
+      echatAlert(friendlyError(e, 'Failed to create page'));
     } finally {
       setIsCreating(false);
     }
@@ -218,7 +219,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
       postPhotos.clear();
       setPostNotice(newPost.status === 'pending' ? APPROVAL_MESSAGES.waiting : '');
     } catch (e: any) {
-      postPhotos.setMessage(e?.message || 'Could not publish the post. Try again.');
+      postPhotos.setMessage(friendlyError(e, 'Could not publish the post. Try again.'));
     } finally {
       setIsPosting(false);
     }

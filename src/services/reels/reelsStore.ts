@@ -31,9 +31,10 @@ import { ALL_CATALOG_SOUNDS, type SoundInfo } from './soundCatalog';
 export const MAX_MEDIA_BYTES = 30 * 1024 * 1024;
 /** Photos (reels + stories) are capped lower than videos. */
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-export const MAX_REEL_SECONDS = 90;
+export const MAX_REEL_SECONDS = 60;
 export const MAX_STORY_SECONDS = 60;
 export const IMAGE_SECONDS = 7;
+export const VIDEO_TOO_LONG = 'Video is too long. Please upload a video of 60 seconds or less.';
 export const STORY_TTL_MS = 24 * 60 * 60 * 1000;
 export const VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'];
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'];
@@ -287,6 +288,39 @@ export function validateMediaFile(file: File, kind: 'reel' | 'story'): { mediaTy
   if (isImage && file.size > 40 * 1024 * 1024) throw new Error('Photo is too large. Try a smaller photo.');
   void kind;
   return { mediaType: isVideo ? 'video' : 'image' };
+}
+
+/**
+ * How long a picked video is, read on the phone before anything uploads (0 when the phone can't tell,
+ * e.g. a format it can't preview: then the server-side checks still apply).
+ */
+export function readVideoSeconds(file: Blob): Promise<number> {
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    let settled = false;
+    const done = (seconds: number) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(url);
+      resolve(Number.isFinite(seconds) && seconds > 0 ? seconds : 0);
+    };
+    const timer = window.setTimeout(() => done(0), 8000);
+    video.preload = 'metadata';
+    video.muted = true;
+    video.onloadedmetadata = () => {
+      if (Number.isFinite(video.duration) && video.duration > 0) { done(video.duration); return; }
+      // Recorded WebM files often report no length until the end is reached.
+      video.ontimeupdate = () => { if (Number.isFinite(video.duration) && video.duration > 0) done(video.duration); };
+      video.currentTime = 1e7;
+    };
+    video.ondurationchange = () => { if (Number.isFinite(video.duration) && video.duration > 0 && video.readyState >= 1) done(video.duration); };
+    video.onerror = () => done(0);
+    video.src = url;
+  });
 }
 
 export interface UploadHandle { promise: Promise<string>; cancel: () => void }

@@ -34,6 +34,7 @@ import {
 } from '../services/db';
 import { Page, User } from '../types';
 import { api, invalidateApiReadCache } from '../services/api';
+import { friendlyError } from '../services/friendlyError';
 
 interface AuthContextType {
   user: User | null;
@@ -169,13 +170,13 @@ export function friendlyAuthError(error: unknown, provider?: SocialProvider): st
     case 'auth/user-disabled': return 'This account has been disabled. Contact EChat support.';
     case 'auth/too-many-requests': return 'Too many attempts. Wait a few minutes, or reset your password.';
     case 'auth/network-request-failed': return 'No internet connection. Check your network and try again.';
-    case 'auth/operation-not-allowed': return `${name} sign-in isn't switched on yet. An admin must enable it in Firebase → Authentication → Sign-in method.`;
-    case 'auth/unauthorized-domain': return `This website isn't approved for ${name} sign-in yet. An admin must add it in Firebase → Authentication → Settings → Authorized domains.`;
+    case 'auth/operation-not-allowed': return `${name} sign-in is not available right now. Please sign in with your email and password.`;
+    case 'auth/unauthorized-domain': return `${name} sign-in is not available on this website right now. Please sign in with your email and password.`;
     case 'auth/account-exists-with-different-credential': return 'This email already has an EChat account with a different sign-in method. Log in with your email and password.';
     case 'auth/popup-blocked': return `Your browser blocked the ${name} window. Allow pop-ups and try again.`;
     case 'auth/email-already-in-use': return 'An account with this email address already exists.';
     case 'auth/weak-password': return 'Password should be at least 6 characters.';
-    default: return (error as Error)?.message || 'Something went wrong. Please try again.';
+    default: return friendlyError(error, 'Something went wrong. Please try again.');
   }
 }
 

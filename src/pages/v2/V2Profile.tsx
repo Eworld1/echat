@@ -3,11 +3,12 @@ import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import type { Post, User } from '../../types';
 import { V2PostCard } from '../../components/v2/V2PostCard';
+import { friendlyError } from '../../services/friendlyError';
 
 type Tab='posts'|'reels'|'about';
 export const V2Profile:React.FC=()=>{
   const {user}=useAuth();const [posts,setPosts]=useState<Post[]>([]);const [people,setPeople]=useState<User[]>([]);const [tab,setTab]=useState<Tab>('posts');const [error,setError]=useState('');
-  useEffect(()=>{void api.getPosts().then(setPosts).catch(e=>setError(e instanceof Error?e.message:'Could not load profile posts.'));},[]);
+  useEffect(()=>{void api.getPosts().then(setPosts).catch(e=>setError(friendlyError(e, 'Could not load profile posts.')));},[]);
   useEffect(()=>{void api.getUsers().then(setPeople).catch(()=>{});},[]);
   const own=useMemo(()=>posts.filter(post=>post.authorId===user?.id),[posts,user?.id]);
   const visible=own.filter(post=>tab==='reels'?(post.type==='reel'||post.isReel):tab==='posts'&&post.type!=='reel'&&post.isReel!==true);

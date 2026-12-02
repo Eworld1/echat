@@ -11,6 +11,7 @@ import { UserAvatar } from '../UserAvatar';
 import { LiveHostTools, useLiveRoomDoc } from './LiveHostTools';
 import { GiftLayer, QuestionOverlay, isPaid } from './LiveViewerExtras';
 import { LiveConfirm } from './LiveConfirm';
+import { friendlyError } from '../../services/friendlyError';
 
 export interface StreamHealth { quality: string; kbps: number; fps?: number; dropped?: number; resolution?: string }
 
@@ -113,10 +114,10 @@ export const LiveStudio: React.FC<{
   useEffect(() => { if (!search && filter === 'all') listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [shown.length, search, filter]);
 
   const roomAction = (action: string, data: Record<string, unknown> = {}, done = '') =>
-    void api.liveRoomAction(streamId, action, data).then(() => { if (done) onMessage(done); }).catch(error => onMessage(error instanceof Error ? error.message : 'Could not update the live'));
+    void api.liveRoomAction(streamId, action, data).then(() => { if (done) onMessage(done); }).catch(error => onMessage(friendlyError(error, 'Could not update the live')));
   const act = async (label: string, run: () => Promise<unknown>) => {
     setOpenId('');
-    try { await run(); onMessage(label); } catch (error) { onMessage(error instanceof Error ? error.message : 'Could not do that'); }
+    try { await run(); onMessage(label); } catch (error) { onMessage(friendlyError(error, 'Could not do that')); }
   };
   const sendAsHost = async () => {
     const text = draft.trim();

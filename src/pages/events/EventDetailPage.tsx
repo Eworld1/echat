@@ -20,6 +20,7 @@ import {
 } from '../../services/eventTickets';
 import { formatEventDate, navigateTo, shareEvent } from '../../utils/eventsNav';
 import type { EventItem, User } from '../../types';
+import { friendlyError } from '../../services/friendlyError';
 
 /** Must match isAdmin() in firestore.rules (role based), otherwise admin queries would be denied. */
 export const isEventsAdmin = (user: User | null | undefined) => Boolean(user && ['admin', 'super_admin', 'developer'].includes(user.role));
@@ -76,7 +77,7 @@ export const EventDetailPage: React.FC<{ eventId: string }> = ({ eventId }) => {
       }).catch(() => { if (active) setEvent(null); });
       return () => { active = false; };
     }
-    return listenEvent(eventId, setEvent, err => { setError(err.message); setEvent(null); });
+    return listenEvent(eventId, setEvent, err => { setError(friendlyError(err)); setEvent(null); });
   }, [eventId, isLegacy]);
 
   useEffect(() => isLegacy ? undefined : listenMyGoing(uid, setGoingIds), [uid, isLegacy]);
@@ -87,7 +88,7 @@ export const EventDetailPage: React.FC<{ eventId: string }> = ({ eventId }) => {
 
   useEffect(() => {
     if (!canManage || !event) { setTickets([]); return; }
-    return listenEventTickets(event.id, { id: uid, isAdmin: isAdmin && !isCreator }, items => { setTickets(items); setTicketsError(''); }, err => setTicketsError(err.message));
+    return listenEventTickets(event.id, { id: uid, isAdmin: isAdmin && !isCreator }, items => { setTickets(items); setTicketsError(''); }, err => setTicketsError(friendlyError(err)));
   }, [canManage, event?.id, uid, isAdmin, isCreator]);
 
   const stats = useMemo(() => {
@@ -127,7 +128,7 @@ export const EventDetailPage: React.FC<{ eventId: string }> = ({ eventId }) => {
         await setGoing(event.id, uid, !isGoing);
       }
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Could not update.');
+      setNotice(friendlyError(err, 'Could not update.'));
     } finally {
       setGoingBusy(false);
     }
@@ -136,7 +137,7 @@ export const EventDetailPage: React.FC<{ eventId: string }> = ({ eventId }) => {
   const confirm = async (ticket: EventTicket) => {
     setConfirmingId(ticket.ticketId);
     try { await confirmTicket(ticket.ticketId); }
-    catch (err) { setTicketsError(err instanceof Error ? err.message : 'Could not confirm ticket.'); }
+    catch (err) { setTicketsError(friendlyError(err, 'Could not confirm ticket.')); }
     finally { setConfirmingId(''); }
   };
 
