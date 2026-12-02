@@ -650,11 +650,19 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (!user?.id) return;
     const callsQuery = query(collection(firestore, 'calls'), where('receiverId', '==', user.id), where('status', '==', 'ringing'));
-    const unsubscribe = onSnapshot(callsQuery, snapshot => {
+    // A call that arrives while this listener is live always rings, whatever the two phones' clocks
+    // say (a phone set a few minutes fast made every call look "too old" and it never rang).
+    // Calls already waiting when the app opens are checked by age instead (stale ones never ring).
+    let synced = false;
+    const live = new Set<string>();
+    const unsubscribe = onSnapshot(callsQuery, { includeMetadataChanges: true }, snapshot => {
+      if (synced) snapshot.docChanges().forEach(change => { if (change.type === 'added') live.add(change.doc.id); });
+      const fresh = (item: CallDoc & { id: string }) => live.has(item.id) || Math.abs(Date.now() - (item.createdAt || 0)) < CALL_RING_MAX_AGE_MS;
       const ringing = snapshot.docs
         .map(item => ({ ...(item.data() as CallDoc), id: item.id }))
-        .filter(item => item.callerId !== user.id && !item.endedAt && Date.now() - (item.createdAt || 0) < CALL_RING_MAX_AGE_MS)
+        .filter(item => item.callerId !== user.id && !item.endedAt && fresh(item))
         .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      if (!snapshot.metadata.fromCache) synced = true;
 
       const shown = incomingCallRef.current;
       if (shown && !ringing.some(item => item.id === shown.id)) {
