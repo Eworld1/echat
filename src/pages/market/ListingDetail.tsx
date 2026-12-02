@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, BadgeCheck, Bookmark, CheckCircle2, Eye, EyeOff, Flag, HandCoins, Loader2, MessageCircle, Pencil, Phone, Rocket, RotateCcw, Share2, ShieldCheck, Tag, Trash2, UserRound } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, invalidateApiReadCache } from '../../services/api';
 import type { User } from '../../types';
 import { getMarketSellerProfile, getV2Listing, type MarketSellerProfile } from '../../services/v2Market';
 import {
   REPORT_REASONS, boostListing, categoryOf, placeOf, deleteListing, formatPrice, listingLink, marketErrorMessage, recordListingView, reportListing, setListingHidden, setListingSold, timeAgo, type Listing
 } from '../../services/market';
-import { ConfirmDialog, PhotoGallery } from '../../components/market/MarketUI';
+import { ConfirmDialog, ListingImage, PhotoGallery } from '../../components/market/MarketUI';
 import { UserAvatar } from '../../components/UserAvatar';
+import { echatAlert } from '../../components/EchatDialog';
 
 interface Props {
   id: string;
@@ -18,11 +19,12 @@ interface Props {
   onToggleSave: (listing: Listing) => void;
   onBack: () => void;
   onNavigate: (route: string) => void;
-  onChat: (listing: Listing, seller: User) => void;
+  /** Older popup chat; Message now opens eChat Messages. */
+  onChat?: (listing: Listing, seller: User) => void;
   onViewProfile?: (userId: string) => void;
 }
 
-export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSave, onBack, onNavigate, onChat, onViewProfile }) => {
+export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSave, onBack, onNavigate, onViewProfile }) => {
   const [fetched, setFetched] = useState<Listing | null | undefined>(undefined);
   const [seller, setSeller] = useState<User | null>(null);
   const [sellerProfile, setSellerProfile] = useState<MarketSellerProfile | null>(null);
@@ -35,6 +37,7 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
   const [offerOpen, setOfferOpen] = useState(false);
   const [offer, setOffer] = useState('');
   const [sendingOffer, setSendingOffer] = useState(false);
+  const [opening, setOpening] = useState(false);
   // One view per person per day (the seller's own visits don't count).
   useEffect(() => { if (listing && me && listing.sellerId !== me.id) recordListingView(listing.id); }, [listing?.id, me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -72,12 +75,27 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
   const sellerName = sellerProfile?.shopName || seller?.name || listing.sellerName || 'Seller';
   const joined = seller?.createdAt ? new Date(seller.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' }) : '';
 
+  /** Open the real eChat chat with the seller (Messages), not a popup. */
+  const openChat = (sellerId: string) => {
+    invalidateApiReadCache('dm:conversations', me?.id);
+    invalidateApiReadCache(`dm:conversation:${sellerId}`, me?.id);
+    window.history.pushState({ echatApp: true, tab: 'messages' }, '', `/messages?chat=${encodeURIComponent(sellerId)}`);
+    window.dispatchEvent(new Event('echat:navigate'));
+  };
+  /** Message seller: the listing card ("Hi, is this still available?") is sent once, then the chat opens. */
   const chat = async () => {
     if (!me) { setNotice('Sign in to chat with the seller.'); return; }
+    if (opening) return;
+    setOpening(true); setError('');
+    // Open the chat at once; the listing card arrives live a moment later (sent once per listing).
+    const sending = api.contactSeller(listing.id);
+    openChat(listing.sellerId);
     try {
-      const partner = seller || (await api.getUserProfile(listing.sellerId)).user;
-      onChat(listing, partner);
-    } catch { setError('Could not open the chat. Try again.'); }
+      const { sellerId } = await sending;
+      invalidateApiReadCache(`dm:conversation:${sellerId}`, me.id);
+      window.dispatchEvent(new CustomEvent('echat:dm-refresh', { detail: sellerId }));
+    } catch (err) { echatAlert(marketErrorMessage(err)); }
+    finally { setOpening(false); }
   };
   const share = async () => {
     const url = listingLink(listing.id);
@@ -98,10 +116,9 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
     if (!amount) { setError('Enter your offer in Leones.'); return; }
     setSendingOffer(true); setError('');
     try {
-      await api.sendMessage({ receiverId: listing.sellerId, text: `Hi! Would you take ${formatPrice(amount)} for "${listing.title}"?\n${listingLink(listing.id)}` });
+      const { sellerId } = await api.makeOffer(listing.id, amount);
       setOfferOpen(false); setOffer('');
-      setNotice('Offer sent to the seller');
-      void chat();
+      openChat(sellerId || listing.sellerId);
     } catch (err) { setError(marketErrorMessage(err)); }
     finally { setSendingOffer(false); }
   };
@@ -225,7 +242,7 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
 
       {!isOwner && !sold && (
         <div className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 grid grid-cols-[1fr_1fr_auto] gap-2 border-t border-[#E4E6EB] bg-white p-2 lg:hidden">
-          <button type="button" onClick={() => void chat()} className="ec-btn-blue flex min-h-11 items-center justify-center gap-2 rounded-md text-[15px] font-semibold"><MessageCircle size={18} />Message seller</button>
+          <button type="button" onClick={() => void chat()} className="ec-btn-blue flex min-h-11 items-center justify-center gap-2 rounded-md text-[15px] font-semibold"><MessageCircle size={18} />{opening ? <Loader2 size={18} className="animate-spin" /> : null}Message seller</button>
           <button type="button" onClick={() => setOfferOpen(true)} className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-[#E4E6EB] text-[15px] font-semibold text-[#050505]"><HandCoins size={18} />Make offer</button>
           <button type="button" onClick={() => onToggleSave(listing)} aria-pressed={saved} aria-label={saved ? 'Remove from Saved' : 'Save'} className={`grid h-11 w-11 place-items-center rounded-md ${saved ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#E4E6EB] text-[#050505]'}`}><Bookmark size={19} className={saved ? 'fill-current' : ''} /></button>
         </div>
@@ -234,8 +251,15 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
         <div className="fixed inset-0 z-[96] flex items-end justify-center bg-black/50 sm:items-center" onClick={() => !sendingOffer && setOfferOpen(false)}>
           <form onSubmit={event => { event.preventDefault(); void sendOffer(); }} onClick={event => event.stopPropagation()} role="dialog" aria-label="Make an offer" className="w-full max-w-sm rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-2xl">
             <p className="text-[17px] font-bold text-[#050505]">Make an offer</p>
-            <p className="mt-0.5 text-sm text-[#65676B]">Asking price: {formatPrice(listing.price)}</p>
-            <label className="mt-3 flex min-h-12 items-center gap-2 rounded-lg bg-[#F0F2F5] px-3 focus-within:ring-2 focus-within:ring-[#1877F2]/40">
+            <div className="mt-3 flex items-center gap-3">
+              <span className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-[#E4E6EB]"><ListingImage src={listing.photos?.[0]} alt="" className="h-full w-full" /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-semibold text-[#050505]">{listing.title}</span>
+                <span className="block text-sm text-[#65676B]">Listed at {formatPrice(listing.price)}</span>
+              </span>
+            </div>
+            <p className="mt-3 text-[13px] font-semibold text-[#65676B]">Your offer (Le)</p>
+            <label className="mt-1 flex min-h-12 items-center gap-2 rounded-lg bg-[#F0F2F5] px-3 focus-within:ring-2 focus-within:ring-[#1877F2]/40">
               <span className="font-semibold text-[#65676B]">Le</span>
               <input autoFocus inputMode="numeric" value={offer} onChange={event => setOffer(event.target.value.replace(/[^\d,]/g, ''))} placeholder="Your offer" aria-label="Your offer in Leones" className="min-w-0 flex-1 bg-transparent text-[17px] font-semibold outline-none" />
             </label>

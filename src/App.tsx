@@ -169,7 +169,12 @@ export function MainApp() {
       search.delete('chat');
       const rest = search.toString();
       window.history.replaceState({ echatApp: true, tab: 'messages' }, '', `/messages${rest ? `?${rest}` : ''}`);
-      setActiveDmUserId(chat);
+      // Opened from a link / notification: always load this chat fresh.
+      invalidateApiReadCache(`dm:conversation:${chat}`, user.id);
+      invalidateApiReadCache('dm:conversations', user.id);
+      // Reset first so the same chat opens again even after going back to the list.
+      setActiveDmUserId(null);
+      window.setTimeout(() => setActiveDmUserId(chat), 0);
       setCurrentView('messages');
     };
     const onWorkerMessage = (event: MessageEvent) => {
@@ -190,9 +195,11 @@ export function MainApp() {
       openChatFromUrl();
     };
     openChatFromUrl();
+    // In-app links (Marketplace "Message seller", offers, notifications) push /messages?chat=<id>.
+    window.addEventListener('echat:navigate', openChatFromUrl);
     window.addEventListener('echat:open-chat', onOpenChat);
     navigator.serviceWorker?.addEventListener('message', onWorkerMessage);
-    return () => { window.removeEventListener('echat:open-chat', onOpenChat); navigator.serviceWorker?.removeEventListener('message', onWorkerMessage); };
+    return () => { window.removeEventListener('echat:navigate', openChatFromUrl); window.removeEventListener('echat:open-chat', onOpenChat); navigator.serviceWorker?.removeEventListener('message', onWorkerMessage); };
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useBackButton(Boolean(activeChatPartner), () => setActiveChatPartner(null), 'chat-conversation');
   // Back closes the Menu drawer / Messenger prompt first (never leaves the screen behind them).

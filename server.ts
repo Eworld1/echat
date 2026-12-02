@@ -14,7 +14,7 @@ import { cloudinaryDeleteConfigured, destroyCloudinaryImage, removeDuplicateProf
 import { deleteExpiredStoryViews } from './server/storyViewCleanup.js';
 import { createCheckout, flutterwaveEnabled, isFlutterwaveWebhook, verifyFlutterwavePayment } from './server/flutterwave.js';
 import { verifyFirebaseIdToken } from './server/firebase-token.js';
-import { cleanNotificationText, isStoryReactionText, messagePreview } from './server/messagePreview.js';
+import { cleanNotificationText, formatLe, isStoryReactionText, marketCardOf, messagePreview } from './server/messagePreview.js';
 import { canManage, canModerateLevel, canPostAsPage, contentProblem, deviceName, isOwner, isShutOut, levelOf, logActivity, mutedUntil } from './server/placeRules.js';
 import type { DirectMessageRecord } from './server/persistence.js';
 import type { Comment, Group, GroupPost, Message, Page, PagePost, User } from './server/types.js';
@@ -2093,10 +2093,16 @@ app.get('/api/dm/conversations', async (req: Request, res: Response) => {
     const messages = [...await db.listDirectMessagesForUser(authUser.id), ...db.listLegacyMessagesForUser(authUser.id).map(legacyAsDirect)]
       .filter(message => visibleDm(authUser.id, message)).map(presentDm);
     const latestByPartner = new Map<string, typeof messages[number]>();
+    // The product a chat is about (latest listing / offer card), for the photo in the Messages list.
+    const marketByPartner = new Map<string, { at: number; listingId: string; title: string; photo: string; price: number }>();
     for (const message of messages) {
       const partnerId = message.senderId === authUser.id ? message.receiverId : message.senderId;
       const current = latestByPartner.get(partnerId);
       if (!current || message.createdAt > current.createdAt) latestByPartner.set(partnerId, message);
+      const card = marketCardOf(message.text);
+      if (card && card.type !== 'offer_status' && (marketByPartner.get(partnerId)?.at || 0) < message.createdAt) {
+        marketByPartner.set(partnerId, { at: message.createdAt, listingId: card.listingId, title: card.title, photo: card.photo, price: card.price });
+      }
     }
     const conversations = [...latestByPartner.entries()].map(([partnerId, lastMessage]) => {
       const partner = db.getUserById(partnerId);
@@ -2104,6 +2110,7 @@ app.get('/api/dm/conversations', async (req: Request, res: Response) => {
       return {
         user: db.sanitizeUser(partner, authUser.id),
         lastMessage,
+        ...(marketByPartner.has(partnerId) ? { market: (({ at: _at, ...rest }) => rest)(marketByPartner.get(partnerId)!) } : {}),
         unreadCount: messages.filter(message => message.senderId === partnerId && message.receiverId === authUser.id && message.readAt === null).length
       };
     }).filter((item): item is NonNullable<typeof item> => Boolean(item))
@@ -2154,6 +2161,150 @@ app.post('/api/dm/:userId/read', async (req: Request, res: Response) => {
   }
 });
 
+/** Send a chat message from the server side (Marketplace cards): live to both phones, bell + push to the receiver. */
+async function deliverDm(sender: User, receiverId: string, text: string, notifyText: string) {
+  const message = { _id: crypto.randomUUID(), senderId: sender.id, receiverId, text, createdAt: Date.now(), readAt: null };
+  await db.insertDirectMessage(message);
+  const receiver = db.getUserById(receiverId);
+  if (receiver) {
+    socketManager.sendToUser(sender.id, { type: 'direct_message', message, partner: db.sanitizeUser(receiver, sender.id) });
+    socketManager.sendToUser(receiverId, { type: 'direct_message', message, partner: db.sanitizeUser(sender, receiverId) });
+    const notif = db.upsertMessageNotification(receiverId, sender.id, notifyText);
+    socketManager.sendToUser(receiverId, { type: 'new_notification', notification: populateNotification(notif) });
+    pushTo([receiverId], { kind: 'message', title: 'eChat Marketplace', body: notifyText, url: `/messages?chat=${encodeURIComponent(sender.id)}`, tag: `chat-${sender.id}`, icon: pushIcon(sender.avatar) });
+  }
+  return message;
+}
+
+const OFFERS_COLLECTION = 'echat_market_offers';
+const offerRate = new Map<string, number[]>();
+async function loadListing(id: string) {
+  if (!firestore || !/^[\w-]{1,128}$/.test(id)) return null;
+  const snap = await firestore.collection(LISTINGS_COLLECTION).doc(id).get();
+  return snap.exists ? { id: snap.id, ...(snap.data() || {}) } as Record<string, unknown> & { id: string } : null;
+}
+const listingCardFields = (listing: Record<string, unknown> & { id: string }) => ({
+  listingId: listing.id,
+  title: String(listing.title || 'Item').slice(0, 100),
+  price: Number(listing.price) || 0,
+  photo: Array.isArray(listing.photos) && typeof listing.photos[0] === 'string' ? String(listing.photos[0]) : ''
+});
+const sellerOf = (listing: Record<string, unknown>) => db.getUserById(String(listing.sellerId || '')) || db.getUserByFirebaseUid(String(listing.sellerId || ''));
+/** Send the "Hi, is this still available?" listing card once per buyer + listing (no duplicates). */
+async function ensureListingCard(buyer: User, seller: User, listing: Record<string, unknown> & { id: string }, text?: string) {
+  const between = await db.listDirectMessagesBetween(buyer.id, seller.id);
+  const already = between.some(message => { const card = marketCardOf(message.text); return card?.type === 'listing' && card.listingId === listing.id; });
+  if (already && !text) return false;
+  const card = { ...listingCardFields(listing), text: (text || 'Hi, is this still available?').slice(0, 300) };
+  await deliverDm(buyer, seller.id, `[LISTING]${JSON.stringify(card)}`, `${buyer.name} messaged you about ${card.title}`);
+  return true;
+}
+
+// Message seller: open the chat with the listing card (sent once per listing).
+app.post('/api/market/listings/:id/contact', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  if (!firestore) return res.status(503).json({ error: 'Marketplace is not available right now. Please try again.' });
+  const listing = await loadListing(String(req.params.id || ''));
+  if (!listing) return res.status(404).json({ error: 'This listing is no longer available.' });
+  const seller = sellerOf(listing);
+  if (!seller) return res.status(404).json({ error: 'This seller is no longer on eChat.' });
+  if (seller.id === authUser.id) return res.status(400).json({ error: 'This is your own listing.' });
+  if (db.isBlockedBetween(seller.id, authUser.id)) return res.status(403).json({ error: 'You cannot message this seller.' });
+  try { const sent = await ensureListingCard(authUser, seller, listing); res.json({ sellerId: seller.id, sent }); }
+  catch (err) { console.error('[Market] contact failed:', err instanceof Error ? err.message : err); res.status(503).json({ error: 'Could not open the chat. Please try again.' }); }
+});
+
+// Make offer: one offer thread per buyer + listing, saved in the database, shown as an Offer card in the chat.
+app.post('/api/market/listings/:id/offers', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  if (!firestore) return res.status(503).json({ error: 'Marketplace is not available right now. Please try again.' });
+  const amount = Math.round(Number(req.body?.amount));
+  if (!Number.isFinite(amount) || amount < 1 || amount > 10_000_000_000) return res.status(400).json({ error: 'Enter your offer in Leones.' });
+  const recent = (offerRate.get(authUser.id) || []).filter(at => Date.now() - at < 3600_000);
+  if (recent.length >= 30) return res.status(429).json({ error: 'Too many offers. Please wait a little.' });
+  const listing = await loadListing(String(req.params.id || ''));
+  if (!listing || listing.status === 'sold' || listing.status === 'hidden') return res.status(404).json({ error: 'This listing is no longer available.' });
+  const seller = sellerOf(listing);
+  if (!seller) return res.status(404).json({ error: 'This seller is no longer on eChat.' });
+  if (seller.id === authUser.id) return res.status(400).json({ error: 'You cannot make an offer on your own listing.' });
+  if (db.isBlockedBetween(seller.id, authUser.id)) return res.status(403).json({ error: 'You cannot message this seller.' });
+  try {
+    await ensureListingCard(authUser, seller, listing);
+    const ref = firestore.collection(OFFERS_COLLECTION).doc(`${listing.id}_${authUser.id}`);
+    const prev = await ref.get();
+    const now = Date.now();
+    const round = (Number(prev.get('round')) || 0) + 1;
+    const base = listingCardFields(listing);
+    const offer = { ...base, listingPrice: base.price, sellerId: seller.id, buyerId: authUser.id, buyerName: authUser.name, amount, fromId: authUser.id, round, status: 'pending', updatedAt: now, createdAt: Number(prev.get('createdAt')) || now, history: [...((prev.get('history') as unknown[]) || []).slice(-20), { fromId: authUser.id, amount, at: now }] };
+    await ref.set(offer);
+    offerRate.set(authUser.id, [...recent, now]);
+    const card = { offerId: ref.id, round, ...base, amount, fromId: authUser.id, fromName: authUser.name, kind: 'offer' };
+    await deliverDm(authUser, seller.id, `[OFFER]${JSON.stringify(card)}`, `${authUser.name} made an offer of ${formatLe(amount)} for ${base.title}`);
+    res.status(201).json({ offerId: ref.id, sellerId: seller.id });
+  } catch (err) { console.error('[Market] offer failed:', err instanceof Error ? err.message : err); res.status(503).json({ error: 'Could not send your offer. Please try again.' }); }
+});
+
+// Accept / Decline / Counter: only the person who received the latest amount can answer it.
+app.post('/api/market/offers/:offerId/respond', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  if (!firestore) return res.status(503).json({ error: 'Marketplace is not available right now. Please try again.' });
+  const id = String(req.params.offerId || '');
+  if (!/^[\w-]{1,200}$/.test(id)) return res.status(404).json({ error: 'This offer was not found.' });
+  const ref = firestore.collection(OFFERS_COLLECTION).doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) return res.status(404).json({ error: 'This offer was not found.' });
+  const offer = snap.data() || {};
+  const parties = [String(offer.sellerId), String(offer.buyerId)];
+  if (!parties.includes(authUser.id)) return res.status(403).json({ error: 'This offer is not yours.' });
+  if (offer.status !== 'pending') return res.status(409).json({ error: offer.status === 'accepted' ? 'This offer was already accepted.' : 'This offer was already answered.' });
+  if (offer.fromId === authUser.id) return res.status(409).json({ error: 'Wait for the other person to answer your offer.' });
+  const otherId = parties.find(party => party !== authUser.id)!;
+  const action = String(req.body?.action || '');
+  const now = Date.now();
+  try {
+    if (action === 'accept' || action === 'decline') {
+      const status = action === 'accept' ? 'accepted' : 'declined';
+      await ref.update({ status, answeredBy: authUser.id, updatedAt: now });
+      if (status === 'accepted') await firestore.collection(LISTINGS_COLLECTION).doc(String(offer.listingId)).update({ status: 'pending', pendingOfferId: id, updatedAt: now }).catch(() => {});
+      const card = { offerId: id, listingId: offer.listingId, title: offer.title, photo: offer.photo, amount: offer.amount, status, byId: authUser.id, byName: authUser.name };
+      const sellerAnswer = authUser.id === offer.sellerId;
+      const note = status === 'accepted' ? (sellerAnswer ? `${authUser.name} (seller) accepted your offer of ${formatLe(Number(offer.amount))}` : `${authUser.name} accepted your counter offer of ${formatLe(Number(offer.amount))}`) : `${authUser.name} declined the offer for ${offer.title}`;
+      await deliverDm(authUser, otherId, `[OFFER_STATUS]${JSON.stringify(card)}`, note);
+      return res.json({ status });
+    }
+    if (action === 'counter') {
+      const amount = Math.round(Number(req.body?.amount));
+      if (!Number.isFinite(amount) || amount < 1 || amount > 10_000_000_000) return res.status(400).json({ error: 'Enter your counter offer in Leones.' });
+      const round = (Number(offer.round) || 1) + 1;
+      await ref.update({ amount, fromId: authUser.id, round, status: 'pending', updatedAt: now, history: [...((offer.history as unknown[]) || []).slice(-20), { fromId: authUser.id, amount, at: now }] });
+      const card = { offerId: id, round, listingId: offer.listingId, title: offer.title, price: offer.listingPrice, photo: offer.photo, amount, fromId: authUser.id, fromName: authUser.name, kind: 'counter' };
+      await deliverDm(authUser, otherId, `[OFFER]${JSON.stringify(card)}`, `${authUser.name} sent a counter offer of ${formatLe(amount)} for ${offer.title}`);
+      return res.json({ status: 'pending', round });
+    }
+    return res.status(400).json({ error: 'Choose Accept, Decline or Counter offer.' });
+  } catch (err) { console.error('[Market] respond failed:', err instanceof Error ? err.message : err); res.status(503).json({ error: 'Could not answer the offer. Please try again.' }); }
+});
+
+// Offers I made or received (My Listings > Offers, and the live state of Offer cards).
+app.get('/api/market/offers', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  if (!firestore) return res.json({ offers: [] });
+  try {
+    const [asSeller, asBuyer] = await Promise.all([
+      firestore.collection(OFFERS_COLLECTION).where('sellerId', '==', authUser.id).limit(300).get(),
+      firestore.collection(OFFERS_COLLECTION).where('buyerId', '==', authUser.id).limit(300).get()
+    ]);
+    const seen = new Set<string>();
+    const offers = [...asSeller.docs, ...asBuyer.docs].filter(doc => !seen.has(doc.id) && seen.add(doc.id)).map(doc => ({ id: doc.id, ...doc.data() }))
+      .sort((a, b) => Number((b as { updatedAt?: number }).updatedAt || 0) - Number((a as { updatedAt?: number }).updatedAt || 0));
+    res.json({ offers });
+  } catch (err) { console.error('[Market] offers list failed:', err instanceof Error ? err.message : err); res.status(503).json({ error: 'Could not load offers. Please try again.' }); }
+});
+
 app.post('/api/dm/:userId', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
@@ -2200,6 +2351,8 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     }
   }
   if (!text && !mediaUrl && attachments.length === 0) return res.status(400).json({ error: 'Message text or an attachment is required' });
+  // Marketplace cards (listing, offer, offer accepted / declined) are made only by the Marketplace routes.
+  if (/^\[(LISTING|OFFER|OFFER_STATUS)\]/.test(text)) return res.status(400).json({ error: 'Use the Marketplace buttons to send offers.' });
   if (text && !text.startsWith('data:') && !text.startsWith('[') && text.length > 2000) return res.status(400).json({ error: 'Message must be 2000 characters or fewer' });
   if (mediaUrl.length > 15000000) return res.status(413).json({ error: 'File is too large' });
   if (!db.getUserById(receiverId)) return res.status(404).json({ error: 'Recipient not found' });

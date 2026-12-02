@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Eye, EyeOff, Heart, Pencil, Plus, Rocket, RotateCcw, Trash2 } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, HandCoins, Heart, MessageCircle, Pencil, Plus, Rocket, RotateCcw, Trash2 } from 'lucide-react';
 import { getV2Listing } from '../../services/v2Market';
+import { api, type MarketOffer } from '../../services/api';
+import { friendlyError } from '../../services/friendlyError';
 import { boostListing, deleteListing, formatPrice, marketErrorMessage, setListingHidden, setListingSold, timeAgo, type Listing } from '../../services/market';
 import { CardSkeleton, ConfirmDialog, EmptyState, ListingCard, ListingImage, MarketNav } from '../../components/market/MarketUI';
 
@@ -12,7 +14,54 @@ const STATUS: Record<string, { label: string; className: string }> = {
   sold: { label: 'Sold', className: 'bg-[#E4E6EB] text-[#1A1A1A]' },
   hidden: { label: 'Hidden', className: 'bg-[#E4E6EB] text-[#65676B]' }
 };
-type MineTab = 'all' | 'active' | 'pending' | 'sold' | 'hidden';
+type MineTab = 'all' | 'active' | 'pending' | 'sold' | 'hidden' | 'offers';
+
+const OFFER_STATUS: Record<MarketOffer['status'], { label: string; className: string }> = {
+  pending: { label: 'Waiting', className: 'bg-[#FFF4E5] text-[#8A5300]' },
+  accepted: { label: 'Accepted', className: 'bg-[#E7F1EC] text-[#0B5C3F]' },
+  declined: { label: 'Declined', className: 'bg-[#E4E6EB] text-[#65676B]' }
+};
+
+/** Offers on my listings and offers I made, saved in the database; each opens the chat. */
+const OffersList: React.FC<{ uid: string; onNavigate: (route: string) => void }> = ({ uid, onNavigate }) => {
+  const [offers, setOffers] = useState<MarketOffer[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let alive = true;
+    api.getOffers().then(list => { if (alive) setOffers(list); }).catch(err => { if (alive) { setOffers([]); setError(friendlyError(err, 'Could not load offers. Please try again.')); } });
+    return () => { alive = false; };
+  }, []);
+  if (!offers) return <div className="space-y-2">{[0, 1].map(i => <div key={i} className="h-20 animate-pulse rounded-lg bg-white" />)}</div>;
+  if (error) return <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>;
+  if (!offers.length) return <EmptyState title="No offers yet" text="When a buyer makes an offer, or you make one, it shows here." icon={<HandCoins size={30} />} />;
+  return (
+    <ul className="space-y-2">
+      {offers.map(offer => {
+        const selling = offer.sellerId === uid;
+        const partnerId = selling ? offer.buyerId : offer.sellerId;
+        const status = OFFER_STATUS[offer.status] || OFFER_STATUS.pending;
+        const yourTurn = offer.status === 'pending' && offer.fromId !== uid;
+        return (
+          <li key={offer.id} className="flex gap-3 rounded-lg bg-white p-3">
+            <button type="button" onClick={() => onNavigate(`/marketplace/listing/${encodeURIComponent(offer.listingId)}`)} className="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-[#E4E6EB]" aria-label={`Open ${offer.title}`}>
+              <ListingImage src={offer.photo} alt={offer.title} className="h-full w-full" />
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[15px] font-semibold text-[#050505]">{offer.title}</p>
+              <p className="text-[14px] text-[#050505]"><b>{formatPrice(offer.amount)}</b> <span className="text-[#65676B]">· listed at {formatPrice(offer.listingPrice || offer.price)}</span></p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-[#65676B]">
+                <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${status.className}`}>{yourTurn ? 'Your answer needed' : status.label}</span>
+                <span>{selling ? `From ${offer.buyerName || 'a buyer'}` : 'Your offer'}</span>
+                <span>{timeAgo(offer.updatedAt)}</span>
+              </p>
+            </div>
+            <button type="button" onClick={() => { window.history.pushState({ echatApp: true, tab: 'messages' }, '', `/messages?chat=${encodeURIComponent(partnerId)}`); window.dispatchEvent(new Event('echat:navigate')); }} className="ec-btn-blue flex min-h-9 shrink-0 items-center gap-1.5 self-center rounded-md px-3 text-[13px] font-semibold"><MessageCircle size={15} />Open chat</button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
 
 /** My Listings (Facebook style): every listing I made, whatever its status, with quick actions. */
 export const MyListings: React.FC<MineProps> = ({ listings, loading, uid, favorites, onNavigate }) => {
@@ -43,16 +92,16 @@ export const MyListings: React.FC<MineProps> = ({ listings, loading, uid, favori
         </div>
         <MarketNav active="mine" onNavigate={onNavigate} savedCount={favorites.size} />
         <div className="-mx-1 flex gap-2 overflow-x-auto px-1 [scrollbar-width:none]" role="tablist" aria-label="Listing status">
-          {(['all', 'active', 'pending', 'sold', 'hidden'] as const).map(id => (
+          {(['all', 'active', 'pending', 'sold', 'hidden', 'offers'] as const).map(id => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
               className={`min-h-9 shrink-0 rounded-full px-3.5 text-[15px] font-semibold ${tab === id ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#F0F2F5] text-[#050505]'}`}>
-              {id === 'all' ? 'All' : STATUS[id].label} ({count(id)})
+              {id === 'all' ? 'All' : id === 'offers' ? 'Offers' : `${STATUS[id].label} (${count(id)})`}{id === 'all' ? ` (${count(id)})` : ''}
             </button>
           ))}
         </div>
       </header>
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-      {loading ? <div className="space-y-2">{[0, 1, 2].map(i => <div key={i} className="flex animate-pulse gap-3 rounded-lg bg-white p-3"><div className="h-24 w-24 rounded-lg bg-[#E4E6EB]" /><div className="flex-1 space-y-2 py-1"><div className="h-4 w-2/3 rounded bg-[#E4E6EB]" /><div className="h-4 w-1/3 rounded bg-[#E4E6EB]" /></div></div>)}</div>
+      {tab === 'offers' ? <OffersList uid={uid} onNavigate={onNavigate} /> : loading ? <div className="space-y-2">{[0, 1, 2].map(i => <div key={i} className="flex animate-pulse gap-3 rounded-lg bg-white p-3"><div className="h-24 w-24 rounded-lg bg-[#E4E6EB]" /><div className="flex-1 space-y-2 py-1"><div className="h-4 w-2/3 rounded bg-[#E4E6EB]" /><div className="h-4 w-1/3 rounded bg-[#E4E6EB]" /></div></div>)}</div>
         : shown.length === 0 ? (
           mine.length === 0
             ? <EmptyState title="You haven't listed anything yet" text="Snap a photo, set a price and reach buyers across Sierra Leone." action={<button type="button" onClick={() => onNavigate('/marketplace/sell')} className="ec-btn-blue inline-flex min-h-11 items-center gap-2 rounded-md px-5 text-[15px] font-semibold"><Plus size={18} />Create new listing</button>} />

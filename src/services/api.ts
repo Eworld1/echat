@@ -121,6 +121,15 @@ export interface DirectConversation {
   user: User;
   lastMessage: DirectMessage;
   unreadCount: number;
+  /** Marketplace chat: the product it is about (for the photo in the Messages list). */
+  market?: { listingId: string; title: string; photo: string; price: number };
+}
+
+/** A Marketplace offer thread (one per buyer + listing). */
+export interface MarketOffer {
+  id: string; listingId: string; title: string; photo: string; listingPrice: number; price: number;
+  sellerId: string; buyerId: string; buyerName: string; amount: number; fromId: string; round: number;
+  status: 'pending' | 'accepted' | 'declined'; createdAt: number; updatedAt: number;
 }
 
 interface DashboardResponse {
@@ -701,6 +710,25 @@ export const api = {
     const res = await fetch(apiUrl(`/api/market/listings/${encodeURIComponent(id)}`), { method: 'DELETE', headers: getHeaders() });
     await readResponse(res, 'Could not delete right now. Please try again.');
   },
+  /** Message seller: sends the listing card once and returns the seller's id to open the chat. */
+  async contactSeller(listingId: string): Promise<{ sellerId: string; sent: boolean }> {
+    const res = await fetch(apiUrl(`/api/market/listings/${encodeURIComponent(listingId)}/contact`), { method: 'POST', headers: getHeaders() });
+    return readResponse(res, 'Could not open the chat. Please try again.');
+  },
+  async makeOffer(listingId: string, amount: number): Promise<{ offerId: string; sellerId: string }> {
+    const res = await fetch(apiUrl(`/api/market/listings/${encodeURIComponent(listingId)}/offers`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ amount }) });
+    return readResponse(res, 'Could not send your offer. Please try again.');
+  },
+  async respondOffer(offerId: string, action: 'accept' | 'decline' | 'counter', amount?: number): Promise<{ status: string }> {
+    const res = await fetch(apiUrl(`/api/market/offers/${encodeURIComponent(offerId)}/respond`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ action, ...(amount ? { amount } : {}) }) });
+    return readResponse(res, 'Could not answer the offer. Please try again.');
+  },
+  async getOffers(): Promise<MarketOffer[]> {
+    const res = await fetch(apiUrl('/api/market/offers'), { headers: getHeaders() });
+    const data = await readResponse<{ offers: MarketOffer[] }>(res, 'Could not load offers. Please try again.');
+    return Array.isArray(data.offers) ? data.offers : [];
+  },
+
   /** Count one view (once a day per person; never blocks anything). */
   recordListingView(id: string): void {
     void fetch(apiUrl(`/api/market/listings/${encodeURIComponent(id)}/view`), { method: 'POST', headers: getHeaders() }).catch(() => {});
