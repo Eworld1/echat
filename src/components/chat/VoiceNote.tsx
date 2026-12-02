@@ -128,23 +128,24 @@ function useBars(key: string, source: Blob | string): number[] {
 }
 
 /** The voice note inside a chat. Mine: light green bubble; theirs: light grey. */
-export const VoiceNoteBubble: React.FC<{ src: string; isMine: boolean; quote?: React.ReactNode }> = ({ src, isMine, quote }) => {
+export const VoiceNoteBubble: React.FC<{ src: string; isMine: boolean; quote?: React.ReactNode; tail?: boolean; meta?: React.ReactNode }> = ({ src, isMine, quote, tail = false, meta }) => {
   const key = useMemo(() => `${src.length}:${src.slice(-64)}`, [src]);
   const bars = useBars(key, src);
   const player = usePlayer(src);
   const shown = player.playing || player.position > 0 ? player.position : player.duration;
   return (
-    <div className={`w-[248px] max-w-full rounded-lg px-2 py-1.5 ${isMine ? 'rounded-tr-sm bg-[#D9F2E3]' : 'rounded-tl-sm bg-[#F0F2F5]'}`}>
+    <div className={`relative w-[260px] max-w-full rounded-lg px-2 pb-1.5 pt-1.5 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] ${isMine ? 'bg-[#D9FDD3]' : 'bg-white'} ${tail ? (isMine ? 'rounded-tr-none' : 'rounded-tl-none') : ''}`}>
       {quote}
       <div className="flex items-center gap-2" aria-label="Voice message">
         <button type="button" onClick={player.toggle} aria-label={player.playing ? 'Pause voice message' : 'Play voice message'} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-black/5">
-          {player.playing ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" className="ml-0.5" />}
+          {player.playing ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-0.5" />}
         </button>
-        <Waveform bars={bars} progress={player.progress} played="#0B5C3F" rest={isMine ? '#8FBFA3' : '#AEB6BB'} onSeek={player.seek} />
-        <span className="flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-[#54656F]">
-          {fmtVoice(shown)}
-          <Volume2 size={12} aria-hidden="true" className={player.playing ? 'text-[#0B5C3F]' : ''} />
-        </span>
+        <Waveform bars={bars} progress={player.progress} played={isMine ? '#0B5C3F' : '#00A884'} rest={isMine ? '#9CC5A8' : '#B5BDC2'} onSeek={player.seek} />
+        <Volume2 size={14} aria-hidden="true" className={`shrink-0 ${player.playing ? 'text-[#0B5C3F]' : 'text-[#8696A0]'}`} />
+      </div>
+      <div className="mt-0.5 flex items-center justify-between pl-11">
+        <span className="text-[11px] tabular-nums text-[#667781]">{fmtVoice(shown)}</span>
+        {meta}
       </div>
     </div>
   );

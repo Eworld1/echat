@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { ArrowLeft, Camera, Check, Download, MoreVertical, Pencil, Trash2, ExternalLink, FileArchive, FileAudio, FileText, Image as ImageIcon, Mic, MessageSquare, Paperclip, Phone, Play, SendHorizontal, Share2, Smile, Video, X } from 'lucide-react';
+import { ArrowLeft, Camera, Check, CheckCheck, Download, MoreVertical, Pencil, Trash2, ExternalLink, FileArchive, FileAudio, FileText, Image as ImageIcon, Mic, MessageSquare, Paperclip, Phone, Play, SendHorizontal, Share2, Smile, Video, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
@@ -103,9 +103,49 @@ const getMessageAttachments = (message:DirectMessage):ChatAttachmentItem[] => {
   return items;
 };
 
+/* ---------- WhatsApp-style chat ---------- */
+const BUBBLE_SHADOW = 'shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]';
+const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u200d|\ufe0f|\s)+$/u;
+/** 1 to 3 emoji and nothing else: shown big, with no bubble (like WhatsApp). */
+const isEmojiOnly = (text: string) => {
+  const value = text.trim();
+  if (!value || value.length > 30 || !EMOJI_ONLY.test(value)) return false;
+  const Segmenter = (Intl as unknown as { Segmenter?: new (locale?: string, options?: { granularity: string }) => { segment: (input: string) => Iterable<{ segment: string }> } }).Segmenter;
+  const count = Segmenter ? [...new Segmenter(undefined, { granularity: 'grapheme' }).segment(value)].filter(part => part.segment.trim()).length : Array.from(value.replace(/\s|\u200d|\ufe0f/g, '')).length;
+  return count >= 1 && count <= 3;
+};
+const startOfDay = (time: number) => { const date = new Date(time); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
+/** "TODAY", "YESTERDAY", "Monday, 1 December 2026" (this week) or "25 November 2026". */
+const dayLabel = (time: number) => {
+  const days = Math.round((startOfDay(Date.now()) - startOfDay(time)) / 86_400_000);
+  if (days === 0) return 'TODAY';
+  if (days === 1) return 'YESTERDAY';
+  const date = new Date(time);
+  const full = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  return days > 1 && days < 7 ? `${date.toLocaleDateString('en-GB', { weekday: 'long' })}, ${full}` : full;
+};
+const DayPill: React.FC<{ time: number }> = ({ time }) => (
+  <div className="my-2 flex justify-center first:mt-0" role="separator" aria-label={dayLabel(time)}>
+    <span className={`rounded-lg bg-white px-3 py-1 text-[12px] font-medium text-[#54656F] ${BUBBLE_SHADOW}`}>{dayLabel(time)}</span>
+  </div>
+);
+
+/** Time (+ "Edited") and, on my messages, ✓ sent / blue ✓✓ read. Sits inside the bubble, bottom right. */
+const MessageMeta: React.FC<{ message: DirectMessage; isMine: boolean; light?: boolean }> = ({ message, isMine, light }) => (
+  <span className={`inline-flex items-center gap-1 whitespace-nowrap text-[11px] leading-none ${light ? 'text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.6)]' : 'text-[#667781]'}`}>
+    {message.editedAt && !message.deletedForEveryone && <span>Edited</span>}
+    <span>{timeLabel(message.createdAt)}</span>
+    {isMine && (message.readAt
+      ? <CheckCheck size={16} className={light ? 'text-white' : 'text-[#53BDEB]'} aria-label="Read" />
+      : <Check size={15} aria-label="Sent" />)}
+  </span>
+);
+
 const MessageBubble: React.FC<{
   message: DirectMessage;
   isMine: boolean;
+  /** First message of a run from this person: the bubble gets the small corner "tail". */
+  tail?: boolean;
   onOpenMedia: (id:string)=>void;
   onDownload: (item:ChatAttachmentItem)=>void;
   onShare: (item:ChatAttachmentItem)=>void;
@@ -113,42 +153,50 @@ const MessageBubble: React.FC<{
   onQuoteClick?: (id:string)=>void;
   partnerName?: string;
   myId?: string;
-}> = ({message, isMine, onOpenMedia, onDownload, onShare, onQuoteClick, partnerName, myId}) => {
+}> = ({message, isMine, tail = false, onOpenMedia, onDownload, onQuoteClick, partnerName, myId}) => {
   const text = message.text || '';
-  if (message.deletedForEveryone) return <div className={`flex items-center gap-1.5 rounded-2xl px-3 py-2.5 text-sm italic ${isMine ? 'rounded-br-md bg-[#0B5C3F]/70 text-white/90' : 'rounded-bl-md bg-[#F0F2F5] text-slate-500'}`}><span aria-hidden="true">🚫</span>{isMine ? 'You deleted this message' : 'This message was deleted'}</div>;
-  const quote = message.replyTo ? <ReplyQuote isMine={isMine} name={message.replyTo.senderId === myId ? 'You' : (message.replyTo.senderName || partnerName || 'Message')} preview={message.replyTo.preview} onClick={() => onQuoteClick?.(message.replyTo!.id)} /> : null;
-  if (text.startsWith('[VOICE]')) return <VoiceNoteBubble src={text.slice(7)} isMine={isMine} quote={quote} />;
+  const meta = <MessageMeta message={message} isMine={isMine} />;
+  const bubble = `relative rounded-lg text-[14.5px] leading-[19px] text-[#111B21] ${BUBBLE_SHADOW} ${isMine ? 'bg-[#D9FDD3]' : 'bg-white'} ${tail ? (isMine ? 'rounded-tr-none' : 'rounded-tl-none') : ''}`;
+  // Room at the end of the last line so the time never covers the words.
+  const spacer = <span aria-hidden="true" className="inline-block" style={{ width: (isMine ? 62 : 44) + (message.editedAt ? 40 : 0) }} />;
+  if (message.deletedForEveryone) return <div className={`${bubble} px-2 py-1.5 italic text-[#667781]`}><span aria-hidden="true">🚫 </span>{isMine ? 'You deleted this message' : 'This message was deleted'}{spacer}<span className="absolute bottom-1 right-2">{meta}</span></div>;
+  const quote = message.replyTo ? <div className="mb-1"><ReplyQuote isMine={isMine} name={message.replyTo.senderId === myId ? 'You' : (message.replyTo.senderName || partnerName || 'Message')} preview={message.replyTo.preview} onClick={() => onQuoteClick?.(message.replyTo!.id)} /></div> : null;
+  if (text.startsWith('[VOICE]')) return <VoiceNoteBubble src={text.slice(7)} isMine={isMine} tail={tail} quote={quote} meta={meta} />;
   const attachments = getMessageAttachments(message);
-  const displayText = text.startsWith('[IMAGE]') || text.startsWith('[FILE]') ? '' : text;
-  const cls = `whitespace-pre-wrap break-words rounded-2xl px-3 py-2.5 text-sm leading-relaxed ${isMine ? 'rounded-br-md bg-[#0B5C3F] text-white' : 'rounded-bl-md bg-[#F0F2F5] text-slate-900'}`;
-  const renderActions = (item:ChatAttachmentItem) => <div className="absolute right-2 top-2 flex gap-1 opacity-100 transition md:opacity-0 md:group-hover:opacity-100">
-    <button type="button" onClick={()=>onDownload(item)} aria-label={`Download ${item.name}`} className="grid h-9 w-9 place-items-center rounded-full bg-black/70 text-white shadow-sm"><Download size={16}/></button>
-    <button type="button" onClick={()=>onShare(item)} aria-label={`Share ${item.name}`} className="grid h-9 w-9 place-items-center rounded-full bg-black/70 text-white shadow-sm"><Share2 size={16}/></button>
-  </div>;
-  return <div className={cls}>
-    {quote}
-    {displayText && <p>{displayText.startsWith('[CALL]') ? `📞 ${displayText.slice(6)}` : displayText}</p>}
-    {attachments.map(item => item.kind === 'image' || item.kind === 'video'
-      ? <ChatMediaGate key={item.id} url={item.url} kind={item.kind} size={item.size} name={item.name}><div className="group relative mt-1.5 overflow-hidden rounded-xl">
-          <button type="button" onClick={()=>onOpenMedia(item.id)} aria-label={`Open ${item.kind}: ${item.name}`} className="block max-w-full">
-            {item.kind === 'image'
-              ? <img src={item.url} alt={item.name} loading="lazy" className="max-h-72 max-w-full rounded-xl object-contain"/>
-              : <span className="relative block"><video src={item.url} muted playsInline preload="metadata" className="max-h-72 max-w-full rounded-xl"/><span className="absolute inset-0 grid place-items-center bg-black/20 text-white"><Play size={34} fill="currentColor"/></span></span>}
-          </button>
-          {renderActions(item)}
-        </div></ChatMediaGate>
-      : <div key={item.id} className="mt-1.5 min-w-0 max-w-full rounded-xl border border-current/15 bg-black/5 p-3">
-          <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-black/10">
-              {item.kind==='audio' ? <FileAudio size={20}/> : item.mimeType.includes('zip') ? <FileArchive size={20}/> : item.mimeType.startsWith('image/') ? <ImageIcon size={20}/> : <FileText size={20}/>}
-            </span>
-            <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold">{item.name}</span><span className="text-[10px] opacity-70">{fileSizeLabel(item.size)}</span></span>
-            <a href={item.url} target="_blank" rel="noreferrer" aria-label={`Open ${item.name}`} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-black/10"><ExternalLink size={16}/></a>
-            <button type="button" onClick={()=>onDownload(item)} aria-label={`Download ${item.name}`} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-black/10"><Download size={16}/></button>
-            <button type="button" onClick={()=>onShare(item)} aria-label={`Share ${item.name}`} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-black/10"><Share2 size={16}/></button>
-          </div>
-          {item.kind==='audio'&&<audio controls src={item.url} className="mt-2 w-full"/>}
-        </div>)}
+  const displayText = text.startsWith('[IMAGE]') || text.startsWith('[FILE]') ? '' : text.startsWith('[CALL]') ? `📞 ${text.slice(6)}` : text;
+
+  // Only emoji: big, floating, no bubble.
+  if (!attachments.length && !quote && isEmojiOnly(displayText)) {
+    return <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
+      <span className="text-[44px] leading-[1.15]" aria-label={displayText}>{displayText}</span>
+      <span className={`rounded-full bg-white/90 px-1.5 py-0.5 ${BUBBLE_SHADOW}`}>{meta}</span>
+    </div>;
+  }
+
+  const media = attachments.filter(item => item.kind === 'image' || item.kind === 'video');
+  const files = attachments.filter(item => item.kind !== 'image' && item.kind !== 'video');
+  const onlyMedia = media.length > 0 && !displayText && !files.length;
+  return <div className={`${bubble} ${media.length ? 'w-[280px] max-w-full p-[3px]' : 'px-2 pb-1.5 pt-1.5'}`}>
+    {quote && <div className={media.length ? 'px-1 pt-1' : ''}>{quote}</div>}
+    {media.map((item, index) => <ChatMediaGate key={item.id} url={item.url} kind={item.kind as 'image' | 'video'} size={item.size} name={item.name}>
+      <button type="button" onClick={()=>onOpenMedia(item.id)} aria-label={`Open ${item.kind === 'image' ? 'photo' : 'video'} full screen`} className={`relative block w-full overflow-hidden rounded-md bg-black/5 ${index ? 'mt-[3px]' : ''}`}>
+        {item.kind === 'image'
+          ? <img src={item.url} alt="Photo" loading="lazy" className="block max-h-[340px] min-h-[120px] w-full object-cover"/>
+          : <><video src={item.url} muted playsInline preload="metadata" className="block max-h-[340px] min-h-[120px] w-full bg-black object-cover"/><span className="absolute inset-0 grid place-items-center"><span className="grid h-12 w-12 place-items-center rounded-full bg-black/50 text-white"><Play size={24} fill="currentColor" className="ml-0.5"/></span></span></>}
+        {onlyMedia && index === media.length - 1 && <span className="absolute bottom-1.5 right-2"><MessageMeta message={message} isMine={isMine} light /></span>}
+      </button>
+    </ChatMediaGate>)}
+    {files.map(item => <div key={item.id} className={`flex min-w-0 items-center gap-3 rounded-md bg-black/[0.05] p-2 ${media.length ? 'mx-0 mt-[3px]' : 'mb-1'}`}>
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-white text-[#54656F]">
+        {item.kind==='audio' ? <FileAudio size={20}/> : item.mimeType.includes('zip') ? <FileArchive size={20}/> : item.mimeType.startsWith('image/') ? <ImageIcon size={20}/> : <FileText size={20}/>}
+      </span>
+      <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{item.name}</span><span className="text-[11px] text-[#667781]">{fileSizeLabel(item.size)}</span></span>
+      <button type="button" onClick={()=>onDownload(item)} aria-label={`Download ${item.name}`} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-black/5"><Download size={18}/></button>
+      {item.kind==='audio'&&<audio controls src={item.url} className="mt-2 w-full"/>}
+    </div>)}
+    {displayText && <p className={`whitespace-pre-wrap break-words ${media.length ? 'px-1.5 pb-1 pt-1' : ''}`}>{displayText}{spacer}</p>}
+    {!onlyMedia && <span className="absolute bottom-1 right-2">{meta}</span>}
+    {!displayText && files.length > 0 && !media.length && <div className="h-3" aria-hidden="true" />}
   </div>;
 };
 
@@ -312,7 +360,7 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
   };
   const takePhoto = () => { const v=videoRef.current; if(!v) return; const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight; c.getContext('2d')?.drawImage(v,0,0); void onSendMedia(`[IMAGE]${c.toDataURL('image/jpeg',0.85)}`); setShowCamera(false); };
   return (
-    <form onSubmit={e=>{e.preventDefault(); void submit();}} className="relative shrink-0 border-t border-slate-200 bg-white px-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-2 sm:px-3 md:pb-3">
+    <form onSubmit={e=>{e.preventDefault(); void submit();}} className="relative shrink-0 bg-[#F0F2F5] px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-3 md:pb-2">
       {pickerOpen && <div ref={panelRef} className="absolute bottom-full left-2 right-2 z-30 mb-2 max-h-[45dvh] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-md sm:right-auto sm:w-[22rem]"><Suspense fallback={<div className="flex h-40 items-center justify-center text-sm text-slate-500">Loading emojis…</div>}><EmojiPickerPanel onPick={insertEmoji} /></Suspense></div>}
       {attachSheetOpen && <div ref={attachMenuRef} role="menu" aria-label="Attach media" className="absolute bottom-full left-2 z-40 mb-2 w-56 overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
         <button type="button" role="menuitem" onClick={()=>photoVideoFileRef.current?.click()} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100"><ImageIcon size={18}/>Photo or video</button>
@@ -342,7 +390,7 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
       <div className="flex min-w-0 items-end gap-0.5 sm:gap-1">
         <button ref={emojiButtonRef} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>setPickerOpen(o=>!o)} aria-label="Emoji" className={`${iconButton} ${pickerOpen?'bg-[#E7F1EC] text-[#0B5C3F]':''}`}><Smile size={22}/></button>
         {!editing && <button type="button" onClick={()=>{setPickerOpen(false);setAttachSheetOpen(o=>!o);}} aria-label="Attach files" aria-expanded={attachSheetOpen} title="Attach files, images, or videos" className={iconButton} disabled={sending}><Paperclip size={21}/></button>}
-        <div className="flex min-w-0 flex-1 items-end rounded-full border border-transparent bg-[#F0F2F5] px-3 py-2 focus-within:border-[#0B5C3F] focus-within:bg-white sm:px-4">
+        <div className="flex min-w-0 flex-1 items-end rounded-3xl border border-transparent bg-white px-3 py-2 focus-within:border-[#0B5C3F]/40 sm:px-4">
           {pendingAttachments.length ? <span className="w-full py-1 text-xs text-slate-500">{pendingAttachments.length} file{pendingAttachments.length===1?'':'s'} ready to send</span> : <textarea key={inputKey} ref={textareaRef} value={value} rows={1} maxLength={MAX_MESSAGE_LENGTH} placeholder="Type a message" aria-label="Type a message" onChange={e=>onChange(e.target.value.slice(0,MAX_MESSAGE_LENGTH))} onKeyDown={e=>{ if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); void submit(); } }} className="block max-h-[100px] w-full resize-none bg-transparent text-sm leading-5 text-slate-900 outline-none placeholder:text-slate-400" />}
         </div>
         {!editing && <button type="button" onClick={()=>setShowCamera(s=>!s)} aria-label="Camera" title="Take photo" className={`${iconButton} max-[399px]:hidden`} disabled={sending}><Camera size={21}/></button>}
@@ -805,11 +853,21 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
             </div>
           </div>
           <ChatActivityIndicator activity={partnerActivity} className="shrink-0 border-b border-slate-100 bg-white" />
-          <div ref={messagesContainerRef} onScroll={e=>{ const c=e.currentTarget; isNearBottomRef.current = c.scrollHeight - c.clientHeight - c.scrollTop <= 120; }} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain bg-slate-50 px-3 pt-5 pb-4 sm:px-6">
+          <div ref={messagesContainerRef} onScroll={e=>{ const c=e.currentTarget; isNearBottomRef.current = c.scrollHeight - c.clientHeight - c.scrollTop <= 120; }} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-[#ECE5DD] px-3 pt-3 pb-3 sm:px-[6%]">
             {loadingChat && sortedMessages.length===0 && <p className="m-auto text-sm text-slate-500">Loading messages…</p>}
             {!loadingChat && !hasLoadedChat && sortedMessages.length===0 && <p className="m-auto max-w-xs text-center text-sm text-slate-500">{isOnline ? <>Unable to load messages. <button type="button" onClick={()=>{setSendError('');setChatReloadKey(key=>key+1);}} className="font-bold underline">Retry</button></> : 'Offline. Reconnect to load messages.'}</p>}
             {!loadingChat && hasLoadedChat && sortedMessages.length===0 && <p className="m-auto max-w-xs text-center text-sm text-slate-500">No messages yet. Say hi to start chatting.</p>}
-            {sortedMessages.map(m=><SwipeableMessage key={m._id} id={m._id} isMine={m.senderId===currentUser?.id} highlighted={highlightId===m._id} onReply={()=>startReply(m)} onLongPress={()=>setActionFor(m)}><MessageBubble message={m} isMine={m.senderId===currentUser?.id} onOpenMedia={openMedia} onDownload={item=>void downloadAttachment(item)} onShare={item=>void shareAttachment(item)} onQuoteClick={scrollToMessage} partnerName={selectedUser?.name} myId={currentUser?.id}/><div className={`mt-1 text-[10px] text-slate-400 ${m.senderId===currentUser?.id?'text-right':''}`}>{m.editedAt&&!m.deletedForEveryone&&<span className="mr-1 italic">Edited ·</span>}{timeLabel(m.createdAt)}</div></SwipeableMessage>)}
+            {sortedMessages.map((m,index)=>{
+              const previous=sortedMessages[index-1];
+              const newDay=!previous||startOfDay(previous.createdAt)!==startOfDay(m.createdAt);
+              const tail=newDay||previous.senderId!==m.senderId;
+              return <React.Fragment key={m._id}>
+                {newDay&&<DayPill time={m.createdAt}/>}
+                <div className={`flex flex-col ${tail&&!newDay?'mt-2':'mt-0.5'}`}>
+                  <SwipeableMessage id={m._id} isMine={m.senderId===currentUser?.id} highlighted={highlightId===m._id} onReply={()=>startReply(m)} onLongPress={()=>setActionFor(m)}><MessageBubble message={m} isMine={m.senderId===currentUser?.id} tail={tail} onOpenMedia={openMedia} onDownload={item=>void downloadAttachment(item)} onShare={item=>void shareAttachment(item)} onQuoteClick={scrollToMessage} partnerName={selectedUser?.name} myId={currentUser?.id}/></SwipeableMessage>
+                </div>
+              </React.Fragment>;
+            })}
           </div>
           <div className="z-10 shrink-0"><MessageComposer key={selectedUserId||'none'} focusSignal={focusSignal} editing={Boolean(editing)} topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]"/><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16}/></button></div> : replyTo ? <ReplyQuote name={replyTo.senderId===currentUser?.id ? 'You' : (selectedUser?.name || 'Message')} preview={`Replying to ${replyTo.senderId===currentUser?.id ? 'yourself' : (selectedUser?.name?.split(' ')[0] || 'message')}: ${messagePreview(replyTo)}`} onClose={()=>setReplyTo(null)} /> : null} value={draft} onChange={setDraft} onSend={()=>{ myActivity.sent(); return send(); }} onSendMedia={text=>{ myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files,caption)=>{ myActivity.sent(); return sendAttachments(files,caption); }} sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording}/></div>
           {actionFor && <MessageActionSheet preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)} onReply={()=>startReply(actionFor)} onCopy={()=>copyMessage(actionFor)} onEdit={()=>startEdit(actionFor)} onDelete={()=>{ const target=actionFor; setActionFor(null); setDeleteError(''); setDeleteFor(target); }} onClose={()=>setActionFor(null)} />}

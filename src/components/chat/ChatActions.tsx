@@ -86,13 +86,13 @@ export const SwipeableMessage: React.FC<{
 
 /** "Moses" + preview inside a bubble (tap scrolls to the original) or above the composer. */
 export const ReplyQuote: React.FC<{ name: string; preview: string; isMine?: boolean; onClick?: () => void; onClose?: () => void; compact?: boolean }> = ({ name, preview, isMine, onClick, onClose, compact }) => {
-  const box = `flex min-w-0 items-stretch overflow-hidden rounded-lg text-left ${isMine ? 'bg-white/15' : 'bg-slate-100'}`;
+  const box = `flex min-w-0 items-stretch overflow-hidden rounded-md text-left ${onClose ? 'bg-[#F0F2F5]' : 'bg-black/[0.05]'}`;
   const body = (
     <>
-      <span className={`w-1 shrink-0 ${isMine ? 'bg-white/70' : 'bg-emerald-500'}`} />
+      <span className={`w-1 shrink-0 ${isMine ? 'bg-[#0B5C3F]' : 'bg-[#00A884]'}`} />
       <span className="min-w-0 flex-1 px-2.5 py-1.5">
-        <span className={`block truncate text-xs font-bold ${isMine ? 'text-white' : 'text-emerald-700'}`}>{name}</span>
-        <span className={`block truncate text-xs ${isMine ? 'text-white/85' : 'text-slate-600'}`}>{preview}</span>
+        <span className={`block truncate text-xs font-bold ${isMine ? 'text-[#0B5C3F]' : 'text-[#008069]'}`}>{name}</span>
+        <span className="block truncate text-xs text-[#54656F]">{preview}</span>
       </span>
     </>
   );
