@@ -19,6 +19,7 @@ import { Video, Image, Smile, PenSquare, RefreshCw, ArrowDown, UserPlus, Users, 
 import { VerifiedBadge } from './VerifiedBadge';
 import { echatAlert } from './EchatDialog';
 import { friendlyError } from '../services/friendlyError';
+import { isPostHidden } from '../services/hiddenPosts';
 
 
 
@@ -311,7 +312,7 @@ export const Feed: React.FC<FeedProps> = ({
       ) : (
         <>
         {(() => {
-          const feedItems = mergeFeed(posts, photoPosts, Boolean(nextCursor));
+          const feedItems = mergeFeed(posts.filter(item => !isPostHidden(item.id)), photoPosts, Boolean(nextCursor));
           const renderedElements: React.ReactNode[] = [];
           let postCount = 0;
           let pymkShown = false;

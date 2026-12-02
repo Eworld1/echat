@@ -1708,7 +1708,9 @@ app.post('/api/posts/:id/react', (req: Request, res: Response) => {
 
   const populated = populatePost(post);
   socketManager.broadcast({ type: 'post_updated', post: populated });
-  if (!hadReaction && post.authorId !== authUser.id) {
+  const nowReacted = post.reactions.some(reaction => reaction.userId === authUser.id);
+  const alreadyTold = db.getNotifications(post.authorId).some(n => n.type === 'post_reaction' && n.actorId === authUser.id && n.targetId === post.id);
+  if (!hadReaction && nowReacted && !alreadyTold && post.authorId !== authUser.id) {
     const notification = db.addNotification({ userId: post.authorId, actorId: authUser.id, type: 'post_reaction', message: `${authUser.name} liked your post`, targetId: post.id, read: false });
     socketManager.sendToUser(post.authorId, { type: 'new_notification', notification: populateNotification(notification) });
   }
@@ -1741,8 +1743,18 @@ app.post('/api/posts/:id/comment', (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Voice comments can be up to 30 seconds' });
   }
 
-  const result = db.addComment(req.params.id, authUser.id, text, audioUrl ? { url: audioUrl, duration: Math.round(audioDuration) } : undefined);
+  // Reply (Facebook style, one level): a reply to a reply joins the same thread.
+  const target = typeof req.body.parentId === 'string' && req.body.parentId ? db.getPostById(req.params.id)?.comments?.find(item => item.id === req.body.parentId) : undefined;
+  if (req.body.parentId && !target) return res.status(404).json({ error: 'That comment was deleted.' });
+  const parentId = target ? (target.parentId || target.id) : undefined;
+  const result = db.addComment(req.params.id, authUser.id, text, audioUrl ? { url: audioUrl, duration: Math.round(audioDuration) } : undefined, parentId);
   if (!result) return res.status(404).json({ error: 'Post not found' });
+  if (target && target.authorId !== authUser.id && !db.isBlockedBetween(target.authorId, authUser.id)) {
+    const message = `${authUser.name} replied to your comment`;
+    const replyNote = db.addNotification({ userId: target.authorId, actorId: authUser.id, type: 'post_comment', message, targetId: result.post.id, read: false });
+    socketManager.sendToUser(target.authorId, { type: 'new_notification', notification: populateNotification(replyNote) });
+    pushTo([target.authorId], { kind: 'activity', title: 'eChat', body: message, url: `/post/${encodeURIComponent(result.post.id)}`, tag: `reply-${result.comment.id}`, icon: pushIcon(authUser.avatar) });
+  }
   const mentions = findMentions(text, req.body.mentionIds, authUser);
   if (mentions.length) {
     db.setMentions(result.post.id, result.comment.id, mentions);
@@ -1751,7 +1763,7 @@ app.post('/api/posts/:id/comment', (req: Request, res: Response) => {
 
   const populated = populatePost(result.post);
   socketManager.broadcast({ type: 'post_updated', post: populated });
-  if (result.post.authorId !== authUser.id) {
+  if (result.post.authorId !== authUser.id && result.post.authorId !== target?.authorId) {
     const notification = db.addNotification({ userId: result.post.authorId, actorId: authUser.id, type: 'post_comment', message: `${authUser.name} commented on your post`, targetId: result.post.id, read: false });
     socketManager.sendToUser(result.post.authorId, { type: 'new_notification', notification: populateNotification(notification) });
   }

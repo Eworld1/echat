@@ -751,11 +751,12 @@ export const api = {
     return readResponse<{ liked: boolean; likes: string[] }>(res, 'Could not like this comment');
   },
 
-  async commentPost(postId: string, content: string, audio?: { url: string; duration: number }): Promise<Post> {
+  /** parentId: reply to that comment (Facebook-style thread). */
+  async commentPost(postId: string, content: string, audio?: { url: string; duration: number }, parentId?: string): Promise<Post> {
     const res = await fetch(apiUrl(`/api/posts/${postId}/comment`), {
       method: 'POST',
       headers: getHeaders(),
-      body: JSON.stringify(audio ? { content, audioUrl: audio.url, audioDuration: audio.duration, mentionIds: mentionIdsFor(content) } : { content, mentionIds: mentionIdsFor(content) })
+      body: JSON.stringify({ content, mentionIds: mentionIdsFor(content), ...(audio ? { audioUrl: audio.url, audioDuration: audio.duration } : {}), ...(parentId ? { parentId } : {}) })
     });
     const post = await readResponse<Post>(res, 'Failed to post comment');
     invalidateApiReadCache('posts');

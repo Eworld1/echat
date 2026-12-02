@@ -976,17 +976,7 @@ class Database {
       }
     } else {
       post.reactions.push({ userId, type, createdAt: Date.now() });
-      if (post.authorId !== userId) {
-        const reactor = this.getUserById(userId);
-        this.addNotification({
-          userId: post.authorId,
-          actorId: userId,
-          type: 'post_reaction',
-          targetId: postId,
-          message: `${reactor?.name || 'Someone'} reacted to your post.`,
-          read: false
-        });
-      }
+      // The "liked your post" notification is sent by the /react route (once, with the live alert).
     }
     this.save();
     return post;
@@ -1001,7 +991,7 @@ class Database {
     this.save();
   }
 
-  addComment(postId: string, authorId: string, content: string, audio?: { url: string; duration: number }): { post: Post; comment: Comment } | null {
+  addComment(postId: string, authorId: string, content: string, audio?: { url: string; duration: number }, parentId?: string): { post: Post; comment: Comment } | null {
     const post = this.getPostById(postId);
     if (!post) return null;
     if (!post.comments) post.comments = [];
@@ -1012,20 +1002,11 @@ class Database {
       content,
       createdAt: Date.now(),
       likes: [],
-      ...(audio ? { audioUrl: audio.url, audioDuration: audio.duration } : {})
+      ...(audio ? { audioUrl: audio.url, audioDuration: audio.duration } : {}),
+      ...(parentId ? { parentId } : {})
     };
     post.comments.push(comment);
-    if (post.authorId !== authorId) {
-      const commenter = this.getUserById(authorId);
-      this.addNotification({
-        userId: post.authorId,
-        actorId: authorId,
-        type: 'post_comment',
-        targetId: postId,
-        message: `${commenter?.name || 'Someone'} commented on your post.`,
-        read: false
-      });
-    }
+    // The "commented on your post" notification is sent by the /comment route (with the live alert).
     this.save();
     return { post, comment };
   }
