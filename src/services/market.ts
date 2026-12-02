@@ -1,7 +1,7 @@
 import { uploadPhoto } from './photoUpload';
 import { collection, deleteDoc, doc, onSnapshot, query, setDoc, where, type Unsubscribe } from 'firebase/firestore';
 import { db } from './firebase';
-import { createV2Listing, deleteV2Listing, reportV2Listing, updateV2Listing, type V2MarketListing } from './v2Market';
+import { reportV2Listing, type V2MarketListing } from './v2Market';
 import { api } from './api';
 import { friendlyError } from './friendlyError';
 
@@ -11,20 +11,21 @@ import { friendlyError } from './friendlyError';
  */
 export type Listing = V2MarketListing & { updatedAt?: number; soldAt?: number };
 
-export const CATEGORIES = ['Vehicles', 'Phones', 'Electronics', 'Fashion', 'Furniture', 'Homes', 'Jobs', 'Free Stuff'] as const;
+export const CATEGORIES = ['Vehicles', 'Property for Rent', 'Phones', 'Electronics', 'Fashion', 'Home & Garden', 'Jobs', 'Free Stuff'] as const;
 /** Sell form also offers "Other" for things that fit nowhere else. */
 export const SELL_CATEGORIES = [...CATEGORIES, 'Other'] as const;
-export const CATEGORY_EMOJI: Record<string, string> = { All: '🛍️', Vehicles: '🚗', Phones: '📱', Electronics: '💻', Fashion: '👗', Furniture: '🛋️', Homes: '🏠', Jobs: '💼', 'Free Stuff': '🎁', Other: '📦' };
+export const CATEGORY_EMOJI: Record<string, string> = { All: '🛍️', Vehicles: '🚗', 'Property for Rent': '🏠', Phones: '📱', Electronics: '💻', Fashion: '👗', 'Home & Garden': '🪴', Furniture: '🛋️', Homes: '🏠', Jobs: '💼', 'Free Stuff': '🎁', Other: '📦' };
 export const CONDITIONS = ['New', 'Used - Like New', 'Used - Good', 'Used - Fair'] as const;
 export const LOCATIONS = ['Freetown', 'Bo', 'Kenema', 'Makeni', 'Koidu', 'Port Loko', 'Waterloo', 'Lunsar', 'Kabala', 'Kailahun', 'Kambia', 'Magburaka', 'Moyamba', 'Pujehun', 'Bonthe'] as const;
-export const MAX_PHOTOS = 5;
+export const MAX_PHOTOS = 10;
 export type SortOrder = 'newest' | 'price_low' | 'price_high';
 
 /** Older listings used different category names — map them onto the new list. */
 export function categoryOf(listing: Pick<Listing, 'category' | 'price'>): string {
   const value = listing.category || 'Other';
   if ((CATEGORIES as readonly string[]).includes(value)) return value;
-  if (value === 'Home & Living') return 'Furniture';
+  if (value === 'Home & Living' || value === 'Furniture') return 'Home & Garden';
+  if (value === 'Homes') return 'Property for Rent';
   if (value === 'Services') return 'Jobs';
   return 'Other';
 }
@@ -53,7 +54,7 @@ export function applyFilters(listings: Listing[], filters: ListingFilters): List
   const min = filters.minPrice === '' ? null : Number(filters.minPrice);
   const max = filters.maxPrice === '' ? null : Number(filters.maxPrice);
   const result = listings.filter(item => {
-    if (item.status === 'sold') return false;
+    if (item.status === 'sold' || item.status === 'hidden' || item.status === 'pending') return false;
     const category = categoryOf(item);
     if (filters.category !== 'All' && !(category === filters.category || (filters.category === 'Free Stuff' && item.price <= 0))) return false;
     if (min !== null && Number.isFinite(min) && item.price < min) return false;
@@ -69,7 +70,7 @@ export function applyFilters(listings: Listing[], filters: ListingFilters): List
   });
   if (filters.sort === 'price_low') result.sort((a, b) => a.price - b.price || b.createdAt - a.createdAt);
   else if (filters.sort === 'price_high') result.sort((a, b) => b.price - a.price || b.createdAt - a.createdAt);
-  else result.sort((a, b) => b.createdAt - a.createdAt);
+  else result.sort((a, b) => Math.max(b.createdAt || 0, b.bumpedAt || 0) - Math.max(a.createdAt || 0, a.bumpedAt || 0));
   return result;
 }
 
@@ -97,7 +98,7 @@ export async function uploadListingPhotos(files: File[], onProgress: (percent: n
 
 // ---------------- listings ----------------
 
-export interface ListingInput { title: string; price: number; category: string; condition: string; description: string; location: string; photos: string[] }
+export interface ListingInput { title: string; price: number; category: string; condition: string; description: string; location: string; photos: string[]; hideFromFriends?: boolean }
 
 export function validateListing(input: ListingInput): string {
   if (input.title.trim().length < 3) return 'Add a title (at least 3 characters).';
@@ -109,42 +110,46 @@ export function validateListing(input: ListingInput): string {
   return '';
 }
 
+/** Publish: saved in the eChat database (through the server), live for everyone at once. */
 export async function publishListing(input: ListingInput, seller: { id: string; name: string; avatar: string; verified: boolean; whatsappEnabled: boolean; whatsappDisplay: boolean }): Promise<Listing> {
-  return createV2Listing({
-    title: input.title.trim().slice(0, 100),
-    description: input.description.trim().slice(0, 3000),
+  const saved = await api.createListing({
+    title: input.title.trim(),
+    description: input.description.trim(),
     price: Math.round(input.price),
-    currency: 'SLL',
     category: input.category,
     condition: input.condition,
-    location: input.location.trim().slice(0, 80),
+    location: input.location.trim(),
     photos: input.photos.slice(0, MAX_PHOTOS),
-    sellerId: seller.id,
-    sellerName: seller.name.slice(0, 80),
-    sellerAvatar: /^https?:\/\//i.test(seller.avatar) && seller.avatar.length <= 900 ? seller.avatar : '',
-    sellerVerified: seller.verified,
+    hideFromFriends: Boolean(input.hideFromFriends),
     whatsappEnabled: seller.whatsappEnabled,
     whatsappDisplay: seller.whatsappDisplay
   });
+  return saved as unknown as Listing;
 }
 
 export async function saveListingEdits(id: string, input: ListingInput): Promise<void> {
-  await updateV2Listing(id, {
-    title: input.title.trim().slice(0, 100),
-    description: input.description.trim().slice(0, 3000),
+  await api.updateListing(id, {
+    title: input.title.trim(),
+    description: input.description.trim(),
     price: Math.round(input.price),
     category: input.category,
     condition: input.condition,
-    location: input.location.trim().slice(0, 80),
-    photos: input.photos.slice(0, MAX_PHOTOS)
+    location: input.location.trim(),
+    photos: input.photos.slice(0, MAX_PHOTOS),
+    hideFromFriends: Boolean(input.hideFromFriends)
   });
 }
 
 export async function setListingSold(id: string, sold: boolean): Promise<void> {
-  await updateV2Listing(id, sold ? { status: 'sold', soldAt: Date.now() } as Partial<Listing> : { status: 'active' });
+  await api.updateListing(id, { status: sold ? 'sold' : 'active' });
 }
+export async function setListingHidden(id: string, hidden: boolean): Promise<void> {
+  await api.updateListing(id, { status: hidden ? 'hidden' : 'active' });
+}
+export const boostListing = (id: string) => api.boostListing(id);
+export const recordListingView = (id: string) => api.recordListingView(id);
 
-export const deleteListing = deleteV2Listing;
+export const deleteListing = (id: string) => api.deleteListing(id);
 
 export const REPORT_REASONS = ['Scam or fraud', 'Prohibited item', 'Wrong category', 'Offensive content', 'Already sold', 'Other'] as const;
 export const reportListing = reportV2Listing;
@@ -179,7 +184,10 @@ export async function migrateLocalFavorites(uid: string): Promise<void> {
 
 export function marketErrorMessage(error: unknown): string {
   const code = (error as { code?: string })?.code || '';
-  if (code === 'permission-denied') return 'Please sign in again, then try once more.';
+  if (code === 'permission-denied') return 'You can only change your own listings.';
   if (code === 'unavailable') return 'You appear to be offline. Check your connection.';
   return friendlyError(error, 'Something went wrong. Please try again.');
 }
+
+/** Where an item is, for showing ("Global" was a profile placeholder, never a real place). */
+export const placeOf = (location?: string) => (!location || /^global$/i.test(location.trim()) ? 'Sierra Leone' : location);

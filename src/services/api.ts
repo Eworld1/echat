@@ -684,6 +684,28 @@ export const api = {
     return post;
   },
 
+  // ----- Marketplace listings (saved through the eChat server; read live from Firestore) -----
+  async createListing(input: Record<string, unknown>): Promise<Record<string, unknown> & { id: string }> {
+    const res = await fetch(apiUrl('/api/market/listings'), { method: 'POST', headers: getHeaders(), body: JSON.stringify(input) });
+    return readResponse(res, 'Could not publish your listing. Please try again.');
+  },
+  async updateListing(id: string, changes: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const res = await fetch(apiUrl(`/api/market/listings/${encodeURIComponent(id)}`), { method: 'PATCH', headers: getHeaders(), body: JSON.stringify(changes) });
+    return readResponse(res, 'Could not save your changes. Please try again.');
+  },
+  async boostListing(id: string): Promise<{ bumpedAt: number }> {
+    const res = await fetch(apiUrl(`/api/market/listings/${encodeURIComponent(id)}/boost`), { method: 'POST', headers: getHeaders() });
+    return readResponse(res, 'Could not boost right now. Please try again.');
+  },
+  async deleteListing(id: string): Promise<void> {
+    const res = await fetch(apiUrl(`/api/market/listings/${encodeURIComponent(id)}`), { method: 'DELETE', headers: getHeaders() });
+    await readResponse(res, 'Could not delete right now. Please try again.');
+  },
+  /** Count one view (once a day per person; never blocks anything). */
+  recordListingView(id: string): void {
+    void fetch(apiUrl(`/api/market/listings/${encodeURIComponent(id)}/view`), { method: 'POST', headers: getHeaders() }).catch(() => {});
+  },
+
   /** Every post you may see that has this #hashtag, newest first. */
   async getHashtagPosts(tag: string): Promise<Post[]> {
     const res = await fetch(apiUrl(`/api/hashtags/${encodeURIComponent(tag.replace(/^#/, ''))}`), { headers: getHeaders() });

@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bookmark, ChevronLeft, ChevronRight, Heart, MapPin, Package, Plus, ShoppingBag, Store, Tag, X } from 'lucide-react';
+import { Bookmark, ChevronLeft, ChevronRight, LayoutGrid, MessageCircle, Package, Plus, ShoppingBag, Store, Tag, X } from 'lucide-react';
 import { assetUrl } from '../../services/apiBase';
-import { formatPrice, timeAgo, type Listing } from '../../services/market';
-import { UserAvatar } from '../UserAvatar';
+import { formatPrice, placeOf, timeAgo, type Listing } from '../../services/market';
 
 /** Listing photo that never shows a broken image (falls back to a neutral placeholder). */
 export const ListingImage: React.FC<{ src?: string; alt: string; className?: string; eager?: boolean }> = ({ src, alt, className = '', eager }) => {
@@ -12,31 +11,27 @@ export const ListingImage: React.FC<{ src?: string; alt: string; className?: str
   return <img src={assetUrl(src)} alt={alt} loading={eager ? 'eager' : 'lazy'} decoding="async" onError={() => setFailed(true)} className={`bg-slate-100 object-cover ${className}`} />;
 };
 
+/** Facebook Marketplace card: square photo, bold price, one-line title, place · time. No box, no border. */
 export const ListingCard: React.FC<{ item: Listing; saved?: boolean; onOpen: () => void; onToggleSave?: () => void; footer?: React.ReactNode }> = ({ item, saved, onOpen, onToggleSave, footer }) => (
-  <article className="group relative min-w-0 overflow-hidden rounded-lg bg-white shadow-[0_1px_2px_rgba(0,0,0,0.06),0_2px_10px_rgba(15,23,42,0.05)] ring-1 ring-slate-200/70 transition hover:shadow-md">
+  <article className="group relative min-w-0">
     <button type="button" onClick={onOpen} className="block w-full text-left" aria-label={`${item.title}, ${formatPrice(item.price)}`}>
-      <div className="relative aspect-square overflow-hidden">
-        <ListingImage src={item.photos?.[0]} alt={item.title} className="h-full w-full transition duration-300 group-hover:scale-[1.03]" />
-        {item.status === 'sold' && <span className="absolute left-2 top-2 rounded-md bg-slate-900/85 px-2 py-0.5 text-[11px] font-bold tracking-wide text-white">SOLD</span>}
-        {(item.photos?.length || 0) > 1 && <span className="absolute bottom-2 right-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-bold text-white">1/{item.photos.length}</span>}
+      <div className="relative aspect-square overflow-hidden rounded-lg bg-[#E4E6EB]">
+        <ListingImage src={item.photos?.[0]} alt={item.title} className="h-full w-full transition duration-300 group-hover:scale-[1.02]" />
+        {item.status === 'sold' && <span className="absolute left-2 top-2 rounded-md bg-[#1A1A1A]/85 px-2 py-0.5 text-[11px] font-bold tracking-wide text-white">SOLD</span>}
       </div>
-      <div className="space-y-0.5 p-2.5">
-        <p className={`text-[15px] font-bold leading-tight ${item.price <= 0 ? 'text-[#0B5C3F]' : 'text-slate-900'}`}>{formatPrice(item.price)}</p>
-        <p className="line-clamp-2 min-h-[2.5em] text-[13px] leading-snug text-slate-700">{item.title}</p>
-        <p className="flex items-center gap-1 truncate text-[11px] text-slate-500"><MapPin size={11} className="shrink-0" /><span className="truncate">{item.location || 'Sierra Leone'}</span><span aria-hidden="true">·</span><span className="shrink-0">{timeAgo(item.createdAt)}</span></p>
-        <p className="flex items-center gap-1.5 pt-1.5 text-[11px] font-semibold text-slate-600">
-          <UserAvatar src={item.sellerAvatar} name={item.sellerName || 'Seller'} size={18} />
-          <span className="truncate">{item.sellerName || 'EChat seller'}</span>
-        </p>
+      <div className="px-0.5 pt-1.5">
+        <p className={`text-[17px] font-bold leading-tight ${item.price <= 0 ? 'text-[#0B5C3F]' : 'text-[#050505]'}`}>{formatPrice(item.price)}</p>
+        <p className="truncate text-[15px] leading-5 text-[#050505]">{item.title}</p>
+        <p className="truncate text-[13px] leading-4 text-[#65676B]">{placeOf(item.location)} · {timeAgo(item.bumpedAt && item.bumpedAt > item.createdAt ? item.bumpedAt : item.createdAt)}</p>
       </div>
     </button>
     {onToggleSave && (
       <button type="button" onClick={onToggleSave} aria-pressed={saved} aria-label={saved ? 'Remove from Saved' : 'Save'}
-        className="absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-slate-700 shadow-sm transition">
-        <Heart size={17} className={saved ? 'fill-rose-500 text-rose-500' : ''} />
+        className="absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-[#050505] transition">
+        <Bookmark size={17} className={saved ? 'fill-[#0B5C3F] text-[#0B5C3F]' : ''} />
       </button>
     )}
-    {footer && <div className="border-t border-slate-100 p-2">{footer}</div>}
+    {footer && <div className="pt-2">{footer}</div>}
   </article>
 );
 
@@ -69,22 +64,29 @@ export const ConfirmDialog: React.FC<{ title: string; text: string; confirmLabel
   </div>
 );
 
-export type MarketSection = 'browse' | 'sell' | 'mine' | 'saved' | 'orders';
+export type MarketSection = 'browse' | 'sell' | 'mine' | 'saved' | 'orders' | 'categories' | 'messages';
 
 /** Facebook-style Marketplace top navigation. */
+/** Marketplace tabs (Facebook style pills): Browse · My Listings · Selling · Categories · Messages · Saved · Orders. */
 export const MarketNav: React.FC<{ active: MarketSection; onNavigate: (route: string) => void; savedCount?: number }> = ({ active, onNavigate, savedCount }) => {
   const items: { id: MarketSection; label: string; icon: React.ReactNode; route: string }[] = [
     { id: 'browse', label: 'Browse', icon: <Store size={16} />, route: '/marketplace' },
-    { id: 'sell', label: 'Sell', icon: <Plus size={16} />, route: '/marketplace/sell' },
     { id: 'mine', label: 'My Listings', icon: <Tag size={16} />, route: '/marketplace/mine' },
+    { id: 'sell', label: 'Selling', icon: <Plus size={16} />, route: '/marketplace/sell' },
+    { id: 'categories', label: 'Categories', icon: <LayoutGrid size={16} />, route: '/marketplace/categories' },
+    { id: 'messages', label: 'Messages', icon: <MessageCircle size={16} />, route: '/messages' },
     { id: 'saved', label: `Saved${savedCount ? ` (${savedCount})` : ''}`, icon: <Bookmark size={16} />, route: '/marketplace/saved' },
     { id: 'orders', label: 'Orders', icon: <Package size={16} />, route: '/orders' }
   ];
+  const go = (route: string) => {
+    if (route === '/messages') { window.history.pushState({ echatApp: true, tab: 'messages' }, '', '/messages'); window.dispatchEvent(new Event('echat:navigate')); return; }
+    onNavigate(route);
+  };
   return (
     <nav className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]" aria-label="Marketplace">
       {items.map(item => (
-        <button key={item.id} type="button" onClick={() => onNavigate(item.route)} aria-current={active === item.id ? 'page' : undefined}
-          className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold transition ${active === item.id ? 'bg-[#0B5C3F] text-white' : item.id === 'sell' ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
+        <button key={item.id} type="button" onClick={() => go(item.route)} aria-current={active === item.id ? 'page' : undefined}
+          className={`flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[15px] font-semibold transition ${active === item.id ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#E4E6EB] text-[#050505] hover:bg-[#D8DADF]'}`}>
           {item.icon}{item.label}
         </button>
       ))}

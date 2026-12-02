@@ -26,8 +26,11 @@ export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel
   const [price, setPrice] = useState(listing ? String(listing.price) : '');
   const [category, setCategory] = useState(listing ? categoryOf(listing) : 'Phones');
   const [condition, setCondition] = useState(listing?.condition || 'Used - Good');
-  const [location, setLocation] = useState(listing?.location || (seller.location || '').split(',')[0] || 'Freetown');
+  // Profile placeholders ("Global", empty) are not a place in Sierra Leone: start from Freetown.
+  const profilePlace = (seller.location || '').split(',')[0].trim();
+  const [location, setLocation] = useState(listing?.location && listing.location !== 'Global' ? listing.location : profilePlace && profilePlace !== 'Global' ? profilePlace : 'Freetown');
   const [description, setDescription] = useState(listing?.description || '');
+  const [hideFromFriends, setHideFromFriends] = useState(Boolean(listing?.hideFromFriends));
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ percent: number; label: string } | null>(null);
   const [error, setError] = useState('');
@@ -66,7 +69,7 @@ export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel
     event.preventDefault();
     setError('');
     const numericPrice = category === 'Free Stuff' ? 0 : Number(price.replace(/[,\s]/g, ''));
-    const draft = { title, price: numericPrice, category, condition, description, location, photos: photos.map(photo => photo.url || 'pending') };
+    const draft = { title, price: numericPrice, category, condition, description, location, hideFromFriends, photos: photos.map(photo => photo.url || 'pending') };
     const problem = validateListing(draft);
     if (problem) { setError(problem); return; }
     setBusy(true);
@@ -93,10 +96,10 @@ export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel
     <form onSubmit={submit} className="mx-auto max-w-2xl space-y-4 pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-8">
       <div className="flex items-center gap-2">
         <button type="button" onClick={onCancel} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full bg-white shadow-sm hover:bg-slate-50"><ArrowLeft size={20} /></button>
-        <h1 className="text-xl font-bold text-slate-900">{editing ? 'Edit listing' : 'Sell an item'}</h1>
+        <h1 className="text-[22px] font-bold text-[#050505]">{editing ? 'Edit listing' : 'Item for sale'}</h1>
       </div>
 
-      <section className="rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
+      <section className="rounded-lg bg-white p-4">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-base font-bold text-slate-900">Photos</h2>
           <span className="text-xs font-semibold text-slate-500">{photos.length}/{MAX_PHOTOS} · first photo is the cover</span>
@@ -122,7 +125,7 @@ export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel
         <input ref={fileInput} type="file" accept="image/*" multiple className="hidden" onChange={event => { addFiles(event.target.files); event.target.value = ''; }} />
       </section>
 
-      <section className="space-y-3 rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
+      <section className="space-y-3 rounded-lg bg-white p-4">
         <label className="block"><span className={labelClass}>Title *</span>
           <input required maxLength={100} value={title} onChange={event => setTitle(event.target.value)} placeholder="e.g. iPhone 12, 128GB, clean" className={fieldClass} />
         </label>
@@ -145,10 +148,14 @@ export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel
         <label className="block"><span className={labelClass}>Description</span>
           <textarea maxLength={3000} rows={5} value={description} onChange={event => setDescription(event.target.value)} placeholder="Describe the item: brand, size, any faults, how to collect…" className={`${fieldClass} py-3`} />
         </label>
+        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg bg-[#F0F2F5] px-3 py-3">
+          <span><span className="block text-[15px] font-semibold text-[#050505]">Hide from friends</span><span className="block text-[13px] text-[#65676B]">Your eChat friends won't see this listing.</span></span>
+          <input type="checkbox" checked={hideFromFriends} onChange={event => setHideFromFriends(event.target.checked)} className="h-5 w-5 accent-[#0B5C3F]" />
+        </label>
       </section>
 
       {progress && (
-        <div className="rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200/70" role="status" aria-live="polite">
+        <div className="rounded-lg bg-white p-4" role="status" aria-live="polite">
           <div className="flex items-center justify-between text-sm font-bold text-slate-800"><span>{progress.label}</span><span>{progress.percent}%</span></div>
           <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#0B5C3F] transition-[width]" style={{ width: `${progress.percent}%` }} /></div>
           {busy && progress.percent < 100 && <button type="button" onClick={() => abort.current?.abort()} className="mt-2 text-xs font-bold text-rose-600">Cancel upload</button>}
@@ -156,12 +163,10 @@ export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel
       )}
       {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-700">{error}</p>}
 
-      <div className="grid grid-cols-2 gap-2">
-        <button type="button" onClick={onCancel} disabled={busy} className="min-h-12 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-700">Cancel</button>
-        <button type="submit" disabled={busy} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#0B5C3F] text-sm font-bold text-white hover:bg-[#094A33] disabled:opacity-60">
-          {busy && <Loader2 size={17} className="animate-spin" />}{editing ? 'Save changes' : 'Publish'}
-        </button>
-      </div>
+      <button type="submit" disabled={busy} className="ec-btn-blue flex min-h-12 w-full items-center justify-center gap-2 rounded-md text-[16px] font-semibold">
+        {busy && <Loader2 size={17} className="animate-spin" />}{editing ? 'Save changes' : 'Publish'}
+      </button>
+      <button type="button" onClick={onCancel} disabled={busy} className="min-h-11 w-full rounded-md bg-[#E4E6EB] text-[15px] font-semibold text-[#050505]">Cancel</button>
     </form>
   );
 };

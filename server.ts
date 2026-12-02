@@ -2533,6 +2533,140 @@ app.post('/api/notifications/mention', async (req: Request, res: Response) => {
     res.status(503).json({ error: 'Could not send the notification.' });
   }
 });
+// ---------------- Marketplace listings ----------------
+// Listings live in Firestore (everyone can read them in the app). Saving goes through the server so every
+// signed-in member can sell (older accounts' app id differs from their Firebase id, which the browser
+// rules can't match). The server checks the member, the fields and that only the seller changes a listing.
+const LISTINGS_COLLECTION = 'echat_v2_market_listings';
+const MARKET_CATEGORIES = ['Vehicles', 'Property for Rent', 'Phones', 'Electronics', 'Fashion', 'Home & Garden', 'Furniture', 'Homes', 'Jobs', 'Free Stuff', 'Other'];
+const MARKET_CONDITIONS = ['New', 'Used - Like New', 'Used - Good', 'Used - Fair'];
+const MARKET_MAX_PHOTOS = 10;
+const listingRate = new Map<string, number[]>();
+const listingViews = new Map<string, number>();
+const safeMediaUrl = (url: unknown) => typeof url === 'string' && url.length <= 1200 && (/^https:\/\//i.test(url) || url.startsWith('/uploads/'));
+function cleanListingFields(body: Record<string, unknown>, partial: boolean): { fields: Record<string, unknown>; error?: string } {
+  const fields: Record<string, unknown> = {};
+  const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
+  if (!partial || has('title')) { const title = String(body.title ?? '').trim().slice(0, 100); if (title.length < 3) return { fields, error: 'Add a title (at least 3 characters).' }; fields.title = title; }
+  if (!partial || has('price')) { const price = Math.round(Number(body.price)); if (!Number.isFinite(price) || price < 0 || price > 10_000_000_000) return { fields, error: 'Enter a valid price (0 for free).' }; fields.price = price; }
+  if (!partial || has('category')) fields.category = MARKET_CATEGORIES.includes(String(body.category)) ? String(body.category) : 'Other';
+  if (!partial || has('condition')) fields.condition = MARKET_CONDITIONS.includes(String(body.condition)) ? String(body.condition) : 'Used - Good';
+  if (!partial || has('description')) fields.description = String(body.description ?? '').trim().slice(0, 3000);
+  if (!partial || has('location')) { const location = String(body.location ?? '').trim().slice(0, 80); if (!location) return { fields, error: 'Choose a location.' }; fields.location = location; }
+  if (!partial || has('photos')) {
+    const photos = (Array.isArray(body.photos) ? body.photos : []).filter(safeMediaUrl).slice(0, MARKET_MAX_PHOTOS) as string[];
+    if (!photos.length) return { fields, error: 'Add at least one photo.' };
+    fields.photos = photos;
+  }
+  if (has('hideFromFriends')) fields.hideFromFriends = body.hideFromFriends === true;
+  if (has('whatsappEnabled')) fields.whatsappEnabled = body.whatsappEnabled === true;
+  if (has('whatsappDisplay')) fields.whatsappDisplay = body.whatsappDisplay === true;
+  return { fields };
+}
+async function ownListing(req: Request, res: Response): Promise<{ ref: FirebaseFirestore.DocumentReference; data: FirebaseFirestore.DocumentData; user: User } | null> {
+  const authUser = getAuthUser(req);
+  if (!authUser) { res.status(401).json({ error: 'Please log in again.' }); return null; }
+  if (!firestore) { res.status(503).json({ error: 'Marketplace is not available right now. Please try again.' }); return null; }
+  const id = String(req.params.id || '');
+  if (!/^[\w-]{1,128}$/.test(id)) { res.status(404).json({ error: 'This listing was not found.' }); return null; }
+  const ref = firestore.collection(LISTINGS_COLLECTION).doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) { res.status(404).json({ error: 'This listing was not found.' }); return null; }
+  const data = snap.data() || {};
+  const mine = data.sellerId === authUser.id || (authUser.firebaseUid && data.sellerId === authUser.firebaseUid);
+  if (!mine && !(req.method === 'DELETE' && ['admin', 'developer', 'super_admin'].includes(String(authUser.role || '')))) { res.status(403).json({ error: 'Only the seller can change this listing.' }); return null; }
+  return { ref, data, user: authUser };
+}
+
+app.post('/api/market/listings', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  if (authUser.isBlocked) return res.status(403).json({ error: 'Your account cannot sell right now.' });
+  if (!firestore) return res.status(503).json({ error: 'Marketplace is not available right now. Please try again.' });
+  const recent = (listingRate.get(authUser.id) || []).filter(at => Date.now() - at < 24 * 3600_000);
+  if (recent.length >= 30) return res.status(429).json({ error: 'You have listed a lot today. Please try again tomorrow.' });
+  const { fields, error } = cleanListingFields((req.body || {}) as Record<string, unknown>, false);
+  if (error) return res.status(400).json({ error });
+  const now = Date.now();
+  const listing = {
+    ...fields,
+    currency: 'SLL',
+    sellerId: authUser.id,
+    sellerName: String(authUser.name || 'eChat member').slice(0, 80),
+    sellerAvatar: typeof authUser.avatar === 'string' && /^https:\/\//i.test(authUser.avatar) && authUser.avatar.length <= 900 ? authUser.avatar : '',
+    sellerVerified: Boolean(authUser.isVerified),
+    sellerJoinedAt: authUser.createdAt || now,
+    whatsappEnabled: req.body?.whatsappEnabled === true,
+    whatsappDisplay: req.body?.whatsappDisplay === true,
+    hideFromFriends: req.body?.hideFromFriends === true,
+    status: 'active',
+    views: 0,
+    createdAt: now
+  };
+  try {
+    const saved = await firestore.collection(LISTINGS_COLLECTION).add(listing);
+    listingRate.set(authUser.id, [...recent, now]);
+    res.status(201).json({ id: saved.id, ...listing });
+  } catch (err) {
+    console.error('[Market] could not save listing:', err instanceof Error ? err.message : err);
+    res.status(503).json({ error: 'Could not publish your listing. Please try again.' });
+  }
+});
+
+app.patch('/api/market/listings/:id', async (req: Request, res: Response) => {
+  const own = await ownListing(req, res);
+  if (!own) return;
+  const { fields, error } = cleanListingFields((req.body || {}) as Record<string, unknown>, true);
+  if (error) return res.status(400).json({ error });
+  const status = req.body?.status;
+  if (status !== undefined) {
+    if (!['active', 'sold', 'hidden'].includes(status)) return res.status(400).json({ error: 'Choose Active, Sold or Hidden.' });
+    fields.status = status;
+    if (status === 'sold') fields.soldAt = Date.now();
+  }
+  fields.updatedAt = Date.now();
+  try { await own.ref.update(fields); res.json({ id: own.ref.id, ...own.data, ...fields }); }
+  catch (err) { console.error('[Market] could not update listing:', err instanceof Error ? err.message : err); res.status(503).json({ error: 'Could not save your changes. Please try again.' }); }
+});
+
+// Boost = move the listing back to the top of Today's picks (once a day, free).
+app.post('/api/market/listings/:id/boost', async (req: Request, res: Response) => {
+  const own = await ownListing(req, res);
+  if (!own) return;
+  if (own.data.status !== 'active') return res.status(400).json({ error: 'Only active listings can be boosted.' });
+  const last = Number(own.data.bumpedAt || 0);
+  if (Date.now() - last < 24 * 3600_000) return res.status(429).json({ error: 'You can boost this listing again tomorrow.' });
+  const bumpedAt = Date.now();
+  try { await own.ref.update({ bumpedAt }); res.json({ id: own.ref.id, bumpedAt }); }
+  catch { res.status(503).json({ error: 'Could not boost right now. Please try again.' }); }
+});
+
+app.delete('/api/market/listings/:id', async (req: Request, res: Response) => {
+  const own = await ownListing(req, res);
+  if (!own) return;
+  try { await own.ref.delete(); res.json({ success: true }); }
+  catch { res.status(503).json({ error: 'Could not delete right now. Please try again.' }); }
+});
+
+// One view per person per listing per day (the seller's own views don't count).
+app.post('/api/market/listings/:id/view', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  const id = String(req.params.id || '');
+  if (!authUser || !firestore || !/^[\w-]{1,128}$/.test(id)) return res.json({ counted: false });
+  const key = `${id}:${authUser.id}`;
+  if (Date.now() - (listingViews.get(key) || 0) < 24 * 3600_000) return res.json({ counted: false });
+  listingViews.set(key, Date.now());
+  if (listingViews.size > 50_000) listingViews.clear();
+  try {
+    const ref = firestore.collection(LISTINGS_COLLECTION).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.get('sellerId') === authUser.id) return res.json({ counted: false });
+    const { FieldValue } = await import('firebase-admin/firestore');
+    await ref.update({ views: FieldValue.increment(1) });
+    res.json({ counted: true });
+  } catch { res.json({ counted: false }); }
+});
+
 app.post('/api/notifications/notify', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req)!;
   const kind = String(req.body?.kind || '');

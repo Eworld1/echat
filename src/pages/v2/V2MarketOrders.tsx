@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { MessageCircle, PackageCheck, Phone, ShoppingBag } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import type { User } from '../../types';
-import { getSellerWhatsApp, getV2Listing, listenV2Orders, updateV2Listing, updateV2Order, type V2MarketListing, type V2MarketOrder } from '../../services/v2Market';
+import { getSellerWhatsApp, getV2Listing, listenV2Orders, updateV2Order, type V2MarketListing, type V2MarketOrder } from '../../services/v2Market';
 import { api } from '../../services/api';
 import { friendlyError } from '../../services/friendlyError';
 
@@ -33,7 +33,7 @@ export const V2MarketOrders:React.FC<Props>=({onChat,onShop})=>{
     setBusy(order.id);setError('');
     try{
       await updateV2Order(order.id,{status});
-      if(status==='sold')await updateV2Listing(order.listingId,{status:'sold'});
+      if(status==='sold')await api.updateListing(order.listingId,{status:'sold'});
       if(status==='accepted')await api.sendMessage({receiverId:order.buyerId,text:`Your order for ${order.listingTitle} was accepted.`,v2_market_order:{orderId:order.id,listingId:order.listingId,buyerId:order.buyerId,sellerId:order.sellerId,status,createdAt:order.createdAt,source:order.source}});
     }catch(e){setError(friendlyError(e, 'Could not update order.'));}
     finally{setBusy('');}

@@ -68,3 +68,8 @@ html.dark .ec-human .bg-white { background-color: #242526; }
 .ec-tag, .ec-human .ec-tag { color: #1877F2; }
 .ec-tag-dark, .ec-human .ec-tag-dark { color: #8AC4FF; }
 html.dark .ec-tag, html.dark .ec-human .ec-tag { color: #4599FF; }
+
+/* Marketplace "Message" / "Publish": Facebook blue (asked for by the owner), never recoloured. */
+.ec-btn-blue, .ec-human .ec-btn-blue { background-color: #1877F2; color: #FFFFFF; }
+.ec-btn-blue:hover, .ec-human .ec-btn-blue:hover { background-color: #166FE5; }
+.ec-btn-blue:disabled { opacity: 0.6; }

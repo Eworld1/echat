@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, Search, SlidersHorizontal, X } from 'lucide-react';
-import { activeFilterCount, applyFilters, CATEGORIES, CATEGORY_EMOJI, DEFAULT_FILTERS, LOCATIONS, type Listing, type ListingFilters, type SortOrder } from '../../services/market';
+import { activeFilterCount, applyFilters, CATEGORIES, categoryOf, DEFAULT_FILTERS, LOCATIONS, type Listing, type ListingFilters, type SortOrder } from '../../services/market';
 import { CardSkeleton, EmptyState, ListingCard, MarketNav } from '../../components/market/MarketUI';
 
 interface Props {
@@ -10,12 +10,17 @@ interface Props {
   favorites: Set<string>;
   onToggleFavorite: (listing: Listing) => void;
   onNavigate: (route: string) => void;
+  /** People who are my friends: listings their sellers hid from friends are skipped. */
+  viewerFriends?: string[];
+  /** Show the Categories page instead of the photo grid. */
+  categoriesView?: boolean;
 }
 
 const SORTS: { id: SortOrder; label: string }[] = [{ id: 'newest', label: 'Newest' }, { id: 'price_low', label: 'Lowest price' }, { id: 'price_high', label: 'Highest price' }];
 const selectClass = 'min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-[#0B5C3F] focus:ring-2 focus:ring-[#0B5C3F]/15';
 
-export const MarketHome: React.FC<Props> = ({ listings, loading, error, favorites, onToggleFavorite, onNavigate }) => {
+export const MarketHome: React.FC<Props> = ({ listings: allListings, loading, error, favorites, onToggleFavorite, onNavigate, viewerFriends = [], categoriesView = false }) => {
+  const listings = useMemo(() => allListings.filter(item => !(item.hideFromFriends && viewerFriends.includes(item.sellerId))), [allListings, viewerFriends]);
   const [filters, setFilters] = useState<ListingFilters>(() => {
     try { return { ...DEFAULT_FILTERS, ...JSON.parse(window.sessionStorage.getItem('echat_market_filters') || '{}') }; } catch { return DEFAULT_FILTERS; }
   });
@@ -31,15 +36,15 @@ export const MarketHome: React.FC<Props> = ({ listings, loading, error, favorite
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-3 pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-8">
-      <header className="space-y-3 rounded-lg bg-white p-3 shadow-sm ring-1 ring-slate-200/70 sm:p-4">
+      <header className="space-y-3 rounded-lg bg-white p-3 sm:p-4">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Marketplace</h1>
-          <button type="button" onClick={() => onNavigate('/marketplace/sell')} className="hidden min-h-10 items-center gap-1.5 rounded-full bg-[#0B5C3F] px-4 text-sm font-bold text-white hover:bg-[#094A33] sm:flex"><Plus size={17} />Sell something</button>
+          <h1 className="text-[26px] font-bold tracking-tight text-[#050505]">Marketplace</h1>
+          <button type="button" onClick={() => onNavigate('/marketplace/sell')} className="ec-btn-blue hidden min-h-9 items-center gap-1.5 rounded-md px-4 text-[15px] font-semibold sm:flex"><Plus size={17} />Create new listing</button>
         </div>
         <div className="flex gap-2">
           <label className="flex min-h-11 flex-1 items-center gap-2 rounded-full bg-[#F0F2F5] px-4 focus-within:ring-2 focus-within:ring-[#0B5C3F]/30">
             <Search size={18} className="shrink-0 text-slate-500" />
-            <input value={filters.search} onChange={event => update({ search: event.target.value })} placeholder="Search products" aria-label="Search products" type="search" enterKeyHint="search"
+            <input value={filters.search} onChange={event => update({ search: event.target.value })} placeholder="Search Marketplace" aria-label="Search Marketplace" type="search" enterKeyHint="search"
               className="min-w-0 flex-1 bg-transparent text-[15px] text-slate-900 outline-none placeholder:text-slate-500" />
             {filters.search && <button type="button" onClick={() => update({ search: '' })} aria-label="Clear search" className="grid h-7 w-7 place-items-center rounded-full bg-slate-300/60"><X size={14} /></button>}
           </label>
@@ -49,11 +54,11 @@ export const MarketHome: React.FC<Props> = ({ listings, loading, error, favorite
             {extraFilters > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-[#0B5C3F] px-1 text-[11px] text-white">{extraFilters}</span>}
           </button>
         </div>
-        <MarketNav active="browse" onNavigate={onNavigate} savedCount={favorites.size} />
+        <MarketNav active={categoriesView ? 'categories' : 'browse'} onNavigate={onNavigate} savedCount={favorites.size} />
       </header>
 
       {panelOpen && (
-        <section className="grid gap-3 rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200/70 sm:grid-cols-2 lg:grid-cols-4" aria-label="Filters">
+        <section className="grid gap-3 rounded-lg bg-white p-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Filters">
           <div>
             <p className="mb-1 text-xs font-bold uppercase tracking-wider text-slate-500">Price (Le)</p>
             <div className="grid grid-cols-2 gap-2">
@@ -92,24 +97,45 @@ export const MarketHome: React.FC<Props> = ({ listings, loading, error, favorite
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="tablist" aria-label="Categories">
         {['All', ...CATEGORIES].map(category => (
           <button key={category} type="button" role="tab" aria-selected={filters.category === category} onClick={() => update({ category })}
-            className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold transition ${filters.category === category ? 'bg-[#0B5C3F] text-white' : 'bg-white text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50'}`}>
-            <span aria-hidden="true">{CATEGORY_EMOJI[category]}</span>{category}
+            className={`flex min-h-9 shrink-0 items-center rounded-full px-3.5 text-[15px] font-semibold transition ${filters.category === category ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#E4E6EB] text-[#050505] hover:bg-[#D8DADF]'}`}>
+            {category}
           </button>
         ))}
       </div>
 
       {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
 
-      <h2 className="px-1 text-lg font-bold text-slate-900">{filtered ? `${results.length} result${results.length === 1 ? '' : 's'}` : "Today's picks"}</h2>
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 xl:grid-cols-5">
+      {categoriesView ? (
+        <section aria-label="All categories" className="rounded-lg bg-white p-3">
+          <h2 className="px-1 pb-2 text-[20px] font-bold text-[#050505]">Categories</h2>
+          <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+            {CATEGORIES.map(category => {
+              const count = listings.filter(item => item.status === 'active' && (categoryOf(item) === category || (category === 'Free Stuff' && item.price <= 0))).length;
+              return (
+                <button key={category} type="button" onClick={() => { update({ category }); onNavigate('/marketplace'); }} className="flex min-h-12 items-center justify-between rounded-lg px-3 text-left text-[15px] font-semibold text-[#050505] hover:bg-[#F0F2F5]">
+                  {category}<span className="text-[13px] font-normal text-[#65676B]">{count} {count === 1 ? 'item' : 'items'}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : <>
+      <div className="flex items-end justify-between gap-2 px-1">
+        <div>
+          <h2 className="text-[20px] font-bold text-[#050505]">{filtered ? `${results.length} result${results.length === 1 ? '' : 's'}` : "Today's picks"}</h2>
+          <p className="text-[15px] text-[#65676B]">{filters.location === 'All' ? 'All of Sierra Leone' : filters.location}</p>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {loading ? Array.from({ length: 8 }, (_, index) => <CardSkeleton key={index} />)
           : results.length === 0 ? (
-            listings.some(item => item.status !== 'sold')
+            listings.some(item => item.status === 'active' || !item.status)
               ? <EmptyState title="No matching listings" text="Try a different search, category or filter." action={<button type="button" onClick={() => update(DEFAULT_FILTERS)} className="min-h-11 rounded-xl bg-[#0B5C3F] px-5 text-sm font-bold text-white">Clear all filters</button>} />
               : <EmptyState title="No listings yet - Be the first to sell" text="Snap a photo, set a price and reach buyers across Sierra Leone." action={<button type="button" onClick={() => onNavigate('/marketplace/sell')} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0B5C3F] px-5 text-sm font-bold text-white"><Plus size={17} />Sell something</button>} />
           )
             : results.map(item => <ListingCard key={item.id} item={item} saved={favorites.has(item.id)} onToggleSave={() => onToggleFavorite(item)} onOpen={() => onNavigate(`/marketplace/listing/${encodeURIComponent(item.id)}`)} />)}
       </div>
+      </>}
 
       <button type="button" onClick={() => onNavigate('/marketplace/sell')} className="fixed bottom-[calc(72px+env(safe-area-inset-bottom))] right-4 z-30 flex min-h-12 items-center gap-2 rounded-full bg-[#0B5C3F] px-5 text-sm font-bold text-white sm:hidden"><Plus size={19} />Sell</button>
     </div>
