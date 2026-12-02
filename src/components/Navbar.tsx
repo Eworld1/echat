@@ -49,7 +49,9 @@ import {
   Menu,
   Ticket,
   Wallet as WalletIcon,
-  Gamepad2
+  Gamepad2,
+  LayoutGrid,
+  ShoppingBag
 } from 'lucide-react';
 import { VerifiedBadge } from './VerifiedBadge';
 import { useBackButton } from '../hooks/useBackButton';
@@ -488,7 +490,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className={`ec-human sticky top-0 ${showProfileMenu ? 'z-[100]' : 'z-30'} border-b border-[#DADDE1] bg-white dark:border-white/10 dark:bg-[#242526]`}>
-      <div className="mx-auto grid h-auto w-full max-w-7xl grid-cols-[80px_minmax(0,1fr)_auto] grid-rows-[56px_48px] items-center gap-x-2 px-3 sm:px-4 max-[768px]:grid-rows-[56px] min-[1025px]:grid-cols-[220px_minmax(180px,320px)_minmax(260px,1fr)_auto] min-[1025px]:grid-rows-[64px]">
+      <div className="mx-auto grid h-auto w-full grid-cols-[80px_minmax(0,1fr)_auto] grid-rows-[56px_48px] items-center gap-x-2 px-3 sm:px-4 max-[768px]:grid-rows-[56px] min-[1025px]:grid-cols-[auto_minmax(200px,280px)_minmax(320px,1fr)_minmax(200px,auto)] min-[1025px]:grid-rows-[64px]">
         
         {/* Left: Brand Logo & Global Search Bar */}
         <div className="contents">
@@ -917,10 +919,11 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={() => onNavigate('reels')}
             className={`h-12 min-w-14 max-w-28 flex-1 border-b-[3px] flex flex-col items-center justify-center gap-0 transition cursor-pointer ${currentView === 'reels' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-800'}`}
-            title="Reels"
+            title="Watch"
+            aria-label="Watch"
           >
             <Film size={22} strokeWidth={currentView === 'reels' ? 2.5 : 2} />
-            <span className="text-[9px] leading-3 min-[1025px]:hidden">Reels</span>
+            <span className="text-[9px] leading-3 min-[1025px]:hidden">Watch</span>
           </button>
 
           <button
@@ -941,6 +944,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
           </button>
 
+          <button onClick={() => onNavigate('marketplace')} aria-label="Marketplace" title="Marketplace"
+            className={`h-12 min-w-14 max-w-28 flex-1 border-b-[3px] flex flex-col items-center justify-center gap-0 transition cursor-pointer max-[1024px]:hidden ${currentView === 'marketplace' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-800'}`}>
+            <ShoppingBag size={22} strokeWidth={currentView === 'marketplace' ? 2.5 : 2} />
+          </button>
+          <button onClick={() => onNavigate('groups')} aria-label="Groups" title="Groups"
+            className={`h-12 min-w-14 max-w-28 flex-1 border-b-[3px] flex flex-col items-center justify-center gap-0 transition cursor-pointer max-[1024px]:hidden ${currentView === 'groups' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-800'}`}>
+            <Users2 size={22} strokeWidth={currentView === 'groups' ? 2.5 : 2} />
+          </button>
+
           <button onClick={onOpenMessenger} className="relative flex h-12 min-w-14 max-w-28 flex-1 flex-col items-center justify-center gap-0 border-b-[3px] border-transparent text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 min-[1025px]:hidden" title="Messages"><MessageSquare size={20} /><span className="text-[9px] leading-3">Messages</span>{unreadMessageCount > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold text-white">{unreadMessageCount}</span>}</button>
           <button onClick={() => { setShowNotifications(value => !value); if (!showNotifications) handleMarkNotificationsRead(); }} className="relative flex h-12 min-w-14 max-w-28 flex-1 flex-col items-center justify-center gap-0 border-b-[3px] border-transparent text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 min-[1025px]:hidden" title="Notifications"><Bell size={20} /><span className="text-[9px] leading-3">Notifications</span>{unreadNotificationsCount > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">{unreadNotificationsCount}</span>}</button>
 
@@ -948,6 +960,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Right: Actions, Messenger, Notifications, Profile */}
         <div className="col-start-3 row-start-1 flex shrink-0 items-center justify-end gap-1 min-[1025px]:col-start-4 min-[1025px]:gap-2">
+
+          {/* Menu (all eChat places) — computer */}
+          <button type="button" onClick={onOpenMenu} aria-label="Menu" title="Menu" className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] transition-colors hover:bg-[#D8DADF] min-[1025px]:flex dark:bg-white/10 dark:text-white dark:hover:bg-white/15"><LayoutGrid size={20} /></button>
 
           {/* Messenger Icon */}
           <button

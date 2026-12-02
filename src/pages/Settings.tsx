@@ -27,7 +27,7 @@ import {
   UserX,
   PhoneCall,
   Eye,
-  Smartphone, BadgeCheck, FileText } from 'lucide-react';
+  Smartphone, BadgeCheck, FileText, HardDrive, Volume2 } from 'lucide-react';
 import { ConfirmIdentityDialog } from '../components/PlaceSettings';
 import { echatAlert } from '../components/EchatDialog';
 import { friendlyError } from '../services/friendlyError';
@@ -281,7 +281,34 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
   };
 
   return (
-    <div className="space-y-6 pb-16">
+    <div className="pb-16 md:grid md:grid-cols-[250px_minmax(0,1fr)] md:items-start md:gap-4">
+      {/* Computer: Facebook-style settings menu on the left */}
+      <nav aria-label="Settings menu" className="sticky top-20 hidden rounded-lg bg-white p-2 shadow-[0_1px_2px_rgba(0,0,0,0.12)] md:block">
+        <p className="px-2 pb-2 pt-1 text-xl font-bold text-[#1A1A1A]">Settings</p>
+        {([
+          ['privacy', <Shield size={19} />, 'Privacy', undefined],
+          ['settings', <SettingsIcon size={19} />, 'Preferences', undefined],
+          ['profile', <UserIcon size={19} />, 'Edit profile', undefined],
+          ['settings', <HardDrive size={19} />, 'Data & storage', 'data-storage'],
+          ['settings', <Volume2 size={19} />, 'Sounds', 'sounds'],
+          ['settings', <Smartphone size={19} />, 'App permissions', 'app-permissions']
+        ] as const).map(([tab, icon, label, anchor]) => {
+          const active = activeTab === tab && !anchor;
+          return (
+            <button key={label} type="button" onClick={() => { setActiveTab(tab); if (anchor) window.setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); else window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+              aria-current={active ? 'page' : undefined}
+              className={`flex min-h-11 w-full items-center gap-3 rounded-md px-2 text-left text-[15px] ${active ? 'bg-[#E7F1EC] font-semibold text-[#0B5C3F]' : 'font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]'}`}>
+              <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${active ? 'bg-[#0B5C3F] text-white' : 'bg-[#E4E6EB] text-[#1A1A1A]'}`}>{icon}</span>{label}
+            </button>
+          );
+        })}
+        <div className="my-2 border-t border-[#E4E6EB]" />
+        <button type="button" onClick={openMyVerification} className="flex min-h-11 w-full items-center gap-3 rounded-md px-2 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#E4E6EB]"><BadgeCheck size={19} /></span>My verification</button>
+        <a href="/privacy" className="flex min-h-11 w-full items-center gap-3 rounded-md px-2 text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#E4E6EB]"><Lock size={19} /></span>Privacy policy</a>
+        <a href="/terms" className="flex min-h-11 w-full items-center gap-3 rounded-md px-2 text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#E4E6EB]"><FileText size={19} /></span>Terms</a>
+      </nav>
+
+      <div className="min-w-0 space-y-6">
       {/* Settings Header */}
       <div className="bg-white rounded-lg p-6 border border-[#DADDE1]">
         <div className="flex items-center gap-3">
@@ -296,8 +323,8 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex gap-2 mt-6 border-b border-slate-100 pb-1">
+        {/* Navigation Tabs (phones; computers use the menu on the left) */}
+        <div className="flex gap-2 mt-6 border-b border-slate-100 pb-1 md:hidden">
           <button
             onClick={() => setActiveTab('privacy')}
             className={`px-4 py-2 rounded-md text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
@@ -895,6 +922,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

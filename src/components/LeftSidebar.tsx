@@ -1,6 +1,7 @@
 import type { AppView } from './Navbar';
 import { UserAvatar } from './UserAvatar';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { usePreferences } from '../context/PreferencesContext';
 import { useActiveLives } from '../services/liveDiscovery';
@@ -23,6 +24,7 @@ interface LeftSidebarProps {
 interface NavItem { id: string; label: string; icon: React.ReactNode; action: () => void; active: boolean; badge?: number; liveDot?: number; subtitle?: string; isNew?: boolean; greenIcon?: boolean }
 
 const MORE_KEY = 'echat_sidebar_more_open';
+let shortcutsCache: { id: string; name: string; avatar: string; kind: 'group' | 'page' }[] | null = null;
 
 export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigate, onOpenMessenger, onGoLive, mobileDrawer = false, onClose }) => {
   const { user, activePage } = useAuth();
@@ -30,37 +32,58 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
   const [moreOpen, setMoreOpen] = useState(() => { try { return localStorage.getItem(MORE_KEY) === '1'; } catch { return false; } });
   // Red LIVE dot on "Live Streams" as soon as anyone is live (shared realtime listener, starts at login).
   const liveNow = useActiveLives(Boolean(user));
+  // "Your shortcuts": my Groups and the Pages I run or follow (loaded once, like Facebook's list).
+  const [shortcuts, setShortcuts] = useState<{ id: string; name: string; avatar: string; kind: 'group' | 'page' }[] | null>(null);
+  useEffect(() => {
+    if (!user?.id) return;
+    if (shortcutsCache) { setShortcuts(shortcutsCache); return; }
+    let alive = true;
+    void Promise.allSettled([api.getGroups(), api.getPages()]).then(([groups, pages]) => {
+      const mine = [
+        ...(groups.status === 'fulfilled' ? groups.value : []).filter(group => group.ownerId === user.id || group.members?.includes(user.id)).map(group => ({ id: group.id, name: group.name, avatar: group.avatar || group.cover || '', kind: 'group' as const })),
+        ...(pages.status === 'fulfilled' ? pages.value : []).filter(page => page.ownerId === user.id || page.followers?.includes(user.id)).map(page => ({ id: page.id, name: page.name, avatar: page.avatar || '', kind: 'page' as const }))
+      ].slice(0, 12);
+      shortcutsCache = mine;
+      if (alive) setShortcuts(mine);
+    });
+    return () => { alive = false; };
+  }, [user?.id]);
   if (!user) return null;
+  const openShortcut = (item: { id: string; kind: 'group' | 'page' }) => {
+    onClose?.();
+    const path = item.kind === 'group' ? `/groups?group=${encodeURIComponent(item.id)}` : `/pages?page=${encodeURIComponent(item.id)}`;
+    window.history.pushState({ echatApp: true, tab: item.kind === 'group' ? 'groups' : 'pages' }, '', path);
+    window.dispatchEvent(new Event('echat:navigate'));
+  };
 
   const toggleMore = () => setMoreOpen(open => {
     try { localStorage.setItem(MORE_KEY, open ? '0' : '1'); } catch { /* ignore */ }
     return !open;
   });
 
+  // Facebook order: the everyday places first, the rest under "See more".
   const primary: NavItem[] = [
-    { id: 'feed', label: 'Home', icon: <Home size={20} />, action: () => onNavigate('feed'), active: currentView === 'feed' },
-    { id: 'live', label: 'Live Streams', icon: <Radio size={20} />, action: () => onNavigate('live'), active: currentView === 'live', liveDot: liveNow?.length || 0 },
-    { id: 'marketplace', label: 'Marketplace', icon: <ShoppingBag size={20} />, action: () => onNavigate('marketplace'), active: currentView === 'marketplace' },
-    { id: 'messages', label: 'Messages', icon: <MessageCircle size={20} />, action: onOpenMessenger, active: currentView === 'messages' },
-    { id: 'messenger', label: 'eChat Messenger', icon: <MessagesSquare size={20} />, action: () => { window.location.href = '/messenger?from=echat'; }, active: false },
-    // Ask eChat AI: closes the menu first, then opens the chat (App listens for the event).
-    { id: 'ask-echat', label: 'Ask eChat AI', subtitle: 'Your eChat Helper — Ask anything', isNew: true, greenIcon: true, icon: <Sparkles size={19} strokeWidth={2.2} />, action: () => { onClose?.(); window.setTimeout(() => window.dispatchEvent(new Event('echat:ask-echat')), 0); }, active: false },
+    { id: 'feed', label: 'Feeds', icon: <Home size={20} />, action: () => onNavigate('feed'), active: currentView === 'feed' },
     { id: 'friends', label: 'Friends', icon: <Users size={20} />, action: () => onNavigate('friends'), active: currentView === 'friends', badge: user.friendRequestsReceived?.length || 0 },
-    { id: 'profile', label: 'Profile', icon: <UserIcon size={20} />, action: () => onNavigate('profile', user.id), active: currentView === 'profile' },
-    { id: 'settings', label: 'Settings', icon: <Settings size={20} />, action: () => onNavigate('settings'), active: currentView === 'settings' }
+    { id: 'saved', label: t('saved_posts'), icon: <Bookmark size={20} />, action: () => onNavigate('saved'), active: currentView === 'saved' },
+    { id: 'groups', label: t('groups'), icon: <Users2 size={20} />, action: () => onNavigate('groups'), active: currentView === 'groups' },
+    { id: 'reels', label: 'Watch', subtitle: 'Reels and videos', icon: <Film size={20} />, action: () => onNavigate('reels'), active: currentView === 'reels' },
+    { id: 'marketplace', label: 'Marketplace', icon: <ShoppingBag size={20} />, action: () => onNavigate('marketplace'), active: currentView === 'marketplace' },
+    { id: 'events', label: t('events'), icon: <Calendar size={20} />, action: () => onNavigate('events'), active: currentView === 'events' },
+    { id: 'live', label: 'Live Streams', icon: <Radio size={20} />, action: () => onNavigate('live'), active: currentView === 'live', liveDot: liveNow?.length || 0 },
+    { id: 'messages', label: 'Messages', icon: <MessageCircle size={20} />, action: onOpenMessenger, active: currentView === 'messages' },
+    { id: 'pages', label: t('pages'), icon: <Flag size={20} />, action: () => onNavigate('pages'), active: currentView === 'pages' }
   ];
   const more: NavItem[] = [
-    { id: 'reels', label: 'Reels', icon: <Film size={18} />, action: () => onNavigate('reels'), active: currentView === 'reels' },
-    { id: 'pages', label: t('pages'), icon: <Flag size={18} />, action: () => onNavigate('pages'), active: currentView === 'pages' },
-    { id: 'groups', label: t('groups'), icon: <Users2 size={18} />, action: () => onNavigate('groups'), active: currentView === 'groups' },
+    { id: 'ask-echat', label: 'Ask eChat AI', icon: <Sparkles size={18} />, action: () => { onClose?.(); window.setTimeout(() => window.dispatchEvent(new Event('echat:ask-echat')), 0); }, active: false },
+    { id: 'messenger', label: 'eChat Messenger', icon: <MessagesSquare size={18} />, action: () => { window.location.href = '/messenger?from=echat'; }, active: false },
     { id: 'jobs', label: 'Jobs', icon: <Briefcase size={18} />, action: () => onNavigate('jobs'), active: currentView === 'jobs' },
-    { id: 'events', label: t('events'), icon: <Calendar size={18} />, action: () => onNavigate('events'), active: currentView === 'events' },
     { id: 'wallet', label: 'Wallet', icon: <Wallet size={18} />, action: () => onNavigate('wallet'), active: currentView === 'wallet' || currentView === 'adminWallet' },
     { id: 'games', label: 'Games', icon: <Gamepad2 size={18} />, action: () => onNavigate('games'), active: currentView === 'games' },
     { id: 'tickets', label: 'My Tickets', icon: <Ticket size={18} />, action: () => onNavigate('myTickets'), active: currentView === 'myTickets' },
+    { id: 'orders', label: 'My Orders', icon: <Package size={18} />, action: () => onNavigate('orders'), active: currentView === 'orders' },
     { id: 'dashboard', label: 'Creator dashboard', icon: <BarChart3 size={18} />, action: () => onNavigate('dashboard'), active: currentView === 'dashboard' },
-    { id: 'saved', label: t('saved_posts'), icon: <Bookmark size={18} />, action: () => onNavigate('saved'), active: currentView === 'saved' },
-    { id: 'orders', label: 'My Orders', icon: <Package size={18} />, action: () => onNavigate('orders'), active: currentView === 'orders' }
+    { id: 'settings', label: 'Settings & Privacy', icon: <Settings size={18} />, action: () => onNavigate('settings'), active: currentView === 'settings' }
   ];
   const moreActive = more.some(item => item.active);
 
@@ -124,6 +147,31 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
           </div>
         )}
       </div>
+
+      {/* Your shortcuts: my Groups and Pages */}
+      <div className="mt-2 border-t border-[#DADDE1] pt-3 dark:border-white/10">
+        <h2 className="px-2 pb-1 text-[17px] font-semibold text-[#65676B] dark:text-slate-300">Your shortcuts</h2>
+        {shortcuts === null
+          ? <div className="space-y-2 px-2 py-1" aria-label="Loading shortcuts">{[0, 1, 2].map(i => <div key={i} className="flex items-center gap-3"><span className="h-9 w-9 rounded-lg bg-[#E4E6EB]" /><span className="h-3 w-32 rounded bg-[#E4E6EB]" /></div>)}</div>
+          : shortcuts.length === 0
+            ? <div className="space-y-0.5">
+                <button type="button" onClick={() => onNavigate('groups')} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#E4E6EB] dark:text-slate-200 dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-lg bg-[#E4E6EB] text-[#1A1A1A]"><Users2 size={19} /></span>Join or create a Group</button>
+                <button type="button" onClick={() => onNavigate('pages')} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#E4E6EB] dark:text-slate-200 dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-lg bg-[#E4E6EB] text-[#1A1A1A]"><Flag size={19} /></span>Find Pages to follow</button>
+              </div>
+            : <div className="space-y-0.5">
+                {shortcuts.map(item => (
+                  <button key={`${item.kind}-${item.id}`} type="button" onClick={() => openShortcut(item)} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#E4E6EB] dark:text-slate-200 dark:hover:bg-white/5">
+                    <img src={item.avatar || initialsAvatar(item.name)} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" />
+                    <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                    <span className="text-xs text-[#65676B]">{item.kind === 'group' ? 'Group' : 'Page'}</span>
+                  </button>
+                ))}
+              </div>}
+      </div>
+
+      <p className="mt-4 px-2 text-xs leading-5 text-[#65676B]">
+        <a href="/privacy" className="hover:underline">Privacy</a> · <a href="/terms" className="hover:underline">Terms</a> · <a href="/delete-account" className="hover:underline">Delete account</a> · eChat © {new Date().getFullYear()}
+      </p>
     </>
   );
 
@@ -140,7 +188,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
   }
 
   return (
-    <aside className="ec-human sticky top-[76px] hidden h-[calc(100vh-88px)] w-64 shrink-0 select-none overflow-y-auto pb-6 pr-1 [scrollbar-width:thin] lg:block xl:w-72">
+    <aside aria-label="Menu" className="ec-human sticky top-16 hidden h-[calc(100vh-64px)] w-[260px] shrink-0 select-none overflow-y-auto px-2 pb-6 pt-4 [scrollbar-width:thin] min-[1025px]:block xl:w-[300px] 2xl:w-[360px]">
       {content}
     </aside>
   );

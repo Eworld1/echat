@@ -64,6 +64,14 @@ const V2MarketOrders = lazy(() => import('./pages/v2/V2MarketOrders').then(modul
 const showDesktopLanding = () => ['/', '/home'].includes(window.location.pathname) && !/[?&](post|source)=/.test(window.location.search) &&
   window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)').matches;
 
+/** How wide the middle column is on a computer (Facebook: a narrow feed, wide pages for everything else). */
+const pageWidth = (view: string) => {
+  if (view === 'feed' || view === 'hashtag' || view === 'saved') return 'max-w-[680px] 2xl:max-w-[760px]';
+  if (view === 'notifications') return 'max-w-[760px]';
+  if (view === 'messages') return 'max-w-none';
+  return 'max-w-[1180px]';
+};
+
 const classicRoutes: Record<string, AppView> = { '/home':'feed','/feed':'feed','/reels':'reels','/friends':'friends','/messages':'messages','/profile':'profile','/admin':'admin','/live':'live','/go-live':'live','/pages':'pages','/groups':'groups','/jobs':'jobs','/events':'events','/my-tickets':'myTickets','/wallet':'wallet','/games':'games','/saved':'saved','/settings':'settings','/dashboard':'dashboard','/market':'marketplace','/marketplace':'marketplace','/orders':'orders','/my-orders':'orders','/search':'search','/notifications':'notifications','/verification':'verification' };
 
 export function MainApp() {
@@ -425,13 +433,14 @@ export function MainApp() {
       />
 
       {mobileMenuOpen && <>
-        <button type="button" aria-label="Close navigation menu" onClick={() => setMobileMenuOpen(false)} className="fixed inset-0 z-[80] bg-black/55 min-[1025px]:hidden" />
+        <button type="button" aria-label="Close navigation menu" onClick={() => setMobileMenuOpen(false)} className="fixed inset-0 z-[80] bg-black/55" />
         <LeftSidebar currentView={currentView} onNavigate={handleMobileSidebarNavigate} onOpenMessenger={() => { setMobileMenuOpen(false); openMessagesTab(); }} onGoLive={() => { setMobileMenuOpen(false); setIsGoLiveOpen(true); }} mobileDrawer onClose={() => setMobileMenuOpen(false)} />
       </>}
 
 
       {/* Main Layout Container */}
-      <div className="flex-1 max-w-7xl w-full mx-auto px-2 sm:px-4 py-4 pb-20 lg:pb-4 flex gap-4 sm:gap-6 justify-center">
+      {/* Facebook desktop layout: left menu pinned left, right column pinned right, the page in the middle. */}
+      <div className="flex w-full flex-1 justify-between gap-0 pb-20 lg:pb-0">
         {/* Left Sidebar (Desktop) */}
         <LeftSidebar
           currentView={currentView}
@@ -441,7 +450,7 @@ export function MainApp() {
         />
 
         {/* Central Stage */}
-        <main key={reconnectKey} className={`box-border w-full min-w-0 flex-1 px-1 sm:px-0 ${currentView === 'live' ? 'max-w-6xl' : currentView === 'dashboard' || currentView === 'search' ? 'max-w-5xl' : currentView === 'feed' ? 'max-w-[680px]' : 'max-w-3xl'}`}>
+        <main key={reconnectKey} className={`box-border mx-auto w-full min-w-0 flex-1 px-2 py-4 sm:px-4 lg:px-6 ${pageWidth(currentView)}`}>
           {/* TEMP DISABLED FOR V2 ROLLBACK: V2 route renderer remains in EchatV2App.tsx for reactivation. */}
           {currentView === 'feed' && (
             <Feed
@@ -558,7 +567,7 @@ export function MainApp() {
         </main>
 
         {/* Right Contacts Sidebar (Desktop XL) */}
-        {currentView !== 'dashboard' && currentView !== 'live' && <div className="hidden xl:block"><RightSidebar onOpenChat={handleOpenChat} onViewProfile={uid => handleNavigate('profile', uid)} onWatchLive={stream => setActiveViewerStream(stream)} onOpenLive={() => handleNavigate('live')} /></div>}
+        {<div className="hidden min-[1100px]:block"><RightSidebar onOpenChat={handleOpenChat} onViewProfile={uid => handleNavigate('profile', uid)} onWatchLive={stream => setActiveViewerStream(stream)} onOpenLive={() => handleNavigate('live')} /></div>}
       </div>
 
       <nav aria-label="Mobile navigation" className="ec-human fixed inset-x-0 bottom-0 z-40 grid h-[calc(56px+env(safe-area-inset-bottom))] grid-cols-5 border-t border-[#DADDE1] bg-white pb-[env(safe-area-inset-bottom)] min-[769px]:hidden dark:border-white/10 dark:bg-[#242526]">

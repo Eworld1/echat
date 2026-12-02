@@ -36,7 +36,7 @@ import {
   Grid,
   FileText,
   Users,
-  TrendingUp, Film, Share2, BadgeCheck } from 'lucide-react';
+  TrendingUp, Film, Share2, BadgeCheck, Cake, CalendarDays } from 'lucide-react';
 import { echatConfirm } from './EchatDialog';
 import { friendlyError } from '../services/friendlyError';
 
@@ -255,7 +255,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const videos = normalPosts.filter(p => p.mediaType === 'video');
 
   return (
-    <div className="ec-human max-w-4xl mx-auto pb-12">
+    <div className="ec-human mx-auto max-w-[1100px] pb-12">
       {/* Cover and Avatar Section */}
       <div className="bg-white rounded-b-lg border border-t-0 border-[#DADDE1] overflow-hidden dark:border-white/10">
         {/* Cover Photo */}
@@ -570,7 +570,47 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       </div>
 
       {/* Tab Content */}
-      <div className="mt-3">
+      <div className={`mt-3 ${activeTab === 'posts' ? '2xl:grid 2xl:grid-cols-[360px_minmax(0,1fr)] 2xl:items-start 2xl:gap-4' : ''}`}>
+        {/* Big computer screens: Facebook's left column (Intro, Photos, Friends) next to the posts */}
+        {activeTab === 'posts' && (
+          <div className="sticky top-20 hidden space-y-3 2xl:block">
+            <section className="rounded-lg bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.12)] dark:bg-[#242526]">
+              <h3 className="mb-2 text-[20px] font-bold text-[#1A1A1A] dark:text-white">Intro</h3>
+              {user.bio && <p className="mb-3 text-center text-[15px] text-[#1A1A1A] dark:text-slate-200">{user.bio}</p>}
+              <ul className="space-y-2.5 text-[15px] text-[#1A1A1A] dark:text-slate-200">
+                {user.work && <li className="flex items-center gap-3"><Briefcase size={20} className="shrink-0 text-[#8C939D]" />Works at <b>{user.work}</b></li>}
+                {user.education && <li className="flex items-center gap-3"><GraduationCap size={20} className="shrink-0 text-[#8C939D]" />Studied at <b>{user.education}</b></li>}
+                {user.location && user.location !== 'Global' && <li className="flex items-center gap-3"><MapPin size={20} className="shrink-0 text-[#8C939D]" />Lives in <b>{user.location}</b></li>}
+                {dobLabel && <li className="flex items-center gap-3"><Cake size={20} className="shrink-0 text-[#8C939D]" />{dobLabel}</li>}
+                <li className="flex items-center gap-3"><CalendarDays size={20} className="shrink-0 text-[#8C939D]" />Joined {new Date(user.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' })}</li>
+              </ul>
+              {isOwnProfile && <button type="button" onClick={() => setActiveTab('about')} className="mt-3 h-9 w-full rounded-md bg-[#E4E6EB] text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#D8DADF]">See about</button>}
+            </section>
+            <section className="rounded-lg bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.12)] dark:bg-[#242526]">
+              <div className="mb-2 flex items-center justify-between"><h3 className="text-[20px] font-bold text-[#1A1A1A] dark:text-white">Photos</h3>{photos.length > 0 && <button type="button" onClick={() => setActiveTab('photos')} className="rounded-md px-2 py-1 text-[15px] text-[#0B5C3F] hover:bg-[#F0F2F5]">See all photos</button>}</div>
+              {photos.length === 0 ? <p className="text-[15px] text-[#65676B]">No photos yet.</p> : (
+                <div className="grid grid-cols-3 gap-1 overflow-hidden rounded-lg">
+                  {photos.slice(0, 9).map((url, index) => <button key={`${url}-${index}`} type="button" onClick={() => setActiveTab('photos')} className="aspect-square overflow-hidden bg-[#F0F2F5]"><img src={assetUrl(url)} alt="" loading="lazy" className="h-full w-full object-cover" /></button>)}
+                </div>
+              )}
+            </section>
+            <section className="rounded-lg bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.12)] dark:bg-[#242526]">
+              <div className="flex items-center justify-between"><h3 className="text-[20px] font-bold text-[#1A1A1A] dark:text-white">Friends</h3>{friends.length > 0 && <button type="button" onClick={() => setActiveTab('friends')} className="rounded-md px-2 py-1 text-[15px] text-[#0B5C3F] hover:bg-[#F0F2F5]">See all friends</button>}</div>
+              <p className="mb-2 text-[15px] text-[#65676B]">{friends.length} {friends.length === 1 ? 'friend' : 'friends'}</p>
+              {friends.length > 0 && (
+                <div className="grid grid-cols-3 gap-2">
+                  {friends.slice(0, 9).map(friend => (
+                    <button key={friend.id} type="button" onClick={() => onViewProfile(friend.id)} className="min-w-0 text-left">
+                      <span className="block aspect-square overflow-hidden rounded-lg"><UserAvatar src={friend.avatar} name={friend.name} fill shape="square" /></span>
+                      <span className="mt-1 block truncate text-[13px] font-semibold text-[#1A1A1A] dark:text-white">{friend.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+        <div className="min-w-0">
         {activeTab === 'posts' && <ScheduledLiveCard hostId={user.id} isOwn={isOwnProfile} />}
         {activeTab === 'posts' && <PastLives hostId={user.id} />}
         {activeTab === 'posts' && (
@@ -594,6 +634,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
           </div>
         )}
+        </div>
 
         {activeTab === 'reels' && (
           reels.length ? <div className="grid grid-cols-3 items-start gap-2 sm:gap-3">

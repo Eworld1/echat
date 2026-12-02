@@ -20,10 +20,10 @@ export const BirthdayCard: React.FC<BirthdayCardProps> = ({ onViewProfile, onSen
     return () => { active = false; };
   }, []);
 
-  if (!birthdays.length) return null;
-
-  return <section className="rounded-lg border border-[#DADDE1] bg-white p-3 dark:border-white/10 dark:bg-[#242526]" aria-label="Birthdays">
-    <h3 className="mb-2 flex items-center gap-2 text-[15px] font-semibold text-[#65676B] dark:text-slate-300"><Cake size={18} className="text-[#65676B]" />Birthdays</h3>
+  // Facebook right column: the Birthdays title stays, with a simple line when nobody has one today.
+  return <section className="px-2 pb-3 pt-1" aria-label="Birthdays">
+    <h3 className="mb-2 flex items-center gap-2 text-[17px] font-semibold text-[#65676B] dark:text-slate-300">Birthdays</h3>
+    {!birthdays.length && <p className="flex items-center gap-3 text-[15px] text-[#1A1A1A] dark:text-slate-200"><Cake size={26} className="shrink-0 text-[#0B5C3F]" />No birthdays today</p>}
     <div className="space-y-3">
       {birthdays.map(({ user, daysUntil, turns }) => <div key={user.id} className="flex items-center gap-2">
         <button type="button" onClick={() => onViewProfile(user.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left">

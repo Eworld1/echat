@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { UserAvatar } from './UserAvatar';
-import { Check, Eye, Phone, Radio, TrendingUp, UserPlus, Video } from 'lucide-react';
+import { Check, Eye, Phone, Plus, Radio, Search, TrendingUp, UserPlus, Video } from 'lucide-react';
+import { initialsAvatar } from '../utils/avatar';
 import { api } from '../services/api';
 import { followCreator, listenFollowingIds, listenLiveStreams, unfollowCreator } from '../services/liveDiscovery';
 import { useLiveProfiles } from '../services/liveProfiles';
@@ -21,10 +22,11 @@ interface RightSidebarProps {
 const OFFICIAL_EMAIL = 'eldermoses89@gmail.com';
 const isOfficial = (person: User) => Boolean(person.isOfficialDeveloper || person.email?.toLowerCase() === OFFICIAL_EMAIL);
 
+/** One section of the right column (Facebook: flat on the grey page, a thin line between sections). */
 const Panel: React.FC<{ title: string; icon: React.ReactNode; action?: React.ReactNode; children: React.ReactNode }> = ({ title, icon, action, children }) => (
-  <section className="rounded-lg border border-[#DADDE1] bg-white p-3 dark:border-white/10 dark:bg-[#242526]">
+  <section className="border-t border-[#CED0D4] px-2 pb-3 pt-3 first:border-t-0 dark:border-white/10">
     <div className="mb-2 flex items-center justify-between">
-      <h2 className="flex items-center gap-2 text-[15px] font-semibold text-[#65676B] dark:text-slate-300">{icon}{title}</h2>
+      <h2 className="flex items-center gap-2 text-[17px] font-semibold text-[#65676B] dark:text-slate-300">{icon}{title}</h2>
       {action}
     </div>
     {children}
@@ -42,6 +44,17 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({ onOpenChat, onViewPr
   const [pending, setPending] = useState<string>('');
   const [showTerms, setShowTerms] = useState(false);
   const [showAllContacts, setShowAllContacts] = useState(false);
+  const [contactSearchOpen, setContactSearchOpen] = useState(false);
+  const [contactQuery, setContactQuery] = useState('');
+  const [myGroups, setMyGroups] = useState<{ id: string; name: string; avatar: string }[]>([]);
+  useEffect(() => {
+    if (!user?.id) return;
+    api.getGroups().then(list => setMyGroups((Array.isArray(list) ? list : []).filter(group => group.ownerId === user.id || group.members?.includes(user.id)).slice(0, 6).map(group => ({ id: group.id, name: group.name, avatar: group.avatar || group.cover || '' })))).catch(() => setMyGroups([]));
+  }, [user?.id]);
+  const openGroup = (id?: string) => {
+    window.history.pushState({ echatApp: true, tab: 'groups' }, '', id ? `/groups?group=${encodeURIComponent(id)}` : '/groups');
+    window.dispatchEvent(new Event('echat:navigate'));
+  };
 
   useEffect(() => { api.getTrending().then(list => setTrending(Array.isArray(list) ? list.slice(0, 6) : [])).catch(() => setTrending([])); }, [user?.id]);
   useEffect(() => listenLiveStreams(items => setLives(items.slice(0, 5)), () => setLives([])), []);
@@ -81,10 +94,67 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({ onOpenChat, onViewPr
     window.dispatchEvent(new CustomEvent('echat:search-query', { detail: query }));
   };
 
-  const visibleContacts = showAllContacts ? contacts : contacts.slice(0, 8);
+  const friendSet = useMemo(() => new Set(user?.friends || []), [user?.friends]);
+  const sortedContacts = useMemo(() => [...contacts].sort((a, b) => Number(friendSet.has(b.id)) - Number(friendSet.has(a.id))), [contacts, friendSet]);
+  const filteredContacts = contactQuery.trim() ? sortedContacts.filter(person => person.name.toLowerCase().includes(contactQuery.trim().toLowerCase())) : sortedContacts;
+  const visibleContacts = showAllContacts || contactQuery ? filteredContacts : filteredContacts.slice(0, 10);
 
   return (
-    <aside className="ec-human sticky top-[76px] hidden h-[calc(100vh-88px)] w-72 shrink-0 select-none space-y-3 overflow-y-auto pb-6 pl-1 [scrollbar-width:thin] xl:block">
+    <aside aria-label="Contacts and more" className="ec-human sticky top-16 h-[calc(100vh-64px)] w-[300px] shrink-0 select-none space-y-1 overflow-y-auto px-2 pb-6 pt-4 [scrollbar-width:thin] xl:w-[320px] 2xl:w-[360px]">
+      <BirthdayCard onViewProfile={onViewProfile} onSendMessage={onOpenChat} />
+
+      {/* Contacts: search, green dot = online, tap to chat, call on hover */}
+      <section className="border-t border-[#CED0D4] px-2 pb-3 pt-3 dark:border-white/10" aria-label="Contacts">
+        <div className="mb-1 flex items-center justify-between">
+          <h2 className="text-[17px] font-semibold text-[#65676B] dark:text-slate-300">Contacts</h2>
+          <span className="flex items-center gap-1">
+            <span className="mr-1 text-xs text-[#65676B]">{onlineUserIds.filter(id => id !== user?.id).length} online</span>
+            <button type="button" onClick={() => { setContactSearchOpen(open => !open); setContactQuery(''); }} aria-label="Search contacts" aria-expanded={contactSearchOpen} className="grid h-8 w-8 place-items-center rounded-full text-[#65676B] hover:bg-[#D8DADF]"><Search size={17} /></button>
+          </span>
+        </div>
+        {contactSearchOpen && <input autoFocus value={contactQuery} onChange={event => setContactQuery(event.target.value)} placeholder="Search contacts" aria-label="Search contacts" className="mb-1 h-9 w-full rounded-full bg-white px-3 text-sm text-[#1A1A1A] outline-none ring-1 ring-[#CED0D4] focus:ring-[#0B5C3F] dark:bg-white/10 dark:text-white" />}
+        {visibleContacts.length === 0 ? <p className="px-1 py-2 text-sm text-[#65676B]">{contactQuery ? 'Nobody with that name.' : 'Friends you add will appear here.'}</p> : (
+          <div className="space-y-0.5">
+            {visibleContacts.map(contact => {
+              const online = onlineUserIds.includes(contact.id);
+              const name = isOfficial(contact) ? 'EChat Official - Developer' : contact.name;
+              return (
+                <div key={contact.id} role="button" tabIndex={0} onClick={() => onOpenChat(contact)} onKeyDown={event => { if (event.key === 'Enter') onOpenChat(contact); }}
+                  className="group flex cursor-pointer items-center gap-3 rounded-lg p-1.5 transition-colors hover:bg-[#E4E6EB] dark:hover:bg-white/5">
+                  <span className="relative shrink-0">
+                    <UserAvatar src={contact.avatar} name={contact.name} size={36} />
+                    {online && <span aria-label="Online" className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-[#31A24C] ring-2 ring-[#F0F2F5] dark:ring-[#18191a]" />}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-[#1A1A1A] dark:text-slate-100">{name}</span>
+                  <span className="flex gap-0.5 opacity-0 transition group-hover:opacity-100">
+                    <button type="button" onClick={event => { event.stopPropagation(); void startCall(contact.id, name, contact.avatar, 'audio'); }} title="Audio call" aria-label={`Call ${name}`} className="grid h-7 w-7 place-items-center rounded-full text-[#65676B] hover:bg-[#D8DADF] hover:text-[#0B5C3F]"><Phone size={15} /></button>
+                    <button type="button" onClick={event => { event.stopPropagation(); void startCall(contact.id, name, contact.avatar, 'video'); }} title="Video call" aria-label={`Video call ${name}`} className="grid h-7 w-7 place-items-center rounded-full text-[#65676B] hover:bg-[#D8DADF] hover:text-[#0B5C3F]"><Video size={15} /></button>
+                  </span>
+                </div>
+              );
+            })}
+            {!contactQuery && filteredContacts.length > 10 && <button type="button" onClick={() => setShowAllContacts(value => !value)} className="w-full rounded-lg py-2 text-sm font-medium text-[#0B5C3F] hover:bg-[#E4E6EB] dark:text-[#6fcf9f]">{showAllContacts ? 'Show less' : `Show all ${filteredContacts.length}`}</button>}
+          </div>
+        )}
+      </section>
+
+      {/* Your groups (+ Create new group) */}
+      <section className="border-t border-[#CED0D4] px-2 pb-3 pt-3 dark:border-white/10" aria-label="Your groups">
+        <h2 className="mb-1 text-[17px] font-semibold text-[#65676B] dark:text-slate-300">Your groups</h2>
+        <div className="space-y-0.5">
+          {myGroups.map(group => (
+            <button key={group.id} type="button" onClick={() => openGroup(group.id)} className="flex w-full items-center gap-3 rounded-lg p-1.5 text-left hover:bg-[#E4E6EB] dark:hover:bg-white/5">
+              <img src={group.avatar || initialsAvatar(group.name)} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" />
+              <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-[#1A1A1A] dark:text-slate-100">{group.name}</span>
+            </button>
+          ))}
+          <button type="button" onClick={() => openGroup()} className="flex w-full items-center gap-3 rounded-lg p-1.5 text-left hover:bg-[#E4E6EB] dark:hover:bg-white/5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><Plus size={20} /></span>
+            <span className="text-[15px] font-medium text-[#1A1A1A] dark:text-slate-100">Create new group</span>
+          </button>
+        </div>
+      </section>
+
       {/* Live Now */}
       <Panel title="Live Now" icon={<span className="h-2.5 w-2.5 rounded-full bg-[#E41E3F]" />}
         action={onOpenLive && <button type="button" onClick={onOpenLive} className="text-sm font-medium text-[#0B5C3F] hover:underline dark:text-[#6fcf9f]">See all</button>}>
@@ -154,39 +224,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({ onOpenChat, onViewPr
           </ol>
         )}
       </Panel>
-
-      <BirthdayCard onViewProfile={onViewProfile} onSendMessage={onOpenChat} />
-
-      {/* Contacts (open a chat or call) */}
-      <section className="px-1">
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-[15px] font-semibold text-[#65676B] dark:text-slate-300">Contacts</h2>
-          <span className="text-xs text-[#65676B]">{onlineUserIds.length} online</span>
-        </div>
-        {contacts.length === 0 ? <p className="text-xs text-slate-400">Friends you add will appear here.</p> : (
-          <div className="space-y-0.5">
-            {visibleContacts.map(contact => {
-              const online = onlineUserIds.includes(contact.id);
-              const name = isOfficial(contact) ? 'EChat Official - Developer' : contact.name;
-              return (
-                <div key={contact.id} role="button" tabIndex={0} onClick={() => onOpenChat(contact)} onKeyDown={event => { if (event.key === 'Enter') onOpenChat(contact); }}
-                  className="group flex cursor-pointer items-center gap-3 rounded-lg p-1.5 transition-colors hover:bg-[#E4E6EB] dark:hover:bg-white/5">
-                  <span className="relative shrink-0">
-                    <UserAvatar src={contact.avatar} name={contact.name} size={36} />
-                    {online && <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-[#31A24C] ring-2 ring-[#F0F2F5] dark:ring-[#18191a]" />}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-[#1A1A1A] dark:text-slate-100">{name}</span>
-                  <span className="flex gap-0.5 opacity-0 transition group-hover:opacity-100">
-                    <button type="button" onClick={event => { event.stopPropagation(); void startCall(contact.id, name, contact.avatar, 'audio'); }} title="Audio call" aria-label={`Call ${name}`} className="grid h-7 w-7 place-items-center rounded-full text-[#65676B] hover:bg-[#D8DADF] hover:text-[#0B5C3F]"><Phone size={13} /></button>
-                    <button type="button" onClick={event => { event.stopPropagation(); void startCall(contact.id, name, contact.avatar, 'video'); }} title="Video call" aria-label={`Video call ${name}`} className="grid h-7 w-7 place-items-center rounded-full text-[#65676B] hover:bg-[#D8DADF] hover:text-[#0B5C3F]"><Video size={13} /></button>
-                  </span>
-                </div>
-              );
-            })}
-            {contacts.length > 8 && <button type="button" onClick={() => setShowAllContacts(value => !value)} className="w-full rounded-lg py-2 text-sm font-medium text-[#0B5C3F] hover:bg-[#E4E6EB] dark:text-[#6fcf9f]">{showAllContacts ? 'Show less' : `Show all ${contacts.length}`}</button>}
-          </div>
-        )}
-      </section>
 
       <div className="px-1 text-xs text-[#65676B]">
         <button type="button" onClick={() => setShowTerms(true)} className="hover:underline">EChat Terms & Conditions</button> · © {new Date().getFullYear()} EChat
