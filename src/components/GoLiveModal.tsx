@@ -6,7 +6,7 @@ import { liveRtcConfig } from '../utils/liveRtc';
 import { api } from '../services/api';
 import { auth } from '../services/firebase';
 import { LiveStream, LiveComment, LiveCategory, LiveLocation } from '../types';
-import { addLiveComment, blockLiveUser, deleteLiveComment, listenLiveComments, LIVE_LOCATIONS, timeoutLiveUser } from '../services/liveDiscovery';
+import { addLiveComment, blockLiveViewer, deleteLiveComment, listenLiveComments, LIVE_LOCATIONS, timeoutLiveUser } from '../services/liveDiscovery';
 import { collection, query, where } from 'firebase/firestore';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../services/firebase';
@@ -17,6 +17,7 @@ import { LiveEndSummary, type ReplayProgress } from './live/LiveReplay';
 import { LiveReplayRecorder, canRecordReplay } from '../services/liveRecorder';
 import { cloudinaryVideoPoster } from '../services/upload';
 import { ChatLine, GiftLayer, GuestTiles, QuestionOverlay, isPaid, type GuestTile } from './live/LiveViewerExtras';
+import { LiveFloatingComments } from './live/LiveFloatingComments';
 import { VerifiedBadge } from './VerifiedBadge';
 import { SoftwareLivePreview } from './SoftwareLivePreview';
 import { avatarSrc } from './UserAvatar';
@@ -112,6 +113,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   const [commentMenuId, setCommentMenuId] = useState<string | null>(null);
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [currentSession, setCurrentSession] = useState<LiveStream | null>(null);
+  const sessionRef = useRef<LiveStream | null>(null); sessionRef.current = currentSession;
   const [streamDuration, setStreamDuration] = useState(0);
   const [, setPeakViewers] = useState(0);
   const [endConfirmationOpen, setEndConfirmationOpen] = useState(false);
@@ -132,6 +134,13 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   const [streamKeyNotice, setStreamKeyNotice] = useState('');
   const [commentInput, setCommentInput] = useState('');
   const [comments, setComments] = useState<LiveComment[]>([]);
+  const [hostReplyTo, setHostReplyTo] = useState<LiveComment | null>(null);
+  const hostCommentsRef = useRef<HTMLDivElement | null>(null);
+  // Newest comment in view (unless the host scrolled up to read older ones).
+  useEffect(() => {
+    const box = hostCommentsRef.current;
+    if (box && box.scrollHeight - box.clientHeight - box.scrollTop < 160) box.scrollTop = box.scrollHeight;
+  }, [comments.length]);
   const [floatingReactions, setFloatingReactions] = useState<{ id: string; emoji: string; left: number }[]>([]);
 
   // Camera & Mic hardware controls
@@ -541,7 +550,9 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     if (!isBroadcasting) return;
 
     const unsubComment = onLiveComment((comment) => {
-      setComments(prev => [...prev.slice(-40), comment]);
+      // LiveKit lives use the shared chat list (socket + 2 s refresh); this is only for older lives.
+      if (sessionRef.current?.liveKitRoom) return;
+      setComments(prev => prev.some(item => item.id === comment.id) ? prev : [...prev.slice(-40), comment]);
     });
 
     const unsubReaction = onLiveReaction((data) => {
@@ -1163,10 +1174,15 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     e.preventDefault();
     if (!commentInput.trim() || !currentSession?.id || !user) return;
     try {
-      await addLiveComment(currentSession.id, { userId: user.id, userName: user.name, userAvatar: user.avatar || '', text: commentInput.trim().slice(0, 500), createdAt: Date.now() });
+      await addLiveComment(currentSession.id, {
+        userId: user.id, userName: user.name, userAvatar: user.avatar || '', text: commentInput.trim().slice(0, 500), createdAt: Date.now(), isHost: true,
+        ...(hostReplyTo ? { replyTo: { id: hostReplyTo.id, userName: hostReplyTo.userName, text: hostReplyTo.text.slice(0, 80) } } : {})
+      });
       setCommentInput('');
+      setHostReplyTo(null);
     } catch (err) {
-      console.error('Failed to send comment:', err);
+      // Text stays in the box so the host can try again.
+      setLiveToast(friendlyError(err, 'Could not send your comment. Please try again.'));
     }
   };
 
@@ -1184,16 +1200,17 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     try {
       if (action === 'delete') await deleteLiveComment(liveId, comment.id);
       if (action === 'timeout') await timeoutLiveUser(liveId, user?.id || '', comment.userId, 10);
-      if (action === 'block' && user?.id) await blockLiveUser(user.id, comment.userId);
+      if (action === 'block') { await blockLiveViewer(liveId, comment.userId); setLiveToast(`${comment.userName} is blocked`); }
       setCommentMenuId(null);
     } catch (error) { setLiveToast(friendlyError(error, 'Could not moderate this comment.')); }
   };
 
   const hostChatItem = (c: LiveComment) => (
                     <div key={c.id} className="relative text-xs">
-                      <ChatLine comment={c} paid={isPaid(c, hostRoomDoc.room)} actions={<>
+                      <ChatLine comment={c} paid={isPaid(c, hostRoomDoc.room)} hostId={user?.id} onReply={!c.kind && c.userId !== user?.id ? () => setHostReplyTo(c) : undefined} actions={<>
                         <button type="button" aria-label={`Moderate ${c.userName}'s message`} onClick={() => setCommentMenuId(id => id === c.id ? null : c.id)} className="ml-auto grid h-7 w-7 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"><MoreVertical size={15}/></button>
                         {commentMenuId === c.id && <div className="absolute right-2 top-9 z-20 w-52 rounded-md border border-slate-700 bg-slate-950 p-1.5">
+                          {!c.kind && c.userId !== user?.id && <button type="button" onClick={() => { setCommentMenuId(null); setHostReplyTo(c); }} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10">Reply</button>}
                           {!c.kind && <button type="button" onClick={() => void hostRoomAction('pin', { commentId: c.id }, 'Message pinned')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10">Pin message</button>}
                           {c.kind === 'question' && <button type="button" onClick={() => void hostRoomAction('show-question', { commentId: c.id }, 'Question on screen')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10">Show question on screen</button>}
                           {c.userId !== user?.id && <button type="button" onClick={() => void hostRoomAction('invite', { userId: c.userId, name: c.userName, avatar: c.userAvatar }, `Invited ${c.userName} to join`)} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10">Invite to join on camera</button>}
@@ -1350,6 +1367,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                 style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center' }}
               />
               {isBroadcasting && <>
+                <LiveFloatingComments comments={comments} hostId={user?.id} className="bottom-20" />
                 <GuestTiles tiles={hostGuestTiles} />
                 <GiftLayer comments={comments} room={hostRoomDoc.room} />
                 <QuestionOverlay room={hostRoomDoc.room} />
@@ -1489,11 +1507,12 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                   getCameraTrack={() => liveKitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined}
                   previewEl={() => videoPreviewRef.current} onMessage={setLiveToast} />
               </div>}
-              {/* Comments Feed */}
-              <div className={`flex-1 overflow-y-auto p-3 space-y-2 ${isBroadcasting ? 'pb-16' : ''}`}>
+              {/* Comments Feed: every comment in order, newest at the bottom, scrolls to the newest */}
+              {isBroadcasting && <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2"><h3 className="text-sm font-bold text-white">Comments <span className="font-normal text-slate-400">{comments.length}</span></h3></div>}
+              <div ref={hostCommentsRef} data-testid="host-comments" className="flex-1 overflow-y-auto p-3 space-y-3">
                 {comments.length === 0 ? (
                   <div className="py-8 text-center text-xs text-slate-500">
-                    Live comments from your viewers will appear here in real-time.
+                    No comments yet. Comments from your viewers will appear here at once.
                   </div>
                 ) : (
                   comments.map(c => hostChatItem(c))
@@ -1501,13 +1520,15 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
               </div>
 
               {/* Host Comment Input */}
+              {isBroadcasting && hostReplyTo && <div className="flex items-center gap-2 border-t border-slate-800 px-3 pt-2 text-xs text-slate-300"><span className="min-w-0 flex-1 truncate">Replying to <b>{hostReplyTo.userName}</b>: {hostReplyTo.text}</span><button type="button" onClick={() => setHostReplyTo(null)} aria-label="Cancel reply" className="grid h-6 w-6 place-items-center rounded-full hover:bg-white/10"><X size={13}/></button></div>}
               {isBroadcasting && (
                 <form onSubmit={handleSendComment} className="p-2 border-t border-slate-800 flex gap-2">
                   <input
                     type="text"
                     value={commentInput}
                     onChange={e => setCommentInput(e.target.value)}
-                    placeholder="Say something to your viewers..."
+                    placeholder={hostReplyTo ? `Reply to ${hostReplyTo.userName}...` : 'Add a comment...'}
+                    aria-label="Add a comment"
                     className="flex-1 px-3 py-1.5 bg-slate-800 text-xs text-white rounded-xl border border-slate-700 focus:outline-hidden focus:border-rose-500"
                   />
                   <button

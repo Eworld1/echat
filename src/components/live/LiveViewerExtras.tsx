@@ -22,7 +22,14 @@ const withMentions = (text: string) => text.split(/(@[\p{L}\p{N}_.]+(?:\s[\p{Lu}
   part.startsWith('@') ? <span key={index} className="font-semibold text-[#7FD1AE]">{part}</span> : <React.Fragment key={index}>{part}</React.Fragment>);
 
 /* ---------------------------------------------------------------- chat line */
-export const ChatLine: React.FC<{ comment: LiveComment; paid: boolean; onReply?: () => void; actions?: React.ReactNode }> = ({ comment: c, paid, onReply, actions }) => {
+const chatTime = (at: number) => {
+  const seconds = Math.max(0, Math.round((Date.now() - at) / 1000));
+  if (seconds < 60) return 'now';
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+
+export const ChatLine: React.FC<{ comment: LiveComment; paid: boolean; onReply?: () => void; actions?: React.ReactNode; hostId?: string }> = ({ comment: c, paid, onReply, actions, hostId }) => {
   if (paid && c.kind === 'superchat') {
     const tier = superChatTier(c.amount || 0);
     return (
@@ -47,13 +54,17 @@ export const ChatLine: React.FC<{ comment: LiveComment; paid: boolean; onReply?:
     );
   }
   return (
-    <div className="group relative flex items-start gap-3 text-sm">
-      <UserAvatar src={c.userAvatar} name={c.userName} size={28} />
+    <div data-testid="live-comment" className={`group relative flex items-start gap-3 text-sm ${c.pending ? 'opacity-60' : ''}`}>
+      <UserAvatar src={c.userAvatar} name={c.userName} size={32} />
       <div className="min-w-0 flex-1">
-        {c.replyTo && <p className="mb-0.5 truncate border-l-2 border-white/30 pl-2 text-xs text-neutral-400">{c.replyTo.userName}: {c.replyTo.text}</p>}
-        {c.kind === 'question' && <span className="mr-1.5 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">Question</span>}
-        <span className="mr-1.5 text-xs font-semibold text-neutral-400">{c.userName}</span>
-        <span className="break-words text-white">{withMentions(c.text)}</span>
+        <p className="flex min-w-0 items-center gap-1.5 text-xs">
+          <span className="truncate font-semibold text-neutral-300">{c.userName}</span>
+          {(c.isHost || (hostId && c.userId === hostId)) && <span className="shrink-0 rounded bg-[#E41E3F] px-1.5 py-px text-[10px] font-bold uppercase text-white">Host</span>}
+          {c.kind === 'question' && <span className="shrink-0 rounded bg-white/15 px-1.5 py-px text-[10px] font-bold uppercase text-white">Question</span>}
+          <span className="shrink-0 text-neutral-500">{c.pending ? 'Sending…' : chatTime(c.createdAt)}</span>
+        </p>
+        {c.replyTo && <p className="mt-0.5 truncate border-l-2 border-white/30 pl-2 text-xs text-neutral-400">{c.replyTo.userName}: {c.replyTo.text}</p>}
+        <p className="break-words text-white">{withMentions(c.text)}</p>
       </div>
       {onReply && <button type="button" onClick={onReply} aria-label={`Reply to ${c.userName}`} className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-neutral-400 hover:bg-white/10"><MessageSquareReply size={14} /></button>}
       {actions}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { LiveToast } from './live/LiveConfirm';
 import { ChatLine, GiftLayer, GuestInvitePrompt, GuestTiles, PaySheet, PinnedBar, PollCard, ProductPopup, QaSheet, QuestionOverlay, ShopSheet, SuperChatTicker, isPaid, useLiveProducts, type GuestTile } from './live/LiveViewerExtras';
+import { LiveFloatingComments } from './live/LiveFloatingComments';
 import { MarketChatBox } from './v2/chat/MarketChatBox';
 import { getV2Listing, type V2MarketListing } from '../services/v2Market';
 import { openWhatsAppOrder } from '../utils/whatsappOrder';
@@ -12,7 +13,7 @@ import { api } from '../services/api';
 import { LiveStream, LiveComment, type LiveFeatures, type LiveRoomState, type User } from '../types';
 import { VerifiedBadge } from './VerifiedBadge';
 import { useBackButton } from '../hooks/useBackButton';
-import { addLiveComment, blockLiveUser, deleteLiveComment, followCreator, listenFollowerCount, listenFollowingState, listenHostLive, listenLiveComments, timeoutLiveUser, unfollowCreator, type HostLiveState } from '../services/liveDiscovery';
+import { addLiveComment, blockLiveViewer, deleteLiveComment, followCreator, listenFollowerCount, listenFollowingState, listenHostLive, listenLiveComments, timeoutLiveUser, unfollowCreator, type HostLiveState } from '../services/liveDiscovery';
 import { useLiveProfile, withLive } from '../services/liveProfiles';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../services/firebase';
@@ -461,6 +462,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   useEffect(() => {
     if (!currentStream) return;
     const unsubComment = onLiveComment((comment) => {
+      if (currentStream.liveKitRoom) return; // LiveKit lives: shared chat list (socket + 2 s refresh)
       setComments(prev => prev.some(item => item.id === comment.id) ? prev : [...prev.slice(-50), comment]);
     });
 
@@ -601,8 +603,8 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       setReplyTo(null);
       if (room?.slowMode) setNextSendAt(Date.now() + room.slowMode * 1000);
     } catch (err) {
-      console.error('Failed to send comment:', err);
-      setToast('Could not send your comment');
+      // Text stays in the box so they can try again.
+      setToast(friendlyError(err, 'Could not send your comment. Please try again.'));
     }
   };
   const askQuestion = async (text: string) => {
@@ -661,7 +663,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     try {
       if (action === 'delete') await deleteLiveComment(streamId, comment.id);
       if (action === 'timeout' && user) await timeoutLiveUser(streamId, user.id, comment.userId, 10);
-      if (action === 'block' && user) await blockLiveUser(user.id, comment.userId);
+      if (action === 'block' && user) { await blockLiveViewer(streamId, comment.userId); setToast(`${comment.userName} is blocked`); }
       setCommentMenuId(null);
     } catch (error) { setModerationProblem(friendlyError(error, 'Could not moderate this comment.')); }
   };
@@ -701,7 +703,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   const viewers = liveData?.viewersCount ?? 0;
   const handle = `@${(hostName || 'echat').toLowerCase().replace(/[^a-z0-9]+/g, '')}`;
   const isHost = user?.id === currentStream.hostId;
-  const latestComment = comments[comments.length - 1];
+  const latestComment = visibleComments[visibleComments.length - 1];
   const portraitVideo = videoAspect < 1.2;
 
   const vote = async (value: 1 | -1) => {
@@ -754,7 +756,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       <button type="button" aria-label="Moderate chat message" onClick={() => setCommentMenuId(id => id === c.id ? null : c.id)} className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-neutral-400 hover:bg-white/10"><MoreVertical size={15}/></button>
       {commentMenuId === c.id && <div className="absolute right-2 top-8 z-20 w-52 rounded-lg border border-neutral-700 bg-neutral-900 p-1.5 shadow-xl">
         {c.kind !== 'question' && !isPaid(c, room) && <button type="button" onClick={() => { setCommentMenuId(null); roomAction('pin', { commentId: c.id }, 'Message pinned'); }} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Pin size={14}/>Pin message</button>}
-        <button type="button" onClick={() => { setCommentMenuId(null); if (isHost) void moderateComment(c, 'delete'); else roomAction('delete-comment', { commentId: c.id }); }} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Trash2 size={14}/>Delete message</button>
+        <button type="button" onClick={() => { setCommentMenuId(null); void moderateComment(c, 'delete'); }} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Trash2 size={14}/>Delete message</button>
         {isHost && <>
           <button type="button" onClick={() => void moderateComment(c, 'timeout')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10">Timeout 10 minutes</button>
           <button type="button" onClick={() => void moderateComment(c, 'block')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-rose-300 hover:bg-white/10"><Ban size={14}/>Block user</button>
@@ -769,7 +771,8 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
         <div key={c.id} className="relative animate-in fade-in slide-in-from-bottom-1 duration-200">
           <ChatLine comment={c} paid={isPaid(c, room)}
             onReply={user && !isPaid(c, room) ? () => setReplyTo(c) : undefined}
-            actions={isModerator ? moderatorMenu(c) : <LiveUserActions targetUserId={c.userId} targetName={c.userName} streamId={streamId} compact actionsOnly onBlocked={() => setComments(items => items.filter(item => item.userId !== c.userId))}/>} />
+            hostId={currentStream.hostId}
+            actions={isModerator ? moderatorMenu(c) : c.userId === user?.id ? (c.pending ? null : <button type="button" onClick={() => void moderateComment(c, 'delete')} aria-label="Delete my comment" className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-neutral-400 hover:bg-white/10"><Trash2 size={14}/></button>) : <LiveUserActions targetUserId={c.userId} targetName={c.userName} streamId={streamId} compact actionsOnly onBlocked={() => setComments(items => items.filter(item => item.userId !== c.userId))}/>} />
         </div>
       ))}
       <div ref={commentsEndRef} />
@@ -791,11 +794,11 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       </div>
       <form onSubmit={handleSendComment} className="flex items-center gap-2 p-3">
         <UserAvatar src={user?.avatar} name={user?.name || 'You'} size={32} />
-        <input type="text" value={commentInput} onChange={e => setCommentInput(e.target.value)} placeholder={chatLocked ? 'Only subscribers can chat · Subscribe to chat' : room?.emojiOnly ? 'Emoji-only chat' : slowWait ? `Slow mode · wait ${slowWait}s` : room?.slowMode ? `Slow mode on (${room.slowMode}s) · Chat…` : 'Chat… use @ to mention'}
+        <input type="text" value={commentInput} onChange={e => setCommentInput(e.target.value)} placeholder={chatLocked ? 'Only subscribers can chat · Subscribe to chat' : room?.emojiOnly ? 'Emoji-only chat' : slowWait ? `Slow mode · wait ${slowWait}s` : room?.slowMode ? `Slow mode on (${room.slowMode}s) · Chat…` : 'Add a comment...'}
           disabled={chatLocked} aria-label="Add a comment" maxLength={500}
           className="min-w-0 flex-1 rounded-full bg-white/10 px-4 py-2.5 text-sm text-white placeholder:text-neutral-400 outline-none focus:bg-white/15" />
         {features.superChat && !isHost && <button type="button" onClick={() => openPay('superchat')} aria-label="Super Chat" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"><CircleDollarSign size={18} /></button>}
-        <button type="submit" aria-label="Send comment" disabled={!commentInput.trim() || slowWait > 0} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#0B5C3F] text-white disabled:opacity-40"><Send size={16} /></button>
+        <button type="submit" aria-label="Send comment" disabled={!commentInput.trim() || slowWait > 0} className="ec-btn-blue grid h-10 w-10 shrink-0 place-items-center rounded-full disabled:opacity-40"><Send size={16} /></button>
       </form>
     </div>
   );
@@ -872,10 +875,8 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
               {clock && <span className="shrink-0 rounded bg-black/60 px-1.5 py-0.5 font-mono text-[11px] font-bold" aria-label="Live for">{clock}</span>}
             </div>
 
-            {/* Landscape: live chat bubbles float over the video */}
-            {layout === 'landscape' && !commentsOpen && <div className="pointer-events-none absolute bottom-16 left-3 z-20 w-[45%] space-y-1.5">
-              {comments.slice(-4).map(c => <div key={c.id} className="w-fit max-w-full rounded-lg bg-black/60 px-3 py-1.5 text-xs animate-in fade-in slide-in-from-bottom-2"><span className="mr-1 font-semibold text-neutral-300">{c.userName}</span>{c.text}</div>)}
-            </div>}
+            {/* New comments float over the video (Facebook / TikTok Live style), 5 s each */}
+            {!(layout === 'landscape' && commentsOpen) && <LiveFloatingComments comments={visibleComments} hostId={currentStream.hostId} max={layout === 'portrait' ? 3 : 4} className={layout === 'portrait' ? 'bottom-12' : ''} />}
 
             {/* ===== CONTROLS (auto-hide after 3 s, tap to show) ===== */}
             <div className={`absolute inset-0 z-30 transition-opacity duration-300 ${controlsShown ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
@@ -953,7 +954,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
 
             {/* Comments box → bottom sheet with the full live chat */}
             {layout === 'portrait' && <button type="button" onClick={() => setCommentsOpen(true)} aria-label="Open comments" className="mt-3 w-full rounded-xl bg-white/10 p-3 text-left hover:bg-white/15">
-              <span className="flex items-center justify-between text-sm font-bold">Comments {comments.length}<ChevronDown size={16} className="text-neutral-400" /></span>
+              <span className="flex items-center justify-between text-sm font-bold">Comments {visibleComments.length}<ChevronDown size={16} className="text-neutral-400" /></span>
               {latestComment ? <span className="mt-2 flex items-start gap-2"><UserAvatar src={latestComment.userAvatar} name={latestComment.userName} size={24} /><span className="line-clamp-2 text-sm text-neutral-200">{latestComment.text}</span></span>
                 : <span className="mt-2 block text-sm text-neutral-400">Be the first to comment</span>}
             </button>}
@@ -963,7 +964,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
         {/* Computer: live chat at the side, like YouTube live */}
         {layout === 'desktop' && chatHidden && <button type="button" onClick={() => setChatHidden(false)} className="absolute right-4 top-4 z-40 h-9 rounded-full bg-white/15 px-4 text-sm font-semibold hover:bg-white/25">Show chat</button>}
         {layout === 'desktop' && !chatHidden && <aside data-testid="live-chat-pane" className="flex w-[360px] shrink-0 flex-col border-l border-white/10 bg-[#0f0f0f]">
-          <div className="flex items-center justify-between border-b border-white/10 px-4 py-3"><h2 className="text-sm font-bold">Live chat <span className="font-normal text-neutral-400">{comments.length}</span></h2><button type="button" onClick={() => setChatHidden(true)} className="flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-neutral-300 hover:bg-white/10"><MessageSquareOff size={14} />Hide chat</button></div>
+          <div className="flex items-center justify-between border-b border-white/10 px-4 py-3"><h2 className="text-sm font-bold">Comments <span className="font-normal text-neutral-400">{visibleComments.length}</span></h2><button type="button" onClick={() => setChatHidden(true)} className="flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-neutral-300 hover:bg-white/10"><MessageSquareOff size={14} />Hide chat</button></div>
           {chatTop}
           {chatList}
           {chatInput}
@@ -974,7 +975,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       {layout !== 'desktop' && commentsOpen && <div data-testid="live-chat-pane" role="dialog" aria-label="Live chat"
         className={`absolute z-[60] flex flex-col bg-[#212121] animate-in ${layout === 'landscape' ? 'bottom-0 right-0 top-0 w-[42%] max-w-sm slide-in-from-right' : 'inset-x-0 bottom-0 h-[62%] rounded-t-lg slide-in-from-bottom'}`}>
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-          <h2 className="text-base font-bold">Comments <span className="font-normal text-neutral-400">{comments.length}</span></h2>
+          <h2 className="text-base font-bold">Comments <span className="font-normal text-neutral-400">{visibleComments.length}</span></h2>
           <button type="button" onClick={() => setCommentsOpen(false)} aria-label="Close comments" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><X size={18} /></button>
         </div>
         {chatTop}

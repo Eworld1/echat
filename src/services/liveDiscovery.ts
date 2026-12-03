@@ -1,5 +1,4 @@
 import {
-  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -20,6 +19,7 @@ import {
 import { useEffect, useState } from 'react';
 import { db } from './firebase';
 import { apiUrl } from './apiBase';
+import { api } from './api';
 import type { LiveComment, LiveStream } from '../types';
 
 /** Go Live categories (YouTube-style). Older lives may still carry 'Just Chatting', 'Church' or 'Market / Selling'. */
@@ -432,20 +432,111 @@ export async function reportLiveTarget(input: { reporterId: string; targetUserId
   });
 }
 
-export function listenLiveComments(streamId: string, onComments: (comments: LiveComment[]) => void, onError?: (error: Error) => void): Unsubscribe {
-  const comments = collection(db, 'liveStreams', streamId, 'comments');
-  // Newest 120, shown oldest → newest (ascending + limit kept only the FIRST 80, so new messages vanished).
-  return onSnapshot(query(comments, orderBy('createdAt', 'desc'), limit(120)), snapshot => {
-    onComments(snapshot.docs.map(item => ({ ...item.data(), id: item.id } as LiveComment)).reverse());
-  }, error => onError?.(error));
+/* ------------------------------------------------------------------ live chat
+ * Saved and read through the eChat server (it checks the login and writes with full rights), so
+ * every signed-in person can comment on every live. One shared list per live:
+ *  - your own comment shows at once (then swaps for the saved copy),
+ *  - other people's comments arrive instantly over the socket (window event "echat:live-chat"),
+ *  - the list is re-read from the server every 2 s as a backup (and is what a refresh shows).
+ */
+interface ChatRoom { items: Map<string, LiveComment>; deleted: Set<string>; listeners: Set<(comments: LiveComment[]) => void>; timer?: number; failed?: boolean }
+const chatRooms = new Map<string, ChatRoom>();
+const chatRoom = (streamId: string) => {
+  let room = chatRooms.get(streamId);
+  if (!room) { room = { items: new Map(), deleted: new Set(), listeners: new Set() }; chatRooms.set(streamId, room); }
+  return room;
+};
+const emitChat = (streamId: string) => {
+  const room = chatRooms.get(streamId);
+  if (!room) return;
+  const list = [...room.items.values()].filter(item => !room.deleted.has(item.id)).sort((a, b) => a.createdAt - b.createdAt).slice(-200);
+  room.listeners.forEach(fn => fn(list));
+};
+export function addLiveCommentLocally(streamId: string, comment: LiveComment): void {
+  if (!streamId || !comment?.id) return;
+  const room = chatRoom(streamId);
+  if (room.deleted.has(comment.id)) return;
+  // The saved copy replaces my "sending" copy of the same text.
+  if (!comment.pending) for (const [id, item] of room.items) if (item.pending && item.userId === comment.userId && item.text === comment.text) room.items.delete(id);
+  room.items.set(comment.id, comment);
+  emitChat(streamId);
+}
+export function removeLiveCommentLocally(streamId: string, commentId: string): void {
+  const room = chatRoom(streamId);
+  room.deleted.add(commentId);
+  room.items.delete(commentId);
+  emitChat(streamId);
+}
+async function pollChat(streamId: string, onError?: (error: Error) => void): Promise<void> {
+  const room = chatRooms.get(streamId);
+  if (!room) return;
+  try {
+    const list = await api.getLiveComments(streamId);
+    const fresh = new Map(list.filter(item => !room.deleted.has(item.id)).map(item => [item.id, item]));
+    // Keep what arrived in the last few seconds (socket / my own sending copy) until the server list has it.
+    const recent = Date.now() - 8000;
+    for (const [id, item] of room.items) if (!fresh.has(id) && (item.pending || item.createdAt > recent)) fresh.set(id, item);
+    for (const item of list) for (const [id, mine] of fresh) if (mine.pending && mine.userId === item.userId && mine.text === item.text) fresh.delete(id);
+    room.items = fresh;
+    room.failed = false;
+    emitChat(streamId);
+  } catch (error) {
+    if (!room.failed) onError?.(error instanceof Error ? error : new Error('Could not load comments'));
+    room.failed = true;
+  }
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('echat:live-chat', event => {
+    const data = (event as CustomEvent<{ type?: string; streamId?: string; comment?: LiveComment; commentId?: string }>).detail || {};
+    if (!data.streamId) return;
+    if (data.type === 'live_comment' && data.comment) addLiveCommentLocally(data.streamId, data.comment);
+    if (data.type === 'live_comment_deleted' && data.commentId) removeLiveCommentLocally(data.streamId, data.commentId);
+  });
 }
 
-export async function addLiveComment(streamId: string, comment: Omit<LiveComment, 'id'>): Promise<void> {
-  await addDoc(collection(db, 'liveStreams', streamId, 'comments'), comment);
+export function listenLiveComments(streamId: string, onComments: (comments: LiveComment[]) => void, onError?: (error: Error) => void): Unsubscribe {
+  if (!streamId) { onComments([]); return () => {}; }
+  const room = chatRoom(streamId);
+  room.listeners.add(onComments);
+  if (room.items.size) emitChat(streamId); else onComments([]);
+  if (!room.timer) {
+    void pollChat(streamId, onError);
+    room.timer = window.setInterval(() => void pollChat(streamId, onError), 2000);
+  }
+  return () => {
+    room.listeners.delete(onComments);
+    if (!room.listeners.size) { window.clearInterval(room.timer); room.timer = undefined; }
+  };
+}
+
+/** Send a comment: shows at once for me, saved by the server, then everyone sees it. Throws if not saved. */
+export async function addLiveComment(streamId: string, comment: Omit<LiveComment, 'id'>): Promise<LiveComment> {
+  const tempId = `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  addLiveCommentLocally(streamId, { ...comment, id: tempId, pending: true });
+  try {
+    const saved = await api.postLiveComment(streamId, { text: comment.text, ...(comment.kind === 'question' ? { kind: 'question' as const } : {}), ...(comment.replyTo ? { replyTo: comment.replyTo } : {}) });
+    const room = chatRoom(streamId);
+    room.items.delete(tempId);
+    addLiveCommentLocally(streamId, saved);
+    return saved;
+  } catch (error) {
+    chatRoom(streamId).items.delete(tempId);
+    emitChat(streamId);
+    throw error;
+  }
 }
 
 export async function deleteLiveComment(streamId: string, commentId: string): Promise<void> {
-  await deleteDoc(doc(db, 'liveStreams', streamId, 'comments', commentId));
+  await api.deleteLiveComment(streamId, commentId);
+  removeLiveCommentLocally(streamId, commentId);
+}
+
+/** Host / co-host: block a viewer from this host's lives and remove their comments here. */
+export async function blockLiveViewer(streamId: string, userId: string): Promise<void> {
+  await api.blockLiveViewer(streamId, userId);
+  const room = chatRoom(streamId);
+  for (const [id, item] of room.items) if (item.userId === userId) room.deleted.add(id);
+  emitChat(streamId);
 }
 
 export async function timeoutLiveUser(streamId: string, hostId: string, userId: string, minutes = 10): Promise<void> {

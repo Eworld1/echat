@@ -1226,6 +1226,25 @@ export const api = {
     return readResponse(res, 'Ask eChat could not answer now');
   },
 
+  /** Live chat: saved and read through the eChat server (works for every account, every live). */
+  async getLiveComments(streamId: string): Promise<LiveComment[]> {
+    const res = await fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/comments`), { headers: getHeaders(), cache: 'no-store' });
+    const data = await readResponse<{ comments: LiveComment[] }>(res, 'Could not load comments. Please try again.');
+    return Array.isArray(data.comments) ? data.comments : [];
+  },
+  async postLiveComment(streamId: string, comment: { text: string; kind?: 'question'; replyTo?: LiveComment['replyTo'] }): Promise<LiveComment> {
+    const res = await fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/comments`), { method: 'POST', headers: getHeaders(), body: JSON.stringify(comment) });
+    return (await readResponse<{ comment: LiveComment }>(res, 'Could not send your comment. Please try again.')).comment;
+  },
+  async deleteLiveComment(streamId: string, commentId: string): Promise<void> {
+    const res = await fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/comments/${encodeURIComponent(commentId)}`), { method: 'DELETE', headers: getHeaders() });
+    await readResponse(res, 'Could not delete the comment. Please try again.');
+  },
+  async blockLiveViewer(streamId: string, userId: string): Promise<void> {
+    const res = await fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/block`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ userId }) });
+    await readResponse(res, 'Could not block this person. Please try again.');
+  },
+
   /** Live interactions (pin, slow mode, polls, Q&A, shop, guests, co-hosts, Super Chat / Gifts). */
   async liveRoomAction<T = { success: boolean }>(streamId: string, action: string, data: Record<string, unknown> = {}): Promise<T> {
     const res = await fetch(apiUrl('/api/live/room'), {

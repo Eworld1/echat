@@ -1,21 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
-import { Ban, Clock, HelpCircle, Mic, MicOff, Pin, Radio, Search, Send, Shield, SwitchCamera, Trash2, UserPlus, Users, Video, VideoOff, X } from 'lucide-react';
+import { Ban, Clock, HelpCircle, Mic, MicOff, Pin, Radio, Reply, Search, Send, Shield, SwitchCamera, Trash2, UserPlus, Users, Video, VideoOff, X } from 'lucide-react';
 import type { LocalVideoTrack } from 'livekit-client';
 import { db } from '../../services/firebase';
 import { api } from '../../services/api';
-import { addLiveComment, blockLiveUser, deleteLiveComment, listenFollowerCount, timeoutLiveUser } from '../../services/liveDiscovery';
+import { addLiveComment, blockLiveViewer, deleteLiveComment, listenFollowerCount, timeoutLiveUser } from '../../services/liveDiscovery';
 import { SLOW_MODE_OPTIONS, formatLeones, superChatTier } from '../../config/liveMoney';
 import type { LiveComment, User } from '../../types';
 import { UserAvatar } from '../UserAvatar';
 import { LiveHostTools, useLiveRoomDoc } from './LiveHostTools';
 import { GiftLayer, QuestionOverlay, isPaid } from './LiveViewerExtras';
 import { LiveConfirm } from './LiveConfirm';
+import { LiveFloatingComments } from './LiveFloatingComments';
 import { friendlyError } from '../../services/friendlyError';
 
 export interface StreamHealth { quality: string; kbps: number; fps?: number; dropped?: number; resolution?: string }
 
 const compact = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M` : n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}K` : String(n);
+const timeOf = (at: number, now: number) => { const s = Math.max(0, Math.round((now - at) / 1000)); return s < 60 ? 'now' : s < 3600 ? `${Math.floor(s / 60)}m` : new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
 const clockOf = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); const p = (n: number) => String(n).padStart(2, '0'); return `${p(Math.floor(t / 3600))}:${p(Math.floor((t % 3600) / 60))}:${p(t % 60)}`; };
 /** A message is hidden for viewers when it contains one of the host's blocked words. */
 export const hasBlockedWord = (text: string, words: string[] | undefined) => Boolean(words?.length && words.some(word => word && text.toLowerCase().includes(word)));
@@ -68,6 +70,8 @@ export const LiveStudio: React.FC<{
   const [filter, setFilter] = useState<'all' | 'super' | 'questions'>('all');
   const [openId, setOpenId] = useState('');
   const [draft, setDraft] = useState('');
+  const [replyTo, setReplyTo] = useState<LiveComment | null>(null);
+  const draftRef = useRef<HTMLInputElement | null>(null);
   const [wordDraft, setWordDraft] = useState('');
   const [samples, setSamples] = useState<number[]>([]);
   const [followers, setFollowers] = useState<{ start: number | null; now: number }>({ start: null, now: 0 });
@@ -122,9 +126,14 @@ export const LiveStudio: React.FC<{
   const sendAsHost = async () => {
     const text = draft.trim();
     if (!text) return;
-    setDraft('');
-    try { await addLiveComment(streamId, { userId: host.id, userName: host.name, userAvatar: host.avatar || '', text: text.slice(0, 500), createdAt: Date.now() }); }
-    catch { onMessage('Could not send your message'); setDraft(text); }
+    try {
+      await addLiveComment(streamId, {
+        userId: host.id, userName: host.name, userAvatar: host.avatar || '', text: text.slice(0, 500), createdAt: Date.now(), isHost: true,
+        ...(replyTo ? { replyTo: { id: replyTo.id, userName: replyTo.userName, text: replyTo.text.slice(0, 80) } } : {})
+      });
+      setDraft('');
+      setReplyTo(null);
+    } catch (error) { onMessage(friendlyError(error, 'Could not send your comment. Please try again.')); } // text stays for a retry
   };
   const blocked = room?.blockedWords || [];
   const setBlocked = (words: string[]) => roomAction('chat-settings', { blockedWords: words }, 'Blocked words saved');
@@ -138,6 +147,8 @@ export const LiveStudio: React.FC<{
       <section className="overflow-hidden rounded-lg bg-[#1A1A1A] text-white">
         <div className="relative aspect-video w-full bg-black">
           {preview}
+          {/* New comments float over the video for the host, 5 s each (Facebook / TikTok Live style) */}
+          <LiveFloatingComments comments={comments} hostId={host.id} className="bottom-3" />
           <GiftLayer comments={comments} room={room} />
           <QuestionOverlay room={room} />
         </div>
@@ -163,16 +174,16 @@ export const LiveStudio: React.FC<{
 
   const chatColumn = (
     <div className="flex min-h-0 flex-col gap-3">
-      <section className="flex min-h-[420px] flex-1 flex-col rounded-lg border border-[#DADDE1] bg-white lg:min-h-0">
+      <section className="flex min-h-[460px] flex-1 flex-col rounded-lg border border-[#DADDE1] bg-white lg:min-h-[520px]">
         <header className="space-y-2 border-b border-[#E4E6EB] p-3">
-          <h3 className="text-sm font-semibold">Live chat <span className="font-normal text-[#65676B]">{comments.length}</span></h3>
+          <h3 className="text-sm font-semibold">Comments <span className="font-normal text-[#65676B]">{comments.length}</span></h3>
           <label className="flex h-9 items-center gap-2 rounded-lg bg-[#F0F2F5] px-3"><Search size={15} className="text-[#65676B]" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search chat" aria-label="Search chat" className="min-w-0 flex-1 bg-transparent text-sm outline-none" /></label>
           <div className="flex gap-1.5" role="tablist" aria-label="Filter chat">
             {([['all', 'All'], ['super', 'Super Chat only'], ['questions', 'Questions only']] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={filter === id} onClick={() => setFilter(id)} className={`h-8 rounded-full px-3 text-xs font-semibold ${filter === id ? 'bg-[#0B5C3F] text-white' : 'bg-[#F0F2F5] text-[#1A1A1A]'}`}>{label}</button>)}
           </div>
         </header>
         <div ref={listRef} className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
-          {shown.length === 0 && <p className="py-8 text-center text-sm text-[#65676B]">{comments.length ? 'No messages match.' : 'Messages from viewers show here.'}</p>}
+          {shown.length === 0 && <p className="py-8 text-center text-sm text-[#65676B]">{comments.length ? 'No messages match.' : 'No comments yet. Comments from your viewers show here at once.'}</p>}
           {shown.map(c => {
             const paid = isPaid(c, room);
             const tier = paid && c.kind === 'superchat' ? superChatTier(c.amount || 0) : null;
@@ -182,9 +193,15 @@ export const LiveStudio: React.FC<{
             return (
               <div key={c.id} className="rounded-lg" style={tier ? { background: tier.bg } : undefined}>
                 <button type="button" onClick={() => setOpenId(id => id === c.id ? '' : c.id)} aria-expanded={openId === c.id} className={`flex w-full items-start gap-2 rounded-lg p-2 text-left text-sm ${tier ? '' : 'hover:bg-[#F0F2F5]'}`}>
-                  <UserAvatar src={c.userAvatar} name={c.userName} size={28} />
-                  <span className="min-w-0 flex-1">
-                    <span className="mr-1.5 text-xs font-semibold text-[#65676B]">{c.userName}{isMod && ' · Moderator'}{own && ' · You'}</span>
+                  <UserAvatar src={c.userAvatar} name={c.userName} size={32} />
+                  <span data-testid="studio-comment" className={`min-w-0 flex-1 ${c.pending ? 'opacity-60' : ''}`}>
+                    <span className="flex min-w-0 items-center gap-1.5 text-xs">
+                      <span className="truncate font-semibold text-[#1A1A1A]">{c.userName}</span>
+                      {(own || c.isHost) && <span className="shrink-0 rounded bg-[#E41E3F] px-1.5 py-px text-[10px] font-bold uppercase text-white">Host</span>}
+                      {isMod && <span className="shrink-0 text-[#65676B]">Moderator</span>}
+                      <span className="shrink-0 text-[#8A8D91]">{c.pending ? 'Sending…' : timeOf(c.createdAt, now)}</span>
+                    </span>
+                    {c.replyTo && <span className="mt-0.5 block truncate border-l-2 border-[#BCC0C4] pl-2 text-xs text-[#65676B]">{c.replyTo.userName}: {c.replyTo.text}</span>}
                     {paid && <span className="mr-1.5 rounded bg-[#1A1A1A] px-1.5 py-0.5 text-[10px] font-bold text-white">{formatLeones(c.amount || 0)}</span>}
                     {c.kind === 'question' && <span className="mr-1.5 rounded bg-[#E7F1EC] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#0B5C3F]">Question</span>}
                     {hidden && <span className="mr-1.5 rounded bg-[#F0F2F5] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#65676B]">Hidden word</span>}
@@ -192,12 +209,13 @@ export const LiveStudio: React.FC<{
                   </span>
                 </button>
                 {openId === c.id && <div className="flex flex-wrap gap-1.5 px-2 pb-2">
+                  {!c.kind && !own && <button type="button" onClick={() => { setOpenId(''); setReplyTo(c); window.setTimeout(() => draftRef.current?.focus(), 0); }} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold"><Reply size={13} />Reply</button>}
                   {!c.kind && <button type="button" onClick={() => { setOpenId(''); roomAction('pin', { commentId: c.id }, 'Message pinned'); }} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold"><Pin size={13} />Pin</button>}
                   {c.kind === 'question' && <button type="button" onClick={() => { setOpenId(''); roomAction('show-question', { commentId: c.id }, 'Question on screen'); }} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold"><HelpCircle size={13} />Show on screen</button>}
                   <button type="button" onClick={() => void act('Message hidden', () => deleteLiveComment(streamId, c.id))} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold"><Trash2 size={13} />Hide</button>
                   {!own && <>
                     <button type="button" onClick={() => void act(`${c.userName} can't chat for 5 minutes`, () => timeoutLiveUser(streamId, host.id, c.userId, 5))} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold"><Clock size={13} />Timeout 5 min</button>
-                    <button type="button" onClick={() => void act(`${c.userName} is banned`, () => blockLiveUser(host.id, c.userId))} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold text-[#B3261E]"><Ban size={13} />Ban user</button>
+                    <button type="button" onClick={() => void act(`${c.userName} is banned`, () => blockLiveViewer(streamId, c.userId))} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold text-[#B3261E]"><Ban size={13} />Ban user</button>
                     <button type="button" onClick={() => { setOpenId(''); roomAction(isMod ? 'cohost-remove' : 'cohost-add', { userId: c.userId }, isMod ? 'Moderator removed' : `${c.userName} is now a moderator`); }} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold"><Shield size={13} />{isMod ? 'Remove moderator' : 'Make moderator'}</button>
                     {!isObs && <button type="button" onClick={() => { setOpenId(''); roomAction('invite', { userId: c.userId, name: c.userName, avatar: c.userAvatar }, `Invited ${c.userName}`); }} className="flex h-8 items-center gap-1 rounded-md bg-[#E4E6EB] px-2.5 text-xs font-semibold"><UserPlus size={13} />Invite on camera</button>}
                   </>}
@@ -206,10 +224,17 @@ export const LiveStudio: React.FC<{
             );
           })}
         </div>
-        <form onSubmit={event => { event.preventDefault(); void sendAsHost(); }} className="flex gap-2 border-t border-[#E4E6EB] p-2">
-          <input value={draft} onChange={event => setDraft(event.target.value)} maxLength={500} placeholder="Chat as host" aria-label="Chat as host" className="min-w-0 flex-1 rounded-lg bg-[#F0F2F5] px-3 text-sm outline-none" />
-          <button type="submit" disabled={!draft.trim()} aria-label="Send" className="grid h-10 w-10 place-items-center rounded-lg bg-[#0B5C3F] text-white disabled:opacity-50"><Send size={16} /></button>
-        </form>
+        <div className="border-t border-[#E4E6EB]">
+          {replyTo && <div className="flex items-center gap-2 px-3 pt-2 text-xs text-[#65676B]"><span className="min-w-0 flex-1 truncate">Replying to <b className="text-[#1A1A1A]">{replyTo.userName}</b>: {replyTo.text}</span><button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply" className="grid h-6 w-6 place-items-center rounded-full hover:bg-[#F0F2F5]"><X size={13} /></button></div>}
+          <div className="flex gap-1 overflow-x-auto px-2 pt-2 [scrollbar-width:none]" aria-label="Emojis">
+            {['🙏', '😂', '🔥', '👏', '💚', '😍', '🇸🇱', '👍'].map(emoji => <button key={emoji} type="button" onClick={() => setDraft(value => (value + emoji).slice(0, 500))} aria-label={`Add ${emoji}`} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-lg hover:bg-[#F0F2F5]">{emoji}</button>)}
+          </div>
+          <form onSubmit={event => { event.preventDefault(); void sendAsHost(); }} className="flex items-center gap-2 p-2">
+            <UserAvatar src={host.avatar} name={host.name} size={32} />
+            <input ref={draftRef} value={draft} onChange={event => setDraft(event.target.value)} maxLength={500} placeholder={replyTo ? `Reply to ${replyTo.userName}...` : 'Add a comment...'} aria-label="Add a comment" className="h-10 min-w-0 flex-1 rounded-full bg-[#F0F2F5] px-4 text-sm outline-none" />
+            <button type="submit" disabled={!draft.trim()} aria-label="Send comment" className="ec-btn-blue grid h-10 w-10 shrink-0 place-items-center rounded-full disabled:opacity-50"><Send size={16} /></button>
+          </form>
+        </div>
       </section>
 
       <Card title="Chat settings">
@@ -284,7 +309,7 @@ export const LiveStudio: React.FC<{
         <button type="button" onClick={() => setConfirmEnd(true)} className="hidden h-9 rounded-lg bg-[#E41E3F] px-4 text-sm font-semibold text-white sm:block">End Live</button>
       </header>
       <nav className="grid grid-cols-3 border-b border-[#DADDE1] bg-white lg:hidden" role="tablist" aria-label="Studio sections">
-        {([['stream', 'Stream'], ['chat', `Chat ${comments.length}`], ['analytics', 'Analytics']] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`h-11 border-b-2 text-sm font-semibold ${tab === id ? 'border-[#0B5C3F] text-[#0B5C3F]' : 'border-transparent text-[#65676B]'}`}>{label}</button>)}
+        {([['stream', 'Stream'], ['chat', `Comments ${comments.length}`], ['analytics', 'Analytics']] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`h-11 border-b-2 text-sm font-semibold ${tab === id ? 'border-[#0B5C3F] text-[#0B5C3F]' : 'border-transparent text-[#65676B]'}`}>{label}</button>)}
       </nav>
       <main className="min-h-0 flex-1 overflow-y-auto p-3 lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,0.85fr)] lg:gap-3 lg:overflow-hidden">
         <div className={`${tab === 'stream' ? '' : 'hidden'} lg:block lg:min-h-0 lg:overflow-y-auto`}>{streamColumn}</div>

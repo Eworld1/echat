@@ -95,6 +95,10 @@ export interface LiveComment {
   kind?: 'question' | 'superchat' | 'sticker' | 'gift';
   amount?: number; sticker?: string; gift?: string; pinUntil?: number; answered?: boolean;
   replyTo?: { id: string; userName: string; text: string };
+  /** Written by the host of this live (shows a "Host" badge). */
+  isHost?: boolean;
+  /** Shown at once on the sender's screen while it is being saved. */
+  pending?: boolean;
 }
 /** Interactive live state (liveStreams/{id}.room). Only the live server writes it. */
 export interface LiveRoomState {

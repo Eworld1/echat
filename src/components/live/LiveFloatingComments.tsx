@@ -1,0 +1,64 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { UserAvatar } from '../UserAvatar';
+import type { LiveComment } from '../../types';
+
+const SHOW_MS = 5000;
+const FADE_MS = 600;
+
+/**
+ * Facebook / TikTok Live style: each new comment slides up over the video (bottom-left),
+ * stays 5 seconds, then fades. Comments written before this screen opened do not pop up.
+ */
+export const LiveFloatingComments: React.FC<{ comments: LiveComment[]; hostId?: string; className?: string; max?: number }> = ({ comments, hostId, className = '', max = 4 }) => {
+  const openedAt = useRef(Date.now());
+  const seen = useRef(new Set<string>());
+  const [shown, setShown] = useState<Array<{ comment: LiveComment; at: number }>>([]);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const arrived: Array<{ comment: LiveComment; at: number }> = [];
+    for (const comment of comments) {
+      if (seen.current.has(comment.id)) continue;
+      // My "sending" copy and its saved copy are the same comment: float it once.
+      const twin = comment.pending ? '' : `${comment.userId}:${comment.text}`;
+      seen.current.add(comment.id);
+      if (twin && seen.current.has(`pending:${twin}`)) continue;
+      if (comment.pending) seen.current.add(`pending:${comment.userId}:${comment.text}`);
+      if (comment.createdAt < openedAt.current - 3000) continue;
+      if (comment.kind && comment.kind !== 'question') continue; // gifts / Super Chats have their own animation
+      arrived.push({ comment, at: Date.now() });
+    }
+    if (arrived.length) { setShown(list => [...list, ...arrived].slice(-12)); setNow(Date.now()); }
+  }, [comments]);
+
+  useEffect(() => {
+    if (!shown.length) return;
+    const timer = window.setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      setShown(list => { const next = list.filter(item => t - item.at < SHOW_MS + FADE_MS); return next.length === list.length ? list : next; });
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [shown.length]);
+
+  const visible = shown.filter(item => now - item.at < SHOW_MS + FADE_MS).slice(-max);
+  if (!visible.length) return null;
+  return (
+    <div data-testid="live-floating-comments" aria-live="polite" className={`pointer-events-none absolute bottom-16 left-3 z-20 flex w-[70%] max-w-sm flex-col items-start gap-1.5 ${className}`}>
+      {visible.map(({ comment: c, at }) => {
+        const fading = now - at > SHOW_MS;
+        const host = c.isHost || (hostId && c.userId === hostId);
+        return (
+          // Inline colours: light-theme screens (Live Studio) restyle Tailwind colour classes.
+          <div key={c.id} style={{ background: 'rgba(0,0,0,0.6)', color: '#fff' }} className={`flex max-w-full items-start gap-2 rounded-2xl py-1.5 pl-1.5 pr-3 text-[13px] leading-snug transition-opacity duration-500 animate-in fade-in slide-in-from-bottom-3 ${fading ? 'opacity-0' : 'opacity-100'}`}>
+            <UserAvatar src={c.userAvatar} name={c.userName} size={26} className="shrink-0" />
+            <p className="min-w-0 break-words">
+              <span className="mr-1 font-semibold" style={{ color: '#E4E6EB' }}>{c.userName}{host && <span className="ml-1 rounded px-1 py-px align-middle text-[9px] font-bold uppercase" style={{ background: '#E41E3F', color: '#fff' }}>Host</span>}:</span>
+              {c.text}
+            </p>
+          </div>
+        );
+      })}
+    </div>
+  );
+};

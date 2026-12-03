@@ -865,7 +865,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             liveStreamUpdatedListeners.current.forEach(cb => cb(data.stream));
             break;
 
+          case 'live_comment_deleted':
+            window.dispatchEvent(new CustomEvent('echat:live-chat', { detail: data }));
+            break;
           case 'live_comment':
+            // Live chat (shared list in services/liveDiscovery): instant for host and viewers.
+            if (data.streamId) window.dispatchEvent(new CustomEvent('echat:live-chat', { detail: data }));
             liveCommentListeners.current.forEach(cb => cb(data.comment));
             break;
 
