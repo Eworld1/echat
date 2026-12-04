@@ -23,7 +23,7 @@ import { RESPONSE_TIMING, VerificationError, completeReset, completeSignup, comp
 import { startLiveNotifier } from './server/liveNotifier.js';
 import { migrateEmbeddedProfilesOnce, publicProfile, refreshEmbeddedProfile } from './server/profileSync.js';
 import { resolveLiveCreatedAt } from './serverless/live-age.js';
-import { fileMatchesType, hideServerErrors, isDangerousFile, originCheck, rateLimit, securityHeaders, validateForms } from './server/security.js';
+import { blockSensitivePaths, fileMatchesType, hideServerErrors, isDangerousFile, originCheck, rateLimit, securityHeaders, validateForms } from './server/security.js';
 import { hasHashtag, resolveMentions } from './server/mentions.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
 
@@ -34,6 +34,7 @@ const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(securityHeaders); // https only + safe browser headers
+app.use(blockSensitivePaths); // /.env, /.git/, /backup.sql, /wp-config.php … → 404, before anything else
 const server = http.createServer(app);
 server.requestTimeout = 10 * 60 * 1000;
 server.headersTimeout = 10 * 60 * 1000 + 10_000;

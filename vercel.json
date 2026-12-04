@@ -8,6 +8,26 @@
   },
   "rewrites": [
     {
+      "source": "/((?!\\.well-known/)\\..*)",
+      "destination": "/__blocked_not_found"
+    },
+    {
+      "source": "/(.*/\\..*)",
+      "destination": "/__blocked_not_found"
+    },
+    {
+      "source": "/((?!api/).*\\.(?:env|sql|sqlite|sqlite3|db|bak|backup|old|orig|swp|dump|php|php5|php7|phtml|asp|aspx|jsp|cgi|pem|key|crt|p12|pfx|jks|keystore|ini|conf|cfg|toml|yml|yaml|log|tar|gz|tgz|zip|rar|7z))",
+      "destination": "/__blocked_not_found"
+    },
+    {
+      "source": "/((?!api/)(?:.*/)?(?:wp-admin|wp-content|wp-includes|wp-login|wp-config)(?:[./].*)?)",
+      "destination": "/__blocked_not_found"
+    },
+    {
+      "source": "/((?!api/)(?:.*/)?(?:(?:backup|dump|credentials|service-account|service_account|serviceaccount|id_rsa|phpinfo)[^/]*\\.[^/]+|web\\.config|composer\\.json|composer\\.lock|docker-compose[^/]*|package\\.json|package-lock\\.json|tsconfig[^/]*\\.json|firebase\\.json|firestore\\.rules))",
+      "destination": "/__blocked_not_found"
+    },
+    {
       "source": "/api/livekit-webhook",
       "destination": "/api/live/webhook?route=webhook"
     },

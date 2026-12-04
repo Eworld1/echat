@@ -9,6 +9,20 @@ coverage/
 .env
 .env.*
 !.env.example
+.git
+*.sql
+*.sqlite
+*.sqlite3
+*.dump
+*.bak
+backup*
+dump*
+credentials.json
+*service-account*.json
+*serviceAccount*.json
+*.pem
+*.key
+*.p12
 
 # runtime data: user uploads and the JSON database never go to GitHub
 public/uploads/*

@@ -25,6 +25,30 @@ export function securityHeaders(req: Request, res: Response, next: NextFunction)
 }
 
 /** The eChat app's own addresses (web, Android app, local development). */
+/**
+ * Secret / server files are never served: any path with a dot-folder or dot-file (/.env, /.env.local,
+ * /.git/config, /.htaccess …), database dumps and backups (/backup.sql, *.bak), config / key files
+ * (*.pem, *.key, *.yml, credentials.json …) and common attack probes (/wp-config.php, /wp-admin, *.php).
+ * Only /.well-known/ (Android app links) is allowed. They all get a plain 404.
+ */
+const BLOCKED_EXT = /\.(env|sql|sqlite3?|db|bak|backup|old|orig|save|swp|tmp|dump|php\d?|phtml|asp|aspx|jsp|cgi|pem|key|crt|p12|pfx|jks|keystore|ini|conf|cfg|toml|ya?ml|log|tar|gz|tgz|zip|rar|7z)$/;
+const BLOCKED_NAME = /^(wp-|backup|dump|credentials|service[-_]?account|secrets?\b|id_rsa|id_ed25519|phpinfo|web\.config|composer\.(json|lock)|package(-lock)?\.json|tsconfig\.json|firebase\.json|firestore\.rules|docker-compose)/;
+export function isBlockedPath(rawPath: string): boolean {
+  let decoded = rawPath;
+  try { decoded = decodeURIComponent(rawPath); } catch { return true; } // broken %-encoding is never a real page
+  const parts = decoded.toLowerCase().replace(/\\/g, '/').split('/').filter(Boolean);
+  if (parts.some((part, index) => part.startsWith('.') && !(index === 0 && part === '.well-known'))) return true;
+  if (parts[0] === 'api') return false; // API addresses carry ids / usernames, never files
+  if (parts.some(part => /^wp-(admin|content|includes|login)/.test(part))) return true;
+  const file = parts[parts.length - 1] || '';
+  return BLOCKED_EXT.test(file) || BLOCKED_NAME.test(file);
+}
+export function blockSensitivePaths(req: Request, res: Response, next: NextFunction) {
+  if (!isBlockedPath(req.path)) return next();
+  res.set('Cache-Control', 'no-store');
+  res.status(404).type('text/plain').send('Not found');
+}
+
 export function allowedOrigin(origin: string, extra: string[]): boolean {
   if (extra.includes(origin) || extra.includes('*')) return true;
   if (/^https:\/\/echat-ivory\.vercel\.app$/.test(origin)) return true;
