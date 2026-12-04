@@ -5103,11 +5103,29 @@ app.post('/api/:kind(pages|groups)/:id/posts/:postId/share', (req: Request, res:
   } else if (to !== 'chat' && to !== 'link') {
     return res.status(400).json({ error: 'Choose where to share' });
   }
-  post.sharesCount = (post.sharesCount || 0) + 1;
+  if ((to === 'profile' || to === 'page' || to === 'group') && !result) return res.status(503).json({ error: 'Sharing failed, try again' });
+  // The count is the real number of saved shares (profile / Page / Group posts). Sending in a chat or
+  // copying the link is not counted, so "N Shares" always matches the people in the list.
   db.savePlaceChanges();
-  res.json({ sharesCount: post.sharesCount, post: result, link: placeLink(kind, place.id, post.id) });
+  res.json({ sharesCount: post.sharesCount || 0, post: result, link: placeLink(kind, place.id, post.id), counted: to !== 'chat' && to !== 'link' });
 });
 
+
+/** "N Shares" on a Page / Group post: who shared it to a profile, Page or Group (only shares this viewer may see). */
+app.get('/api/:kind(pages|groups)/:id/posts/:postId/shares', (req: Request, res: Response) => {
+  const found = findPlacePost(req, res, { approvedOnly: true });
+  if (!found) return;
+  const { authUser, kind, place, post } = found;
+  const matches = (shared?: { kind: string; placeId: string; postId: string }) => Boolean(shared && shared.kind === kind && shared.placeId === place.id && shared.postId === post.id);
+  type ShareRow = { postId: string; createdAt: number; text: string; user: ReturnType<typeof db.sanitizeUser>; where: string };
+  const rows: ShareRow[] = [];
+  const person = (id: string) => { const user = db.getUserById(id); return user ? db.sanitizeUser(user, authUser.id) : null; };
+  for (const item of db.getPosts(authUser.id)) if (matches(item.sharedFrom)) { const user = person(item.authorId); if (user) rows.push({ postId: item.id, createdAt: item.createdAt, text: (item.content || '').slice(0, 140), user, where: 'their profile' }); }
+  for (const page of db.getPages()) for (const item of (page.posts || [])) if ((item.status || 'approved') === 'approved' && matches(item.sharedFrom) && canSeePlace('page', page, authUser)) { const user = person(item.authorId); if (user) rows.push({ postId: item.id, createdAt: item.createdAt, text: (item.content || '').slice(0, 140), user, where: page.name }); }
+  for (const group of db.getGroups()) for (const item of (group.posts || [])) if ((item.status || 'approved') === 'approved' && matches(item.sharedFrom) && canSeePlace('group', group, authUser) && (group.privacy === 'public' || group.members.includes(authUser.id))) { const user = person(item.authorId); if (user) rows.push({ postId: item.id, createdAt: item.createdAt, text: (item.content || '').slice(0, 140), user, where: group.name }); }
+  rows.sort((a, b) => b.createdAt - a.createdAt);
+  res.json({ shares: rows.slice(0, 200), total: post.sharesCount || 0 });
+});
 
 // ----- Page / Group settings, team roles, members, security, pinned post (Settings screen) -----
 type PlaceUser = { id: string; name: string; avatar: string };

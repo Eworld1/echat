@@ -14,6 +14,8 @@ import type { Comment, Group, GroupPost, PagePost, SharedPlacePost, User } from 
 import { echatConfirm } from './EchatDialog';
 import { friendlyError } from '../services/friendlyError';
 import { RichText } from './RichText';
+import { SharesListModal } from './SharesListModal';
+import { openUserProfile } from '../utils/profileNav';
 import { playSound } from '../utils/sounds';
 
 /**
@@ -81,6 +83,7 @@ export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, pla
   const [menuOpen, setMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [sharesListOpen, setSharesListOpen] = useState(false);
   const [likersOpen, setLikersOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -190,7 +193,7 @@ export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, pla
             <span className="flex items-center gap-1">
               {commentCount > 0 && <button type="button" onClick={() => setCommentsOpen(open => !open)} className="hover:underline">{plural(commentCount, 'Comment')}</button>}
               {commentCount > 0 && shares > 0 && <span aria-hidden="true">•</span>}
-              {shares > 0 && <span>{plural(shares, 'Share')}</span>}
+              {shares > 0 && <button type="button" onClick={() => setSharesListOpen(true)} aria-label={`${plural(shares, 'Share')}. See who shared`} className="hover:underline">{plural(shares, 'Share')}</button>}
             </span>
           </div>
         )}
@@ -219,8 +222,9 @@ export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, pla
       {shareOpen && (
         <ShareSheet kind={kind} placeId={placeId} post={p} onClose={() => setShareOpen(false)}
           onShared={(message) => { setShareOpen(false); flash(message); }}
-          onCount={delta => commit({ ...latest.current, sharesCount: Math.max(0, (latest.current.sharesCount || 0) + delta) })} />
+          onCountSet={count => commit({ ...latest.current, sharesCount: count })} />
       )}
+      {sharesListOpen && <SharesListModal load={() => api.getPlacePostShares(kind, placeId, p.id)} onClose={() => setSharesListOpen(false)} onViewProfile={openUserProfile} />}
       {editOpen && (
         <EditPostModal kind={kind} placeId={placeId} post={p} onClose={() => setEditOpen(false)}
           onSaved={saved => { setEditOpen(false); commit({ ...latest.current, ...saved, comments: latest.current.comments }); flash(saved.status === 'pending' ? 'Your post is waiting for admin approval' : 'Post updated'); }} />
@@ -409,7 +413,7 @@ const LikersSheet: React.FC<{ kind: PlaceKindPath; placeId: string; postId: stri
 
 /* ------------------------------------------------------------------ share */
 
-const ShareSheet: React.FC<{ kind: PlaceKindPath; placeId: string; post: PlacePost; onClose: () => void; onShared: (message: string) => void; onCount: (delta: number) => void }> = ({ kind, placeId, post, onClose, onShared, onCount }) => {
+const ShareSheet: React.FC<{ kind: PlaceKindPath; placeId: string; post: PlacePost; onClose: () => void; onShared: (message: string) => void; onCountSet: (count: number) => void }> = ({ kind, placeId, post, onClose, onShared, onCountSet }) => {
   const { user, myPages } = useAuth();
   const [step, setStep] = useState<'menu' | 'page' | 'group' | 'chat'>('menu');
   const [text, setText] = useState('');
@@ -427,32 +431,28 @@ const ShareSheet: React.FC<{ kind: PlaceKindPath; placeId: string; post: PlacePo
     }
   }, [step, groups, friends, user]);
 
-  /** Count goes up at once; back down if sharing fails. */
+  /** The count changes only after the share is saved (the server's real number). Chat / Copy link: not counted. */
   const share = async (to: 'profile' | 'page' | 'group' | 'chat' | 'link', targetId?: string, label = '') => {
     if (busy) return;
     setBusy(true); setError('');
-    onCount(1);
     try {
       if (to === 'link') await navigator.clipboard?.writeText(link).catch(() => {});
-      await api.sharePlacePost(kind, placeId, post.id, { to, ...(targetId && to !== 'chat' ? { targetId } : {}), ...(text.trim() ? { text: text.trim() } : {}) });
+      const result = await api.sharePlacePost(kind, placeId, post.id, { to, ...(targetId && to !== 'chat' ? { targetId } : {}), ...(text.trim() ? { text: text.trim() } : {}) });
+      if (result.counted && typeof result.sharesCount === 'number') onCountSet(result.sharesCount);
       onShared(to === 'link' ? 'Link copied' : to === 'profile' ? 'Shared to your profile' : `Shared to ${label}`);
-    } catch (e) {
-      onCount(-1);
-      setError(friendlyError(e, 'Share failed, try again'));
+    } catch {
+      setError('Sharing failed, try again');
     } finally { setBusy(false); }
   };
 
   const sendToFriend = async (friend: User) => {
     if (busy) return;
     setBusy(true); setError('');
-    onCount(1);
     try {
       await api.sendDm(friend.id, `${text.trim() ? `${text.trim()}\n` : ''}${link}`);
-      await api.sharePlacePost(kind, placeId, post.id, { to: 'chat' }).catch(() => {});
       onShared(`Sent to ${friend.name}`);
     } catch {
-      onCount(-1);
-      setError('Share failed, try again');
+      setError('Sending failed, try again');
     } finally { setBusy(false); }
   };
 

@@ -840,7 +840,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       {shareable && showShareModal && (
         <SharePostModal post={post} onClose={() => setShowShareModal(false)} onShared={handleSharedCount} />
       )}
-      {showSharesList && <SharesListModal postId={post.sharedPostId || post.id} onClose={() => setShowSharesList(false)} onViewProfile={onViewProfile} />}
+      {showSharesList && <SharesListModal load={() => api.getPostShares(post.sharedPostId || post.id)} onClose={() => setShowSharesList(false)} onViewProfile={onViewProfile} />}
 
       {/* Delete confirmation (in-app, works in every browser) */}
       {showDeleteConfirm && (

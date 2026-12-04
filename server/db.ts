@@ -1110,10 +1110,27 @@ class Database {
    */
   recountShares(save = true): number {
     const counts = new Map<string, number>();
-    for (const post of this.data.posts) if (post.sharedPostId) counts.set(post.sharedPostId, (counts.get(post.sharedPostId) || 0) + 1);
+    const add = (key: string) => counts.set(key, (counts.get(key) || 0) + 1);
+    const placeKey = (kind: string, placeId: string, postId: string) => `${kind}:${placeId}:${postId}`;
+    // Page / Group posts are counted by where they were shared to: a profile, a Page or a Group
+    // (only shares people can see: pending group posts count once approved).
+    const countPlaceShare = (shared?: { kind: string; placeId: string; postId: string }) => { if (shared?.postId) add(placeKey(shared.kind, shared.placeId, shared.postId)); };
+    for (const post of this.data.posts) {
+      if (post.sharedPostId) add(post.sharedPostId);
+      countPlaceShare(post.sharedFrom);
+    }
+    const places: { kind: 'page' | 'group'; place: Page | Group }[] = [
+      ...(this.data.pages || []).map(place => ({ kind: 'page' as const, place })),
+      ...(this.data.groups || []).map(place => ({ kind: 'group' as const, place }))
+    ];
+    for (const { place } of places) for (const post of (place.posts || []) as (PagePost | GroupPost)[]) if ((post.status || 'approved') === 'approved') countPlaceShare(post.sharedFrom);
     let changed = 0;
     for (const post of this.data.posts) {
       const real = counts.get(post.id) || 0;
+      if ((post.sharesCount || 0) !== real) { post.sharesCount = real; changed += 1; }
+    }
+    for (const { kind, place } of places) for (const post of (place.posts || []) as (PagePost | GroupPost)[]) {
+      const real = counts.get(placeKey(kind, place.id, post.id)) || 0;
       if ((post.sharesCount || 0) !== real) { post.sharesCount = real; changed += 1; }
     }
     if (changed && save) this.save();
@@ -1146,7 +1163,7 @@ class Database {
     if (post.authorId !== requesterId && !isDev) return false;
     this.data.posts = this.data.posts.filter(p => p.id !== postId);
     // A deleted shared post no longer counts on the original.
-    if (post.sharedPostId) this.recountShares(false);
+    if (post.sharedPostId || post.sharedFrom) this.recountShares(false);
     this.save();
     return true;
   }
@@ -1730,12 +1747,15 @@ class Database {
     const post = group.posts?.find(p => p.id === postId);
     if (!post) return false;
     post.status = 'approved';
+    this.recountShares(false);
     this.save();
     return true;
   }
 
   /** Save after changing a Page / Group post in place (edit, like, comment, share). */
   savePlaceChanges(): void {
+    // A Page / Group post may have been shared or deleted: keep share counts real.
+    this.recountShares(false);
     this.save();
   }
 
@@ -1748,6 +1768,7 @@ class Database {
     else this.data.groups = this.data.groups.filter(item => item.id !== id);
     const feedPosts = kind === 'page' ? this.data.posts.filter(post => post.pageId === id) : [];
     if (feedPosts.length) this.data.posts = this.data.posts.filter(post => post.pageId !== id);
+    this.recountShares(false);
     this.save();
     return { place, feedPosts };
   }
@@ -1834,6 +1855,7 @@ class Database {
     const post = group?.posts?.find(p => p.id === postId && p.status === 'pending');
     if (!group || !post) return null;
     group.posts = group.posts.filter(p => p.id !== postId);
+    this.recountShares(false);
     this.save();
     return { ...post, status: 'declined' };
   }
@@ -1842,6 +1864,7 @@ class Database {
     const post = this.getPageById(pageId)?.posts?.find(p => p.id === postId && p.status === 'pending');
     if (!post) return null;
     post.status = 'approved';
+    this.recountShares(false);
     this.save();
     return post;
   }
@@ -1851,6 +1874,7 @@ class Database {
     const post = page?.posts?.find(p => p.id === postId && p.status === 'pending');
     if (!page || !post) return null;
     page.posts = page.posts.filter(p => p.id !== postId);
+    this.recountShares(false);
     this.save();
     return { ...post, status: 'declined' };
   }

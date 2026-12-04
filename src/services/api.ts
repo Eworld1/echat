@@ -102,7 +102,7 @@ export interface DirectMessage {
   autoReply?: boolean;
 }
 
-export interface PostShareItem { postId: string; createdAt: number; text: string; user: User }
+export interface PostShareItem { postId: string; createdAt: number; text: string; user: User; /** Page / Group shares: where it was shared to. */ where?: string }
 
 export interface VerificationRequestItem {
   id: string; userId: string; name: string; avatar: string; email?: string;
@@ -1696,9 +1696,15 @@ export const api = {
     const res = await fetch(apiUrl(`${placePostPath(kind, placeId, postId)}/comments/${encodeURIComponent(commentId)}/like`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ liked }) });
     return readResponse(res, 'Like failed, try again');
   },
-  async sharePlacePost(kind: PlaceKindPath, placeId: string, postId: string, data: { to: 'profile' | 'page' | 'group' | 'chat' | 'link'; targetId?: string; text?: string }): Promise<{ sharesCount: number; link: string }> {
+  async sharePlacePost(kind: PlaceKindPath, placeId: string, postId: string, data: { to: 'profile' | 'page' | 'group' | 'chat' | 'link'; targetId?: string; text?: string }): Promise<{ sharesCount: number; link: string; /** Saved as a post (profile / Page / Group): the count changed. */ counted?: boolean }> {
     const res = await fetch(apiUrl(`${placePostPath(kind, placeId, postId)}/share`), { method: 'POST', headers: getHeaders(), body: JSON.stringify(data) });
     return readResponse(res, 'Share failed, try again');
+  },
+
+  /** "N Shares" on a Page / Group post: who shared it, and where. */
+  async getPlacePostShares(kind: PlaceKindPath, placeId: string, postId: string): Promise<{ shares: PostShareItem[]; total: number }> {
+    const res = await fetch(apiUrl(`${placePostPath(kind, placeId, postId)}/shares`), { headers: getHeaders(), cache: 'no-store' });
+    return readResponse<{ shares: PostShareItem[]; total: number }>(res, 'Could not load who shared this.');
   },
 
   /** Admin declines a pending group post (it is deleted, the member is told). */
