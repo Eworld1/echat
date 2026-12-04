@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { ArrowLeft, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Mic, MessageSquare, Paperclip, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
+import { ArrowLeft, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, MessageSquare, Paperclip, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
@@ -11,6 +11,7 @@ import { assetUrl } from '../services/apiBase';
 import { ChatMediaViewer, downloadChatAttachment, shareChatAttachment, type ChatAttachmentItem, type ChatMediaItem } from '../components/ChatMediaViewer';
 import { marketCardOf, messagePreview } from '../../server/messagePreview';
 import { MarketChatCard, MarketPinnedBar, refreshOffers, refreshPayments } from '../components/chat/MarketCards';
+import { CallBubble, MicIcon, PreviewLine } from '../components/chat/ChatIcons';
 import { clearUnreadMessages } from '../services/unread';
 import { dmChatId, useActivitySender, useChatActivity } from '../services/chatActivity';
 import { ChatActivityIndicator } from '../components/ChatActivityIndicator';
@@ -60,7 +61,7 @@ const MEDIA_TEXT = /^(\[(VOICE|AUDIO|IMAGE|VIDEO|FILE|CALL|SIGNAL)\]|data:|__ech
 const isPlainText = (m: DirectMessage) => Boolean(m.text) && !MEDIA_TEXT.test(m.text) && !m.mediaUrl && !m.attachments?.length && !m.deletedForEveryone;
 
 const fileSizeLabel = (size:number) => size < 1024 ? `${size} B` : size < 1024*1024 ? `${(size/1024).toFixed(1)} KB` : `${(size/(1024*1024)).toFixed(1)} MB`;
-// Same safe preview as notifications: never base64 (voice -> "🎤 Voice message"), text -> first 50 characters.
+// Same safe preview as notifications: never base64 (voice -> "Voice message" with the mic icon), text -> first 50 characters.
 const conversationPreview = (message:DirectMessage) => messagePreview(message);
 const inferredMimeType = (file:File) => {
   const extension=file.name.toLowerCase().split('.').pop()||'';
@@ -161,7 +162,9 @@ const MessageBubble: React.FC<{
   onQuoteClick?: (id:string)=>void;
   partnerName?: string;
   myId?: string;
-}> = ({message, isMine, tail = false, onOpenMedia, onDownload, onQuoteClick, partnerName, myId}) => {
+  /** Missed call row: "Call back" (voice or video). */
+  onCallBack?: (video: boolean) => void;
+}> = ({message, isMine, tail = false, onOpenMedia, onDownload, onQuoteClick, partnerName, myId, onCallBack}) => {
   // Opened from the phone's saved copy: voice notes / camera photos come back from IndexedDB at once.
   const placeholder = message.text === '[VOICE]' || message.text === '[IMAGE]';
   const [restored, setRestored] = useState<string | null>(null);
@@ -186,8 +189,15 @@ const MessageBubble: React.FC<{
   </div>;
   const market = marketCardOf(text);
   if (market) return <MarketChatCard card={market} isMine={isMine} myId={myId} tail={tail} meta={meta} />;
+  // Calls (WhatsApp style): standard phone / video icon with the red down-left arrow when missed, Call back.
+  const legacyMissed = text.match(/^__echat_missed_call__:(audio|video)$/);
+  if (legacyMissed || text.startsWith('[CALL]')) {
+    const label = legacyMissed ? `Missed ${legacyMissed[1] === 'video' ? 'video' : 'voice'} call` : (text.slice(6).trim() || 'Call');
+    const video = legacyMissed ? legacyMissed[1] === 'video' : /video/i.test(label);
+    return <CallBubble label={label} video={video} missed={/missed|declined|no answer/i.test(label)} outgoing={isMine} isMine={isMine} meta={meta} onCallBack={onCallBack ? () => onCallBack(video) : undefined} />;
+  }
   const attachments = getMessageAttachments(message);
-  const displayText = text === '[FILE]' ? '📎 File' : text.startsWith('[IMAGE]') || text.startsWith('[FILE]') ? '' : text.startsWith('[CALL]') ? `📞 ${text.slice(6)}` : text;
+  const displayText = text === '[FILE]' ? 'File' : text.startsWith('[IMAGE]') || text.startsWith('[FILE]') ? '' : text;
 
   // Only emoji: big, floating, no bubble.
   if (!attachments.length && !quote && isEmojiOnly(displayText)) {
@@ -218,7 +228,7 @@ const MessageBubble: React.FC<{
       <button type="button" onClick={()=>onDownload(item)} aria-label={`Download ${item.name}`} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-black/5"><Download size={18}/></button>
       {item.kind==='audio'&&<audio controls src={item.url} className="mt-2 w-full"/>}
     </div>)}
-    {displayText && <p className={`whitespace-pre-wrap break-words ${media.length ? 'px-1.5 pb-1 pt-1' : ''}`}>{displayText}{spacer}</p>}
+    {displayText && <p className={`whitespace-pre-wrap break-words ${media.length ? 'px-1.5 pb-1 pt-1' : ''}`}>{text === '[FILE]' ? <PreviewLine text="📎 File" /> : displayText}{spacer}</p>}
     {!onlyMedia && <span className="absolute bottom-1 right-2">{meta}</span>}
     {!displayText && files.length > 0 && !media.length && <div className="h-3" aria-hidden="true" />}
   </div>;
@@ -420,7 +430,7 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
         {!editing && <button type="button" onClick={()=>setShowCamera(s=>!s)} aria-label="Camera" title="Take photo" className={`${iconButton} max-[399px]:hidden`} disabled={sending}><Camera size={21}/></button>}
         {hasText || pendingAttachments.length ? <button type="submit" disabled={sending} aria-label={editing ? 'Save edit' : 'Send message'} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B5C3F] text-white shadow-sm hover:bg-[#094A33] disabled:opacity-60">{editing ? <Check size={20}/> : <SendHorizontal size={19}/>}</button>
         : editing ? null
-        : <button type="button" onClick={startRecording} aria-label="Record a voice message" title="Voice message" className={iconButton}><Mic size={21}/></button>}
+        : <button type="button" onClick={startRecording} aria-label="Record a voice message" title="Voice message" className={iconButton}><MicIcon size={22}/></button>}
       </div>}
     </form>
   );
@@ -929,7 +939,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
         {isMessenger && listHeader}
         {isMessenger && !showContacts && <div className="px-3 pb-2 pt-1"><input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search friends and chats" aria-label="Search friends and chats" className="h-10 w-full rounded-full bg-slate-100 px-4 text-sm text-slate-900 outline-none placeholder:text-slate-500 focus:ring-2 focus:ring-[#0B5C3F]/30"/></div>}
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><div className="text-sm font-bold text-slate-800">{showContacts ? 'New chat' : 'Your conversations'}</div>{showContacts ? <button type="button" onClick={()=>setShowContacts(false)} className="rounded-lg px-2 py-1 text-xs font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5]">Back</button> : <button type="button" onClick={()=>setShowContacts(true)} className="rounded-lg px-2 py-1 text-xs font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5]">New Chat</button>}</div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">{showContacts ? <>{loadingContacts && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading contacts…</p>}{!loadingContacts && contacts.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">No contacts available.</p>}{contacts.map(c=><button key={c.id} type="button" onClick={()=>selectContact(c)} className="flex min-h-[64px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-slate-50"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</> : <>{loadingList && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading conversations…</p>}{!loadingList && conversations.length===0 && !search && <div className="px-4 py-10 text-center"><p className="font-semibold text-slate-800">No conversations yet</p><p className="mt-1 text-sm text-slate-500">Say hi to start chatting.</p></div>}{search && shownConversations.length===0 && peopleResults.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">{loadingContacts ? 'Searching…' : 'No friends or chats match.'}</p>}{shownConversations.map(item=><button key={item.user.id} type="button" onClick={()=>selectConversation(item)} className={`flex min-h-[72px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-slate-50 ${selectedUserId===item.user.id?'bg-[#E7F1EC]':''}`}>{item.market ? <span className="relative h-11 w-11 shrink-0"><span className="block h-11 w-11 overflow-hidden rounded-lg bg-[#E9EDEF]">{item.market.photo && <img src={assetUrl(item.market.photo)} alt="" className="h-full w-full object-cover" />}</span><span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-white"><UserAvatar src={item.user.avatar} name={item.user.name} size={20} /></span></span> : <PresenceAvatar user={item.user} size={44} online={onlineSet.has(item.user.id)} />}<span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900">{item.market ? `${item.user.name.split(' ')[0]} · ${item.market.title}` : item.user.name}</span><span className="block truncate text-xs text-slate-500">{conversationPreview(item.lastMessage)}</span></span><span className="flex shrink-0 flex-col items-end gap-1"><span className="text-[10px] text-slate-400">{timeLabel(item.lastMessage.createdAt)}</span>{item.unreadCount>0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold text-white">{item.unreadCount}</span>}</span></button>)}{peopleResults.length>0 && <p className="px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-slate-500">People</p>}{peopleResults.map(c=><button key={c.id} type="button" onClick={()=>{setQuery('');selectContact(c);}} className="flex min-h-[64px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-slate-50"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</>}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-2">{showContacts ? <>{loadingContacts && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading contacts…</p>}{!loadingContacts && contacts.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">No contacts available.</p>}{contacts.map(c=><button key={c.id} type="button" onClick={()=>selectContact(c)} className="flex min-h-[64px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-slate-50"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</> : <>{loadingList && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading conversations…</p>}{!loadingList && conversations.length===0 && !search && <div className="px-4 py-10 text-center"><p className="font-semibold text-slate-800">No conversations yet</p><p className="mt-1 text-sm text-slate-500">Say hi to start chatting.</p></div>}{search && shownConversations.length===0 && peopleResults.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">{loadingContacts ? 'Searching…' : 'No friends or chats match.'}</p>}{shownConversations.map(item=><button key={item.user.id} type="button" onClick={()=>selectConversation(item)} className={`flex min-h-[72px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-slate-50 ${selectedUserId===item.user.id?'bg-[#E7F1EC]':''}`}>{item.market ? <span className="relative h-11 w-11 shrink-0"><span className="block h-11 w-11 overflow-hidden rounded-lg bg-[#E9EDEF]">{item.market.photo && <img src={assetUrl(item.market.photo)} alt="" className="h-full w-full object-cover" />}</span><span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-white"><UserAvatar src={item.user.avatar} name={item.user.name} size={20} /></span></span> : <PresenceAvatar user={item.user} size={44} online={onlineSet.has(item.user.id)} />}<span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900">{item.market ? `${item.user.name.split(' ')[0]} · ${item.market.title}` : item.user.name}</span><span className="flex min-w-0 text-xs text-slate-500"><PreviewLine text={conversationPreview(item.lastMessage)} /></span></span><span className="flex shrink-0 flex-col items-end gap-1"><span className="text-[10px] text-slate-400">{timeLabel(item.lastMessage.createdAt)}</span>{item.unreadCount>0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold text-white">{item.unreadCount}</span>}</span></button>)}{peopleResults.length>0 && <p className="px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-slate-500">People</p>}{peopleResults.map(c=><button key={c.id} type="button" onClick={()=>{setQuery('');selectContact(c);}} className="flex min-h-[64px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-slate-50"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</>}</div>
       </aside>
       <section className={`${selectedUserId && !showContacts ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-col`}>
         {selectedUser ? <>
@@ -961,7 +971,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
               return <React.Fragment key={m._id}>
                 {newDay&&<DayPill time={m.createdAt}/>}
                 <div className={`flex flex-col ${tail&&!newDay?'mt-2':'mt-0.5'}`}>
-                  <SwipeableMessage id={m._id} isMine={m.senderId===currentUser?.id} highlighted={highlightId===m._id} onReply={()=>startReply(m)} onLongPress={()=>setActionFor(m)}><MessageBubble message={m} isMine={m.senderId===currentUser?.id} tail={tail} onOpenMedia={openMedia} onDownload={item=>void downloadAttachment(item)} onShare={item=>void shareAttachment(item)} onQuoteClick={scrollToMessage} partnerName={selectedUser?.name} myId={currentUser?.id}/></SwipeableMessage>
+                  <SwipeableMessage id={m._id} isMine={m.senderId===currentUser?.id} highlighted={highlightId===m._id} onReply={()=>startReply(m)} onLongPress={()=>setActionFor(m)}><MessageBubble message={m} isMine={m.senderId===currentUser?.id} tail={tail} onCallBack={video=>startDmCall(video?'video':'audio')} onOpenMedia={openMedia} onDownload={item=>void downloadAttachment(item)} onShare={item=>void shareAttachment(item)} onQuoteClick={scrollToMessage} partnerName={selectedUser?.name} myId={currentUser?.id}/></SwipeableMessage>
                 </div>
               </React.Fragment>;
             })}

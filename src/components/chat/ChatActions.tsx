@@ -1,3 +1,4 @@
+import { PreviewLine } from './ChatIcons';
 import React, { useEffect, useRef, useState } from 'react';
 import { Copy, CornerUpLeft, Loader2, Pencil, Reply, Trash2, X } from 'lucide-react';
 
@@ -92,7 +93,7 @@ export const ReplyQuote: React.FC<{ name: string; preview: string; isMine?: bool
       <span className={`w-1 shrink-0 ${isMine ? 'bg-[#0B5C3F]' : 'bg-[#00A884]'}`} />
       <span className="min-w-0 flex-1 px-2.5 py-1.5">
         <span className={`block truncate text-xs font-bold ${isMine ? 'text-[#0B5C3F]' : 'text-[#008069]'}`}>{name}</span>
-        <span className="block truncate text-xs text-[#54656F]">{preview}</span>
+        <span className="flex min-w-0 text-xs text-[#54656F]"><PreviewLine text={preview} /></span>
       </span>
     </>
   );
@@ -128,7 +129,7 @@ export const MessageActionSheet: React.FC<{
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose} role="presentation">
       <div role="menu" aria-label="Message options" onClick={event => event.stopPropagation()} className="w-full max-w-sm rounded-t-3xl bg-white p-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:pb-2">
-        <p className="truncate px-4 pb-2 pt-2 text-xs text-slate-500">{preview}</p>
+        <p className="flex min-w-0 px-4 pb-2 pt-2 text-xs text-slate-500"><PreviewLine text={preview} /></p>
         <button type="button" role="menuitem" onClick={onReply} className={item}><Reply size={19} className="text-emerald-600" />Reply</button>
         {canCopy && <button type="button" role="menuitem" onClick={onCopy} className={item}><Copy size={19} className="text-slate-500" />Copy</button>}
         {canEdit && <button type="button" role="menuitem" onClick={onEdit} className={item}><Pencil size={19} className="text-blue-600" />Edit</button>}

@@ -1,3 +1,4 @@
+import { MicIcon } from './chat/ChatIcons';
 import React, { useEffect, useState } from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import { cancelPost, discardPost, hasPendingPost, retryPost, useAllPendingPosts, usePendingPosts } from '../services/backgroundPost';
@@ -26,7 +27,7 @@ export const PendingPostCards: React.FC<{ scope: string; authorName: string; aut
               const look = `max-h-72 w-full rounded-md object-cover ${post.phase === 'failed' ? '' : 'opacity-60'}`;
               const kind = post.previewKinds?.[index] || 'image';
               return kind === 'video' ? <video key={url} src={url} muted playsInline preload="metadata" className={look} />
-                : kind === 'audio' ? <p key={url} className="rounded-md bg-[#F0F2F5] px-3 py-2 text-sm text-[#65676B]">🎤 Voice post</p>
+                : kind === 'audio' ? <p key={url} className="flex items-center gap-1.5 rounded-md bg-[#F0F2F5] px-3 py-2 text-sm text-[#65676B]"><MicIcon size={15} />Voice post</p>
                 : <img key={url} src={url} alt="" className={look} />;
             })}
           </div>

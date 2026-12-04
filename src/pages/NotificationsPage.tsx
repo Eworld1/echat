@@ -1,5 +1,6 @@
+import { NotificationText } from '../components/chat/ChatIcons';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, CheckCheck, Heart, Loader2, MessageCircle, MessageSquare, PhoneMissed, Radio, ShoppingBag, UserCheck, UserPlus, Cake, Megaphone, Share2, AtSign, FileText } from 'lucide-react';
+import { Bell, CheckCheck, Heart, Loader2, MessageCircle, MessageSquare, PhoneIncoming, Radio, ShoppingBag, UserCheck, UserPlus, Cake, Megaphone, Share2, AtSign, FileText } from 'lucide-react';
 import { api, invalidateApiReadCache } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
@@ -28,8 +29,8 @@ const ICONS: Partial<Record<Notification['type'], { icon: React.ReactNode; bg: s
   post_new: { icon: <FileText size={12} />, bg: 'bg-[#65676B]' },
   market_like: { icon: <ShoppingBag size={12} />, bg: 'bg-[#E8A317]' },
   live_stream: { icon: <Radio size={12} />, bg: 'bg-[#E41E3F]' },
-  missed_call: { icon: <PhoneMissed size={12} />, bg: 'bg-[#E41E3F]' },
-  call: { icon: <PhoneMissed size={12} />, bg: 'bg-[#E41E3F]' },
+  missed_call: { icon: <PhoneIncoming size={12} strokeWidth={2.5} />, bg: 'bg-[#E41E3F]' },
+  call: { icon: <PhoneIncoming size={12} strokeWidth={2.5} />, bg: 'bg-[#E41E3F]' },
   birthday: { icon: <Cake size={12} />, bg: 'bg-[#E8A317]' },
   birthday_today: { icon: <Cake size={12} />, bg: 'bg-[#E8A317]' },
   birthday_reminder: { icon: <Cake size={12} />, bg: 'bg-[#E8A317]' },
@@ -162,7 +163,7 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
                       <span className={`absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full text-white ring-2 ring-white dark:ring-[#242526] ${look.bg}`}>{look.icon}</span>
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className={`block text-[14px] leading-snug ${n.read ? 'text-[#65676B] dark:text-slate-300' : 'font-semibold text-[#1A1A1A] dark:text-white'}`}>{cleanNotificationText(n.message)}</span>
+                      <span className={`block text-[14px] leading-snug ${n.read ? 'text-[#65676B] dark:text-slate-300' : 'font-semibold text-[#1A1A1A] dark:text-white'}`}><NotificationText text={cleanNotificationText(n.message)} /></span>
                       <span className={`mt-0.5 block text-xs ${n.read ? 'text-[#65676B]' : 'font-semibold text-[#0B5C3F] dark:text-[#6fcf9f]'}`}>{timeAgo(n.createdAt)}</span>
                     </span>
                     {!n.read && <span className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full bg-[#0B5C3F]" aria-label="Unread" />}

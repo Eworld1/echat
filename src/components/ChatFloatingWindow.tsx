@@ -1,3 +1,4 @@
+import { CallIcon } from './chat/ChatIcons';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { describeActivity, dmChatId, useActivitySender, useChatActivity } from '../services/chatActivity';
 import { ChatMediaGate } from './LowData';
@@ -13,7 +14,6 @@ import { VideoLinkCard } from './VideoLinkCard';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import {
   Phone,
-  PhoneMissed,
   Video,
   X,
   Minus,
@@ -489,7 +489,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
                     <textarea autoFocus value={editingMessageText} onChange={event => setEditingMessageText(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void handleEditMessage(msg.id); } if (event.key === 'Escape') setEditingMessageId(null); }} maxLength={4000} rows={3} className="w-full rounded-lg border border-white/30 bg-white/10 p-2 text-sm text-current outline-none" />
                     <div className="flex justify-end gap-2"><button onClick={() => setEditingMessageId(null)} className="rounded-lg px-2 py-1 text-xs">Cancel</button><button onClick={() => void handleEditMessage(msg.id)} disabled={!editingMessageText.trim()} className="rounded-lg bg-white/20 px-2 py-1 text-xs font-bold disabled:opacity-50">Save</button></div>
                   </div>
-                ) : msg.text?.match(/^__echat_missed_call__:(audio|video)$/) ? <div className="flex min-w-44 items-center gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-rose-100 text-rose-700"><PhoneMissed size={18}/></span><span className="min-w-0 flex-1"><b className="block text-xs">Missed {msg.text.endsWith(':video')?'video':'voice'} call</b><button type="button" onClick={()=>startCall(partner.id,partner.name,partner.avatar,msg.text?.endsWith(':video')?'video':'audio')} className="mt-1 text-xs font-bold underline">Call back</button></span></div> : msg.text && <><p className="leading-relaxed break-words">{msg.text}</p>{msg.editedAt && <span className="mt-1 block text-[10px] opacity-70">Edited · {new Date(msg.editedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}<VideoLinkCard text={msg.text} /><LinkPreviewCard text={msg.text} compact /></>}
+                ) : msg.text?.match(/^__echat_missed_call__:(audio|video)$/) ? <div className="flex min-w-44 items-center gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#FDE2E4]"><CallIcon video={msg.text.endsWith(':video')} direction="missed" size={18} /></span><span className="min-w-0 flex-1"><b className="block text-xs">Missed {msg.text.endsWith(':video')?'video':'voice'} call</b><button type="button" onClick={()=>startCall(partner.id,partner.name,partner.avatar,msg.text?.endsWith(':video')?'video':'audio')} className="mt-1 text-xs font-bold underline">Call back</button></span></div> : msg.text && <><p className="leading-relaxed break-words">{msg.text}</p>{msg.editedAt && <span className="mt-1 block text-[10px] opacity-70">Edited · {new Date(msg.editedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}<VideoLinkCard text={msg.text} /><LinkPreviewCard text={msg.text} compact /></>}
               </div>
 
               {/* Status and Timestamp */}

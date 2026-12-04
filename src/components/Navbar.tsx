@@ -1,3 +1,4 @@
+import { NotificationText } from './chat/ChatIcons';
 import { usePreferences } from '../context/PreferencesContext';
 import { UserAvatar } from './UserAvatar';
 import { isLowDataMode } from '../services/lowData';
@@ -1061,7 +1062,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className={`text-xs leading-snug ${n.type === 'missed_call' ? 'text-red-700 font-semibold' : 'text-slate-800'}`}>
-                            {cleanNotificationText(n.message)}
+                            <NotificationText text={cleanNotificationText(n.message)} />
                           </p>
                           <span className="text-[10px] text-slate-400 mt-1 block">
                             {new Date(n.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}

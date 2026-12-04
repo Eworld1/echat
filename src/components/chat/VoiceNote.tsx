@@ -1,5 +1,6 @@
+import { MicIcon } from './ChatIcons';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Loader2, Pause, Play, SendHorizontal, Square, Trash2, Volume2 } from 'lucide-react';
+import { Loader2, Pause, Play, SendHorizontal, Square, Trash2 } from 'lucide-react';
 
 /**
  * Voice notes, WhatsApp style: a slim chat bubble with Play, a waveform that fills green while it
@@ -49,7 +50,7 @@ function Waveform({ bars, progress, played, rest, onSeek }: { bars: number[]; pr
   return (
     <div onPointerDown={seek} className={`flex h-7 min-w-0 flex-1 items-center justify-between gap-[2px] overflow-hidden ${onSeek ? 'cursor-pointer' : ''}`} aria-hidden="true">
       {bars.map((height, i) => (
-        <span key={i} className="min-w-[1.5px] max-w-[3px] flex-1 rounded-full transition-colors" style={{ height: `${Math.round(height * 100)}%`, backgroundColor: (i + 0.5) / bars.length <= progress ? played : rest }} />
+        <span key={i} className="min-h-[3px] w-[3px] shrink-0 rounded-full transition-colors" style={{ height: `${Math.round(Math.max(0.14, height) * 100)}%`, backgroundColor: (i + 0.5) / bars.length <= progress ? played : rest }} />
       ))}
     </div>
   );
@@ -217,7 +218,7 @@ export const VoiceNoteBubble: React.FC<{ src: string; messageId?: string; isMine
           {player.loading ? <Loader2 size={22} className="animate-spin" /> : player.playing ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-0.5" />}
         </button>
         <Waveform bars={bars} progress={player.progress} played={isMine ? '#0B5C3F' : '#00A884'} rest={isMine ? '#9CC5A8' : '#B5BDC2'} onSeek={player.seek} />
-        <Volume2 size={14} aria-hidden="true" className={`shrink-0 ${player.playing ? 'text-[#0B5C3F]' : 'text-[#8696A0]'}`} />
+        <MicIcon size={16} className={`shrink-0 ${player.playing ? 'text-[#0B5C3F]' : 'text-[#8696A0]'}`} />
       </div>
       <div className="mt-0.5 flex items-center justify-between pl-11">
         <span className="text-[11px] tabular-nums text-[#667781]">{player.waiting && !shown ? 'Loading…' : fmtVoice(shown)}</span>

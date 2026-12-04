@@ -133,7 +133,7 @@ export function useActivitySender(chatId: string | null, me: { id: string; name:
   return { typed, recording, sent: clear };
 }
 
-/** "Moses is typing…" / "Moses is recording a voice message 🎤…" / "Aminata and Moses are typing…" */
+/** "Moses is typing…" / "Moses is recording a voice message…" / "Aminata and Moses are typing…" */
 export function describeActivity(list: ChatActivity[], isGroup: boolean): { text: string; recording: boolean } | null {
   if (!list.length) return null;
   const recorders = list.filter(item => item.state === 'recording');
@@ -142,6 +142,6 @@ export function describeActivity(list: ChatActivity[], isGroup: boolean): { text
   const names = group.map(item => first(item.name));
   const who = names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} and ${names[1]}` : `${names[0]} and ${names.length - 1} others`;
   const plural = names.length > 1;
-  if (recorders.length) return { text: `${who} ${plural ? 'are' : 'is'} recording a voice message 🎤`, recording: true };
+  if (recorders.length) return { text: `${who} ${plural ? 'are' : 'is'} recording a voice message`, recording: true };
   return { text: isGroup || plural ? `${who} ${plural ? 'are' : 'is'} typing` : `${who} is typing`, recording: false };
 }

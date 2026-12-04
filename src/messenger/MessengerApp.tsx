@@ -1,3 +1,4 @@
+import { PreviewLine } from '../components/chat/ChatIcons';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { ArrowLeft, ChevronLeft, Download, LogOut, MoreHorizontal, Share, WifiOff, X } from 'lucide-react';
 import { AuthProvider, friendlyAuthError, useAuth } from '../context/AuthContext';
@@ -125,7 +126,7 @@ const OfflineChats: React.FC<{ profile: CachedProfile }> = ({ profile }) => {
           {messages.map(message => {
             const mine = message.senderId === profile.id;
             return <div key={message._id} className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${mine ? 'self-end bg-[#0B5C3F] text-white' : 'self-start bg-[#F0F2F5] text-[#1A1A1A]'}`}>
-              <p className="whitespace-pre-wrap break-words">{message.deletedForEveryone ? 'Message deleted' : messagePreview(message)}</p>
+              <p className="whitespace-pre-wrap break-words">{message.deletedForEveryone ? 'Message deleted' : <PreviewLine text={messagePreview(message)} />}</p>
               <p className={`mt-0.5 text-[10px] ${mine ? 'text-white/80' : 'text-slate-400'}`}>{new Date(message.createdAt).toLocaleString([], { hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'short' })}</p>
             </div>;
           })}
@@ -139,7 +140,7 @@ const OfflineChats: React.FC<{ profile: CachedProfile }> = ({ profile }) => {
           {conversations.length === 0 && <p className="px-4 py-10 text-center text-sm text-slate-500">No chats saved on this phone yet.</p>}
           {conversations.map(item => <button key={item.user.id} type="button" onClick={() => setPartnerId(item.user.id)} className="flex min-h-[68px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-slate-50">
             <UserAvatar src={item.user.avatar} name={item.user.name} size={48} />
-            <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-slate-900">{item.user.name}</span><span className="block truncate text-xs text-slate-500">{messagePreview(item.lastMessage)}</span></span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-slate-900">{item.user.name}</span><span className="flex min-w-0  text-xs text-slate-500"><PreviewLine text={messagePreview(item.lastMessage)} /></span></span>
           </button>)}
         </div>
       </>}
