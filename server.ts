@@ -5920,9 +5920,12 @@ async function startServer() {
 
   // Bind Render's port before starting the existing database initialization.
   void Promise.resolve(db.init()).then(() => {
+    // Share counts = real shared posts (older counts included taps on outside-app links).
+    const recount = (when: string) => { try { const changed = db.recountShares(); if (changed) console.info(`[Shares] Recounted ${changed} posts (${when}).`); } catch (error) { console.warn('[Shares] Recount failed:', error instanceof Error ? error.message : error); } };
+    void db.ready.then(() => recount('start'));
     // Old version kept serving while this one loaded: add whatever it saved meanwhile (only adds).
     for (const delay of [30_000, 90_000, 240_000]) {
-      setTimeout(() => { void db.catchUpFromStore().catch(error => console.warn('[DB] Catch-up after update failed:', error instanceof Error ? error.message : error)); }, delay).unref?.();
+      setTimeout(() => { void db.catchUpFromStore().then(() => recount('catch-up')).catch(error => console.warn('[DB] Catch-up after update failed:', error instanceof Error ? error.message : error)); }, delay).unref?.();
     }
     // One-time: refresh names/photos copied into older Firestore posts, comments, stories and reels.
     setTimeout(() => { void migrateEmbeddedProfilesOnce(firestore, lookupProfileOwner); }, 20_000);

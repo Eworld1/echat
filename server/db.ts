@@ -1095,12 +1095,29 @@ class Database {
     return { post, comment };
   }
 
+  /** A share was saved: the count is the real number of shared posts (never just +1). */
   sharePost(postId: string): boolean {
     const post = this.getPostById(postId);
     if (!post) return false;
-    post.sharesCount = (post.sharesCount || 0) + 1;
-    this.save();
+    this.recountShares();
     return true;
+  }
+
+  /**
+   * Share counts = how many saved posts share each post (what "People who shared this" lists), like
+   * Facebook. Fixes older counts that included taps on WhatsApp / Facebook links, and drops shares whose
+   * post was deleted. One pass over the posts. Returns how many posts changed.
+   */
+  recountShares(save = true): number {
+    const counts = new Map<string, number>();
+    for (const post of this.data.posts) if (post.sharedPostId) counts.set(post.sharedPostId, (counts.get(post.sharedPostId) || 0) + 1);
+    let changed = 0;
+    for (const post of this.data.posts) {
+      const real = counts.get(post.id) || 0;
+      if ((post.sharesCount || 0) !== real) { post.sharesCount = real; changed += 1; }
+    }
+    if (changed && save) this.save();
+    return changed;
   }
 
   reportPost(postId: string, reason: string): boolean {
@@ -1128,6 +1145,8 @@ class Database {
     const isDev = requester?.role === 'developer';
     if (post.authorId !== requesterId && !isDev) return false;
     this.data.posts = this.data.posts.filter(p => p.id !== postId);
+    // A deleted shared post no longer counts on the original.
+    if (post.sharedPostId) this.recountShares(false);
     this.save();
     return true;
   }
