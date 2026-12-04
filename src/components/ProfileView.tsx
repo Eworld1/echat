@@ -1,3 +1,4 @@
+import { PaymentNumberLine } from './payments/PaymentSettings';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from './UserAvatar';
 import { openMyVerification } from '../utils/verificationNav';
@@ -23,6 +24,7 @@ import { isGeneratedImage } from '../utils/avatar';
 import {
   Camera,
   MapPin,
+  Smartphone,
   Briefcase,
   GraduationCap,
   Calendar,
@@ -495,6 +497,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
           {/* Details Row */}
           <div className="flex items-center gap-x-5 gap-y-2 flex-wrap mt-3 text-sm text-[#65676B] pt-3 border-t border-[#DADDE1] dark:border-white/10 dark:text-slate-400">
+            {(user.paymentInfo?.orangeMoney || user.paymentInfo?.other) && (
+              <span className="flex items-start gap-1.5" data-testid="payment-number">
+                <Smartphone size={15} className="mt-0.5 shrink-0 text-slate-400" />
+                <span>Payment Number: <strong className="font-mono font-semibold text-slate-700">{user.paymentInfo.orangeMoney || user.paymentInfo.other}</strong>{user.paymentInfo.orangeMoney ? ' (Orange Money)' : ''}{user.paymentInfo.name ? ` · ${user.paymentInfo.name}` : ''}</span>
+              </span>
+            )}
             {user.location && (
               <span className="flex items-start gap-1.5">
                 <MapPin size={15} className="mt-0.5 shrink-0 text-slate-400" />
@@ -582,6 +590,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 {user.education && <li className="flex items-center gap-3"><GraduationCap size={20} className="shrink-0 text-[#8C939D]" />Studied at <b>{user.education}</b></li>}
                 {user.location && user.location !== 'Global' && <li className="flex items-center gap-3"><MapPin size={20} className="shrink-0 text-[#8C939D]" />Lives in <b>{user.location}</b></li>}
                 {dobLabel && <li className="flex items-center gap-3"><Cake size={20} className="shrink-0 text-[#8C939D]" />{dobLabel}</li>}
+                {(user.paymentInfo?.orangeMoney || user.paymentInfo?.other) && <li><PaymentNumberLine info={user.paymentInfo} /></li>}
                 <li className="flex items-center gap-3"><CalendarDays size={20} className="shrink-0 text-[#8C939D]" />Joined {new Date(user.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' })}</li>
               </ul>
               {isOwnProfile && <button type="button" onClick={() => setActiveTab('about')} className="mt-3 h-9 w-full rounded-md bg-[#E4E6EB] text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#D8DADF]">See about</button>}

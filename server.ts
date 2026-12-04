@@ -2100,7 +2100,7 @@ app.get('/api/dm/conversations', async (req: Request, res: Response) => {
       const current = latestByPartner.get(partnerId);
       if (!current || message.createdAt > current.createdAt) latestByPartner.set(partnerId, message);
       const card = marketCardOf(message.text);
-      if (card && card.type !== 'offer_status' && (marketByPartner.get(partnerId)?.at || 0) < message.createdAt) {
+      if (card && (card.type === 'listing' || card.type === 'offer') && (marketByPartner.get(partnerId)?.at || 0) < message.createdAt) {
         marketByPartner.set(partnerId, { at: message.createdAt, listingId: card.listingId, title: card.title, photo: card.photo, price: card.price });
       }
     }
@@ -2352,7 +2352,7 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
   }
   if (!text && !mediaUrl && attachments.length === 0) return res.status(400).json({ error: 'Message text or an attachment is required' });
   // Marketplace cards (listing, offer, offer accepted / declined) are made only by the Marketplace routes.
-  if (/^\[(LISTING|OFFER|OFFER_STATUS)\]/.test(text)) return res.status(400).json({ error: 'Use the Marketplace buttons to send offers.' });
+  if (/^\[(LISTING|OFFER|OFFER_STATUS|PAYMENT)\]/.test(text)) return res.status(400).json({ error: 'Use the Marketplace buttons to send offers.' });
   if (text && !text.startsWith('data:') && !text.startsWith('[') && text.length > 2000) return res.status(400).json({ error: 'Message must be 2000 characters or fewer' });
   if (mediaUrl.length > 15000000) return res.status(413).json({ error: 'File is too large' });
   if (!db.getUserById(receiverId)) return res.status(404).json({ error: 'Recipient not found' });
@@ -3273,8 +3273,9 @@ function publishVerification(user: any) {
   const sanitized = db.sanitizeUser(user);
   socketManager.broadcast({ type: isDeveloperUser(user) ? 'developer_profile_updated' : 'user_updated', user: sanitized });
   if (firestore) {
+    // update (not set+merge): never create a half-empty profile copy that only has the tick fields.
     void firestore.collection('users').doc(user.firebaseUid || user.id)
-      .set({ isVerified: Boolean(user.isVerified), verifiedUntil: user.verifiedUntil || null }, { merge: true })
+      .update({ isVerified: Boolean(user.isVerified), verifiedUntil: user.verifiedUntil || null })
       .catch(() => {});
   }
 }
@@ -3672,6 +3673,406 @@ app.post('/api/live/comment', (req: Request, res: Response) => {
   });
 
   res.json({ success: true, comment: newComment });
+});
+
+// ----------------- PAYMENTS: Wallet, Monime "I Have Paid", withdrawals, Marketplace -----------------
+// Money moves only here, in one Firestore transaction (wallets/{firebaseUid}). The browser can never
+// change a balance. Monime payments and withdrawals are checked by an admin by hand.
+const CLAIMS_COLLECTION = 'echat_payment_claims';
+const WITHDRAWALS_COLLECTION = 'echat_withdrawals';
+const MARKET_PAYMENTS_COLLECTION = 'echat_market_payments';
+const MAX_MONEY = 100_000_000;
+const money = (amount: number) => `Le ${Math.round(amount).toLocaleString('en-US')}`;
+class PayError extends Error { constructor(public status: number, message: string, public code = 'payment-error') { super(message); } }
+const payFail = (res: Response, error: unknown, fallback: string) => {
+  if (error instanceof PayError) return res.status(error.status).json({ error: error.message, code: error.code });
+  console.warn('[Payments]', fallback, (error as Error)?.message);
+  return res.status(500).json({ error: fallback });
+};
+/** Wallet id of the signed-in person: their Firebase login id (what the wallet rules use). */
+async function myWalletId(req: Request, authUser: User) { return (await firebaseUidOf(req)) || authUser.firebaseUid || authUser.id; }
+/** Wallet id of any account from its app id (or Firebase id). */
+const walletIdOf = (id: string) => { const user = db.getUserById(id) || db.getUserByFirebaseUid(id); return user?.firebaseUid || user?.id || id; };
+const cleanTxnId = (value: unknown) => String(value ?? '').trim().slice(0, 60);
+const TXN_ID = /^[A-Za-z0-9.\-_/]{4,60}$/;
+const wholeAmount = (value: unknown) => { const amount = Math.round(Number(value)); return Number.isFinite(amount) && amount >= 1 && amount <= MAX_MONEY ? amount : 0; };
+const notifyAdmins = (actorId: string, message: string, targetId: string) =>
+  db.getUsers(true).filter(user => isDeveloperUser(user) || user.role === 'super_admin' || user.role === 'admin').forEach(admin => notifyUser(admin.id, actorId, message, targetId));
+const requireWalletAdmin = (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!isAdminUser(authUser)) { res.status(403).json({ error: 'Only eChat admins can do this.' }); return null; }
+  return authUser!;
+};
+type WalletTxRecord = { userId: string; userName: string; type: string; amount: number; status: 'Approved' | 'Pending' | 'Rejected'; direction: 'in' | 'out'; transactionId?: string; [key: string]: unknown };
+const walletTxDoc = (t: FirebaseFirestore.Transaction, id: string, record: WalletTxRecord) =>
+  t.set(firestore!.collection('walletTransactions').doc(id), { id, proofUrl: '', transactionId: '', createdAt: Date.now(), ...record });
+const newId = (prefix: string) => `${prefix}_${Date.now().toString(36)}${crypto.randomBytes(5).toString('hex')}`;
+
+// ---- Blue tick paid from the eChat Wallet (instant, no browser) ----
+app.post('/api/wallet/pay-badge', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  if (!firestore) return res.status(503).json({ error: 'Wallet is not available right now. Please try again.' });
+  const current = db.getUserById(authUser.id) || authUser;
+  if (paidTickStatus(current).permanent) return res.status(400).json({ error: 'You already have a blue tick.' });
+  try {
+    const walletId = await myWalletId(req, authUser);
+    const txId = newId('badge');
+    let left = 0;
+    await firestore.runTransaction(async t => {
+      const ref = firestore!.collection('wallets').doc(walletId);
+      const snap = await t.get(ref);
+      const balance = Number(snap.get('balance') || 0);
+      if (balance < VERIFY_PRICE) throw new PayError(402, `Not enough in Wallet. Your balance: ${money(balance)}`, 'insufficient-funds');
+      left = balance - VERIFY_PRICE;
+      t.update(ref, { balance: left, lastTxId: txId, updatedAt: Date.now() });
+      walletTxDoc(t, txId, { userId: walletId, userName: authUser.name, type: 'Verification badge', amount: VERIFY_PRICE, status: 'Approved', direction: 'out' });
+    });
+    const granted = db.grantPaidVerification(authUser.id, VERIFY_DAYS, { transactionId: txId, amount: VERIFY_PRICE, method: 'wallet', reviewerId: 'wallet' });
+    if (!granted) {
+      // Account vanished between the two steps: give the money back.
+      await firestore.runTransaction(async t => {
+        const ref = firestore!.collection('wallets').doc(walletId);
+        const snap = await t.get(ref);
+        t.update(ref, { balance: Number(snap.get('balance') || 0) + VERIFY_PRICE, updatedAt: Date.now() });
+      }).catch(() => {});
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+    publishVerification(granted.user);
+    const until = new Date(granted.request.expiresAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    notifyUser(authUser.id, authUser.id, `You are verified! ✅ Paid ${money(VERIFY_PRICE)} from your Wallet. Your blue tick is active until ${until}.`, granted.request.id);
+    res.json({ success: true, balance: left, ...paidTickStatus(granted.user) });
+  } catch (error) { payFail(res, error, 'Could not pay for the badge. Please try again.'); }
+});
+
+// ---- "I Have Paid" after a Monime payment: saved for an admin to check by hand ----
+type ClaimPurpose = 'badge' | 'wallet' | 'gift';
+app.post('/api/payments/claims', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  if (!firestore) return res.status(503).json({ error: 'Payments are not available right now. Please try again.' });
+  const body = (req.body || {}) as Record<string, unknown>;
+  const purpose = String(body.purpose || '') as ClaimPurpose;
+  if (!['badge', 'wallet', 'gift'].includes(purpose)) return res.status(400).json({ error: 'Choose what you paid for.' });
+  const transactionId = cleanTxnId(body.transactionId);
+  if (!TXN_ID.test(transactionId)) return res.status(400).json({ error: 'Enter the Monime Transaction ID (letters and numbers).' });
+  const amount = purpose === 'badge' ? VERIFY_PRICE : wholeAmount(body.amount);
+  if (!amount) return res.status(400).json({ error: 'Enter the amount you paid in Leones.' });
+  try {
+    const upper = transactionId.toUpperCase();
+    const used = await firestore.collection(CLAIMS_COLLECTION).where('transactionIdUpper', '==', upper).limit(5).get();
+    if (used.docs.some(item => item.get('status') !== 'rejected')) return res.status(409).json({ error: 'This Transaction ID was already sent.' });
+    const walletId = await myWalletId(req, authUser);
+    const recipient = purpose === 'gift' ? String(body.recipientId || '').slice(0, 128) : '';
+    if (purpose === 'gift' && !recipient) return res.status(400).json({ error: 'Choose who the gift is for.' });
+    const recipientUser = recipient ? db.getUserById(recipient) || db.getUserByFirebaseUid(recipient) : null;
+    const id = newId('claim');
+    const claim = {
+      id, purpose, amount, transactionId, transactionIdUpper: upper,
+      userId: authUser.id, walletId, username: authUser.name,
+      label: String(body.label || (purpose === 'badge' ? 'Verification badge' : purpose === 'wallet' ? 'Add money to Wallet' : 'Gift')).slice(0, 80),
+      ...(recipient ? { recipientWalletId: walletIdOf(recipient), recipientName: String(body.recipientName || recipientUser?.name || '').slice(0, 80) } : {}),
+      status: 'pending', createdAt: Date.now()
+    };
+    await firestore.runTransaction(async t => {
+      // Reads first (Firestore rule for transactions), then writes.
+      const ref = firestore!.collection('wallets').doc(walletId);
+      const snap = purpose === 'wallet' ? await t.get(ref) : null;
+      t.set(firestore!.collection(CLAIMS_COLLECTION).doc(id), claim);
+      // Adding money: the Wallet shows it as Pending until an admin checks it.
+      if (purpose === 'wallet' && snap) {
+        if (snap.exists) t.update(ref, { pendingBalance: Number(snap.get('pendingBalance') || 0) + amount, updatedAt: Date.now() });
+        else t.set(ref, { userId: walletId, balance: 0, pendingBalance: amount, lastTxId: '', updatedAt: Date.now() });
+        walletTxDoc(t, id, { userId: walletId, userName: authUser.name, type: 'Add money (Monime)', amount, status: 'Pending', direction: 'in', transactionId });
+      }
+    });
+    notifyAdmins(authUser.id, `${authUser.name} paid ${money(amount)} with Monime (${claim.label}). Check it in Admin → Wallet.`, id);
+    res.status(201).json({ success: true, claim });
+  } catch (error) { payFail(res, error, 'Could not send your payment details. Please try again.'); }
+});
+
+app.get('/api/payments/claims/mine', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  if (!firestore) return res.json({ claims: [] });
+  const snap = await firestore.collection(CLAIMS_COLLECTION).where('userId', '==', authUser.id).limit(100).get();
+  res.json({ claims: snap.docs.map(item => item.data()).sort((a, b) => b.createdAt - a.createdAt) });
+});
+
+app.get('/api/admin/payment-claims', async (req: Request, res: Response) => {
+  if (!requireWalletAdmin(req, res) || !firestore) return;
+  const [pending, recent] = await Promise.all([
+    firestore.collection(CLAIMS_COLLECTION).where('status', '==', 'pending').limit(200).get(),
+    firestore.collection(CLAIMS_COLLECTION).orderBy('createdAt', 'desc').limit(60).get()
+  ]);
+  res.json({ pending: pending.docs.map(item => item.data()).sort((a, b) => a.createdAt - b.createdAt), recent: recent.docs.map(item => item.data()).filter(item => item.status !== 'pending') });
+});
+
+app.post('/api/admin/payment-claims/:id/review', async (req: Request, res: Response) => {
+  const admin = requireWalletAdmin(req, res);
+  if (!admin || !firestore) return;
+  const decision = String(req.body?.decision || '');
+  if (decision !== 'approved' && decision !== 'rejected') return res.status(400).json({ error: 'Choose Approve or Reject.' });
+  const reason = String(req.body?.reason || '').trim().slice(0, 300);
+  try {
+    const ref = firestore.collection(CLAIMS_COLLECTION).doc(String(req.params.id));
+    let claim: FirebaseFirestore.DocumentData = {};
+    await firestore.runTransaction(async t => {
+      const snap = await t.get(ref);
+      if (!snap.exists) throw new PayError(404, 'Payment not found.');
+      claim = snap.data() || {};
+      if (claim.status !== 'pending') throw new PayError(409, 'This payment was already checked.');
+      const amount = Number(claim.amount) || 0;
+      const walletRef = firestore!.collection('wallets').doc(String(claim.walletId));
+      const recipientRef = claim.recipientWalletId ? firestore!.collection('wallets').doc(String(claim.recipientWalletId)) : null;
+      const [walletSnap, recipientSnap] = await Promise.all([t.get(walletRef), recipientRef ? t.get(recipientRef) : Promise.resolve(null)]);
+      t.update(ref, { status: decision, reviewedAt: Date.now(), reviewedBy: admin.id, ...(reason ? { reason } : {}) });
+      if (claim.purpose === 'wallet') {
+        const pending = Math.max(0, Number(walletSnap.get('pendingBalance') || 0) - amount);
+        const balance = Number(walletSnap.get('balance') || 0) + (decision === 'approved' ? amount : 0);
+        if (walletSnap.exists) t.update(walletRef, { balance, pendingBalance: pending, updatedAt: Date.now() });
+        else t.set(walletRef, { userId: claim.walletId, balance, pendingBalance: 0, lastTxId: '', updatedAt: Date.now() });
+        t.set(firestore!.collection('walletTransactions').doc(String(claim.id)), { status: decision === 'approved' ? 'Approved' : 'Rejected', reviewedAt: Date.now(), reviewedBy: admin.id, ...(reason ? { reason } : {}) }, { merge: true });
+      }
+      if (claim.purpose === 'gift' && decision === 'approved' && recipientRef) {
+        const balance = Number(recipientSnap?.get('balance') || 0) + amount;
+        if (recipientSnap?.exists) t.update(recipientRef, { balance, updatedAt: Date.now() });
+        else t.set(recipientRef, { userId: claim.recipientWalletId, balance, pendingBalance: 0, lastTxId: '', updatedAt: Date.now() });
+        walletTxDoc(t, `${claim.id}_in`, { userId: String(claim.recipientWalletId), userName: String(claim.recipientName || ''), type: `Gift from ${claim.username} (Monime)`.slice(0, 80), amount, status: 'Approved', direction: 'in', transactionId: String(claim.transactionId) });
+      }
+    });
+    if (claim.purpose === 'badge' && decision === 'approved') {
+      const granted = db.grantPaidVerification(String(claim.userId), VERIFY_DAYS, { transactionId: String(claim.transactionId), amount: Number(claim.amount), method: 'monime', reviewerId: admin.id });
+      if (granted) publishVerification(granted.user);
+    }
+    const what = String(claim.label || 'payment');
+    notifyUser(String(claim.userId), admin.id, decision === 'approved'
+      ? (claim.purpose === 'badge' ? 'You are verified! ✅ Your Monime payment was confirmed.' : `Your Monime payment of ${money(Number(claim.amount))} was confirmed (${what}).`)
+      : `Your Monime payment (${what}) was not confirmed.${reason ? ` ${reason}` : ''} Check the Transaction ID and try again.`, String(claim.id));
+    audit(admin, `payment.${decision}`, { type: 'user', id: String(claim.userId), name: String(claim.username) }, `${what} ${money(Number(claim.amount))} Txn ${claim.transactionId}`);
+    res.json({ success: true });
+  } catch (error) { payFail(res, error, 'Could not save. Please try again.'); }
+});
+
+// ---- Withdraw to Orange Money: the money is held, an admin sends it by hand ----
+app.post('/api/wallet/withdraw', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  if (!firestore) return res.status(503).json({ error: 'Wallet is not available right now. Please try again.' });
+  const amount = wholeAmount(req.body?.amount);
+  if (!amount) return res.status(400).json({ error: 'Enter how much to withdraw in Leones.' });
+  const number = String(req.body?.orangeNumber || '').replace(/[\s-]/g, '');
+  if (!/^\+?\d{8,15}$/.test(number)) return res.status(400).json({ error: 'Enter your Orange Money number, for example 076123456.' });
+  try {
+    const walletId = await myWalletId(req, authUser);
+    const id = newId('wd');
+    let left = 0;
+    await firestore.runTransaction(async t => {
+      const ref = firestore!.collection('wallets').doc(walletId);
+      const snap = await t.get(ref);
+      const balance = Number(snap.get('balance') || 0);
+      if (balance < amount) throw new PayError(402, `Not enough in Wallet. Your balance: ${money(balance)}`, 'insufficient-funds');
+      left = balance - amount;
+      t.update(ref, { balance: left, lastTxId: id, updatedAt: Date.now() });
+      t.set(firestore!.collection(WITHDRAWALS_COLLECTION).doc(id), { id, userId: authUser.id, walletId, username: authUser.name, amount, orangeNumber: number, status: 'pending', createdAt: Date.now() });
+      walletTxDoc(t, id, { userId: walletId, userName: authUser.name, type: 'Withdraw to Orange Money', amount, status: 'Pending', direction: 'out', transactionId: number });
+    });
+    notifyAdmins(authUser.id, `${authUser.name} asked to withdraw ${money(amount)} to Orange Money ${number}. Send it in Admin → Wallet.`, id);
+    res.status(201).json({ success: true, balance: left, id });
+  } catch (error) { payFail(res, error, 'Could not create the withdraw request. Please try again.'); }
+});
+
+app.get('/api/admin/withdrawals', async (req: Request, res: Response) => {
+  if (!requireWalletAdmin(req, res) || !firestore) return;
+  const [pending, recent] = await Promise.all([
+    firestore.collection(WITHDRAWALS_COLLECTION).where('status', '==', 'pending').limit(200).get(),
+    firestore.collection(WITHDRAWALS_COLLECTION).orderBy('createdAt', 'desc').limit(60).get()
+  ]);
+  res.json({ pending: pending.docs.map(item => item.data()).sort((a, b) => a.createdAt - b.createdAt), recent: recent.docs.map(item => item.data()).filter(item => item.status !== 'pending') });
+});
+
+app.post('/api/admin/withdrawals/:id/review', async (req: Request, res: Response) => {
+  const admin = requireWalletAdmin(req, res);
+  if (!admin || !firestore) return;
+  const decision = String(req.body?.decision || '');
+  if (decision !== 'paid' && decision !== 'rejected') return res.status(400).json({ error: 'Choose Sent or Reject.' });
+  const reason = String(req.body?.reason || '').trim().slice(0, 300);
+  try {
+    const ref = firestore.collection(WITHDRAWALS_COLLECTION).doc(String(req.params.id));
+    let item: FirebaseFirestore.DocumentData = {};
+    await firestore.runTransaction(async t => {
+      const snap = await t.get(ref);
+      if (!snap.exists) throw new PayError(404, 'Withdraw request not found.');
+      item = snap.data() || {};
+      if (item.status !== 'pending') throw new PayError(409, 'This request was already handled.');
+      const walletRef = firestore!.collection('wallets').doc(String(item.walletId));
+      const walletSnap = await t.get(walletRef);
+      t.update(ref, { status: decision, reviewedAt: Date.now(), reviewedBy: admin.id, ...(reason ? { reason } : {}) });
+      // Rejected: the held money goes back to the Wallet.
+      if (decision === 'rejected') t.update(walletRef, { balance: Number(walletSnap.get('balance') || 0) + Number(item.amount), updatedAt: Date.now() });
+      t.set(firestore!.collection('walletTransactions').doc(String(item.id)), { status: decision === 'paid' ? 'Approved' : 'Rejected', reviewedAt: Date.now(), reviewedBy: admin.id, ...(reason ? { reason } : {}) }, { merge: true });
+    });
+    notifyUser(String(item.userId), admin.id, decision === 'paid'
+      ? `${money(Number(item.amount))} was sent to your Orange Money ${item.orangeNumber}.`
+      : `Your withdraw of ${money(Number(item.amount))} was not sent and is back in your Wallet.${reason ? ` ${reason}` : ''}`, String(item.id));
+    audit(admin, `withdraw.${decision}`, { type: 'user', id: String(item.userId), name: String(item.username) }, `${money(Number(item.amount))} to ${item.orangeNumber}`);
+    res.json({ success: true });
+  } catch (error) { payFail(res, error, 'Could not save. Please try again.'); }
+});
+
+// ---- Payment Settings (shown on the profile as "Payment Number") ----
+app.put('/api/me/payment-settings', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const body = (req.body || {}) as Record<string, unknown>;
+  const phone = (value: unknown) => String(value ?? '').replace(/[^\d+\s-]/g, '').trim().slice(0, 20);
+  const orangeMoney = phone(body.orangeMoney), other = phone(body.other);
+  const name = String(body.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  for (const [label, value] of [['Orange Money number', orangeMoney], ['other mobile money number', other]] as const) {
+    if (value && !/^\+?\d{8,15}$/.test(value.replace(/[\s-]/g, ''))) return res.status(400).json({ error: `Check your ${label}, for example 076123456.` });
+  }
+  const updated = db.updateUser(authUser.id, { paymentInfo: orangeMoney || other || name ? { orangeMoney, name, other } : undefined });
+  if (!updated) return res.status(404).json({ error: 'Account not found.' });
+  socketManager.sendToUser(authUser.id, { type: 'user_updated', user: db.sanitizeUser(updated, authUser.id) });
+  res.json({ success: true, user: db.sanitizeUser(updated, authUser.id) });
+});
+
+// ---- Marketplace: Buy Now with the Wallet, or pay the seller direct (seller confirms) ----
+const paymentCardText = (payment: FirebaseFirestore.DocumentData) => `[PAYMENT]${JSON.stringify({
+  paymentId: payment.id, listingId: payment.listingId, title: payment.title, photo: payment.photo, amount: payment.amount,
+  method: payment.method, transactionId: payment.transactionId || '', buyerId: payment.buyerId, buyerName: payment.buyerName
+})}`;
+
+app.post('/api/market/listings/:id/buy', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in to buy.' });
+  if (!firestore) return res.status(503).json({ error: 'Marketplace is not available right now. Please try again.' });
+  try {
+    const listing = await loadListing(String(req.params.id));
+    if (!listing) return res.status(404).json({ error: 'This listing was removed.' });
+    const seller = sellerOf(listing);
+    if (!seller) return res.status(404).json({ error: 'Seller not found.' });
+    if (seller.id === authUser.id) return res.status(400).json({ error: 'This is your own listing.' });
+    let price = Number(listing.price) || 0;
+    // Seller accepted my offer: I pay the agreed price; nobody else can buy it meanwhile.
+    const myOfferId = `${listing.id}_${authUser.id}`;
+    if (listing.status === 'pending' && listing.pendingOfferId) {
+      if (listing.pendingOfferId !== myOfferId) return res.status(409).json({ error: 'The seller already agreed to sell this item to someone else.' });
+      const offer = await firestore.collection(OFFERS_COLLECTION).doc(myOfferId).get();
+      if (offer.exists && offer.get('status') === 'accepted') price = Number(offer.get('amount')) || price;
+    }
+    if (price <= 0) return res.status(400).json({ error: 'This item is free. Message the seller to collect it.' });
+    const buyerWalletId = await myWalletId(req, authUser);
+    const sellerWalletId = walletIdOf(seller.id);
+    if (buyerWalletId === sellerWalletId) return res.status(400).json({ error: 'This is your own listing.' });
+    const card = listingCardFields(listing);
+    const id = newId('mpay');
+    const payment = { id, ...card, amount: price, method: 'wallet', status: 'completed', buyerId: authUser.id, buyerName: authUser.name, sellerId: seller.id, sellerName: seller.name, transactionId: id, createdAt: Date.now(), completedAt: Date.now() };
+    let left = 0;
+    await firestore.runTransaction(async t => {
+      const listingRef = firestore!.collection(LISTINGS_COLLECTION).doc(listing.id);
+      const buyerRef = firestore!.collection('wallets').doc(buyerWalletId);
+      const sellerRef = firestore!.collection('wallets').doc(sellerWalletId);
+      const [fresh, buyerSnap, sellerSnap] = await Promise.all([t.get(listingRef), t.get(buyerRef), t.get(sellerRef)]);
+      const status = String(fresh.get('status') || 'active');
+      if (!fresh.exists || status === 'sold' || status === 'hidden') throw new PayError(409, 'Sorry, this item is no longer available.', 'not-available');
+      if (status === 'pending' && fresh.get('pendingOfferId') && fresh.get('pendingOfferId') !== myOfferId) throw new PayError(409, 'The seller already agreed to sell this item to someone else.', 'not-available');
+      const balance = Number(buyerSnap.get('balance') || 0);
+      if (balance < price) throw new PayError(402, `Not enough in Wallet. Your balance: ${money(balance)}`, 'insufficient-funds');
+      left = balance - price;
+      t.update(buyerRef, { balance: left, lastTxId: id, updatedAt: Date.now() });
+      if (sellerSnap.exists) t.update(sellerRef, { balance: Number(sellerSnap.get('balance') || 0) + price, lastTxId: id, updatedAt: Date.now() });
+      else t.set(sellerRef, { userId: sellerWalletId, balance: price, pendingBalance: 0, lastTxId: id, updatedAt: Date.now() });
+      t.update(listingRef, { status: 'sold', soldTo: authUser.id, soldAt: Date.now(), soldPrice: price, paymentId: id, updatedAt: Date.now() });
+      t.set(firestore!.collection(MARKET_PAYMENTS_COLLECTION).doc(id), payment);
+      walletTxDoc(t, `${id}_out`, { userId: buyerWalletId, userName: authUser.name, type: `Bought: ${card.title}`.slice(0, 80), amount: price, status: 'Approved', direction: 'out', transactionId: id, listingId: listing.id });
+      walletTxDoc(t, `${id}_in`, { userId: sellerWalletId, userName: seller.name, type: `Sold: ${card.title}`.slice(0, 80), amount: price, status: 'Approved', direction: 'in', transactionId: id, listingId: listing.id });
+    });
+    await deliverDm(authUser, seller.id, paymentCardText(payment), `${authUser.name} paid ${money(price)} with eChat Wallet for ${card.title}`);
+    res.json({ success: true, balance: left, payment, sellerId: seller.id });
+  } catch (error) { payFail(res, error, 'Could not pay. Please try again.'); }
+});
+
+/** Buyer paid the seller's mobile money directly: saved as "waiting for the seller to confirm". */
+app.post('/api/market/listings/:id/direct-payment', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in to buy.' });
+  if (!firestore) return res.status(503).json({ error: 'Marketplace is not available right now. Please try again.' });
+  const transactionId = cleanTxnId(req.body?.transactionId);
+  if (!TXN_ID.test(transactionId)) return res.status(400).json({ error: 'Enter the Transaction ID from your mobile money message.' });
+  try {
+    const listing = await loadListing(String(req.params.id));
+    if (!listing) return res.status(404).json({ error: 'This listing was removed.' });
+    const status = String(listing.status || 'active');
+    if (status === 'sold' || status === 'hidden') return res.status(409).json({ error: 'Sorry, this item is no longer available.' });
+    const seller = sellerOf(listing);
+    if (!seller) return res.status(404).json({ error: 'Seller not found.' });
+    if (seller.id === authUser.id) return res.status(400).json({ error: 'This is your own listing.' });
+    const myOfferId = `${listing.id}_${authUser.id}`;
+    let amount = Number(listing.price) || 0;
+    if (status === 'pending' && listing.pendingOfferId) {
+      if (listing.pendingOfferId !== myOfferId) return res.status(409).json({ error: 'The seller already agreed to sell this item to someone else.' });
+      const offer = await firestore.collection(OFFERS_COLLECTION).doc(myOfferId).get();
+      if (offer.exists && offer.get('status') === 'accepted') amount = Number(offer.get('amount')) || amount;
+    }
+    const dup = await firestore.collection(MARKET_PAYMENTS_COLLECTION).where('transactionIdUpper', '==', transactionId.toUpperCase()).limit(3).get();
+    if (dup.docs.some(item => item.get('status') !== 'not_received')) return res.status(409).json({ error: 'This Transaction ID was already sent.' });
+    const card = listingCardFields(listing);
+    const id = newId('mpay');
+    const payment = {
+      id, ...card, amount, method: 'mobile_money', status: 'awaiting_seller',
+      buyerId: authUser.id, buyerName: authUser.name, sellerId: seller.id, sellerName: seller.name,
+      transactionId, transactionIdUpper: transactionId.toUpperCase(), paidTo: seller.paymentInfo?.orangeMoney || seller.paymentInfo?.other || '', createdAt: Date.now()
+    };
+    await firestore.collection(MARKET_PAYMENTS_COLLECTION).doc(id).set(payment);
+    await ensureListingCard(authUser, seller, listing);
+    await deliverDm(authUser, seller.id, paymentCardText(payment), `${authUser.name} paid ${money(payment.amount)} to your mobile money for ${card.title}. Please confirm.`);
+    res.status(201).json({ success: true, payment, sellerId: seller.id });
+  } catch (error) { payFail(res, error, 'Could not send your payment details. Please try again.'); }
+});
+
+/** Seller: "Confirm I Received Payment" (marks the item SOLD) or "I did not receive it". */
+app.post('/api/market/payments/:id/:action', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  if (!firestore) return res.status(503).json({ error: 'Marketplace is not available right now. Please try again.' });
+  if (req.params.action !== 'confirm' && req.params.action !== 'not-received') return res.status(404).json({ error: 'Not found.' });
+  const confirm = req.params.action === 'confirm';
+  try {
+    const ref = firestore.collection(MARKET_PAYMENTS_COLLECTION).doc(String(req.params.id));
+    let payment: FirebaseFirestore.DocumentData = {};
+    await firestore.runTransaction(async t => {
+      const snap = await t.get(ref);
+      if (!snap.exists) throw new PayError(404, 'Payment not found.');
+      payment = snap.data() || {};
+      if (payment.sellerId !== authUser.id) throw new PayError(403, 'Only the seller can confirm this payment.');
+      if (payment.status !== 'awaiting_seller') throw new PayError(409, 'This payment was already answered.');
+      const listingRef = firestore!.collection(LISTINGS_COLLECTION).doc(String(payment.listingId));
+      const listingSnap = await t.get(listingRef);
+      t.update(ref, { status: confirm ? 'completed' : 'not_received', completedAt: Date.now() });
+      if (confirm && listingSnap.exists) t.update(listingRef, { status: 'sold', soldTo: payment.buyerId, soldAt: Date.now(), soldPrice: payment.amount, paymentId: payment.id, updatedAt: Date.now() });
+    });
+    const seller = db.getUserById(authUser.id) || authUser;
+    await deliverDm(seller, String(payment.buyerId), confirm
+      ? `✅ I received your payment of ${money(Number(payment.amount))} for ${payment.title}. Thank you!`
+      : `I did not receive the payment of ${money(Number(payment.amount))} for ${payment.title} (Transaction ID ${payment.transactionId}). Please check it.`,
+      confirm ? `${seller.name} confirmed your payment for ${payment.title}` : `${seller.name} did not receive your payment for ${payment.title}`);
+    res.json({ success: true, status: confirm ? 'completed' : 'not_received' });
+  } catch (error) { payFail(res, error, 'Could not save. Please try again.'); }
+});
+
+/** Transaction history: Buyer, Seller, Product, Amount, Date, Status (as buyer or seller). */
+app.get('/api/market/payments', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  if (!firestore) return res.json({ payments: [] });
+  const [selling, buying] = await Promise.all([
+    firestore.collection(MARKET_PAYMENTS_COLLECTION).where('sellerId', '==', authUser.id).limit(300).get(),
+    firestore.collection(MARKET_PAYMENTS_COLLECTION).where('buyerId', '==', authUser.id).limit(300).get()
+  ]);
+  const all = new Map<string, Record<string, unknown>>();
+  [...selling.docs, ...buying.docs].forEach(item => all.set(item.id, item.data()));
+  res.json({ payments: [...all.values()].sort((a, b) => Number(b.createdAt) - Number(a.createdAt)) });
 });
 
 // ----------------- LIVE CHAT -----------------

@@ -510,6 +510,27 @@ class Database {
     return { request, user };
   }
 
+  /** Blue tick paid without admin review (eChat Wallet) or after an admin confirmed a Monime payment. */
+  grantPaidVerification(userId: string, days: number, proof: { transactionId: string; amount: number; method: VerificationRequest['method']; reviewerId: string }): { request: VerificationRequest; user: User } | null {
+    this.data.verificationRequests ||= [];
+    const user = this.getUserById(userId);
+    if (!user) return null;
+    const adminTick = user.isVerified && user.verificationSource !== 'paid';
+    const from = Math.max(Date.now(), user.verificationSource === 'paid' && user.verifiedUntil ? user.verifiedUntil : 0);
+    const request: VerificationRequest = {
+      id: `verify_${crypto.randomBytes(8).toString('hex')}`,
+      userId, name: user.name, avatar: user.avatar,
+      screenshotUrl: '', transactionId: proof.transactionId, amount: proof.amount, method: proof.method,
+      status: 'approved', createdAt: Date.now(), reviewedAt: Date.now(), reviewedBy: proof.reviewerId,
+      expiresAt: from + days * 24 * 60 * 60 * 1000
+    };
+    user.isVerified = true;
+    if (!adminTick) { user.verificationSource = 'paid'; user.verifiedUntil = request.expiresAt; }
+    this.data.verificationRequests.unshift(request);
+    this.save();
+    return { request, user };
+  }
+
   /** Paid ticks past their end date are removed (admin-given ticks never expire). Returns those users. */
   expirePaidVerifications(now = Date.now()): User[] {
     const expired = this.data.users.filter(user => user.isVerified && user.verificationSource === 'paid' && (user.verifiedUntil || 0) <= now);

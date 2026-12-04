@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Eye, EyeOff, HandCoins, Heart, MessageCircle, Pencil, Plus, Rocket, RotateCcw, Trash2 } from 'lucide-react';
 import { getV2Listing } from '../../services/v2Market';
-import { api, type MarketOffer } from '../../services/api';
+import { api, type MarketOffer, type MarketPayment } from '../../services/api';
 import { friendlyError } from '../../services/friendlyError';
 import { boostListing, deleteListing, formatPrice, marketErrorMessage, setListingHidden, setListingSold, timeAgo, type Listing } from '../../services/market';
 import { CardSkeleton, ConfirmDialog, EmptyState, ListingCard, ListingImage, MarketNav } from '../../components/market/MarketUI';
@@ -14,7 +14,64 @@ const STATUS: Record<string, { label: string; className: string }> = {
   sold: { label: 'Sold', className: 'bg-[#E4E6EB] text-[#1A1A1A]' },
   hidden: { label: 'Hidden', className: 'bg-[#E4E6EB] text-[#65676B]' }
 };
-type MineTab = 'all' | 'active' | 'pending' | 'sold' | 'hidden' | 'offers';
+type MineTab = 'all' | 'active' | 'pending' | 'sold' | 'hidden' | 'offers' | 'payments';
+
+const PAYMENT_STATUS: Record<MarketPayment['status'], { label: string; className: string }> = {
+  completed: { label: 'Paid · Sold', className: 'bg-[#E7F1EC] text-[#0B5C3F]' },
+  awaiting_seller: { label: 'Waiting for seller', className: 'bg-[#FFF4E5] text-[#8A5300]' },
+  not_received: { label: 'Not received', className: 'bg-[#FDE2E4] text-[#9B1C2C]' }
+};
+
+/** Transaction history: Buyer, Seller, Product, Amount, Date, Status. Sellers confirm mobile money here too. */
+const PaymentsList: React.FC<{ uid: string; onNavigate: (route: string) => void }> = ({ uid, onNavigate }) => {
+  const [items, setItems] = useState<MarketPayment[] | null>(null);
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState('');
+  const load = () => api.getMarketPayments().then(setItems).catch(err => { setItems([]); setError(friendlyError(err, 'Could not load payments. Please try again.')); });
+  useEffect(() => { void load(); }, []);
+  const answer = async (id: string, action: 'confirm' | 'not-received') => {
+    setBusyId(id); setError('');
+    try { await api.answerMarketPayment(id, action); await load(); }
+    catch (err) { setError(friendlyError(err, 'Could not save. Please try again.')); }
+    finally { setBusyId(''); }
+  };
+  if (!items) return <div className="space-y-2">{[0, 1].map(i => <div key={i} className="h-20 animate-pulse rounded-lg bg-white" />)}</div>;
+  if (!items.length) return <EmptyState title="No payments yet" text="When you buy or sell with Buy Now, the payment shows here." icon={<HandCoins size={30} />} />;
+  return (
+    <div className="space-y-2">
+      {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+      <ul className="space-y-2" aria-label="Payments">
+        {items.map(item => {
+          const selling = item.sellerId === uid;
+          const status = PAYMENT_STATUS[item.status] || PAYMENT_STATUS.awaiting_seller;
+          return (
+            <li key={item.id} className="rounded-lg bg-white p-3">
+              <div className="flex gap-3">
+                <button type="button" onClick={() => onNavigate(`/marketplace/listing/${encodeURIComponent(item.listingId)}`)} className="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-[#E4E6EB]" aria-label={`Open ${item.title}`}>
+                  <ListingImage src={item.photo} alt={item.title} className="h-full w-full" />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[15px] font-semibold text-[#050505]">{item.title}</p>
+                  <p className="text-[15px] font-bold">{formatPrice(item.amount)} <span className="text-xs font-normal text-[#65676B]">· {item.method === 'wallet' ? 'eChat Wallet' : 'Mobile money'}</span></p>
+                  <p className="text-[13px] text-[#65676B]">Buyer: {item.buyerName}{item.buyerId === uid ? ' (you)' : ''} · Seller: {item.sellerName}{selling ? ' (you)' : ''}</p>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-[#65676B]">
+                    <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${status.className}`}>{status.label}</span>
+                    <span>{new Date(item.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                    {item.method === 'mobile_money' && <span className="font-mono">Txn {item.transactionId}</span>}
+                  </p>
+                </div>
+              </div>
+              {selling && item.status === 'awaiting_seller' && <div className="mt-2 grid grid-cols-2 gap-2">
+                <button type="button" disabled={busyId === item.id} onClick={() => void answer(item.id, 'confirm')} className="min-h-9 rounded-md bg-[#0B5C3F] text-[13px] font-semibold text-white disabled:opacity-60">Confirm I Received Payment</button>
+                <button type="button" disabled={busyId === item.id} onClick={() => void answer(item.id, 'not-received')} className="min-h-9 rounded-md bg-[#E4E6EB] text-[13px] font-semibold disabled:opacity-60">I did not receive it</button>
+              </div>}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+};
 
 const OFFER_STATUS: Record<MarketOffer['status'], { label: string; className: string }> = {
   pending: { label: 'Waiting', className: 'bg-[#FFF4E5] text-[#8A5300]' },
@@ -92,16 +149,16 @@ export const MyListings: React.FC<MineProps> = ({ listings, loading, uid, favori
         </div>
         <MarketNav active="mine" onNavigate={onNavigate} savedCount={favorites.size} />
         <div className="-mx-1 flex gap-2 overflow-x-auto px-1 [scrollbar-width:none]" role="tablist" aria-label="Listing status">
-          {(['all', 'active', 'pending', 'sold', 'hidden', 'offers'] as const).map(id => (
+          {(['all', 'active', 'pending', 'sold', 'hidden', 'offers', 'payments'] as const).map(id => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
               className={`min-h-9 shrink-0 rounded-full px-3.5 text-[15px] font-semibold ${tab === id ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#F0F2F5] text-[#050505]'}`}>
-              {id === 'all' ? 'All' : id === 'offers' ? 'Offers' : `${STATUS[id].label} (${count(id)})`}{id === 'all' ? ` (${count(id)})` : ''}
+              {id === 'all' ? 'All' : id === 'offers' ? 'Offers' : id === 'payments' ? 'Payments' : `${STATUS[id].label} (${count(id)})`}{id === 'all' ? ` (${count(id)})` : ''}
             </button>
           ))}
         </div>
       </header>
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-      {tab === 'offers' ? <OffersList uid={uid} onNavigate={onNavigate} /> : loading ? <div className="space-y-2">{[0, 1, 2].map(i => <div key={i} className="flex animate-pulse gap-3 rounded-lg bg-white p-3"><div className="h-24 w-24 rounded-lg bg-[#E4E6EB]" /><div className="flex-1 space-y-2 py-1"><div className="h-4 w-2/3 rounded bg-[#E4E6EB]" /><div className="h-4 w-1/3 rounded bg-[#E4E6EB]" /></div></div>)}</div>
+      {tab === 'payments' ? <PaymentsList uid={uid} onNavigate={onNavigate} /> : tab === 'offers' ? <OffersList uid={uid} onNavigate={onNavigate} /> : loading ? <div className="space-y-2">{[0, 1, 2].map(i => <div key={i} className="flex animate-pulse gap-3 rounded-lg bg-white p-3"><div className="h-24 w-24 rounded-lg bg-[#E4E6EB]" /><div className="flex-1 space-y-2 py-1"><div className="h-4 w-2/3 rounded bg-[#E4E6EB]" /><div className="h-4 w-1/3 rounded bg-[#E4E6EB]" /></div></div>)}</div>
         : shown.length === 0 ? (
           mine.length === 0
             ? <EmptyState title="You haven't listed anything yet" text="Snap a photo, set a price and reach buyers across Sierra Leone." action={<button type="button" onClick={() => onNavigate('/marketplace/sell')} className="ec-btn-blue inline-flex min-h-11 items-center gap-2 rounded-md px-5 text-[15px] font-semibold"><Plus size={18} />Create new listing</button>} />

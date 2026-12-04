@@ -982,7 +982,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
         {chatList}
         {chatInput}
       </div>}
-      {sheet === 'pay' && user && <PaySheet streamId={streamId} userId={user.id} hostName={hostName} initialTab={payTab} features={features} onClose={() => setSheet(null)} onSent={setToast} onTopUp={goTopUp} />}
+      {sheet === 'pay' && user && <PaySheet streamId={streamId} userId={user.id} hostName={hostName} hostId={currentStream.hostId} initialTab={payTab} features={features} onClose={() => setSheet(null)} onSent={setToast} onTopUp={goTopUp} />}
       {sheet === 'qa' && <QaSheet comments={comments} room={room} canModerate={isModerator} signedIn={Boolean(user)} streamId={streamId} onAsk={askQuestion} onClose={() => setSheet(null)} onMessage={setToast} />}
       {sheet === 'shop' && <ShopSheet items={products} room={room} canModerate={isModerator} streamId={streamId} onBuy={id => void buyProduct(id)} onClose={() => setSheet(null)} onMessage={setToast} />}
       {myInvite && !liveEnded && <GuestInvitePrompt hostName={hostName} busy={guestBusy} onJoin={() => void joinAsGuest()} onDecline={() => { setDeclinedInviteAt(Date.now()); roomAction('guest-decline'); }} />}

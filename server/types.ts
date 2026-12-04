@@ -2,6 +2,8 @@ export type ReactionType = 'like' | 'love' | 'haha' | 'wow' | 'sad' | 'angry';
 export interface Reaction { userId: string; type: ReactionType; createdAt: number; }
 export interface User {
   id: string; name: string; email: string; passwordHash?: string;
+  /** Payment Settings: shown on the profile as "Payment Number" and to buyers in Marketplace. */
+  paymentInfo?: { orangeMoney?: string; name?: string; other?: string };
   /** Clear chat (only for me): partnerId -> time; older messages in that chat are hidden for this user. */
   chatClearedAt?: Record<string, number>;
   avatar: string; coverPhoto: string; bio: string; location: string;
@@ -40,7 +42,7 @@ export interface LiveStream { id: string; hostId: string; hostName: string; host
 export interface VerificationRequest {
   id: string; userId: string; name: string; avatar: string;
   screenshotUrl: string; transactionId: string; amount: number;
-  method: 'orange_money_manual' | 'flutterwave';
+  method: 'orange_money_manual' | 'flutterwave' | 'wallet' | 'monime';
   status: 'pending' | 'approved' | 'rejected';
   createdAt: number; reviewedAt?: number; reviewedBy?: string;
   /** Approved: the tick lasts until this time. */

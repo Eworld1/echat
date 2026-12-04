@@ -39,7 +39,10 @@ export interface WalletTransaction {
   id: string;
   userId: string;
   userName: string;
-  type: 'Top-up';
+  /** 'Top-up', 'Add money (Monime)', 'Verification badge', 'Bought: …', 'Sold: …', 'Withdraw to Orange Money', gifts… */
+  type: string;
+  /** Money in (+) or out (−); older top-ups have none (they are money in). */
+  direction?: 'in' | 'out';
   amount: number;
   status: WalletTxStatus;
   transactionId: string;
@@ -92,7 +95,8 @@ function toTx(id: string, data: Record<string, unknown>): WalletTransaction {
     id,
     userId: String(data.userId || ''),
     userName: String(data.userName || ''),
-    type: 'Top-up',
+    type: String(data.type || 'Top-up'),
+    direction: data.direction === 'out' ? 'out' : 'in',
     amount: Number(data.amount || 0),
     status: status === 'Approved' || status === 'Rejected' ? status : 'Pending',
     transactionId: String(data.transactionId || ''),
@@ -179,14 +183,15 @@ export async function submitTopUp(user: { id: string; name: string }, input: Top
 /** Pending top-ups (admin only — the rules deny this query to everyone else). */
 export function listenPendingTopUps(onItems: (items: WalletTransaction[]) => void, onError: (error: Error) => void): Unsubscribe {
   return onSnapshot(query(collection(db, 'walletTransactions'), where('status', '==', 'Pending')), snapshot => {
-    onItems(snapshot.docs.map(item => toTx(item.id, item.data())).sort((a, b) => a.createdAt - b.createdAt));
+    // Only old screenshot top-ups: Monime payments and withdrawals have their own admin lists (server-checked).
+    onItems(snapshot.docs.map(item => toTx(item.id, item.data())).filter(tx => tx.type === 'Top-up').sort((a, b) => a.createdAt - b.createdAt));
   }, onError);
 }
 
 /** Latest transactions of every status (admin only), used for history and duplicate-ID warnings. */
 export function listenRecentTopUps(onItems: (items: WalletTransaction[]) => void, onError: (error: Error) => void, max = 200): Unsubscribe {
   return onSnapshot(query(collection(db, 'walletTransactions'), orderBy('createdAt', 'desc'), limit(max)), snapshot => {
-    onItems(snapshot.docs.map(item => toTx(item.id, item.data())));
+    onItems(snapshot.docs.map(item => toTx(item.id, item.data())).filter(tx => tx.type === 'Top-up'));
   }, onError);
 }
 
@@ -197,6 +202,7 @@ export function listenRecentTopUps(onItems: (items: WalletTransaction[]) => void
  */
 export async function reviewTopUp(tx: WalletTransaction, decision: 'Approved' | 'Rejected', adminId: string, reason = ''): Promise<void> {
   if (tx.status !== 'Pending') throw new Error('This top-up was already reviewed.');
+  if (tx.type !== 'Top-up') throw new Error('Review this in Monime payments or Withdraw requests.');
   const batch = writeBatch(db);
   const update: Record<string, unknown> = { status: decision, reviewedAt: Date.now(), reviewedBy: adminId };
   const cleanReason = reason.trim().slice(0, MAX_REASON_LENGTH);

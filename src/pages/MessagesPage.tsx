@@ -10,7 +10,7 @@ import type { MessageAttachment, User } from '../types';
 import { assetUrl } from '../services/apiBase';
 import { ChatMediaViewer, downloadChatAttachment, shareChatAttachment, type ChatAttachmentItem, type ChatMediaItem } from '../components/ChatMediaViewer';
 import { marketCardOf, messagePreview } from '../../server/messagePreview';
-import { MarketChatCard, MarketPinnedBar, refreshOffers } from '../components/chat/MarketCards';
+import { MarketChatCard, MarketPinnedBar, refreshOffers, refreshPayments } from '../components/chat/MarketCards';
 import { clearUnreadMessages } from '../services/unread';
 import { dmChatId, useActivitySender, useChatActivity } from '../services/chatActivity';
 import { ChatActivityIndicator } from '../components/ChatActivityIndicator';
@@ -700,9 +700,9 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
 
   const sortedMessages = useMemo(()=>messages.filter(m=>!(m.text||'').startsWith('[SIGNAL]')).slice().sort((a,b)=>a.createdAt-b.createdAt),[messages]);
   // Marketplace chat: the latest product talked about is pinned under the header.
-  const chatMarket = useMemo(()=>{ for(let i=sortedMessages.length-1;i>=0;i--){ const card=marketCardOf(sortedMessages[i].text||''); if(card&&card.type!=='offer_status') return { listingId: card.listingId, title: card.title, price: card.price, photo: card.photo }; } return null; },[sortedMessages]);
-  const marketCardCount = useMemo(()=>sortedMessages.filter(m=>(m.text||'').startsWith('[OFFER')).length,[sortedMessages]);
-  useEffect(()=>{ if(marketCardCount) void refreshOffers(); },[marketCardCount]);
+  const chatMarket = useMemo(()=>{ for(let i=sortedMessages.length-1;i>=0;i--){ const card=marketCardOf(sortedMessages[i].text||''); if(card&&(card.type==='listing'||card.type==='offer')) return { listingId: card.listingId, title: card.title, price: card.price, photo: card.photo }; } return null; },[sortedMessages]);
+  const marketCardCount = useMemo(()=>sortedMessages.filter(m=>/^\[(OFFER|PAYMENT)/.test(m.text||'')).length,[sortedMessages]);
+  useEffect(()=>{ if(marketCardCount) { void refreshOffers(); void refreshPayments(); } },[marketCardCount]);
   const mediaItems = useMemo(
     () => sortedMessages.flatMap(getMessageAttachments).filter((item):item is ChatMediaItem=>item.kind==='image'||item.kind==='video'),
     [sortedMessages]

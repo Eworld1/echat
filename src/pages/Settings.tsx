@@ -1,3 +1,4 @@
+import { PaymentSettings } from '../components/payments/PaymentSettings';
 import { usePreferences } from '../context/PreferencesContext';
 import { LANGUAGES, type LanguageName } from '../i18n/translations';
 import React, { useState, useEffect } from 'react';
@@ -39,7 +40,7 @@ interface SettingsProps {
 
 export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
   const { user, updateUser, updateCurrentUser, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState<'privacy' | 'settings' | 'profile'>(() => (typeof window !== 'undefined' && window.location.hash === '#data-storage' ? 'settings' : 'privacy'));
+  const [activeTab, setActiveTab] = useState<'privacy' | 'settings' | 'profile' | 'payments'>(() => (typeof window !== 'undefined' && window.location.hash === '#data-storage' ? 'settings' : typeof window !== 'undefined' && window.location.hash === '#payment-settings' ? 'payments' : 'privacy'));
 
   // Tab 1: Privacy State
   const [postVisibility, setPostVisibility] = useState<'public' | 'friends' | 'only_me'>('public');
@@ -289,6 +290,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           ['privacy', <Shield size={19} />, 'Privacy', undefined],
           ['settings', <SettingsIcon size={19} />, 'Preferences', undefined],
           ['profile', <UserIcon size={19} />, 'Edit profile', undefined],
+          ['payments', <Smartphone size={19} />, 'Payment Settings', undefined],
           ['settings', <HardDrive size={19} />, 'Data & storage', 'data-storage'],
           ['settings', <Volume2 size={19} />, 'Sounds', 'sounds'],
           ['settings', <Smartphone size={19} />, 'App permissions', 'app-permissions']
@@ -362,6 +364,14 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           </button>
         </div>
       </div>
+
+      {/* Payment Settings (phones: card; computers: left menu) */}
+      <button type="button" onClick={() => { setActiveTab('payments'); window.setTimeout(() => document.getElementById('payment-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }} className="flex w-full items-center gap-3 rounded-lg border border-[#DADDE1] bg-white p-4 text-left hover:bg-slate-50 md:hidden">
+        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-[#E7F1EC] text-[#0B5C3F]"><Smartphone size={24} /></span>
+        <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-slate-900">Payment Settings</span><span className="block text-xs text-slate-500">Orange Money number for buyers and withdrawals</span></span>
+        <span className="shrink-0 rounded-md bg-[#0B5C3F] px-3.5 py-2 text-xs font-bold text-white">Open</span>
+      </button>
+      {activeTab === 'payments' && <div id="payment-settings"><PaymentSettings /></div>}
 
       {/* Paid blue tick */}
       <button type="button" onClick={openMyVerification} className="flex w-full items-center gap-3 rounded-lg border border-[#DADDE1] bg-white p-4 text-left hover:bg-slate-50">

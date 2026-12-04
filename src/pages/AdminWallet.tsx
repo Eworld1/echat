@@ -13,6 +13,7 @@ import {
 } from '../services/wallet';
 import { navigateWallet, txStatusClass, useFirebaseUid } from './Wallet';
 import { openImage } from '../components/ImageLightbox';
+import { AdminPayments } from '../components/payments/AdminPayments';
 
 /** Proof links come from users: only allow http(s) and same-site /uploads URLs (never javascript: etc). */
 const safeProofUrl = (value: string) => (/^(https?:\/\/|\/uploads\/)/i.test(value) ? value : '');
@@ -130,7 +131,7 @@ export const AdminWallet: React.FC = () => {
     return (tx: WalletTransaction) => (byRef.get(normalizeRef(tx.transactionId)) || []).filter(item => item.id !== tx.id);
   }, [recent, pending]);
 
-  if (!user || !uid || denied) {
+  if (!user || !uid) {
     return (
       <div className="mx-auto max-w-xl rounded-lg border border-[#DADDE1] bg-white p-8 text-center">
         <ShieldAlert size={44} className="mx-auto mb-2 text-rose-500" />
@@ -147,13 +148,19 @@ export const AdminWallet: React.FC = () => {
   return (
     <div className="mx-auto max-w-3xl space-y-4 pb-16">
       <header className="rounded-lg border border-[#DADDE1] bg-white p-4">
-        <h1 className="flex items-center gap-2 text-xl font-bold text-slate-900"><ShieldCheck className="text-[#0B5C3F]" />Admin · Wallet Top-ups</h1>
-        {pending && <p className="mt-1 text-sm text-slate-600">{pending.length} pending · {formatLe(pendingTotal)} waiting for approval</p>}
+        <h1 className="flex items-center gap-2 text-xl font-bold text-slate-900"><ShieldCheck className="text-[#0B5C3F]" />Admin · Wallet</h1>
+        <p className="mt-1 text-sm text-slate-600">Monime payments, withdraw requests and older Orange Money top-ups.</p>
       </header>
+
+      <AdminPayments />
+
+      <h2 className="pt-2 text-lg font-bold text-slate-900">Older top-ups (screenshot){pending && <span className="text-sm font-normal text-slate-500"> · {pending.length} pending · {formatLe(pendingTotal)}</span>}</h2>
 
       {error && <p role="alert" className="rounded-md bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
 
-      {pending === null ? (
+      {denied ? (
+        <div className="flex items-center gap-2 rounded-lg border border-[#DADDE1] bg-white p-4 text-sm text-slate-600"><ShieldAlert size={18} className="shrink-0 text-slate-400" />Older screenshot top-ups need database admin access on this account.</div>
+      ) : pending === null ? (
         <div className="rounded-lg border border-[#DADDE1] bg-white p-10 text-center text-sm text-slate-500">Checking access…</div>
       ) : pending.length === 0 ? (
         <div className="rounded-lg border border-[#DADDE1] bg-white p-10 text-center text-sm text-slate-500">No pending top-ups. 🎉</div>

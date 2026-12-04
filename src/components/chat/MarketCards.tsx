@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
-import { api, invalidateApiReadCache, type MarketOffer } from '../../services/api';
+import { api, invalidateApiReadCache, type MarketOffer, type MarketPayment } from '../../services/api';
 import { assetUrl } from '../../services/apiBase';
 import { friendlyError } from '../../services/friendlyError';
-import { formatLe, type MarketCard, type MarketOfferCard } from '../../../server/messagePreview';
+import { formatLe, type MarketCard, type MarketOfferCard, type MarketPaymentCard } from '../../../server/messagePreview';
 
 /**
  * Marketplace inside eChat chat (Facebook style): the listing card ("Hi, is this still available?"),
@@ -81,6 +81,7 @@ export const MarketChatCard: React.FC<{ card: MarketCard; isMine: boolean; myId?
       </div>
     );
   }
+  if (card.type === 'payment') return <PaymentCard card={card} isMine={isMine} myId={myId} tail={tail} meta={meta} />;
   return <OfferCard card={card} isMine={isMine} myId={myId} tail={tail} meta={meta} />;
 };
 
@@ -163,6 +164,73 @@ const OfferCard: React.FC<{ card: MarketOfferCard; isMine: boolean; myId: string
           <button type="button" onClick={() => setCountering(false)} className="min-h-9 rounded-md bg-black/[0.07] px-2 text-[13px]">Cancel</button>
         </form>
       )}
+      {error && <p role="alert" className="mt-1.5 text-[12.5px] font-semibold text-[#C62828]">{error}</p>}
+    </div>
+  );
+};
+
+// ----- Marketplace payments (Buy Now): status from the database -----
+const payments = new Map<string, MarketPayment>();
+const paymentListeners = new Set<() => void>();
+let paymentsLoading: Promise<void> | null = null;
+let paymentsTimer: number | undefined;
+export function refreshPayments(): Promise<void> {
+  if (paymentsLoading) return paymentsLoading;
+  paymentsLoading = api.getMarketPayments().then(list => {
+    payments.clear();
+    list.forEach(item => payments.set(item.id, item));
+    paymentListeners.forEach(fn => fn());
+  }).catch(() => { /* keep what we have */ }).finally(() => { paymentsLoading = null; });
+  return paymentsLoading;
+}
+function usePayment(paymentId: string): MarketPayment | undefined {
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const update = () => redraw(value => value + 1);
+    paymentListeners.add(update);
+    window.clearTimeout(paymentsTimer);
+    paymentsTimer = window.setTimeout(() => void refreshPayments(), 250);
+    return () => { paymentListeners.delete(update); };
+  }, [paymentId]);
+  return payments.get(paymentId);
+}
+
+const PaymentCard: React.FC<{ card: MarketPaymentCard; isMine: boolean; myId: string; tail: boolean; meta: React.ReactNode }> = ({ card, isMine, myId, tail, meta }) => {
+  const payment = usePayment(card.paymentId);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const buyer = card.buyerId === myId || isMine;
+  const status = payment?.status || (card.method === 'wallet' ? 'completed' : 'awaiting_seller');
+  const answer = async (action: 'confirm' | 'not-received') => {
+    setBusy(action); setError('');
+    try { await api.answerMarketPayment(card.paymentId, action); await refreshPayments(); }
+    catch (err) { setError(friendlyError(err, 'Could not save. Please try again.')); await refreshPayments(); }
+    finally { setBusy(''); }
+  };
+  const headline = card.method === 'wallet'
+    ? (buyer ? `You paid ${formatLe(card.amount)} with eChat Wallet` : `${card.buyerName} paid ${formatLe(card.amount)} with eChat Wallet`)
+    : (buyer ? `You paid ${formatLe(card.amount)} by mobile money` : `${card.buyerName} says they paid ${formatLe(card.amount)} to your mobile money`);
+  const pill = status === 'completed' ? { text: card.method === 'wallet' ? 'Paid ✅ · SOLD' : 'Payment received ✅ · SOLD', cls: 'bg-[#E7F1EC] text-[#0B5C3F]' }
+    : status === 'not_received' ? { text: 'Seller did not receive it', cls: 'bg-[#FDE2E4] text-[#9B1C2C]' }
+      : { text: buyer ? 'Waiting for the seller to confirm' : 'Please check and confirm', cls: 'bg-[#FFF4E5] text-[#8A5300]' };
+  return (
+    <div className={`${shell(isMine, tail)} p-2`} aria-label="Payment">
+      <div className="flex gap-2.5">
+        <Photo src={card.photo} title={card.title} onOpen={() => openListing(card.listingId)} className="h-16 w-16 shrink-0 rounded-md" />
+        <div className="min-w-0 flex-1">
+          <p className="text-[12px] font-semibold uppercase tracking-wide text-[#54656F]">Payment</p>
+          <p className="text-[14.5px] font-semibold leading-5">{headline}</p>
+          <p className="truncate text-[13px] text-[#54656F]">for {card.title}{card.method === 'mobile_money' && card.transactionId ? ` · Txn ${card.transactionId}` : ''}</p>
+        </div>
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${pill.cls}`}>{pill.text}</span>
+        {meta}
+      </div>
+      {!buyer && status === 'awaiting_seller' && payment && <div className="mt-2 grid gap-1.5">
+        <button type="button" disabled={Boolean(busy)} onClick={() => void answer('confirm')} className="flex min-h-9 items-center justify-center gap-1 rounded-md bg-[#0B5C3F] text-[13px] font-semibold text-white disabled:opacity-60">{busy === 'confirm' && <Loader2 size={13} className="animate-spin" />}Confirm I Received Payment</button>
+        <button type="button" disabled={Boolean(busy)} onClick={() => void answer('not-received')} className="flex min-h-9 items-center justify-center gap-1 rounded-md bg-black/[0.07] text-[13px] font-semibold disabled:opacity-60">{busy === 'not-received' && <Loader2 size={13} className="animate-spin" />}I did not receive it</button>
+      </div>}
       {error && <p role="alert" className="mt-1.5 text-[12.5px] font-semibold text-[#C62828]">{error}</p>}
     </div>
   );

@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, documentId, getDocs, query, where } from 'firebase/firestore';
-import { BarChart3, Gift, HelpCircle, MessageSquareReply, Pin, ShoppingBag, X } from 'lucide-react';
-import { db } from '../../services/firebase';
+import { BarChart3, ExternalLink, Gift, HelpCircle, MessageSquareReply, Pin, ShoppingBag, X } from 'lucide-react';
+import { GiftMonimeSheet } from '../payments/PaymentPieces';
+import { MONIME_WALLET_LINK, openExternal } from '../../config/payments';
+import { auth, db } from '../../services/firebase';
 import { api } from '../../services/api';
 import { listenWallet } from '../../services/wallet';
 import { UserAvatar } from '../UserAvatar';
@@ -225,10 +227,12 @@ export const Sheet: React.FC<{ title: string; onClose: () => void; children: Rea
 
 /* ------------------------------------------ pay: Super Chat / Stickers / Gifts */
 export const PaySheet: React.FC<{
-  streamId: string; userId: string; hostName: string; initialTab: 'superchat' | 'sticker' | 'gift';
+  streamId: string; userId: string; hostName: string; hostId?: string; initialTab: 'superchat' | 'sticker' | 'gift';
   features: { superChat: boolean; superStickers: boolean; gifts: boolean };
   onClose: () => void; onSent: (text: string) => void; onTopUp: () => void;
-}> = ({ streamId, userId, hostName, initialTab, features, onClose, onSent, onTopUp }) => {
+}> = ({ streamId, userId, hostName, hostId = '', initialTab, features, onClose, onSent, onTopUp }) => {
+  void onTopUp;
+  const [monime, setMonime] = useState<'wallet' | 'direct' | null>(null);
   const tabs = ([['superchat', 'Super Chat', features.superChat], ['sticker', 'Stickers', features.superStickers], ['gift', 'Gifts', features.gifts]] as const).filter(item => item[2]);
   const [tab, setTab] = useState<'superchat' | 'sticker' | 'gift'>(tabs.some(item => item[0] === initialTab) ? initialTab : tabs[0]?.[0] || 'gift');
   const [amount, setAmount] = useState<number>(SUPER_CHAT_TIERS[1].amount);
@@ -237,7 +241,9 @@ export const PaySheet: React.FC<{
   const [balance, setBalance] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  useEffect(() => userId ? listenWallet(userId, wallet => setBalance(wallet.balance), () => setBalance(null)) : undefined, [userId]);
+  // Wallets are kept under the Firebase login id (older accounts have a different app id).
+  const walletId = auth.currentUser?.uid || userId;
+  useEffect(() => walletId ? listenWallet(walletId, wallet => setBalance(wallet.balance), () => setBalance(null)) : undefined, [walletId]);
   const tier = superChatTier(amount);
   const price = tab === 'superchat' ? amount : tab === 'sticker' ? LIVE_STICKERS.find(item => item.id === choice)?.amount || 0 : LIVE_GIFTS.find(item => item.id === choice)?.amount || 0;
   const short = balance !== null && price > balance;
@@ -271,8 +277,13 @@ export const PaySheet: React.FC<{
       </div>}
       <p className="mt-4 flex items-center justify-between text-sm"><span className="text-neutral-400">eChat Wallet</span><span className="font-semibold">{balance === null ? '…' : formatLeones(balance)}</span></p>
       {(problem || short) && <div role="alert" className="mt-2 rounded-lg bg-[#FFF4E5] px-3 py-2 text-sm text-[#1A1A1A]">
-        {problem || 'Not enough money in your Wallet.'}{(short || /wallet/i.test(problem)) && <button type="button" onClick={onTopUp} className="ml-2 font-semibold text-[#0B5C3F] underline">Top up</button>}
+        {problem || `Not enough in Wallet. Your balance: ${formatLeones(balance || 0)}`}
+        {(short || /wallet/i.test(problem)) && price > 0 && <div className="mt-2 grid gap-2">
+          <button type="button" onClick={() => { openExternal(MONIME_WALLET_LINK); setMonime('wallet'); }} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#0B5C3F] text-sm font-semibold text-white"><ExternalLink size={15} />Add Money to Wallet</button>
+          <button type="button" onClick={() => { openExternal(MONIME_WALLET_LINK); setMonime('direct'); }} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#E4E6EB] text-sm font-semibold text-[#050505]"><ExternalLink size={15} />Pay Direct with Monime - {formatLeones(price)}</button>
+        </div>}
       </div>}
+      {monime && <GiftMonimeSheet mode={monime} amount={price} label={`${tab === 'gift' ? LIVE_GIFTS.find(item => item.id === choice)?.name || 'Gift' : tab === 'sticker' ? 'Super Sticker' : 'Super Chat'} for ${hostName}`} recipientId={hostId} recipientName={hostName} onClose={() => setMonime(null)} />}
       <button type="button" onClick={() => void send()} disabled={busy || !price || short} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#0B5C3F] text-sm font-semibold text-white hover:bg-[#094A33] disabled:opacity-50"><Gift size={16} />{busy ? 'Sending…' : price ? `Send ${formatLeones(price)}` : 'Send'}</button>
       <p className="mt-2 text-center text-xs text-neutral-500">The money goes to {hostName}'s eChat Wallet.</p>
     </Sheet>

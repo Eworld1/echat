@@ -937,9 +937,9 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             <Users size={22} strokeWidth={currentView === 'friends' ? 2.5 : 2} />
             <span className="text-[9px] leading-3 min-[1025px]:hidden">Friends</span>
-            {user && user.friendRequestsReceived.length > 0 && (
+            {user && (user.friendRequestsReceived?.length || 0) > 0 && (
               <span className="absolute top-1 right-1 w-4 h-4 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center ring-2 ring-white">
-                {user.friendRequestsReceived.length}
+                {user.friendRequestsReceived?.length || 0}
               </span>
             )}
           </button>

@@ -197,12 +197,15 @@ function isRemovedDemoAccount(profile: Pick<User, 'id' | 'name'>): boolean {
 
 // Friends and friend requests live on the Echat server, not in Firebase. Without this merge the
 // UI keeps showing the stale Firebase copy, so "Add Friend" appears to do nothing.
-async function withServerSocial<T extends { friends: string[]; friendRequestsSent: string[]; friendRequestsReceived: string[]; savedPosts?: string[]; blockedUsers?: string[]; privacySettings?: unknown; role?: User['role']; isVerified?: boolean; isOfficialDeveloper?: boolean }>(profile: T): Promise<T> {
+async function withServerSocial<T extends { friends: string[]; friendRequestsSent: string[]; friendRequestsReceived: string[]; savedPosts?: string[]; blockedUsers?: string[]; privacySettings?: unknown; role?: User['role']; isVerified?: boolean; isOfficialDeveloper?: boolean; paymentInfo?: User['paymentInfo'] }>(raw: T): Promise<T> {
+  // A Firestore profile can be partial (e.g. only the blue tick fields): lists must never be missing.
+  const profile = { ...raw, friends: raw.friends || [], friendRequestsSent: raw.friendRequestsSent || [], friendRequestsReceived: raw.friendRequestsReceived || [] };
   try {
     const me = await api.getMe();
     if (!me) return profile;
     return {
       ...profile,
+      paymentInfo: me.paymentInfo ?? profile.paymentInfo,
       friends: me.friends ?? profile.friends,
       friendRequestsSent: me.friendRequestsSent ?? profile.friendRequestsSent,
       friendRequestsReceived: me.friendRequestsReceived ?? profile.friendRequestsReceived,
@@ -349,7 +352,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           localStorage.setItem('echat_user_id', profile.id);
           localStorage.setItem('echat_token', profile.id);
           syncServerProfile(profile);
-          setUser(await withServerSocial(profile));
+          const fresh = await withServerSocial(profile);
+          // Fill in, never erase: fields this copy lacks keep their current values.
+          setUser(current => (current && current.id === fresh.id ? { ...current, ...Object.fromEntries(Object.entries(fresh).filter(([, value]) => value !== undefined)) } as User : fresh));
           setIsLoading(false);
           return;
         }

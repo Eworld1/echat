@@ -4,6 +4,8 @@ export interface Reaction { userId: string; type: ReactionType; createdAt: numbe
 
 export interface User {
   id: string; name: string; email: string; passwordHash?: string; // FIX: Added
+  /** Payment Settings: shown on the profile as "Payment Number" and to buyers in Marketplace. */
+  paymentInfo?: { orangeMoney?: string; name?: string; other?: string };
   avatar: string; coverPhoto: string; bio: string; location: string;
   dob?: string; dobMonthDay?: string; dobVisibility?: 'public' | 'friends' | 'only_me' | 'month_day_only'; birthdayReminderEnabled?: boolean; work?: string; education?: string;
   reelsAutoplay?: boolean; reelsWifiOnly?: boolean;

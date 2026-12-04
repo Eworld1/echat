@@ -18,10 +18,11 @@ export function messagePreview(message: PreviewSource): string {
   const text = String(message.text || '').trim();
   const media = String(message.mediaType || '').toLowerCase();
   const mimes = (message.attachments || []).map(item => String(item?.mimeType || '').toLowerCase());
-  if (text.startsWith('[LISTING]') || text.startsWith('[OFFER]') || text.startsWith('[OFFER_STATUS]')) {
+  if (text.startsWith('[LISTING]') || text.startsWith('[OFFER]') || text.startsWith('[OFFER_STATUS]') || text.startsWith('[PAYMENT]')) {
     const card = marketCardOf(text);
     if (card?.type === 'listing') return `🛍️ ${card.text || 'Is this still available?'} · ${card.title}`.slice(0, 80);
     if (card?.type === 'offer') return `💰 Offer: ${formatLe(card.amount)} · ${card.title}`.slice(0, 80);
+    if (card?.type === 'payment') return `${card.method === 'wallet' ? '✅ Paid' : '💵 Paid by mobile money'} ${formatLe(card.amount)} · ${card.title}`.slice(0, 80);
     if (card?.type === 'offer_status') return card.status === 'accepted' ? `Offer accepted ✅ · ${card.title}`.slice(0, 80) : `Offer declined · ${card.title}`.slice(0, 80);
     return '🛍️ Marketplace';
   }
@@ -68,18 +69,20 @@ export function isStoryReactionText(text: unknown): boolean {
 export interface MarketListingCard { type: 'listing'; listingId: string; title: string; price: number; photo: string; text: string }
 export interface MarketOfferCard { type: 'offer'; offerId: string; round: number; listingId: string; title: string; price: number; photo: string; amount: number; fromId: string; fromName: string; kind: 'offer' | 'counter' }
 export interface MarketOfferStatusCard { type: 'offer_status'; offerId: string; listingId: string; title: string; photo: string; amount: number; status: 'accepted' | 'declined'; byId: string; byName: string }
-export type MarketCard = MarketListingCard | MarketOfferCard | MarketOfferStatusCard;
+/** Marketplace payment: paid with eChat Wallet (done), or paid to the seller's mobile money (seller must confirm). */
+export interface MarketPaymentCard { type: 'payment'; paymentId: string; listingId: string; title: string; photo: string; amount: number; method: 'wallet' | 'mobile_money'; transactionId: string; buyerId: string; buyerName: string }
+export type MarketCard = MarketListingCard | MarketOfferCard | MarketOfferStatusCard | MarketPaymentCard;
 
 export const formatLe = (amount: number) => (!amount || amount <= 0 ? 'Free' : `Le ${Math.round(amount).toLocaleString('en-US')}`);
 
 /** The Marketplace card inside a chat message, or null for a normal message. */
 export function marketCardOf(text: string | null | undefined): MarketCard | null {
   const value = String(text || '');
-  const match = value.match(/^\[(LISTING|OFFER|OFFER_STATUS)\](\{[\s\S]*\})$/);
+  const match = value.match(/^\[(LISTING|OFFER|OFFER_STATUS|PAYMENT)\](\{[\s\S]*\})$/);
   if (!match) return null;
   try {
     const data = JSON.parse(match[2]) as Record<string, unknown>;
-    const type = match[1] === 'LISTING' ? 'listing' : match[1] === 'OFFER' ? 'offer' : 'offer_status';
+    const type = match[1] === 'LISTING' ? 'listing' : match[1] === 'OFFER' ? 'offer' : match[1] === 'PAYMENT' ? 'payment' : 'offer_status';
     if (typeof data.listingId !== 'string' || typeof data.title !== 'string') return null;
     return { ...data, type } as MarketCard;
   } catch { return null; }

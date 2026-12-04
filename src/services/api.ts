@@ -125,6 +125,19 @@ export interface DirectConversation {
   market?: { listingId: string; title: string; photo: string; price: number };
 }
 
+/** "I Have Paid" after a Monime payment (checked by an admin). */
+export interface PaymentClaim {
+  id: string; purpose: 'badge' | 'wallet' | 'gift'; amount: number; transactionId: string; userId: string; username: string; label: string;
+  recipientName?: string; status: 'pending' | 'approved' | 'rejected'; createdAt: number; reviewedAt?: number; reason?: string;
+}
+export interface WithdrawRequest { id: string; userId: string; username: string; amount: number; orangeNumber: string; status: 'pending' | 'paid' | 'rejected'; createdAt: number; reviewedAt?: number; reason?: string }
+/** Marketplace payment: Wallet (done at once) or mobile money paid to the seller (seller confirms). */
+export interface MarketPayment {
+  id: string; listingId: string; title: string; photo: string; amount: number; method: 'wallet' | 'mobile_money';
+  status: 'completed' | 'awaiting_seller' | 'not_received'; buyerId: string; buyerName: string; sellerId: string; sellerName: string;
+  transactionId: string; paidTo?: string; createdAt: number; completedAt?: number;
+}
+
 /** A Marketplace offer thread (one per buyer + listing). */
 export interface MarketOffer {
   id: string; listingId: string; title: string; photo: string; listingPrice: number; price: number;
@@ -1224,6 +1237,60 @@ export const api = {
       ? await fetch(apiUrl(`/api/ask-echat?action=${encodeURIComponent(action)}`), { headers: await getVercelLiveHeaders(), cache: 'no-store' })
       : await fetch(apiUrl('/api/ask-echat'), { method: 'POST', headers: await getVercelLiveHeaders(), body: JSON.stringify({ ...data, action }) });
     return readResponse(res, 'Ask eChat could not answer now');
+  },
+
+  // ---- Payments (Wallet / Monime / withdraw / Marketplace) ----
+  async payBadgeWithWallet(): Promise<VerificationStatus & { balance: number }> {
+    const res = await fetch(apiUrl('/api/wallet/pay-badge'), { method: 'POST', headers: getHeaders() });
+    return readResponse(res, 'Could not pay for the badge. Please try again.');
+  },
+  async submitPaymentClaim(claim: { purpose: 'badge' | 'wallet' | 'gift'; amount: number; transactionId: string; recipientId?: string; recipientName?: string; label?: string }): Promise<{ claim: PaymentClaim }> {
+    const res = await fetch(apiUrl('/api/payments/claims'), { method: 'POST', headers: getHeaders(), body: JSON.stringify(claim) });
+    return readResponse(res, 'Could not send your payment details. Please try again.');
+  },
+  async getMyPaymentClaims(): Promise<PaymentClaim[]> {
+    const res = await fetch(apiUrl('/api/payments/claims/mine'), { headers: getHeaders(), cache: 'no-store' });
+    return (await readResponse<{ claims: PaymentClaim[] }>(res, 'Could not load your payments.')).claims || [];
+  },
+  async requestWithdraw(amount: number, orangeNumber: string): Promise<{ balance: number }> {
+    const res = await fetch(apiUrl('/api/wallet/withdraw'), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ amount, orangeNumber }) });
+    return readResponse(res, 'Could not create the withdraw request. Please try again.');
+  },
+  async adminPaymentClaims(): Promise<{ pending: PaymentClaim[]; recent: PaymentClaim[] }> {
+    const res = await fetch(apiUrl('/api/admin/payment-claims'), { headers: getHeaders(), cache: 'no-store' });
+    return readResponse(res, 'Could not load payments.');
+  },
+  async reviewPaymentClaim(id: string, decision: 'approved' | 'rejected', reason = ''): Promise<void> {
+    const res = await fetch(apiUrl(`/api/admin/payment-claims/${encodeURIComponent(id)}/review`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ decision, reason }) });
+    await readResponse(res, 'Could not save. Please try again.');
+  },
+  async adminWithdrawals(): Promise<{ pending: WithdrawRequest[]; recent: WithdrawRequest[] }> {
+    const res = await fetch(apiUrl('/api/admin/withdrawals'), { headers: getHeaders(), cache: 'no-store' });
+    return readResponse(res, 'Could not load withdraw requests.');
+  },
+  async reviewWithdrawal(id: string, decision: 'paid' | 'rejected', reason = ''): Promise<void> {
+    const res = await fetch(apiUrl(`/api/admin/withdrawals/${encodeURIComponent(id)}/review`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ decision, reason }) });
+    await readResponse(res, 'Could not save. Please try again.');
+  },
+  async savePaymentSettings(info: { orangeMoney: string; name: string; other: string }): Promise<{ user: User }> {
+    const res = await fetch(apiUrl('/api/me/payment-settings'), { method: 'PUT', headers: getHeaders(), body: JSON.stringify(info) });
+    return readResponse(res, 'Could not save your payment settings. Please try again.');
+  },
+  async buyListingWithWallet(listingId: string): Promise<{ balance: number; payment: MarketPayment; sellerId: string }> {
+    const res = await fetch(apiUrl(`/api/market/listings/${encodeURIComponent(listingId)}/buy`), { method: 'POST', headers: getHeaders() });
+    return readResponse(res, 'Could not pay. Please try again.');
+  },
+  async payListingDirect(listingId: string, transactionId: string): Promise<{ payment: MarketPayment; sellerId: string }> {
+    const res = await fetch(apiUrl(`/api/market/listings/${encodeURIComponent(listingId)}/direct-payment`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ transactionId }) });
+    return readResponse(res, 'Could not send your payment details. Please try again.');
+  },
+  async answerMarketPayment(paymentId: string, action: 'confirm' | 'not-received'): Promise<{ status: string }> {
+    const res = await fetch(apiUrl(`/api/market/payments/${encodeURIComponent(paymentId)}/${action}`), { method: 'POST', headers: getHeaders() });
+    return readResponse(res, 'Could not save. Please try again.');
+  },
+  async getMarketPayments(): Promise<MarketPayment[]> {
+    const res = await fetch(apiUrl('/api/market/payments'), { headers: getHeaders(), cache: 'no-store' });
+    return (await readResponse<{ payments: MarketPayment[] }>(res, 'Could not load payments.')).payments || [];
   },
 
   /** Live chat: saved and read through the eChat server (works for every account, every live). */
