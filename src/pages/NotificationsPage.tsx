@@ -165,7 +165,7 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
                             <span className={`block text-[14px] leading-snug ${n.read ? 'text-[#65676B] dark:text-slate-300' : 'font-semibold text-[#1A1A1A] dark:text-white'}`}><NotificationText text={cleanNotificationText(n.message)} /></span>
                             <span className={`mt-0.5 block text-xs ${n.read ? 'text-[#65676B]' : 'font-semibold text-[#0B5C3F] dark:text-[#6fcf9f]'}`}>{notificationTime(n.createdAt)}</span>
                           </span>
-                          {!n.read && <span className="mt-2 h-3 w-3 shrink-0 rounded-full bg-[#0B5C3F]" role="img" aria-label="New" />}
+                          {!n.read && <span className="mt-2 h-3 w-3 shrink-0 rounded-full bg-[#1877F2]" role="img" aria-label="New" />}
                         </button>
                       </li>
                     );

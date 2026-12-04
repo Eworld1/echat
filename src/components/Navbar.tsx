@@ -1094,7 +1094,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                             </button>
                           )}
                         </div>
-                        {!n.read && <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-[#0B5C3F]" role="img" aria-label="New" />}
+                        {!n.read && <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-[#1877F2]" role="img" aria-label="New" />}
                       </div>
                     ))}
                     </section>
