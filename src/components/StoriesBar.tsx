@@ -235,7 +235,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
               <span className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/80 via-black/45 to-transparent" />
               <span className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-1 px-1 pb-2 text-white sm:gap-1.5 sm:pb-2.5">
                 <span className="grid h-8 w-8 place-items-center rounded-full border-[3px] border-white text-white sm:h-10 sm:w-10" style={{ background: FB_BLUE }}><Plus size={18} strokeWidth={3} className="sm:h-[22px] sm:w-[22px]" /></span>
-                <span className="text-center text-[12px] font-bold leading-tight text-white sm:text-[13px]">Create story</span>
+                <span data-testid="create-story-label" className="text-center text-[11px] font-bold leading-tight text-white sm:text-[12px]">Create story</span>
               </span>
             </button>
 
