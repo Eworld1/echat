@@ -253,7 +253,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
                     <UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-[#242526]" />
                   </span>
                   <span className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/75 to-transparent" />
-                  <span className="absolute inset-x-0 bottom-0 line-clamp-2 break-words px-1.5 pb-1.5 text-[12px] font-bold leading-tight text-white sm:px-2 sm:pb-2 sm:text-[13px]">{own ? 'Your story' : (group.authorName || 'eChat member')}</span>
+                  <span data-testid="story-name" className="absolute inset-x-0 bottom-0 line-clamp-2 break-words px-1.5 pb-1.5 text-[11px] font-bold leading-tight text-white sm:px-2 sm:pb-2 sm:text-[12px]">{own ? 'Your story' : (group.authorName || 'eChat member')}</span>
                 </button>
               );
             })}
