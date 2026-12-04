@@ -119,11 +119,11 @@ const isEmojiOnly = (text: string) => {
   return count >= 1 && count <= 3;
 };
 const startOfDay = (time: number) => { const date = new Date(time); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
-/** "TODAY", "YESTERDAY", "Monday, 1 December 2026" (this week) or "25 November 2026". */
+/** "Today", "Yesterday", "Monday, 1 December 2026" (this week) or "25 November 2026". */
 const dayLabel = (time: number) => {
   const days = Math.round((startOfDay(Date.now()) - startOfDay(time)) / 86_400_000);
-  if (days === 0) return 'TODAY';
-  if (days === 1) return 'YESTERDAY';
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
   const date = new Date(time);
   const full = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   return days > 1 && days < 7 ? `${date.toLocaleDateString('en-GB', { weekday: 'long' })}, ${full}` : full;
@@ -273,7 +273,7 @@ interface ComposerProps {
   /** Changes when Reply / Edit is chosen, so the keyboard opens on the input. */
   focusSignal?:number;
 }
-const iconButton = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40';
+const iconButton = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#54656F] transition hover:bg-[#F0F2F5] hover:text-[#1A1A1A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40';
 
 const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, onSend, onSendMedia, onSendAttachments, sending, uploadStatus, onTyping, onRecording, topBar, editing, focusSignal }) => {
   // Android keyboards can re-insert the word they were composing right after the box is cleared
@@ -397,9 +397,9 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
     <form onSubmit={e=>{e.preventDefault(); void submit();}} className="relative shrink-0 bg-[#F0F2F5] px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-3 md:pb-2">
       {pickerOpen && <div ref={panelRef} className="absolute bottom-full left-2 right-2 z-30 mb-2 max-h-[45dvh] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-md sm:right-auto sm:w-[22rem]"><Suspense fallback={<div className="flex h-40 items-center justify-center text-sm text-slate-500">Loading emojis…</div>}><EmojiPickerPanel onPick={insertEmoji} /></Suspense></div>}
       {attachSheetOpen && <div ref={attachMenuRef} role="menu" aria-label="Attach media" className="absolute bottom-full left-2 z-40 mb-2 w-56 overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
-        <button type="button" role="menuitem" onClick={()=>photoVideoFileRef.current?.click()} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100"><ImageIcon size={18}/>Photo or video</button>
-        <button type="button" role="menuitem" onClick={()=>fileRef.current?.click()} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100"><FileText size={18}/>File</button>
-        <button type="button" role="menuitem" onClick={()=>{setAttachSheetOpen(false);setShowCamera(true);}} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100"><Camera size={18}/>Camera</button>
+        <button type="button" role="menuitem" onClick={()=>photoVideoFileRef.current?.click()} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><ImageIcon size={18}/>Photo or video</button>
+        <button type="button" role="menuitem" onClick={()=>fileRef.current?.click()} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><FileText size={18}/>File</button>
+        <button type="button" role="menuitem" onClick={()=>{setAttachSheetOpen(false);setShowCamera(true);}} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><Camera size={18}/>Camera</button>
       </div>}
       {showCamera && <div className="absolute bottom-full left-2 right-2 z-30 mb-2 rounded-lg border bg-black p-2 shadow-md"><video ref={videoRef} autoPlay playsInline className="w-full rounded-xl" /><div className="mt-2 flex justify-center gap-2"><button type="button" onClick={takePhoto} className="rounded-full bg-white px-4 py-2 text-sm font-bold">📸 Take Photo</button><button type="button" onClick={()=>setShowCamera(false)} className="rounded-full bg-slate-700 px-4 py-2 text-sm font-bold text-white">Cancel</button></div></div>}
       {notice && <p role="status" className="mb-2 px-1 text-xs text-slate-500">{notice}</p>}
@@ -425,12 +425,12 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
         <button ref={emojiButtonRef} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>setPickerOpen(o=>!o)} aria-label="Emoji" className={`${iconButton} ${pickerOpen?'bg-[#E7F1EC] text-[#0B5C3F]':''}`}><Smile size={22}/></button>
         {!editing && <button type="button" onClick={()=>{setPickerOpen(false);setAttachSheetOpen(o=>!o);}} aria-label="Attach files" aria-expanded={attachSheetOpen} title="Attach files, images, or videos" className={iconButton} disabled={sending}><Paperclip size={21}/></button>}
         <div className="flex min-w-0 flex-1 items-end rounded-3xl border border-transparent bg-white px-3 py-2 focus-within:border-[#0B5C3F]/40 sm:px-4">
-          {pendingAttachments.length ? <span className="w-full py-1 text-xs text-slate-500">{pendingAttachments.length} file{pendingAttachments.length===1?'':'s'} ready to send</span> : <textarea key={inputKey} ref={textareaRef} value={value} rows={1} maxLength={MAX_MESSAGE_LENGTH} placeholder="Type a message" aria-label="Type a message" onChange={e=>onChange(e.target.value.slice(0,MAX_MESSAGE_LENGTH))} onKeyDown={e=>{ if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); void submit(); } }} className="block max-h-[100px] w-full resize-none bg-transparent text-sm leading-5 text-slate-900 outline-none placeholder:text-slate-400" />}
+          {pendingAttachments.length ? <span className="w-full py-1 text-xs text-slate-500">{pendingAttachments.length} file{pendingAttachments.length===1?'':'s'} ready to send</span> : <textarea key={inputKey} ref={textareaRef} value={value} rows={1} maxLength={MAX_MESSAGE_LENGTH} placeholder="Type a message" aria-label="Type a message" onChange={e=>onChange(e.target.value.slice(0,MAX_MESSAGE_LENGTH))} onKeyDown={e=>{ if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); void submit(); } }} className="block max-h-[100px] w-full resize-none bg-transparent text-[15px] leading-5 text-[#111B21] outline-none placeholder:text-[#667781]" />}
         </div>
         {!editing && <button type="button" onClick={()=>setShowCamera(s=>!s)} aria-label="Camera" title="Take photo" className={`${iconButton} max-[399px]:hidden`} disabled={sending}><Camera size={21}/></button>}
-        {hasText || pendingAttachments.length ? <button type="submit" disabled={sending} aria-label={editing ? 'Save edit' : 'Send message'} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B5C3F] text-white shadow-sm hover:bg-[#094A33] disabled:opacity-60">{editing ? <Check size={20}/> : <SendHorizontal size={19}/>}</button>
+        {hasText || pendingAttachments.length ? <button type="submit" disabled={sending} aria-label={editing ? 'Save edit' : 'Send message'} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B5C3F] text-white hover:bg-[#094A33] disabled:opacity-60">{editing ? <Check size={20}/> : <SendHorizontal size={19}/>}</button>
         : editing ? null
-        : <button type="button" onClick={startRecording} aria-label="Record a voice message" title="Voice message" className={iconButton}><MicIcon size={22}/></button>}
+        : <button type="button" onClick={startRecording} aria-label="Record a voice message" title="Voice message" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B5C3F] text-white hover:bg-[#094A33] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40 focus-visible:ring-offset-2"><MicIcon size={20}/></button>}
       </div>}
     </form>
   );
@@ -944,16 +944,16 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
       <section className={`${selectedUserId && !showContacts ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-col`}>
         {selectedUser ? <>
           <div className="sticky top-0 z-20 flex min-h-[64px] shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-1.5 sm:gap-3 sm:px-5">
-            <button type="button" onClick={()=>setSelectedUserId(null)} className="flex h-10 w-9 shrink-0 items-center justify-center rounded-full hover:bg-slate-100 md:hidden" aria-label="Back"><ArrowLeft size={20}/></button>
-            <button type="button" onClick={()=>onViewProfile(selectedUser.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left sm:gap-3"><PresenceAvatar user={selectedUser} size={40} online={onlineSet.has(selectedUser.id)} /><span className="min-w-0 flex-1"><span className="block truncate font-bold text-slate-900">{selectedUser.name}</span>{!isOnline ? <span className="block text-[11px] text-slate-400">Offline. Reconnect to load messages</span> : !isConnected ? <span className="block text-[11px] text-slate-400">Connecting…</span> : lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen) ? <span className={`block text-[11px] ${onlineSet.has(selectedUser.id) ? 'font-semibold text-emerald-600' : 'text-slate-500'}`}>{lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen)}</span> : null}</span></button>
-            <button type="button" onClick={()=>startDmCall('audio')} title="Voice call" aria-label="Voice call" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E7F1EC] sm:h-10 sm:w-10 text-[#0B5C3F] hover:bg-[#E4E6EB]"><Phone size={20}/></button>
-            <button type="button" onClick={()=>startDmCall('video')} title="Video call" aria-label="Video call" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E7F1EC] sm:h-10 sm:w-10 text-[#0B5C3F] hover:bg-[#E4E6EB]"><Video size={20}/></button>
+            <button type="button" onClick={()=>setSelectedUserId(null)} className="flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-[#1A1A1A] hover:bg-[#F0F2F5] md:hidden" aria-label="Back"><ArrowLeft size={20}/></button>
+            <button type="button" onClick={()=>onViewProfile(selectedUser.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left sm:gap-3"><PresenceAvatar user={selectedUser} size={40} online={onlineSet.has(selectedUser.id)} /><span className="min-w-0 flex-1"><span className="block truncate text-base font-semibold text-[#1A1A1A]">{selectedUser.name}</span>{!isOnline ? <span className="block text-[11px] text-slate-400">Offline. Reconnect to load messages</span> : !isConnected ? <span className="block text-[11px] text-slate-400">Connecting…</span> : lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen) ? <span className={`block text-[11px] ${onlineSet.has(selectedUser.id) ? 'font-semibold text-emerald-600' : 'text-slate-500'}`}>{lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen)}</span> : null}</span></button>
+            <button type="button" onClick={()=>startDmCall('audio')} title="Voice call" aria-label="Voice call" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#54656F] hover:bg-[#F0F2F5] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40"><Phone size={20}/></button>
+            <button type="button" onClick={()=>startDmCall('video')} title="Video call" aria-label="Video call" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#54656F] hover:bg-[#F0F2F5] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40"><Video size={20}/></button>
             <div className="relative">
-              <button type="button" onClick={()=>setChatMenuOpen(o=>!o)} aria-label="Chat options" aria-expanded={chatMenuOpen} className="flex h-10 w-8 items-center justify-center rounded-full sm:w-10 text-slate-600 hover:bg-slate-100"><MoreVertical size={20}/></button>
+              <button type="button" onClick={()=>setChatMenuOpen(o=>!o)} aria-label="Chat options" aria-expanded={chatMenuOpen} className="flex h-10 w-8 items-center justify-center rounded-full sm:w-10 text-[#54656F] hover:bg-[#F0F2F5] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40"><MoreVertical size={20}/></button>
               {chatMenuOpen && <>
                 <button type="button" aria-label="Close menu" onClick={()=>setChatMenuOpen(false)} className="fixed inset-0 z-30 cursor-default" />
                 <div role="menu" className="absolute right-0 top-11 z-40 w-48 overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
-                  <button type="button" role="menuitem" onClick={()=>{setChatMenuOpen(false);setClearError('');setClearOpen(true);}} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"><Trash2 size={18}/>Clear chat</button>
+                  <button type="button" role="menuitem" onClick={()=>{setChatMenuOpen(false);setClearError('');setClearOpen(true);}} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-red-600 hover:bg-red-50"><Trash2 size={18}/>Clear chat</button>
                 </div>
               </>}
             </div>
