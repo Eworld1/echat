@@ -100,8 +100,11 @@ export interface DirectMessage {
   replyTo?: { id: string; senderId: string; senderName: string; preview: string };
   /** Sent by the E-Chat Assistant, not typed by the admin. */
   autoReply?: boolean;
+  /** Disappearing messages: deleted for both people at this time. */
+  expiresAt?: number;
 }
 
+import type { ChatSettingsData } from './chatSettings';
 export interface PostShareItem { postId: string; createdAt: number; text: string; user: User; /** Page / Group shares: where it was shared to. */ where?: string }
 
 export interface VerificationRequestItem {
@@ -575,6 +578,31 @@ export const api = {
     await readResponse<{ success: boolean }>(res, 'Could not delete this message');
     invalidateApiReadCache('dm:conversations');
   },
+  /** Chat settings saved on the account (wallpaper, text size, Enter is Send, theme, muted chats, disappearing). */
+  async getChatSettings(): Promise<{ settings: ChatSettingsData; blockedUsers: string[] }> {
+    const res = await fetch(apiUrl('/api/me/chat-settings'), { headers: await privateHeaders(), cache: 'no-store' });
+    return readResponse(res, 'Could not load chat settings');
+  },
+  async updateChatSettings(change: Record<string, unknown>): Promise<ChatSettingsData> {
+    const res = await fetch(apiUrl('/api/me/chat-settings'), { method: 'PATCH', headers: await privateHeaders(), body: JSON.stringify(change) });
+    return (await readResponse<{ settings: ChatSettingsData }>(res, 'Could not save. Please try again.')).settings;
+  },
+  async setDisappearingMessages(partnerId: string, seconds: number): Promise<void> {
+    const res = await fetch(apiUrl(`/api/dm/${encodeURIComponent(partnerId)}/disappearing`), { method: 'POST', headers: await privateHeaders(), body: JSON.stringify({ seconds }) });
+    await readResponse(res, 'Could not save. Please try again.');
+  },
+  /** Delete chat (for me): the chat leaves my list. */
+  async deleteDmChat(partnerId: string): Promise<void> {
+    const res = await fetch(apiUrl(`/api/dm/${encodeURIComponent(partnerId)}/delete-chat`), { method: 'POST', headers: await privateHeaders() });
+    await readResponse(res, 'Could not delete this chat');
+    invalidateApiReadCache('dm:conversations');
+    invalidateApiReadCache(`dm:conversation:${partnerId}`);
+  },
+  async setBlocked(userId: string, blocked: boolean): Promise<string[]> {
+    const res = await fetch(apiUrl(`/api/users/${encodeURIComponent(userId)}/block`), { method: 'POST', headers: await privateHeaders(), body: JSON.stringify({ blocked }) });
+    return (await readResponse<{ blockedUsers: string[] }>(res, blocked ? 'Could not block. Please try again.' : 'Could not unblock. Please try again.')).blockedUsers;
+  },
+
   /** Clear chat for me only (the other person keeps their copy). */
   async clearDmChat(partnerId: string): Promise<void> {
     const res = await fetch(apiUrl(`/api/dm/${encodeURIComponent(partnerId)}/clear`), { method: 'POST', headers: await privateHeaders() });

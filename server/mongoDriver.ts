@@ -97,6 +97,15 @@ export class MongoDriver implements PersistenceDriver {
     await this.directMessages().updateMany({ senderId, receiverId, readAt: null }, { $set: { readAt } });
   }
 
+  private expiryIndexReady = false;
+  async deleteExpiredDirectMessages(now: number): Promise<{ _id: string; senderId: string; receiverId: string }[]> {
+    // Small index so the once-a-minute check only reads messages that can disappear.
+    if (!this.expiryIndexReady) { this.expiryIndexReady = true; await this.directMessages().createIndex({ expiresAt: 1 }, { sparse: true }).catch(() => {}); }
+    const gone = await this.directMessages().find({ expiresAt: { $lte: now } } as never, { projection: { _id: 1, senderId: 1, receiverId: 1 } }).limit(5000).toArray() as unknown as { _id: string; senderId: string; receiverId: string }[];
+    if (gone.length) await this.directMessages().deleteMany({ _id: { $in: gone.map(m => m._id) } } as never);
+    return gone;
+  }
+
   async getDirectMessage(id: string): Promise<DirectMessageRecord | null> {
     return this.directMessages().findOne({ _id: id } as never);
   }

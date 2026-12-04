@@ -1,3 +1,4 @@
+import type { ChatSettings } from './chatSettings.js';
 export type ReactionType = 'like' | 'love' | 'haha' | 'wow' | 'sad' | 'angry';
 export interface Reaction { userId: string; type: ReactionType; createdAt: number; }
 export interface User {
@@ -6,6 +7,8 @@ export interface User {
   paymentInfo?: { orangeMoney?: string; name?: string; other?: string };
   /** Clear chat (only for me): partnerId -> time; older messages in that chat are hidden for this user. */
   chatClearedAt?: Record<string, number>;
+  /** Chat settings (wallpaper, text size, Enter is Send, theme, muted chats, disappearing messages). Only the owner sees them. */
+  chatSettings?: ChatSettings;
   avatar: string; coverPhoto: string; bio: string; location: string;
   dob?: string; dobVisibility?: 'public' | 'friends' | 'only_me' | 'month_day_only'; birthdayReminderEnabled?: boolean; work?: string; education?: string;
   reelsAutoplay?: boolean; reelsWifiOnly?: boolean;

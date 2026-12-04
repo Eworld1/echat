@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { ArrowLeft, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, MessageSquare, Paperclip, SquarePen, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
+import { ArrowLeft, Ban, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, MessageSquare, Paperclip, SquarePen, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
@@ -23,6 +23,8 @@ import { friendlyError } from '../services/friendlyError';
 import { savedMessage } from '../utils/saveMedia';
 import { readInlineMedia } from '../services/inlineMediaStore';
 import { useBackButton } from '../hooks/useBackButton';
+import { isChatMuted, useChatSettings, wallpaperFor } from '../services/chatSettings';
+import { ChatWallpaperLayer, DisappearingSheet, GeneralChatSettingsSheet, MuteSheet, WallpaperSheet, disappearingLabel, muteLabel } from '../components/chat/ChatSettingsSheets';
 
 interface MessagesPageProps {
   initialUserId: string | null;
@@ -184,7 +186,7 @@ const MessageBubble: React.FC<{
   if (placeholder && restored) message = { ...message, text: restored };
   const text = message.text || '';
   const meta = <MessageMeta message={message} isMine={isMine} />;
-  const bubble = `relative rounded-lg text-[14.5px] leading-[19px] text-[#111B21] ${BUBBLE_SHADOW} ${isMine ? 'bg-[#D9FDD3]' : 'bg-white'} ${tail ? (isMine ? 'rounded-tr-none' : 'rounded-tl-none') : ''}`;
+  const bubble = `ec-bubble relative rounded-lg text-[14.5px] leading-[19px] text-[#111B21] ${BUBBLE_SHADOW} ${isMine ? 'bg-[#D9FDD3]' : 'bg-white'} ${tail ? (isMine ? 'rounded-tr-none' : 'rounded-tl-none') : ''}`;
   // Room at the end of the last line so the time never covers the words.
   const spacer = <span aria-hidden="true" className="inline-block" style={{ width: (isMine ? 62 : 44) + (message.editedAt ? 40 : 0) }} />;
   if (message.deletedForEveryone) return <div className={`${bubble} px-2 py-1.5 italic text-[#667781]`}><span aria-hidden="true">🚫 </span>{isMine ? 'You deleted this message' : 'This message was deleted'}{spacer}<span className="absolute bottom-1 right-2">{meta}</span></div>;
@@ -280,10 +282,12 @@ interface ComposerProps {
   editing?:boolean;
   /** Changes when Reply / Edit is chosen, so the keyboard opens on the input. */
   focusSignal?:number;
+  /** Chat settings "Enter is send": off = Enter makes a new line. */
+  enterIsSend?:boolean;
 }
 const iconButton = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#54656F] transition hover:bg-[#F0F2F5] hover:text-[#1A1A1A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40';
 
-const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, onSend, onSendMedia, onSendAttachments, sending, uploadStatus, onTyping, onRecording, topBar, editing, focusSignal }) => {
+const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, onSend, onSendMedia, onSendAttachments, sending, uploadStatus, onTyping, onRecording, topBar, editing, focusSignal, enterIsSend = true }) => {
   // Android keyboards can re-insert the word they were composing right after the box is cleared
   // (the "Ok bro" stays in the box). Ignore that echo, and remount the textarea so the keyboard restarts empty.
   const lastSentRef = useRef<{ text: string; at: number } | null>(null);
@@ -433,7 +437,7 @@ const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, o
         <button ref={emojiButtonRef} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>setPickerOpen(o=>!o)} aria-label="Emoji" className={`${iconButton} ${pickerOpen?'bg-[#E7F1EC] text-[#0B5C3F]':''}`}><Smile size={22}/></button>
         {!editing && <button type="button" onClick={()=>{setPickerOpen(false);setAttachSheetOpen(o=>!o);}} aria-label="Attach files" aria-expanded={attachSheetOpen} title="Attach files, images, or videos" className={iconButton} disabled={sending}><Paperclip size={21}/></button>}
         <div className="flex min-w-0 flex-1 items-end rounded-3xl border border-transparent bg-white px-3 py-2 focus-within:border-[#0B5C3F]/40 sm:px-4">
-          {pendingAttachments.length ? <span className="w-full py-1 text-xs text-slate-500">{pendingAttachments.length} file{pendingAttachments.length===1?'':'s'} ready to send</span> : <textarea key={inputKey} ref={textareaRef} value={value} rows={1} maxLength={MAX_MESSAGE_LENGTH} placeholder="Type a message" aria-label="Type a message" onChange={e=>onChange(e.target.value.slice(0,MAX_MESSAGE_LENGTH))} onKeyDown={e=>{ if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); void submit(); } }} className="block max-h-[100px] w-full resize-none bg-transparent text-[15px] leading-5 text-[#111B21] outline-none placeholder:text-[#667781]" />}
+          {pendingAttachments.length ? <span className="w-full py-1 text-xs text-slate-500">{pendingAttachments.length} file{pendingAttachments.length===1?'':'s'} ready to send</span> : <textarea key={inputKey} ref={textareaRef} value={value} rows={1} maxLength={MAX_MESSAGE_LENGTH} placeholder="Type a message" aria-label="Type a message" onChange={e=>onChange(e.target.value.slice(0,MAX_MESSAGE_LENGTH))} onKeyDown={e=>{ if(e.key==='Enter' && enterIsSend && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); void submit(); } }} className="block max-h-[100px] w-full resize-none bg-transparent text-[15px] leading-5 text-[#111B21] outline-none placeholder:text-[#667781]" />}
         </div>
         {!editing && <button type="button" onClick={()=>setShowCamera(s=>!s)} aria-label="Camera" title="Take photo" className={`${iconButton} max-[399px]:hidden`} disabled={sending}><Camera size={21}/></button>}
         {hasText || pendingAttachments.length ? <button type="submit" disabled={sending} aria-label={editing ? 'Save edit' : 'Send message'} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B5C3F] text-white hover:bg-[#094A33] disabled:opacity-60">{editing ? <Check size={20}/> : <SendHorizontal size={19}/>}</button>
@@ -477,6 +481,20 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const [deleteError, setDeleteError] = useState('');
   const [chatMenuOpen, setChatMenuOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
+  // Chat settings (3 dots): every one is saved on the account (see services/chatSettings + server/chatSettings).
+  const { updateUser } = useAuth();
+  const chatSettings = useChatSettings(currentUser?.id);
+  const [chatSheet, setChatSheet] = useState<null | 'wallpaper' | 'mute' | 'disappearing' | 'settings'>(null);
+  const [deleteChatOpen, setDeleteChatOpen] = useState(false);
+  const [blockOpen, setBlockOpen] = useState(false);
+  const [chatActionBusy, setChatActionBusy] = useState(false);
+  const [chatActionError, setChatActionError] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [searchIndex, setSearchIndex] = useState(0);
+  // Disappearing messages: a message whose time is up leaves the screen even before the server sweep.
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setClockNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
   const [clearBusy, setClearBusy] = useState(false);
   const [clearError, setClearError] = useState('');
   const [highlightId, setHighlightId] = useState<string|null>(null);
@@ -784,7 +802,62 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     return () => window.removeEventListener('echat:dm-change', onChange);
   }, [currentUser?.id, loadConversations]);
 
-  const sortedMessages = useMemo(()=>messages.filter(m=>!(m.text||'').startsWith('[SIGNAL]')).slice().sort((a,b)=>a.createdAt-b.createdAt),[messages]);
+  const sortedMessages = useMemo(()=>messages.filter(m=>!(m.text||'').startsWith('[SIGNAL]') && !(m.expiresAt && m.expiresAt<=clockNow)).slice().sort((a,b)=>a.createdAt-b.createdAt),[messages, clockNow]);
+  // ---- Chat settings for the open chat ----
+  const partnerKey = selectedUserId || '';
+  const chatWallpaper = wallpaperFor(chatSettings, partnerKey);
+  const chatMuted = Boolean(partnerKey) && isChatMuted(chatSettings, partnerKey);
+  const disappearSeconds = Number(chatSettings.disappearing?.[partnerKey] || 0);
+  const chatFont = chatSettings.fontSize || 'medium';
+  const iBlocked = Boolean(partnerKey && currentUser?.blockedUsers?.includes(partnerKey));
+  // Search in chat: every message in this chat whose words match, newest last (like WhatsApp's up / down).
+  const searchMatches = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    if (!searchOpen || q.length < 1) return [] as string[];
+    return sortedMessages.filter(m => !m.deletedForEveryone && !/^(\[|data:|__echat_)/.test(m.text || '') && (m.text || '').toLowerCase().includes(q)).map(m => m._id);
+  }, [searchOpen, searchText, sortedMessages]);
+  useEffect(() => { setSearchIndex(searchMatches.length ? searchMatches.length - 1 : 0); }, [searchMatches.length, searchText]);
+  useEffect(() => { const id = searchMatches[searchIndex]; if (id) window.setTimeout(() => scrollToMessage(id), 30); }, [searchIndex, searchMatches]);
+  useEffect(() => { setSearchOpen(false); setSearchText(''); setChatSheet(null); }, [selectedUserId]);
+  useBackButton(searchOpen, () => { setSearchOpen(false); setSearchText(''); }, 'dm-search');
+  // Live: expired disappearing messages, and a chat deleted on another phone.
+  useEffect(() => {
+    const onExpired = (event: Event) => { const ids = (event as CustomEvent<string[]>).detail || []; setMessages(p => p.filter(m => !ids.includes(m._id))); void loadConversations(); };
+    const onDeleted = (event: Event) => { const partnerId = (event as CustomEvent<string>).detail; setConversations(list => list.filter(item => item.user.id !== partnerId)); if (partnerId === selectedUserIdRef.current) { setMessages([]); setSelectedUserId(null); } };
+    window.addEventListener('echat:messages-expired', onExpired);
+    window.addEventListener('echat:chat-deleted', onDeleted);
+    return () => { window.removeEventListener('echat:messages-expired', onExpired); window.removeEventListener('echat:chat-deleted', onDeleted); };
+  }, [loadConversations]);
+  const openChatAction = (action: 'contact' | 'search' | 'mute' | 'wallpaper' | 'disappearing' | 'settings' | 'clear' | 'delete' | 'block') => {
+    setChatMenuOpen(false); setChatActionError('');
+    if (action === 'contact' && selectedUser) onViewProfile(selectedUser.id);
+    else if (action === 'search') { setSearchOpen(true); setSearchText(''); }
+    else if (action === 'clear') { setClearError(''); setClearOpen(true); }
+    else if (action === 'delete') setDeleteChatOpen(true);
+    else if (action === 'block') { if (iBlocked) void toggleBlock(false); else setBlockOpen(true); }
+    else setChatSheet(action as 'mute' | 'wallpaper' | 'disappearing' | 'settings');
+  };
+  const confirmDeleteChat = async () => {
+    if (!selectedUserId) return;
+    const partnerId = selectedUserId;
+    setChatActionBusy(true); setChatActionError('');
+    try {
+      await api.deleteDmChat(partnerId);
+      if (currentUser?.id) saveCachedMessages(currentUser.id, partnerId, []);
+      setMessages([]); setDeleteChatOpen(false); setConversations(list => list.filter(item => item.user.id !== partnerId)); setSelectedUserId(null); setMediaNotice('Chat deleted');
+    } catch (err) { setChatActionError(friendlyError(err, 'Could not delete this chat. Try again.')); }
+    finally { setChatActionBusy(false); }
+  };
+  const toggleBlock = async (blocked: boolean) => {
+    if (!selectedUserId || !currentUser) return;
+    setChatActionBusy(true); setChatActionError('');
+    try {
+      const blockedUsers = await api.setBlocked(selectedUserId, blocked);
+      updateUser({ ...currentUser, blockedUsers });
+      setBlockOpen(false); setMediaNotice(blocked ? `You blocked ${selectedUser?.name || 'this person'}` : `${selectedUser?.name || 'This person'} is unblocked`);
+    } catch (err) { setChatActionError(friendlyError(err, blocked ? 'Could not block. Try again.' : 'Could not unblock. Try again.')); }
+    finally { setChatActionBusy(false); }
+  };
   // Marketplace chat: the latest product talked about is pinned under the header.
   const chatMarket = useMemo(()=>{ for(let i=sortedMessages.length-1;i>=0;i--){ const card=marketCardOf(sortedMessages[i].text||''); if(card&&(card.type==='listing'||card.type==='offer')) return { listingId: card.listingId, title: card.title, price: card.price, photo: card.photo }; } return null; },[sortedMessages]);
   const marketCardCount = useMemo(()=>sortedMessages.filter(m=>/^\[(OFFER|PAYMENT)/.test(m.text||'')).length,[sortedMessages]);
@@ -836,7 +909,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
       setMessages(p=>p.filter(m=>m._id!==tempId));
       console.error('[DM] User send failed',err);
       setDraft(current=>current.trim()?current:text); setReplyTo(current=>current||reply);
-      setSendError('Failed to send, tap to retry'); setFailedSend(true);
+      if (/can't message this person/i.test(err instanceof Error ? err.message : '')) { setSendError("You can't message this person."); setFailedSend(false); }
+      else { setSendError('Failed to send, tap to retry'); setFailedSend(true); }
     }finally{ sendingRef.current=false; setSending(false); }
   };
   const sendMedia = async (text:string):Promise<boolean> => { if(!selectedUserId||sending) return false; setSending(true); setSendError(''); try{ const sent=await api.sendDm(selectedUserId,text,undefined,currentUser?.id,replyTo?._id); isNearBottomRef.current=true; setMessages(p=>dedupeMessages([...p,sent])); updateConversationPreview(sent); setReplyTo(null); return true; }catch(err){ console.error('[DM] Media send failed',err); setSendError('Media could not be sent. Please try again.'); return false; }finally{ setSending(false); } };
@@ -953,28 +1027,48 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
         {!isMessenger && <header className="flex items-center justify-between gap-2 px-4 pb-1 pt-3">{showContacts ? <><button type="button" onClick={()=>setShowContacts(false)} aria-label="Back to chats" className="-ml-2 grid h-9 w-9 place-items-center rounded-full text-[#1A1A1A] hover:bg-[#F0F2F5]"><ArrowLeft size={20}/></button><h1 className="flex-1 text-xl font-bold text-[#1A1A1A]">New chat</h1></> : <><h1 className="text-2xl font-bold text-[#1A1A1A]">Messages</h1><button type="button" onClick={()=>setShowContacts(true)} aria-label="New chat" title="New chat" className="grid h-9 w-9 place-items-center rounded-full bg-[#F0F2F5] text-[#1A1A1A] hover:bg-[#E4E6EB]"><SquarePen size={18} strokeWidth={2.25}/></button></>}</header>}
         {!showContacts && <div className="px-3 pb-2 pt-1"><input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search friends and chats" aria-label="Search friends and chats" className="h-10 w-full rounded-full bg-[#F0F2F5] px-4 text-[15px] text-[#1A1A1A] outline-none placeholder:text-[#65676B] focus:ring-2 focus:ring-[#0B5C3F]/30"/></div>}
         {isMessenger && <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><div className="text-sm font-bold text-slate-800">{showContacts ? 'New chat' : 'Your conversations'}</div>{showContacts ? <button type="button" onClick={()=>setShowContacts(false)} className="rounded-lg px-2 py-1 text-xs font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5]">Back</button> : <button type="button" onClick={()=>setShowContacts(true)} className="rounded-lg px-2 py-1 text-xs font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5]">New Chat</button>}</div>}
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">{showContacts ? <>{loadingContacts && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading contacts…</p>}{!loadingContacts && contacts.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">No contacts available.</p>}{contacts.map(c=><button key={c.id} type="button" onClick={()=>selectContact(c)} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</> : <>{loadingList && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading conversations…</p>}{!loadingList && conversations.length===0 && !search && <div className="px-4 py-10 text-center"><p className="font-semibold text-slate-800">No conversations yet</p><p className="mt-1 text-sm text-slate-500">Say hi to start chatting.</p></div>}{search && shownConversations.length===0 && peopleResults.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">{loadingContacts ? 'Searching…' : 'No friends or chats match.'}</p>}{shownConversations.map(item=><button key={item.user.id} type="button" onClick={()=>selectConversation(item)} className={`flex min-h-[72px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5] ${selectedUserId===item.user.id?'bg-[#E7F1EC]':''}`}>{item.market ? <span className="relative h-11 w-11 shrink-0"><span className="block h-11 w-11 overflow-hidden rounded-lg bg-[#E9EDEF]">{item.market.photo && <img src={assetUrl(item.market.photo)} alt="" className="h-full w-full object-cover" />}</span><span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-white"><UserAvatar src={item.user.avatar} name={item.user.name} size={20} /></span></span> : <PresenceAvatar user={item.user} size={44} online={onlineSet.has(item.user.id)} />}<span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-[#1A1A1A]">{item.market ? `${item.user.name.split(' ')[0]} · ${item.market.title}` : item.user.name}</span><span className={`flex min-w-0 text-[13px] ${item.unreadCount>0?'font-semibold text-[#1A1A1A]':'text-[#65676B]'}`}><PreviewLine text={conversationPreview(item.lastMessage)} /></span></span><span className="flex shrink-0 flex-col items-end gap-1"><span className={`text-xs ${item.unreadCount>0?'font-semibold text-[#0B5C3F]':'text-[#65676B]'}`}>{timeLabel(item.lastMessage.createdAt)}</span>{item.unreadCount>0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold text-white">{item.unreadCount}</span>}</span></button>)}{peopleResults.length>0 && <p className="px-3 pb-1 pt-3 text-[13px] font-semibold text-[#65676B]">People</p>}{peopleResults.map(c=><button key={c.id} type="button" onClick={()=>{setQuery('');selectContact(c);}} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</>}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-2">{showContacts ? <>{loadingContacts && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading contacts…</p>}{!loadingContacts && contacts.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">No contacts available.</p>}{contacts.map(c=><button key={c.id} type="button" onClick={()=>selectContact(c)} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</> : <>{loadingList && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading conversations…</p>}{!loadingList && conversations.length===0 && !search && <div className="px-4 py-10 text-center"><p className="font-semibold text-slate-800">No conversations yet</p><p className="mt-1 text-sm text-slate-500">Say hi to start chatting.</p></div>}{search && shownConversations.length===0 && peopleResults.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">{loadingContacts ? 'Searching…' : 'No friends or chats match.'}</p>}{shownConversations.map(item=><button key={item.user.id} type="button" onClick={()=>selectConversation(item)} className={`flex min-h-[72px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5] ${selectedUserId===item.user.id?'bg-[#E7F1EC]':''}`}>{item.market ? <span className="relative h-11 w-11 shrink-0"><span className="block h-11 w-11 overflow-hidden rounded-lg bg-[#E9EDEF]">{item.market.photo && <img src={assetUrl(item.market.photo)} alt="" className="h-full w-full object-cover" />}</span><span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-white"><UserAvatar src={item.user.avatar} name={item.user.name} size={20} /></span></span> : <PresenceAvatar user={item.user} size={44} online={onlineSet.has(item.user.id)} />}<span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-[#1A1A1A]">{item.market ? `${item.user.name.split(' ')[0]} · ${item.market.title}` : item.user.name}</span><span className={`flex min-w-0 text-[13px] ${item.unreadCount>0?'font-semibold text-[#1A1A1A]':'text-[#65676B]'}`}><PreviewLine text={conversationPreview(item.lastMessage)} /></span></span><span className="flex shrink-0 flex-col items-end gap-1"><span className={`text-xs ${item.unreadCount>0?'font-semibold text-[#0B5C3F]':'text-[#65676B]'}`}>{timeLabel(item.lastMessage.createdAt)}</span><span className="flex items-center gap-1">{isChatMuted(chatSettings, item.user.id) && <BellOff size={14} className="text-[#8696A0]" aria-label="Muted" data-testid="list-muted-icon" />}{item.unreadCount>0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold text-white">{item.unreadCount}</span>}</span></span></button>)}{peopleResults.length>0 && <p className="px-3 pb-1 pt-3 text-[13px] font-semibold text-[#65676B]">People</p>}{peopleResults.map(c=><button key={c.id} type="button" onClick={()=>{setQuery('');selectContact(c);}} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</>}</div>
       </aside>
       <section className={`${selectedUserId && !showContacts ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-col`}>
         {selectedUser ? <>
           <div className="sticky top-0 z-20 flex min-h-[64px] shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-1.5 sm:gap-3 sm:px-5">
             <button type="button" onClick={()=>setSelectedUserId(null)} className="flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-[#1A1A1A] hover:bg-[#F0F2F5] md:hidden" aria-label="Back"><ArrowLeft size={20}/></button>
-            <button type="button" onClick={()=>onViewProfile(selectedUser.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left sm:gap-3"><PresenceAvatar user={selectedUser} size={40} online={onlineSet.has(selectedUser.id)} /><span className="min-w-0 flex-1"><span className="block truncate text-base font-semibold text-[#1A1A1A]">{selectedUser.name}</span>{!isOnline ? <span className="block text-[11px] text-slate-400">Offline. Reconnect to load messages</span> : !isConnected ? <span className="block text-[11px] text-slate-400">Connecting…</span> : lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen) ? <span className={`block text-[11px] ${onlineSet.has(selectedUser.id) ? 'font-semibold text-emerald-600' : 'text-slate-500'}`}>{lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen)}</span> : null}</span></button>
+            <button type="button" onClick={()=>onViewProfile(selectedUser.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left sm:gap-3"><PresenceAvatar user={selectedUser} size={40} online={onlineSet.has(selectedUser.id)} /><span className="min-w-0 flex-1"><span className="flex min-w-0 items-center gap-1"><span className="truncate text-base font-semibold text-[#1A1A1A]">{selectedUser.name}</span>{chatMuted && <BellOff size={14} className="shrink-0 text-[#667781]" aria-label={muteLabel(Number(chatSettings.muted?.[partnerKey] || 0))} data-testid="chat-muted-icon" />}{disappearSeconds > 0 && <Timer size={14} className="shrink-0 text-[#667781]" aria-label={`Disappearing messages: ${disappearingLabel(disappearSeconds)}`} data-testid="chat-disappearing-icon" />}</span>{!isOnline ? <span className="block text-[11px] text-slate-400">Offline. Reconnect to load messages</span> : !isConnected ? <span className="block text-[11px] text-slate-400">Connecting…</span> : lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen) ? <span className={`block text-[11px] ${onlineSet.has(selectedUser.id) ? 'font-semibold text-emerald-600' : 'text-slate-500'}`}>{lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen)}</span> : null}</span></button>
             <button type="button" onClick={()=>startDmCall('audio')} title="Voice call" aria-label="Voice call" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#54656F] hover:bg-[#F0F2F5] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40"><Phone size={20}/></button>
             <button type="button" onClick={()=>startDmCall('video')} title="Video call" aria-label="Video call" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#54656F] hover:bg-[#F0F2F5] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40"><Video size={20}/></button>
             <div className="relative">
               <button type="button" onClick={()=>setChatMenuOpen(o=>!o)} aria-label="Chat options" aria-expanded={chatMenuOpen} className="flex h-10 w-8 items-center justify-center rounded-full sm:w-10 text-[#54656F] hover:bg-[#F0F2F5] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40"><MoreVertical size={20}/></button>
               {chatMenuOpen && <>
                 <button type="button" aria-label="Close menu" onClick={()=>setChatMenuOpen(false)} className="fixed inset-0 z-30 cursor-default" />
-                <div role="menu" className="absolute right-0 top-11 z-40 w-48 overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
-                  <button type="button" role="menuitem" onClick={()=>{setChatMenuOpen(false);setClearError('');setClearOpen(true);}} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-red-600 hover:bg-red-50"><Trash2 size={18}/>Clear chat</button>
+                <div role="menu" data-testid="chat-menu" className="absolute right-0 top-11 z-40 max-h-[75dvh] w-60 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
+                  {([
+                    ['contact', <UserRound key="i" size={18}/>, 'View contact'],
+                    ['search', <Search key="i" size={18}/>, 'Search'],
+                    ['mute', chatMuted ? <Bell key="i" size={18}/> : <BellOff key="i" size={18}/>, chatMuted ? 'Unmute notifications' : 'Mute notifications'],
+                    ['wallpaper', <ImageIcon key="i" size={18}/>, 'Chat wallpaper'],
+                    ['disappearing', <Timer key="i" size={18}/>, `Disappearing messages${disappearSeconds ? ` · ${disappearingLabel(disappearSeconds)}` : ''}`],
+                    ['settings', <SettingsIcon key="i" size={18}/>, 'Chat settings'],
+                  ] as const).map(([action, icon, label]) => <button key={action} type="button" role="menuitem" onClick={()=>openChatAction(action)} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="text-[#54656F]">{icon}</span>{label}</button>)}
+                  <div className="my-1 border-t border-slate-100" />
+                  <button type="button" role="menuitem" onClick={()=>openChatAction('clear')} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-red-600 hover:bg-red-50"><Trash2 size={18}/>Clear chat</button>
+                  <button type="button" role="menuitem" onClick={()=>openChatAction('delete')} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-red-600 hover:bg-red-50"><Trash2 size={18}/>Delete chat</button>
+                  <button type="button" role="menuitem" onClick={()=>openChatAction('block')} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-red-600 hover:bg-red-50"><Ban size={18}/>{iBlocked ? 'Unblock' : 'Block'}</button>
                 </div>
               </>}
             </div>
           </div>
           {chatMarket && <MarketPinnedBar {...chatMarket} />}
           <ChatActivityIndicator activity={partnerActivity} className="shrink-0 border-b border-slate-100 bg-white" />
-          <div ref={messagesContainerRef} data-testid="chat-messages" onScroll={e=>{ const c=e.currentTarget; isNearBottomRef.current = c.scrollHeight - c.clientHeight - c.scrollTop <= 120; }} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-[#ECE5DD] px-3 pt-3 pb-3 sm:px-[6%]">
+          {searchOpen && <div data-testid="chat-search" className="flex shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-2 py-1.5">
+            <button type="button" onClick={()=>{setSearchOpen(false);setSearchText('');}} aria-label="Close search" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-[#F0F2F5]"><ArrowLeft size={19}/></button>
+            <input autoFocus type="search" value={searchText} onChange={e=>setSearchText(e.target.value)} onKeyDown={e=>{ if(e.key==='Enter' && searchMatches.length){ e.preventDefault(); setSearchIndex(i=>(i-1+searchMatches.length)%searchMatches.length); } }} placeholder="Search in this chat" aria-label="Search in this chat" className="h-9 min-w-0 flex-1 rounded-full bg-[#F0F2F5] px-3 text-[15px] outline-none focus:ring-2 focus:ring-[#0B5C3F]/30"/>
+            <span className="shrink-0 px-1 text-xs text-[#667781]" aria-live="polite" data-testid="chat-search-count">{searchText.trim() ? (searchMatches.length ? `${searchIndex+1} of ${searchMatches.length}` : 'No results') : ''}</span>
+            <button type="button" disabled={searchMatches.length<2} onClick={()=>setSearchIndex(i=>(i-1+searchMatches.length)%searchMatches.length)} aria-label="Older match" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-[#F0F2F5] disabled:opacity-40"><ChevronUp size={19}/></button>
+            <button type="button" disabled={searchMatches.length<2} onClick={()=>setSearchIndex(i=>(i+1)%searchMatches.length)} aria-label="Newer match" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-[#F0F2F5] disabled:opacity-40"><ChevronDown size={19}/></button>
+          </div>}
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <ChatWallpaperLayer wallpaper={chatWallpaper} />
+          <div ref={messagesContainerRef} data-testid="chat-messages" onScroll={e=>{ const c=e.currentTarget; isNearBottomRef.current = c.scrollHeight - c.clientHeight - c.scrollTop <= 120; }} className={`ec-chat-font-${chatFont} relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-3 pb-3 sm:px-[6%]`}>
             {loadingChat && sortedMessages.length===0 && <p className="m-auto text-sm text-slate-500">Loading messages…</p>}
             {!loadingChat && !hasLoadedChat && sortedMessages.length===0 && <p className="m-auto max-w-xs text-center text-sm text-slate-500">{isOnline ? <>Unable to load messages. <button type="button" onClick={()=>{setSendError('');setChatReloadKey(key=>key+1);}} className="font-bold underline">Retry</button></> : 'Offline. Reconnect to load messages.'}</p>}
             {showAssistantGreeting && <div data-testid="assistant-greeting" role="status" className="mb-2 flex justify-start">
@@ -997,10 +1091,21 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
               </React.Fragment>;
             })}
           </div>
-          <div className="z-10 shrink-0"><MessageComposer key={selectedUserId||'none'} focusSignal={focusSignal} editing={Boolean(editing)} topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]"/><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16}/></button></div> : replyTo ? <ReplyQuote name={replyTo.senderId===currentUser?.id ? 'You' : (selectedUser?.name || 'Message')} preview={`Replying to ${replyTo.senderId===currentUser?.id ? 'yourself' : (selectedUser?.name?.split(' ')[0] || 'message')}: ${messagePreview(replyTo)}`} onClose={()=>setReplyTo(null)} /> : null} value={draft} onChange={setDraft} onSend={()=>{ myActivity.sent(); return send(); }} onSendMedia={text=>{ myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files,caption)=>{ myActivity.sent(); return sendAttachments(files,caption); }} sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording}/></div>
+          </div>
+          {iBlocked ? <div data-testid="blocked-bar" className="z-10 flex shrink-0 flex-col items-center gap-1 border-t border-slate-200 bg-white px-4 py-3 text-center">
+            <p className="text-sm text-[#54656F]">{`You blocked ${selectedUser.name}. You can't send or get messages and calls.`}</p>
+            <button type="button" onClick={()=>void toggleBlock(false)} disabled={chatActionBusy} className="rounded-md px-3 py-1.5 text-sm font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5] disabled:opacity-60">{chatActionBusy ? 'Unblocking…' : 'Unblock'}</button>
+          </div> :
+          <div className="z-10 shrink-0"><MessageComposer enterIsSend={chatSettings.enterIsSend !== false} key={selectedUserId||'none'} focusSignal={focusSignal} editing={Boolean(editing)} topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]"/><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16}/></button></div> : replyTo ? <ReplyQuote name={replyTo.senderId===currentUser?.id ? 'You' : (selectedUser?.name || 'Message')} preview={`Replying to ${replyTo.senderId===currentUser?.id ? 'yourself' : (selectedUser?.name?.split(' ')[0] || 'message')}: ${messagePreview(replyTo)}`} onClose={()=>setReplyTo(null)} /> : null} value={draft} onChange={setDraft} onSend={()=>{ myActivity.sent(); return send(); }} onSendMedia={text=>{ myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files,caption)=>{ myActivity.sent(); return sendAttachments(files,caption); }} sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording}/></div>}
           {actionFor && <MessageActionSheet preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)} onReply={()=>startReply(actionFor)} onCopy={()=>copyMessage(actionFor)} onEdit={()=>startEdit(actionFor)} onDelete={()=>{ const target=actionFor; setActionFor(null); setDeleteError(''); setDeleteFor(target); }} onClose={()=>setActionFor(null)} />}
           {deleteFor && <DeleteMessageModal canDeleteForEveryone={deleteFor.senderId===currentUser?.id && !deleteFor.deletedForEveryone} busy={deleteBusy} error={deleteError} onEveryone={()=>void confirmDelete('everyone')} onMe={()=>void confirmDelete('me')} onCancel={()=>setDeleteFor(null)} />}
           {clearOpen && <ConfirmDialog title="Clear this chat?" message="Are you sure you want to clear all messages in this chat? This cannot be undone." confirmLabel="Clear chat" busy={clearBusy} error={clearError} onConfirm={()=>void confirmClearChat()} onCancel={()=>setClearOpen(false)} />}
+          {deleteChatOpen && <ConfirmDialog title="Delete this chat?" message={`All messages will be deleted for you and the chat leaves your list. ${selectedUser.name} keeps their copy. This cannot be undone.`} confirmLabel="Delete chat" busy={chatActionBusy} error={chatActionError} onConfirm={()=>void confirmDeleteChat()} onCancel={()=>setDeleteChatOpen(false)} />}
+          {blockOpen && <ConfirmDialog title={`Block ${selectedUser.name}?`} message="Blocked people can't message or call you, and you can't message them. They are not told." confirmLabel="Block" busy={chatActionBusy} error={chatActionError} onConfirm={()=>void toggleBlock(true)} onCancel={()=>setBlockOpen(false)} />}
+          {chatSheet === 'wallpaper' && currentUser && <WallpaperSheet uid={currentUser.id} partnerId={selectedUser.id} partnerName={selectedUser.name} onClose={()=>setChatSheet(null)} />}
+          {chatSheet === 'mute' && currentUser && <MuteSheet uid={currentUser.id} partnerId={selectedUser.id} partnerName={selectedUser.name} onClose={()=>setChatSheet(null)} />}
+          {chatSheet === 'disappearing' && currentUser && <DisappearingSheet uid={currentUser.id} partnerId={selectedUser.id} partnerName={selectedUser.name} onClose={()=>setChatSheet(null)} />}
+          {chatSheet === 'settings' && currentUser && <GeneralChatSettingsSheet uid={currentUser.id} onClose={()=>setChatSheet(null)} />}
         </> : <div className="hidden flex-1 flex-col items-center justify-center text-center md:flex"><div className="mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-[#E7F1EC] text-[#0B5C3F]"><MessageSquare size={28}/></div><h2 className="font-semibold text-[#1A1A1A]">Your messages</h2><p className="mt-1 text-sm text-[#65676B]">Choose a chat or start a new one.</p></div>}
       </section>
     </div>

@@ -9,6 +9,7 @@ import { badgeLabel, useUnreadCounts } from './services/unread';
 import React, { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SocketProvider, useSocket } from './context/SocketContext';
+import { ChatSettingsSync } from './components/chat/ChatSettingsSync';
 import { User, LiveStream } from './types';
 import { api, invalidateApiReadCache } from './services/api';
 import { Navbar } from './components/Navbar';
@@ -750,6 +751,7 @@ export default function App() {
   return (
     <AuthProvider>
       <SocketProvider>
+        <ChatSettingsSync />
         <MainApp />
       </SocketProvider>
     </AuthProvider>

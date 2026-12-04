@@ -6,6 +6,7 @@ import { Message, Post, Story, LiveStream, LiveComment, Notification as AppNotif
 import { auth, firestore } from '../services/firebase';
 import { registerActivitySocket } from '../services/chatActivity';
 import { playSound } from '../utils/sounds';
+import { CHAT_SETTINGS_EVENT, getChatSettings, isChatMuted } from '../services/chatSettings';
 
 let lastNotificationChime = 0;
 import {
@@ -800,8 +801,21 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             break;
 
           case 'direct_message':
-            if (data.message?.senderId !== user?.id && localStorage.getItem('echat_active_chat') !== data.message?.senderId) playSound('message_in');
+            // Muted chat: no sound (the message still arrives).
+            if (data.message?.senderId !== user?.id && localStorage.getItem('echat_active_chat') !== data.message?.senderId && !isChatMuted(getChatSettings(user?.id), String(data.message?.senderId || ''))) playSound('message_in');
             directMessageListeners.current.forEach(cb => cb({ message: data.message, partner: data.partner }));
+            break;
+
+          case 'chat_settings':
+            if (data.settings && typeof data.settings === 'object') window.dispatchEvent(new CustomEvent(CHAT_SETTINGS_EVENT, { detail: data.settings }));
+            break;
+
+          case 'direct_messages_expired':
+            if (Array.isArray(data.ids)) window.dispatchEvent(new CustomEvent('echat:messages-expired', { detail: data.ids }));
+            break;
+
+          case 'chat_deleted':
+            if (typeof data.partnerId === 'string') window.dispatchEvent(new CustomEvent('echat:chat-deleted', { detail: data.partnerId }));
             break;
 
           case 'direct_messages_read':

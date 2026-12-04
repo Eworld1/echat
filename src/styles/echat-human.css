@@ -88,3 +88,12 @@ html.dark :is(button, div).ec-unread-row:hover { background-color: rgba(24, 119,
 
 /* A post you just shared: a short green outline on Home so you see where it landed. */
 .ec-just-shared { box-shadow: 0 0 0 2px #0B5C3F; transition: box-shadow 0.4s ease; }
+
+/* Chat settings > Font size: message text in chat bubbles (Medium = the normal 14.5px). */
+.ec-chat-font-small .ec-bubble { font-size: 13px; line-height: 17px; }
+.ec-chat-font-large .ec-bubble { font-size: 17.5px; line-height: 23px; }
+
+/* Dark theme in chat: readable bubbles (light text), WhatsApp-style dark green for my messages. */
+html.dark .ec-bubble { color: #E9EDEF; }
+html.dark .ec-bubble.bg-white { background-color: #202C33; }
+html.dark .ec-bubble.bg-\[\#D9FDD3\] { background-color: #005C4B; }

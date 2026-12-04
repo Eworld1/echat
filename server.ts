@@ -26,6 +26,7 @@ import { resolveLiveCreatedAt } from './serverless/live-age.js';
 import { blockSensitivePaths, fileMatchesType, hideServerErrors, isDangerousFile, originCheck, rateLimit, securityHeaders, validateForms } from './server/security.js';
 import { hasHashtag, resolveMentions } from './server/mentions.js';
 import { createAutoAssistant, type AutoReply } from './server/autoAssistant.js';
+import { DISAPPEARING_CHOICES, applyChatSettingsChange, disappearingSeconds, isChatMuted } from './server/chatSettings.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
 
 const isProd = process.env.NODE_ENV === 'production' || process.argv.includes('--production');
@@ -2467,6 +2468,10 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
   if (mediaUrl.length > 15000000) return res.status(413).json({ error: 'File is too large' });
   if (!db.getUserById(receiverId)) return res.status(404).json({ error: 'Recipient not found' });
   if (receiverId === authUser.id) return res.status(400).json({ error: 'You cannot message yourself' });
+  // Blocked (either way): the message is never sent, like WhatsApp.
+  if (db.isBlockedBetween(authUser.id, receiverId)) return res.status(403).json({ error: 'You can\'t message this person.', code: 'blocked' });
+  // Disappearing messages on in this chat: the message is deleted for both after that time.
+  const lifetime = disappearingSeconds(authUser.chatSettings, receiverId);
   // Swipe-to-reply: quote must be a message in THIS chat that the sender can still see.
   let replyTo: DirectMessageRecord['replyTo'];
   if (typeof req.body?.replyToId === 'string' && req.body.replyToId) {
@@ -2486,7 +2491,8 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     ...(audioDuration !== undefined ? { audioDuration } : {}),
     ...(attachments.length ? { attachments } : {}),
     createdAt: Date.now(),
-    readAt: null
+    readAt: null,
+    ...(lifetime > 0 ? { expiresAt: Date.now() + lifetime * 1000 } : {})
   };
   try {
     await db.insertDirectMessage(message);
@@ -2504,9 +2510,12 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
       });
       // Never base64 in a notification: voice -> "🎤 Voice message", photo -> "📷 Photo", text -> 50 chars.
       const preview = messagePreview({ text, mediaType, mediaUrl, attachments });
-      const notif = db.upsertMessageNotification(receiverId, authUser.id, `${authUser.name}: ${preview}`);
-      socketManager.sendToUser(receiverId, { type: 'new_notification', notification: populateNotification(notif) });
-      pushTo([receiverId], { kind: 'message', title: authUser.name, body: preview, url: `/messages?chat=${encodeURIComponent(authUser.id)}`, tag: `chat-${authUser.id}`, icon: pushIcon(authUser.avatar) });
+      // Muted chat: the message arrives (and counts as unread) but no notification, push or sound.
+      if (!isChatMuted(receiver.chatSettings, authUser.id)) {
+        const notif = db.upsertMessageNotification(receiverId, authUser.id, `${authUser.name}: ${preview}`);
+        socketManager.sendToUser(receiverId, { type: 'new_notification', notification: populateNotification(notif) });
+        pushTo([receiverId], { kind: 'message', title: authUser.name, body: preview, url: `/messages?chat=${encodeURIComponent(authUser.id)}`, tag: `chat-${authUser.id}`, icon: pushIcon(authUser.avatar) });
+      }
       // Chat with EWORLD / E-Chat Admin: the E-Chat Assistant answers in a moment (unless the admin took over).
       autoAssistant.onMessage(authUser, receiver);
     }
@@ -2515,6 +2524,68 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     console.error('[DM] Could not send message:', error);
     return res.status(503).json({ error: 'Messages are not available right now. Please try again.' });
   }
+});
+
+// ----- Chat settings (WhatsApp style): saved on the account, so they come back on every phone -----
+app.get('/api/me/chat-settings', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  res.json({ settings: authUser.chatSettings || {}, blockedUsers: authUser.blockedUsers || [] });
+});
+
+app.patch('/api/me/chat-settings', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const result = applyChatSettingsChange(authUser.chatSettings, (req.body || {}) as Record<string, unknown>);
+  if ('error' in result) return res.status(400).json({ error: result.error });
+  const updated = db.updateUser(authUser.id, { chatSettings: result.settings });
+  if (!updated) return res.status(503).json({ error: 'Could not save. Please try again.' });
+  socketManager.sendToUser(authUser.id, { type: 'chat_settings', settings: result.settings }); // the person's other phones / tabs
+  res.json({ settings: result.settings });
+});
+
+/** Disappearing messages for one chat: Off / 24 hours / 7 days / 90 days, the same for both people. */
+app.post('/api/dm/:userId/disappearing', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const partner = db.getUserById(String(req.params.userId || ''));
+  if (!partner || partner.id === authUser.id) return res.status(404).json({ error: 'Chat not found' });
+  if (db.isBlockedBetween(authUser.id, partner.id)) return res.status(403).json({ error: 'You can\'t change this chat.' });
+  const seconds = Number(req.body?.seconds);
+  if (!DISAPPEARING_CHOICES.includes(seconds)) return res.status(400).json({ error: 'Choose Off, 24 hours, 7 days or 90 days.' });
+  for (const [me, other] of [[authUser, partner], [partner, authUser]] as const) {
+    const disappearing = { ...(me.chatSettings?.disappearing || {}) };
+    if (seconds) disappearing[other.id] = seconds; else delete disappearing[other.id];
+    const settings = { ...(me.chatSettings || {}), disappearing };
+    db.updateUser(me.id, { chatSettings: settings });
+    socketManager.sendToUser(me.id, { type: 'chat_settings', settings, disappearingBy: authUser.id, partnerId: other.id });
+  }
+  res.json({ seconds });
+});
+
+/** Delete chat (for me): every message so far is gone for me and the chat leaves my list until a new message. */
+app.post('/api/dm/:userId/delete-chat', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const partnerId = String(req.params.userId || '');
+  if (!db.getUserById(partnerId)) return res.status(404).json({ error: 'Chat not found' });
+  db.clearChatFor(authUser.id, partnerId, Date.now());
+  db.markMessageNotificationsRead(authUser.id, partnerId);
+  socketManager.sendToUser(authUser.id, { type: 'chat_deleted', partnerId });
+  res.json({ success: true });
+});
+
+/** Block / unblock from a chat: a blocked person can't message or call you (and you can't message them). */
+app.post('/api/users/:id/block', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const targetId = String(req.params.id || '');
+  if (!db.getUserById(targetId) || targetId === authUser.id) return res.status(404).json({ error: 'User not found' });
+  if (typeof req.body?.blocked !== 'boolean') return res.status(400).json({ error: 'Choose Block or Unblock.' });
+  const current = authUser.blockedUsers || [];
+  const blockedUsers = req.body.blocked ? Array.from(new Set([...current, targetId])).slice(0, 500) : current.filter(id => id !== targetId);
+  db.updateUser(authUser.id, { blockedUsers });
+  res.json({ blockedUsers });
 });
 
 app.get('/api/conversations', (req: Request, res: Response) => {
@@ -2544,6 +2615,7 @@ app.post('/api/messages', (req: Request, res: Response) => {
   }
   // Story likes, reactions and replies stay on the Story, never in chat (older app versions sent them here).
   if (isStoryReactionText(text)) return res.status(400).json({ error: 'Story replies stay on the Story.' });
+  if (db.isBlockedBetween(authUser.id, String(receiverId))) return res.status(403).json({ error: 'You can\'t message this person.', code: 'blocked' });
 
   const receiver = db.getUserById(receiverId);
   if (!receiver) return res.status(404).json({ error: 'Recipient not found' });
@@ -5938,6 +6010,14 @@ async function startServer() {
 
   // Bind Render's port before starting the existing database initialization.
   void Promise.resolve(db.init()).then(() => {
+    // Disappearing messages: every minute, delete the ones whose time is up (for both people).
+    setInterval(() => {
+      void db.deleteExpiredDirectMessages(Date.now()).then(gone => {
+        const byUser = new Map<string, string[]>();
+        for (const m of gone) for (const uid of [m.senderId, m.receiverId]) byUser.set(uid, [...(byUser.get(uid) || []), m._id]);
+        byUser.forEach((ids, uid) => socketManager.sendToUser(uid, { type: 'direct_messages_expired', ids }));
+      }).catch(error => console.warn('[Chat] Disappearing messages sweep failed:', error instanceof Error ? error.message : error));
+    }, 60_000).unref?.();
     // Share counts = real shared posts (older counts included taps on outside-app links).
     const recount = (when: string) => { try { const changed = db.recountShares(); if (changed) console.info(`[Shares] Recounted ${changed} posts (${when}).`); } catch (error) { console.warn('[Shares] Recount failed:', error instanceof Error ? error.message : error); } };
     void db.ready.then(() => recount('start'));

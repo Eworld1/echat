@@ -37,6 +37,7 @@ export interface PersistenceDriver {
   insertDirectMessage?(message: DirectMessageRecord): Promise<void>;
   markDirectMessagesRead?(senderId: string, receiverId: string, readAt: number): Promise<void>;
   getDirectMessage?(id: string): Promise<DirectMessageRecord | null>;
+  deleteExpiredDirectMessages?(now: number): Promise<{ _id: string; senderId: string; receiverId: string }[]>;
   updateDirectMessage?(id: string, update: DirectMessageUpdate): Promise<void>;
   close?(): Promise<void>;
 }
@@ -63,6 +64,8 @@ export interface DirectMessageRecord {
   replyTo?: { id: string; senderId: string; senderName: string; preview: string };
   /** Sent by the E-Chat Assistant (not typed by the admin): the app labels it "Auto reply by E-Chat Assistant". */
   autoReply?: boolean;
+  /** Disappearing messages: the message is deleted for both people at this time. */
+  expiresAt?: number;
 }
 
 export interface DirectMessageUpdate {

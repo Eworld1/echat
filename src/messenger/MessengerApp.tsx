@@ -3,6 +3,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { ArrowLeft, ChevronLeft, Download, LogOut, MoreHorizontal, Share, WifiOff, X } from 'lucide-react';
 import { AuthProvider, friendlyAuthError, useAuth } from '../context/AuthContext';
 import { SocketProvider } from '../context/SocketContext';
+import { ChatSettingsSync } from '../components/chat/ChatSettingsSync';
 import { CallScreen } from '../components/CallScreen';
 import { UserAvatar } from '../components/UserAvatar';
 import { MessagesPage } from '../pages/MessagesPage';
@@ -267,6 +268,7 @@ const MessengerApp: React.FC = () => {
 export const MessengerRoot: React.FC = () => (
   <AuthProvider>
     <SocketProvider>
+      <ChatSettingsSync />
       <MessengerApp />
     </SocketProvider>
   </AuthProvider>

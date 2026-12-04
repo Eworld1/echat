@@ -324,6 +324,18 @@ class Database {
     this.save();
   }
 
+  /** Disappearing messages: delete (for both people) every message whose time is up. Returns what was removed. */
+  async deleteExpiredDirectMessages(now: number): Promise<{ _id: string; senderId: string; receiverId: string }[]> {
+    if (this.driver?.deleteExpiredDirectMessages) return this.driver.deleteExpiredDirectMessages(now);
+    const list = this.getDirectMessages();
+    const gone = list.filter(m => typeof m.expiresAt === 'number' && m.expiresAt <= now);
+    if (!gone.length) return [];
+    const ids = new Set(gone.map(m => m._id));
+    this.data.directMessages = list.filter(m => !ids.has(m._id));
+    this.save();
+    return gone.map(m => ({ _id: m._id, senderId: m.senderId, receiverId: this.dmRecipient(m) }));
+  }
+
   async getDirectMessage(id: string): Promise<DirectMessageRecord | null> {
     if (this.driver?.getDirectMessage) return this.driver.getDirectMessage(id);
     return this.getDirectMessages().find(m => m._id === id) || null;
@@ -788,12 +800,14 @@ class Database {
   }
 
   sanitizeUser(user: User, viewerId?: string): Omit<User, 'passwordHash'> & { dobMonthDay?: string } {
-    const { passwordHash, liveAuthSecret, dob, dobVisibility = 'public', chatClearedAt: _cleared, ...rest } = user;
+    const { passwordHash, liveAuthSecret, dob, dobVisibility = 'public', chatClearedAt: _cleared, chatSettings, blockedUsers, ...rest } = user;
     void _cleared;
     // Never send a stock / generated face: no uploaded photo = '' (the app shows the grey person icon).
     // EWORLD / E-Chat Admin: the app shows the E-Chat Assistant greeting in chats with them.
     const safe = { ...rest, avatar: realAvatar(rest.avatar), ...(isAssistantAccount(user) ? { autoAssistant: true } : {}) };
     const isOwner = viewerId === user.id;
+    // Chat settings and who someone blocked are private: only the person themself gets them.
+    if (isOwner) Object.assign(safe, { ...(chatSettings ? { chatSettings } : {}), ...(blockedUsers ? { blockedUsers } : {}) });
     const viewer = viewerId ? this.getUserById(viewerId) : undefined;
     // Email and phone are private: only the person themself (and eChat admins) see them.
     const viewerIsAdmin = Boolean(viewer && (['developer', 'super_admin', 'admin'].includes(viewer.role) || (viewer as { isAdmin?: boolean }).isAdmin === true));
