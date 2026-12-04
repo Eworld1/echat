@@ -10,6 +10,7 @@ import { ConfirmDialog, ListingImage, PhotoGallery } from '../../components/mark
 import { BuyNowSheet } from '../../components/market/BuyNowSheet';
 import { UserAvatar } from '../../components/UserAvatar';
 import { echatAlert } from '../../components/EchatDialog';
+import { useBackButton } from '../../hooks/useBackButton';
 
 interface Props {
   id: string;
@@ -38,6 +39,7 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
   const [offerOpen, setOfferOpen] = useState(false);
   const [offer, setOffer] = useState('');
   const [sendingOffer, setSendingOffer] = useState(false);
+  useBackButton(offerOpen, () => { if (!sendingOffer) setOfferOpen(false); });
   const [opening, setOpening] = useState(false);
   const [buyOpen, setBuyOpen] = useState(false);
   // One view per person per day (the seller's own visits don't count).

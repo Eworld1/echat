@@ -17,6 +17,7 @@ import { echatConfirm } from '../EchatDialog';
 import { friendlyError } from '../../services/friendlyError';
 import { useMentions } from '../MentionPicker';
 import { playSound } from '../../utils/sounds';
+import { useBackButton } from '../../hooks/useBackButton';
 
 /**
  * TikTok-style story composer: up to 10 photos (drag to reorder) or 1 video (max 60 s),
@@ -50,6 +51,7 @@ function videoDuration(url: string): Promise<number> {
 export type StoryComposerMode = 'photo' | 'video' | 'voice';
 
 export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message: string) => void; presetSound?: StoryMusic | null; initialMode?: StoryComposerMode }> = ({ onClose, onCreated, presetSound, initialMode = 'photo' }) => {
+  useBackButton(true, onClose);
   const { user } = useAuth();
   const uid = auth.currentUser?.uid || '';
   const [mode, setMode] = useState<StoryComposerMode>(presetSound ? 'photo' : initialMode);

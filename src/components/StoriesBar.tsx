@@ -12,6 +12,7 @@ import { StoryViewer, type StoryGroup, type StoryMusic, type ViewerStory } from 
 import { StoryComposer, type StoryComposerMode } from './reels/StoryComposer';
 import { DEFAULT_EDIT, listenStories, type Story as FireStory } from '../services/reels/reelsStore';
 import { useLiveProfiles } from '../services/liveProfiles';
+import { useBackButton } from '../hooks/useBackButton';
 
 interface StoriesBarProps {
   /** Not used any more: story replies stay on the story (kept so callers still compile). */
@@ -117,6 +118,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
     return () => { window.removeEventListener('echat:navigate', check); window.removeEventListener('popstate', check); };
   }, []);
   const [menuOpen, setMenuOpen] = useState(false);
+  useBackButton(menuOpen, () => setMenuOpen(false));
   const [studioOpen, setStudioOpen] = useState(false);
   const [textOpen, setTextOpen] = useState(false);
   const [storyToast, setStoryToast] = useState('');

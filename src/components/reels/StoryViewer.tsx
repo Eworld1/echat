@@ -23,6 +23,7 @@ import { useMentions } from '../MentionPicker';
 import { openHashtag } from '../../utils/mentions';
 import { playSound } from '../../utils/sounds';
 import { ShareAppsRow } from '../ShareApps';
+import { useBackButton } from '../../hooks/useBackButton';
 const NO_COMMENTS: StoryComment[] = [];
 
 /* ------------------------------------------------------------------ types */
@@ -127,6 +128,7 @@ export const storyShareLink = (story: Pick<ViewerStory, 'id'>) => `${window.loca
 /* ------------------------------------------------------------------ viewer */
 
 export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, startStoryId, onClose, onSeen, onLegacyView, onUseSound, preview = false }) => {
+  useBackButton(true, onClose);
   const { user } = useAuth();
   const uid = auth.currentUser?.uid || user?.id || '';
 

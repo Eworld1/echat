@@ -405,12 +405,17 @@ export function MainApp() {
     return () => window.removeEventListener(OPEN_PROFILE_EVENT, open);
   }, []);
 
+  // The address of the screen on show, kept after every render: when Back only closes something on top
+  // (a chat, a sheet, a photo), the browser has already stepped back to an older address, so put this one back.
+  const shownUrlRef = useRef('');
+  useEffect(() => { shownUrlRef.current = `${window.location.pathname}${window.location.search}`; });
   useEffect(() => {
     if (!window.history.state?.echatApp) window.history.pushState({ echatApp: true, tab: currentViewRef.current }, '', `${window.location.pathname}${window.location.search}`);
     const handlePopState = () => {
       guardFromTapRef.current = false;
+      const shownUrl = shownUrlRef.current || `${window.location.pathname}${window.location.search}`;
       if (runTopBackAction()) {
-        window.history.pushState({ echatApp: true, tab: currentViewRef.current }, '', `${window.location.pathname}${window.location.search}`);
+        window.history.pushState({ echatApp: true, tab: currentViewRef.current }, '', shownUrl);
         return;
       }
       const view = currentViewRef.current;

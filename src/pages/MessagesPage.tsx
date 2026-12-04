@@ -22,6 +22,7 @@ import { readCachedConversations, readCachedMessages, saveCachedConversations, s
 import { friendlyError } from '../services/friendlyError';
 import { savedMessage } from '../utils/saveMedia';
 import { readInlineMedia } from '../services/inlineMediaStore';
+import { useBackButton } from '../hooks/useBackButton';
 
 interface MessagesPageProps {
   initialUserId: string | null;
@@ -926,6 +927,9 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const selectContact=(contact:User)=>{ setSelectedUserId(contact.id); setSelectedUser(contact); setShowContacts(false); };
   /** Phone with a chat open: the chat fills the box (the list, page heading and banner are hidden). */
   const chatOpenOnPhone = Boolean(selectedUserId && !showContacts);
+  // Phone Back / swipe-back (like WhatsApp): chat -> Messages list, New chat -> Messages list.
+  useBackButton(Boolean(selectedUserId) && !showContacts, () => setSelectedUserId(null), 'dm-open-chat');
+  useBackButton(showContacts, () => setShowContacts(false), 'dm-new-chat');
   const chatHeight = isMessenger ? Math.max(180, visibleViewportHeight) : Math.max(180, visibleViewportHeight - (keyboardOpen ? 90 : 150));
   const search = query.trim().toLowerCase();
   const shownConversations = search ? conversations.filter(item => (item.user.name || '').toLowerCase().includes(search)) : conversations;

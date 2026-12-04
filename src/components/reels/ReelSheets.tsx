@@ -14,10 +14,13 @@ import { RichText } from '../RichText';
 import { useMentions } from '../MentionPicker';
 import { playSound } from '../../utils/sounds';
 import { ShareAppsRow } from '../ShareApps';
+import { useBackButton } from '../../hooks/useBackButton';
 
 export interface Viewer { uid: string; name: string; avatar: string; friends: string[] }
 
-const Sheet: React.FC<{ title: string; onClose: () => void; children: React.ReactNode; tall?: boolean }> = ({ title, onClose, children, tall }) => (
+const Sheet: React.FC<{ title: string; onClose: () => void; children: React.ReactNode; tall?: boolean }> = ({ title, onClose, children, tall }) => {
+  useBackButton(true, onClose);
+  return (
   <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 sm:items-center" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
     <div className={`flex w-full max-w-md flex-col rounded-t-lg bg-white pb-[env(safe-area-inset-bottom)] sm:rounded-lg ${tall ? 'h-[75vh]' : 'max-h-[80vh]'}`} onClick={event => event.stopPropagation()}>
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><h2 className="font-extrabold text-slate-900">{title}</h2><button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button></div>
@@ -25,6 +28,7 @@ const Sheet: React.FC<{ title: string; onClose: () => void; children: React.Reac
     </div>
   </div>
 );
+};
 
 export const reelLink = (reelId: string) => `${window.location.origin}/reels?r=${encodeURIComponent(reelId)}`;
 const ago = (ts: number) => { const m = Math.max(1, Math.round((Date.now() - ts) / 60000)); return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };

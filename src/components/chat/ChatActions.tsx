@@ -1,6 +1,7 @@
 import { PreviewLine } from './ChatIcons';
 import React, { useEffect, useRef, useState } from 'react';
 import { Copy, CornerUpLeft, Loader2, Pencil, Reply, Trash2, X } from 'lucide-react';
+import { useBackButton } from '../../hooks/useBackButton';
 
 /**
  * WhatsApp-style chat actions shared by the private chat (and group chat when it exists):
@@ -120,6 +121,7 @@ export const MessageActionSheet: React.FC<{
   onDelete: () => void;
   onClose: () => void;
 }> = ({ preview, canEdit, canCopy, onReply, onCopy, onEdit, onDelete, onClose }) => {
+  useBackButton(true, onClose);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);
@@ -148,7 +150,9 @@ export const DeleteMessageModal: React.FC<{
   onEveryone: () => void;
   onMe: () => void;
   onCancel: () => void;
-}> = ({ canDeleteForEveryone, busy, error, onEveryone, onMe, onCancel }) => (
+}> = ({ canDeleteForEveryone, busy, error, onEveryone, onMe, onCancel }) => {
+  useBackButton(true, () => { if (!busy) onCancel(); });
+  return (
   <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/50 p-6" onClick={busy ? undefined : onCancel} role="presentation">
     <div role="alertdialog" aria-modal="true" aria-labelledby="delete-msg-title" onClick={event => event.stopPropagation()} className="w-full max-w-xs rounded-2xl bg-white p-5 shadow-2xl">
       <h2 id="delete-msg-title" className="text-lg font-bold text-slate-900">Delete message?</h2>
@@ -162,8 +166,11 @@ export const DeleteMessageModal: React.FC<{
     </div>
   </div>
 );
+};
 
-export const ConfirmDialog: React.FC<{ title: string; message: string; confirmLabel: string; busy: boolean; error?: string; onConfirm: () => void; onCancel: () => void }> = ({ title, message, confirmLabel, busy, error, onConfirm, onCancel }) => (
+export const ConfirmDialog: React.FC<{ title: string; message: string; confirmLabel: string; busy: boolean; error?: string; onConfirm: () => void; onCancel: () => void }> = ({ title, message, confirmLabel, busy, error, onConfirm, onCancel }) => {
+  useBackButton(true, () => { if (!busy) onCancel(); });
+  return (
   <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/50 p-6" onClick={busy ? undefined : onCancel} role="presentation">
     <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" onClick={event => event.stopPropagation()} className="w-full max-w-xs rounded-2xl bg-white p-5 shadow-2xl">
       <h2 id="confirm-title" className="text-lg font-bold text-slate-900">{title}</h2>
@@ -176,3 +183,4 @@ export const ConfirmDialog: React.FC<{ title: string; message: string; confirmLa
     </div>
   </div>
 );
+}

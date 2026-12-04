@@ -9,6 +9,7 @@ import { MessagesPage } from '../pages/MessagesPage';
 import { isStandalone, useInstallPrompt } from '../hooks/useInstallPrompt';
 import { MESSENGER_INSTALLED_KEY } from '../components/OpenMessengerPrompt';
 import { OPEN_PROFILE_EVENT } from '../utils/profileNav';
+import { onBackActionOpened, runTopBackAction } from '../hooks/useBackButton';
 import { readCachedConversations, readCachedMessages, readCachedProfile, saveCachedProfile, type CachedProfile } from '../services/chatCache';
 import { messagePreview } from '../../server/messagePreview';
 import type { User } from '../types';
@@ -187,6 +188,18 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
 
   // Clean the URL (?install=1, ?chat=…, ?from=echat) so a refresh doesn't repeat them.
   useEffect(() => { if (window.location.search) window.history.replaceState(null, '', '/messenger'); }, []);
+  // Phone Back / swipe-back like WhatsApp: each chat or sheet that opens adds one history entry and Back
+  // closes the top one (chat -> chat list). On the chat list, Back leaves Messenger as usual.
+  useEffect(() => {
+    const stopListening = onBackActionOpened(() => window.history.pushState({ echatMessengerBack: true }, '', '/messenger'));
+    const onPop = () => {
+      if (runTopBackAction()) return;
+      // Nothing open (the chat was closed with the on-screen arrow): skip the leftover entry.
+      window.history.back();
+    };
+    window.addEventListener('popstate', onPop);
+    return () => { stopListening(); window.removeEventListener('popstate', onPop); };
+  }, []);
   useEffect(() => {
     const onProfile = (event: Event) => { const id = (event as CustomEvent<string>).detail; if (id) openInEchat(`/profile?user=${encodeURIComponent(id)}`); };
     window.addEventListener(OPEN_PROFILE_EVENT, onProfile);

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Download, Maximize, Share2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { friendlyError } from '../services/friendlyError';
 import { saveMediaToDevice, savedMessage, shareMediaFile } from '../utils/saveMedia';
+import { useBackButton } from '../hooks/useBackButton';
 
 export interface ChatAttachmentItem {
   id: string;
@@ -38,6 +39,7 @@ export async function shareChatAttachment(item: ChatAttachmentItem): Promise<'sh
 }
 
 export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, onClose, previewOnly = false, label = 'Chat media viewer' }) => {
+  useBackButton(true, onClose);
   const [zoom, setZoom] = useState(1);
   const [status, setStatus] = useState('');
   const videoRef = useRef<HTMLVideoElement>(null);

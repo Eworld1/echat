@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { initialsAvatar } from '../utils/avatar';
 import { echatCopyLink } from './EchatDialog';
 import { friendlyError } from '../services/friendlyError';
+import { useBackButton } from '../hooks/useBackButton';
 
 interface SharePostModalProps {
   post: Post;
@@ -21,6 +22,7 @@ export function postPermalink(postId: string): string {
 }
 
 export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, onShared }) => {
+  useBackButton(true, onClose);
   const { user } = useAuth();
   const [comment, setComment] = useState('');
   const [privacy, setPrivacy] = useState<'public' | 'friends' | 'only_me'>('public');

@@ -17,6 +17,7 @@ import { friendlyError } from '../../services/friendlyError';
 import { useMentions } from '../MentionPicker';
 import { api } from '../../services/api';
 import { playSound } from '../../utils/sounds';
+import { useBackButton } from '../../hooks/useBackButton';
 
 export interface StudioPreset {
   sound?: Pick<SoundInfo, 'id' | 'name' | 'artist' | 'audioUrl'> | null;
@@ -59,6 +60,7 @@ async function captureFrame(src: string, at: number): Promise<File | null> {
 }
 
 export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClose, onCreated }) => {
+  useBackButton(true, onClose);
   const { user } = useAuth();
   const uid = auth.currentUser?.uid || '';
   const maxSeconds = mode === 'story' ? MAX_STORY_SECONDS : MAX_REEL_SECONDS;

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { api } from '../services/api';
 import { Check, Image as ImageIcon, LoaderCircle, Type, Video, Volume2, VolumeX, X } from 'lucide-react';
 import { friendlyError } from '../services/friendlyError';
+import { useBackButton } from '../hooks/useBackButton';
 
 interface CreateStoryModalProps {
   isOpen: boolean;
@@ -20,6 +21,7 @@ const formatDuration = (seconds: number) => {
 };
 
 export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onClose, onStoryCreated }) => {
+  useBackButton(isOpen, onClose);
   const [mode, setMode] = useState<'text' | 'image' | 'video'>('text');
   const [statusText, setStatusText] = useState('');
   const [caption, setCaption] = useState('');
