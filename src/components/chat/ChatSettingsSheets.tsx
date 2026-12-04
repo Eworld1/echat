@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ImagePlus, Loader2, X } from 'lucide-react';
 import { api } from '../../services/api';
-import { MUTE_ALWAYS, getChatSettings, setChatSettings, wallpaperFor, type ChatSettingsData, type Wallpaper, type WallpaperPresetId } from '../../services/chatSettings';
+import { MUTE_ALWAYS, getChatSettings, setChatSettings, useChatSettings as useChatSettingsLive, wallpaperFor, type ChatSettingsData, type Wallpaper, type WallpaperPresetId } from '../../services/chatSettings';
 import { PHOTO_ACCEPT, photoPickProblem, uploadPhoto } from '../../services/photoUpload';
 import { usePreferences, type ThemeChoice } from '../../context/PreferencesContext';
 import { useBackButton } from '../../hooks/useBackButton';
@@ -81,8 +81,9 @@ async function save(uid: string, change: Record<string, unknown>): Promise<ChatS
 
 /* ------------------------------------------------------------------ wallpaper sheet */
 
-export const WallpaperSheet: React.FC<{ uid: string; partnerId: string; partnerName: string; onClose: () => void }> = ({ uid, partnerId, partnerName, onClose }) => {
-  const [scope, setScope] = useState<'chat' | 'all'>(() => (getChatSettings(uid).wallpaperChats?.[partnerId] ? 'chat' : 'all'));
+/** From a chat: "This chat only" or "All chats". From the Settings page (no partnerId): all chats. */
+export const WallpaperSheet: React.FC<{ uid: string; partnerId?: string; partnerName?: string; onClose: () => void }> = ({ uid, partnerId = '', partnerName = '', onClose }) => {
+  const [scope, setScope] = useState<'chat' | 'all'>(() => (partnerId && getChatSettings(uid).wallpaperChats?.[partnerId] ? 'chat' : 'all'));
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const settings = getChatSettings(uid);
@@ -122,19 +123,19 @@ export const WallpaperSheet: React.FC<{ uid: string; partnerId: string; partnerN
       <div className="relative mx-4 mt-3 h-40 overflow-hidden rounded-lg border border-[#DADDE1] dark:border-white/10">
         <ChatWallpaperLayer wallpaper={shown.kind === 'none' ? shown : { ...shown, dim }} />
         <div className="relative flex h-full flex-col justify-center gap-2 px-3 text-[14px]">
-          <span className="w-fit max-w-[75%] rounded-lg rounded-tl-none bg-white px-2.5 py-1.5 text-[#111B21] shadow-sm">Hi! How is it going?</span>
-          <span className="ml-auto w-fit max-w-[75%] rounded-lg rounded-tr-none bg-[#D9FDD3] px-2.5 py-1.5 text-[#111B21] shadow-sm">All good, thanks</span>
+          <span className="ec-bubble w-fit max-w-[75%] rounded-lg rounded-tl-none bg-white px-2.5 py-1.5 text-[#111B21] shadow-sm">Hi! How is it going?</span>
+          <span className="ec-bubble ml-auto w-fit max-w-[75%] rounded-lg rounded-tr-none bg-[#D9FDD3] px-2.5 py-1.5 text-[#111B21] shadow-sm">All good, thanks</span>
         </div>
       </div>
 
-      <div role="radiogroup" aria-label="Where to use this wallpaper" className="mx-4 mt-3 grid grid-cols-2 gap-1 rounded-lg bg-[#F0F2F5] p-1 dark:bg-white/10">
+      {partnerId && <div role="radiogroup" aria-label="Where to use this wallpaper" className="mx-4 mt-3 grid grid-cols-2 gap-1 rounded-lg bg-[#F0F2F5] p-1 dark:bg-white/10">
         {(['chat', 'all'] as const).map(value => (
           <button key={value} type="button" role="radio" aria-checked={scope === value} onClick={() => setScope(value)}
             className={`h-9 rounded-md text-sm font-semibold ${scope === value ? 'bg-white text-[#0B5C3F] shadow-sm dark:bg-[#3A3B3C] dark:text-white' : 'text-[#65676B] dark:text-slate-300'}`}>
             {value === 'chat' ? 'This chat only' : 'All chats'}
           </button>
         ))}
-      </div>
+      </div>}
       <p className="mx-4 mt-1 text-xs text-[#65676B]">{scope === 'chat' ? `Only your chat with ${partnerName}.` : 'Every chat (chats with their own wallpaper go back to this one).'}</p>
       <Problem text={error} />
 
@@ -239,7 +240,8 @@ export const DisappearingSheet: React.FC<{ uid: string; partnerId: string; partn
 
 /* ------------------------------------------------------------------ general chat settings */
 
-export const GeneralChatSettingsSheet: React.FC<{ uid: string; onClose: () => void }> = ({ uid, onClose }) => {
+/** Font size + Enter is send (+ Theme in the chat sheet). Used in the chat's 3-dot menu and on the Settings page. */
+export const ChatPreferencesControls: React.FC<{ uid: string; showTheme: boolean }> = ({ uid, showTheme }) => {
   const { theme, setTheme } = usePreferences();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -260,24 +262,79 @@ export const GeneralChatSettingsSheet: React.FC<{ uid: string; onClose: () => vo
   };
   const previewSize = fontSize === 'small' ? 13 : fontSize === 'large' ? 17.5 : 14.5;
   return (
-    <Sheet title="Chat settings" onClose={onClose} testId="chat-settings-sheet">
+    <>
       <Problem text={error} />
+      {showTheme && <>
       <p className="px-4 pb-1 pt-3 text-[15px] font-bold">Theme</p>
       <div role="radiogroup" aria-label="Theme">
         {([['light', 'Light'], ['dark', 'Dark'], ['system', 'System default']] as [ThemeChoice, string][]).map(([value, label]) => <Radio key={value} checked={theme === value} label={label} busy={Boolean(busy)} onClick={() => void chooseTheme(value)} />)}
-      </div>
+      </div></>}
       <p className="px-4 pb-1 pt-3 text-[15px] font-bold">Font size</p>
       <div role="radiogroup" aria-label="Font size">
         {([['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] as const).map(([value, label]) => <Radio key={value} checked={fontSize === value} label={label} busy={Boolean(busy)} onClick={() => void change('font', { fontSize: value })} />)}
       </div>
       <div className="mx-4 mt-1 rounded-lg bg-[#EFEAE2] p-3 dark:bg-[#0B141A]">
-        <span className="inline-block rounded-lg bg-white px-2.5 py-1.5 text-[#111B21] shadow-sm" style={{ fontSize: previewSize, lineHeight: 1.3 }}>This is how messages look</span>
+        <span className="ec-bubble inline-block rounded-lg bg-white px-2.5 py-1.5 text-[#111B21] shadow-sm" style={{ fontSize: previewSize, lineHeight: 1.3 }}>This is how messages look</span>
       </div>
       <button type="button" role="switch" aria-checked={enterIsSend} onClick={() => void change('enter', { enterIsSend: !enterIsSend })} disabled={Boolean(busy)}
         className="mt-3 flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-[#F0F2F5] disabled:opacity-60 dark:hover:bg-white/5">
         <span className="min-w-0 flex-1"><span className="block text-[15px] font-bold">Enter is send</span><span className="block text-xs text-[#65676B]">{enterIsSend ? 'Enter sends your message. Shift + Enter makes a new line.' : 'Enter makes a new line. Tap the send button to send.'}</span></span>
         <span className={`relative h-6 w-11 shrink-0 rounded-full transition ${enterIsSend ? 'bg-[#0B5C3F]' : 'bg-[#BCC0C4]'}`}><span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${enterIsSend ? 'left-[22px]' : 'left-0.5'}`} /></span>
       </button>
-    </Sheet>
+    </>
+  );
+};
+
+export const GeneralChatSettingsSheet: React.FC<{ uid: string; onClose: () => void }> = ({ uid, onClose }) => (
+  <Sheet title="Chat settings" onClose={onClose} testId="chat-settings-sheet"><ChatPreferencesControls uid={uid} showTheme /></Sheet>
+);
+
+/** Settings page > Chats: text size, Enter is send, wallpaper for all chats, muted chats (each one real and saved). */
+export const ChatSettingsSection: React.FC<{ uid: string }> = ({ uid }) => {
+  const settings = useChatSettingsLive(uid);
+  const [wallpaperOpen, setWallpaperOpen] = useState(false);
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const now = Date.now();
+  const muted = Object.entries(settings.muted || {}).filter(([, until]) => until > now);
+  const all = settings.wallpaperAll || ({ kind: 'default', dim: 0 } as Wallpaper);
+  useEffect(() => {
+    if (!muted.length) return;
+    let alive = true;
+    api.getDmConversations(uid).then(list => { if (alive) setNames(Object.fromEntries(list.map(item => [item.user.id, item.user.name]))); }).catch(() => {});
+    return () => { alive = false; };
+  }, [uid, muted.length]);
+  const unmute = async (partnerId: string) => {
+    setBusy(partnerId); setError('');
+    try { await save(uid, { mute: { partnerId, until: null } }); }
+    catch (err) { setError(err instanceof Error && err.message ? err.message : 'Could not unmute. Try again.'); }
+    finally { setBusy(''); }
+  };
+  const allLabel = all.kind === 'none' ? 'No wallpaper' : all.kind === 'photo' ? 'Your photo' : all.kind === 'preset' ? (WALLPAPER_PRESETS.find(item => item.id === all.id)?.label || 'eChat') : 'eChat default';
+  return (
+    <div data-testid="settings-chats" className="-mx-4 text-[#1A1A1A] dark:text-white">
+      <ChatPreferencesControls uid={uid} showTheme={false} />
+      <button type="button" onClick={() => setWallpaperOpen(true)} className="mt-2 flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-[#F0F2F5] dark:hover:bg-white/5">
+        <span className="relative h-12 w-9 shrink-0 overflow-hidden rounded-md border border-[#DADDE1]"><ChatWallpaperLayer wallpaper={all} /></span>
+        <span className="min-w-0 flex-1"><span className="block text-[15px] font-bold">Chat wallpaper</span><span className="block text-xs text-[#65676B]">{`All chats: ${allLabel}${all.kind !== 'none' && all.dim ? ` · ${all.dim}% dim` : ''}`}</span></span>
+        <span className="text-sm font-semibold text-[#0B5C3F]">Change</span>
+      </button>
+      <div className="px-4 pt-3">
+        <p className="text-[15px] font-bold">Muted chats</p>
+        <Problem text={error} />
+        {muted.length === 0 ? <p className="py-1 text-xs text-[#65676B]">No muted chats. Mute a chat from its 3-dot menu.</p> : (
+          <ul className="mt-1 divide-y divide-[#E4E6EB] dark:divide-white/10">
+            {muted.map(([partnerId, until]) => (
+              <li key={partnerId} className="flex items-center gap-3 py-2">
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{names[partnerId] || 'Chat'}</span><span className="block text-xs text-[#65676B]">{muteLabel(until)}</span></span>
+                <button type="button" onClick={() => void unmute(partnerId)} disabled={busy === partnerId} className="rounded-md bg-[#E4E6EB] px-3 py-1.5 text-sm font-semibold hover:bg-[#D8DADF] disabled:opacity-60 dark:bg-white/10">{busy === partnerId ? 'Unmuting…' : 'Unmute'}</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {wallpaperOpen && <WallpaperSheet uid={uid} onClose={() => setWallpaperOpen(false)} />}
+    </div>
   );
 };

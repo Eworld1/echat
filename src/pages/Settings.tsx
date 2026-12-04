@@ -13,6 +13,7 @@ import { PushNotificationsCard } from '../components/PushNotifications';
 import { AppPermissionsCard } from '../components/AppPermissions';
 import { ProfilePhotoEditor } from '../components/ProfilePhotoEditor';
 import {
+  MessageSquare,
   Settings as SettingsIcon,
   Shield,
   User as UserIcon,
@@ -33,6 +34,7 @@ import { ConfirmIdentityDialog } from '../components/PlaceSettings';
 import { echatAlert } from '../components/EchatDialog';
 import { friendlyError } from '../services/friendlyError';
 import { SoundsToggle } from '../components/SoundsToggle';
+import { ChatSettingsSection } from '../components/chat/ChatSettingsSheets';
 
 interface SettingsProps {
   onNavigateHome?: () => void;
@@ -291,6 +293,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           ['settings', <SettingsIcon size={19} />, 'Preferences', undefined],
           ['profile', <UserIcon size={19} />, 'Edit profile', undefined],
           ['payments', <Smartphone size={19} />, 'Payment Settings', undefined],
+          ['settings', <MessageSquare size={19} />, 'Chats', 'chat-settings'],
           ['settings', <HardDrive size={19} />, 'Data & storage', 'data-storage'],
           ['settings', <Volume2 size={19} />, 'Sounds', 'sounds'],
           ['settings', <Smartphone size={19} />, 'App permissions', 'app-permissions']
@@ -530,7 +533,6 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           </div>
 
           <div className="space-y-6 max-w-xl">
-            <div className="rounded-md bg-slate-50 p-3"><p className="text-sm font-bold text-slate-900">Professional Features</p><p className="text-xs text-slate-600">All features enabled</p></div>
             {/* Dark / Light Mode */}
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
@@ -579,6 +581,12 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                 ))}
               </select>
             </div>
+
+            {/* Chats: the same settings as a chat's 3-dot menu, saved on the account */}
+            {user && <div id="chat-settings" className="space-y-1 pt-4 border-t border-slate-100">
+              <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Chats</h3>
+              <ChatSettingsSection uid={user.id} />
+            </div>}
 
             {/* Data & Storage */}
             <div id="data-storage" className="space-y-3 pt-4 border-t border-slate-100">
