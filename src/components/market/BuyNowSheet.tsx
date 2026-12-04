@@ -79,7 +79,7 @@ export const BuyNowSheet: React.FC<{ listing: Listing; seller: User | null; onCl
             <p className="text-center text-xs text-[#65676B]">The money goes straight to the seller's eChat Wallet.</p>
           </> : <>
             <NotEnough balance={balance} />
-            <MonimeButton primary label="Add Money to Wallet" link={MONIME_WALLET_LINK} onOpened={() => setStep('addMoney')} />
+            <MonimeButton primary label="Add Money to Wallet" link={MONIME_WALLET_LINK} pending={{ purpose: 'wallet', label: 'Add money to Wallet' }} onOpened={() => setStep('addMoney')} />
             <button type="button" onClick={onChatSeller} className="ec-btn-blue flex min-h-11 w-full items-center justify-center gap-2 rounded-md px-4 text-[15px] font-semibold"><MessageCircle size={17} />Chat Seller to Agree Manual Payment</button>
             {payNumber ? <div className="rounded-md border border-[#DADDE1] p-3">
               <p className="text-sm">Seller's Orange Money: <b className="font-mono">{pay?.orangeMoney || '—'}</b>{pay?.name ? <span className="text-[#65676B]"> ({pay.name})</span> : null}</p>

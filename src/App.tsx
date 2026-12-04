@@ -1,3 +1,4 @@
+import { MonimeReturn } from './components/payments/PaymentPieces';
 import { AvatarViewerHost } from './components/AvatarViewer';
 import { OPEN_PROFILE_EVENT } from './utils/profileNav';
 import { PushPermissionPrompt } from './components/PushNotifications';
@@ -471,6 +472,8 @@ export function MainApp() {
     <div className="echat-classic ec-shell-human min-h-screen flex flex-col text-slate-900 selection:bg-blue-600 selection:text-white">
       {/* Top Navbar */}
       <InstallAppBanner />
+      {/* Back from Monime: "I Have Paid" for the payment just started */}
+      <MonimeReturn />
       {/* TEMP DISABLED FOR V2 ROLLBACK: {splashHidden && <UpgradePrompt />} */}
 
       <Navbar

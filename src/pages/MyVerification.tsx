@@ -41,8 +41,8 @@ const BadgePay: React.FC<{ price: number; onPaid: (next: VerificationStatus) => 
           <p className="text-center text-xs text-[#65676B]">Your blue tick turns on at once, for 30 days.</p>
         </> : mode === 'choose' ? <>
           <NotEnough balance={balance} />
-          <MonimeButton primary label="Add Money to Wallet" link={MONIME_WALLET_LINK} onOpened={() => setMode('wallet')} />
-          <MonimeButton label={`Pay Direct with Monime - ${formatLeones(price)}`} link={MONIME_BADGE_LINK} onOpened={() => setMode('direct')} />
+          <MonimeButton primary label="Add Money to Wallet" link={MONIME_WALLET_LINK} pending={{ purpose: 'wallet', label: 'Add money to Wallet' }} onOpened={() => setMode('wallet')} />
+          <MonimeButton label={`Pay Direct with Monime - ${formatLeones(price)}`} link={MONIME_BADGE_LINK} pending={{ purpose: 'badge', amount: price, label: 'Verification badge' }} onOpened={() => setMode('direct')} />
           <p className="text-center text-xs text-[#65676B]">Monime opens in your browser. <button type="button" onClick={() => setMode('direct')} className="font-semibold text-[#0B5C3F]">I already paid</button></p>
         </> : mode === 'direct' ? <IHavePaid purpose="badge" amount={price} label="Verification badge" onDone={onCancel} />
           : <>

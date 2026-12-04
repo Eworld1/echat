@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, ExternalLink, Loader2, Wallet as WalletIcon, X } from 'lucide-react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { friendlyError } from '../../services/friendlyError';
-import { MONIME_WALLET_LINK, openExternal } from '../../config/payments';
+import { MONIME_PENDING_EVENT, MONIME_WALLET_LINK, clearMonimePending, isInAppBrowser, openMonime, readMonimePending, type MonimePending } from '../../config/payments';
 
 export const formatLeones = (amount: number) => `Le ${Math.round(amount || 0).toLocaleString('en-US')}`;
 
@@ -25,11 +25,21 @@ export const primaryButton = `${button} bg-[#0B5C3F] text-white hover:bg-[#094A3
 export const greyButton = `${button} bg-[#E4E6EB] text-[#050505] hover:bg-[#D8DADF]`;
 
 /** A Monime link button: opens in the phone's browser (never inside eChat). */
-export const MonimeButton: React.FC<{ label: string; link: string; onOpened?: () => void; primary?: boolean }> = ({ label, link, onOpened, primary }) => (
-  <button type="button" onClick={() => { openExternal(link); onOpened?.(); }} className={primary ? primaryButton : greyButton}>
-    <ExternalLink size={17} />{label}
-  </button>
+/**
+ * A Monime link button: opens a fresh Monime checkout in the real browser (Chrome), never inside eChat,
+ * and remembers what is being paid so "I Have Paid" shows when the person comes back.
+ */
+export const MonimeButton: React.FC<{ label: string; link: string; pending: MonimePending; onOpened?: () => void; primary?: boolean }> = ({ label, link, pending, onOpened, primary }) => (
+  <>
+    <button type="button" onClick={() => { openMonime(link, pending); onOpened?.(); }} className={primary ? primaryButton : greyButton}>
+      <ExternalLink size={17} />{label}
+    </button>
+    {isInAppBrowser() && <p className="text-center text-xs text-[#8A4B00]">You are inside another app's browser. If Monime shows an error, open eChat in Chrome or Safari and pay from there.</p>}
+  </>
 );
+
+/** How many "I Have Paid" forms are on screen (the return screen waits while one is open). */
+let openForms = 0;
 
 /** Wallet balance line + "Not enough in Wallet. Your balance: Le X". */
 export const NotEnough: React.FC<{ balance: number | null }> = ({ balance }) => (
@@ -57,6 +67,7 @@ export const IHavePaid: React.FC<{
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+  useEffect(() => { openForms += 1; window.dispatchEvent(new Event(MONIME_PENDING_EVENT)); return () => { openForms -= 1; window.dispatchEvent(new Event(MONIME_PENDING_EVENT)); }; }, []);
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     const value = amount || Math.round(Number(typed.replace(/[^\d]/g, '')));
@@ -66,6 +77,7 @@ export const IHavePaid: React.FC<{
     try {
       await api.submitPaymentClaim({ purpose, amount: value, transactionId: txn.trim(), ...(recipientId ? { recipientId, recipientName } : {}), ...(label ? { label } : {}) });
       setSent(true);
+      clearMonimePending();
     } catch (err) { setError(friendlyError(err, 'Could not send your payment details. Please try again.')); }
     finally { setBusy(false); }
   };
@@ -105,7 +117,7 @@ export const AddMoneySheet: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     <PaySheet title="Add Money to Wallet" onClose={onClose}>
       <div className="space-y-3">
         <p className="flex items-start gap-2 text-sm text-[#65676B]"><WalletIcon size={18} className="mt-0.5 shrink-0 text-[#0B5C3F]" />Pay any amount on Monime. It opens in your browser. Then come back and tap I Have Paid.</p>
-        <MonimeButton primary label="Open Monime to Add Money" link={MONIME_WALLET_LINK} onOpened={() => setOpened(true)} />
+        <MonimeButton primary label="Open Monime to Add Money" link={MONIME_WALLET_LINK} pending={{ purpose: 'wallet', label: 'Add money to Wallet' }} onOpened={() => setOpened(true)} />
         {!opened && <button type="button" onClick={() => setOpened(true)} className="w-full text-center text-sm font-semibold text-[#0B5C3F]">I already paid</button>}
         {opened && <IHavePaid purpose="wallet" label="Add money to Wallet" onDone={onClose} />}
       </div>
@@ -120,10 +132,51 @@ export const GiftMonimeSheet: React.FC<{ mode: 'wallet' | 'direct'; amount: numb
       <p className="text-sm text-[#65676B]">{mode === 'direct'
         ? `Pay ${formatLeones(amount)} on Monime for ${label}. When an admin confirms it, ${recipientName} gets the money.`
         : 'Add money on Monime. When an admin confirms it, it shows in your Wallet and you can send the gift from the Wallet.'}</p>
-      <MonimeButton label={mode === 'direct' ? 'Open Monime again' : 'Open Monime again'} link={MONIME_WALLET_LINK} />
+      <MonimeButton label="Open Monime again" link={MONIME_WALLET_LINK} pending={mode === 'direct' ? { purpose: 'gift', amount, label, recipientId, recipientName } : { purpose: 'wallet', label: 'Add money to Wallet' }} />
       {mode === 'direct'
         ? <IHavePaid purpose="gift" amount={amount} label={label} recipientId={recipientId} recipientName={recipientName} onDone={onClose} />
         : <IHavePaid purpose="wallet" label="Add money to Wallet" onDone={onClose} />}
     </div>
   </PaySheet>
 );
+
+/**
+ * Back from Monime: when the person returns to eChat (even after the app was closed) with a payment
+ * they started, show "I Have Paid" for it, unless an "I Have Paid" form is already on screen.
+ */
+export const MonimeReturn: React.FC = () => {
+  const { user } = useAuth();
+  const [pending, setPending] = useState(() => readMonimePending());
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    let leftAt = 0;
+    const check = () => {
+      const next = readMonimePending();
+      setPending(next);
+      if (!next) { setShow(false); return; }
+      // Shown when eChat opens again with a payment waiting, or when the person comes back from Monime.
+      if (openForms === 0 && document.visibilityState === 'visible' && (leftAt === 0 || Date.now() - leftAt > 1500)) setShow(true);
+    };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') leftAt = Date.now(); else check(); };
+    // Keep the screen up after sending (it shows "Payment details sent" until Done). The open-form check is
+    // done only before showing, otherwise this screen's own "I Have Paid" form would hide it.
+    const onPending = () => { const next = readMonimePending(); if (next) setPending(next); };
+    // A fresh page load counts as "came back" only if the payment was started a moment ago or earlier.
+    const first = window.setTimeout(() => { const next = readMonimePending(); if (next && Date.now() - next.at > 1500 && openForms === 0) { setPending(next); setShow(true); } }, 1200);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener(MONIME_PENDING_EVENT, onPending);
+    window.addEventListener('pageshow', check);
+    return () => { window.clearTimeout(first); document.removeEventListener('visibilitychange', onVisibility); window.removeEventListener(MONIME_PENDING_EVENT, onPending); window.removeEventListener('pageshow', check); };
+  }, []);
+  if (!user || !show || !pending) return null;
+  const close = () => { setShow(false); };
+  return (
+    <PaySheet title="Finish your Monime payment" onClose={close}>
+      <div className="space-y-3" data-testid="monime-return">
+        <p className="text-sm text-[#65676B]">Welcome back. If you paid on Monime{pending.amount ? ` (${formatLeones(pending.amount)})` : ''} for {pending.label}, send the Transaction ID so an eChat admin can confirm it.</p>
+        <IHavePaid purpose={pending.purpose} amount={pending.amount} label={pending.label} recipientId={pending.recipientId} recipientName={pending.recipientName} onDone={close} />
+        <button type="button" onClick={() => { clearMonimePending(); close(); }} className="w-full text-center text-sm font-semibold text-[#65676B]">I did not pay</button>
+      </div>
+    </PaySheet>
+  );
+};

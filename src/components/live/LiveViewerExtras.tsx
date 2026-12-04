@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, documentId, getDocs, query, where } from 'firebase/firestore';
 import { BarChart3, ExternalLink, Gift, HelpCircle, MessageSquareReply, Pin, ShoppingBag, X } from 'lucide-react';
 import { GiftMonimeSheet } from '../payments/PaymentPieces';
-import { MONIME_WALLET_LINK, openExternal } from '../../config/payments';
+import { MONIME_WALLET_LINK, openMonime } from '../../config/payments';
 import { auth, db } from '../../services/firebase';
 import { api } from '../../services/api';
 import { listenWallet } from '../../services/wallet';
@@ -247,6 +247,7 @@ export const PaySheet: React.FC<{
   const tier = superChatTier(amount);
   const price = tab === 'superchat' ? amount : tab === 'sticker' ? LIVE_STICKERS.find(item => item.id === choice)?.amount || 0 : LIVE_GIFTS.find(item => item.id === choice)?.amount || 0;
   const short = balance !== null && price > balance;
+  const giftLabel = `${tab === 'gift' ? LIVE_GIFTS.find(item => item.id === choice)?.name || 'Gift' : tab === 'sticker' ? 'Super Sticker' : 'Super Chat'} for ${hostName}`;
   const send = async () => {
     if (!price) { setProblem(tab === 'gift' ? 'Choose a gift.' : 'Choose a sticker.'); return; }
     setBusy(true); setProblem('');
@@ -279,11 +280,11 @@ export const PaySheet: React.FC<{
       {(problem || short) && <div role="alert" className="mt-2 rounded-lg bg-[#FFF4E5] px-3 py-2 text-sm text-[#1A1A1A]">
         {problem || `Not enough in Wallet. Your balance: ${formatLeones(balance || 0)}`}
         {(short || /wallet/i.test(problem)) && price > 0 && <div className="mt-2 grid gap-2">
-          <button type="button" onClick={() => { openExternal(MONIME_WALLET_LINK); setMonime('wallet'); }} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#0B5C3F] text-sm font-semibold text-white"><ExternalLink size={15} />Add Money to Wallet</button>
-          <button type="button" onClick={() => { openExternal(MONIME_WALLET_LINK); setMonime('direct'); }} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#E4E6EB] text-sm font-semibold text-[#050505]"><ExternalLink size={15} />Pay Direct with Monime - {formatLeones(price)}</button>
+          <button type="button" onClick={() => { openMonime(MONIME_WALLET_LINK, { purpose: 'wallet', label: 'Add money to Wallet' }); setMonime('wallet'); }} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#0B5C3F] text-sm font-semibold text-white"><ExternalLink size={15} />Add Money to Wallet</button>
+          <button type="button" onClick={() => { openMonime(MONIME_WALLET_LINK, { purpose: 'gift', amount: price, label: giftLabel, recipientId: hostId, recipientName: hostName }); setMonime('direct'); }} className="flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#E4E6EB] text-sm font-semibold text-[#050505]"><ExternalLink size={15} />Pay Direct with Monime - {formatLeones(price)}</button>
         </div>}
       </div>}
-      {monime && <GiftMonimeSheet mode={monime} amount={price} label={`${tab === 'gift' ? LIVE_GIFTS.find(item => item.id === choice)?.name || 'Gift' : tab === 'sticker' ? 'Super Sticker' : 'Super Chat'} for ${hostName}`} recipientId={hostId} recipientName={hostName} onClose={() => setMonime(null)} />}
+      {monime && <GiftMonimeSheet mode={monime} amount={price} label={giftLabel} recipientId={hostId} recipientName={hostName} onClose={() => setMonime(null)} />}
       <button type="button" onClick={() => void send()} disabled={busy || !price || short} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#0B5C3F] text-sm font-semibold text-white hover:bg-[#094A33] disabled:opacity-50"><Gift size={16} />{busy ? 'Sending…' : price ? `Send ${formatLeones(price)}` : 'Send'}</button>
       <p className="mt-2 text-center text-xs text-neutral-500">The money goes to {hostName}'s eChat Wallet.</p>
     </Sheet>
