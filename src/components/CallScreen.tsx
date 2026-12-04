@@ -75,6 +75,17 @@ const RoundButton: React.FC<{ label: string; onClick: () => void; active?: boole
   </button>
 );
 
+/** WhatsApp-style video call button: small, round, see-through (icon only; the label is for screen readers). */
+const FloatButton: React.FC<{ label: string; onClick: () => void; active?: boolean; danger?: boolean; dim?: boolean; children: React.ReactNode }> = ({ label, onClick, active, danger, dim, children }) => (
+  <button type="button" onClick={event => { event.stopPropagation(); onClick(); }} aria-label={label} aria-pressed={active} title={label}
+    className={`grid h-12 w-12 shrink-0 place-items-center rounded-full backdrop-blur-sm transition active:scale-95 ${danger ? 'text-white' : active ? 'bg-white/90 text-[#1A1A1A]' : 'bg-black/35 text-white'} ${dim ? 'opacity-50' : ''}`}
+    style={danger ? { backgroundColor: RED } : undefined}>
+    {children}
+  </button>
+);
+
+type PipCorner = 'tl' | 'tr' | 'bl' | 'br';
+
 const Sheet: React.FC<{ title: string; onClose: () => void; children: React.ReactNode; tall?: boolean }> = ({ title, onClose, children, tall }) => (
   <div className="fixed inset-0 z-[10001] flex items-end justify-center bg-black/50" onClick={onClose}>
     <div
@@ -243,15 +254,29 @@ const CallScreenView: React.FC = () => {
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [typed, setTyped] = useState('');
   const [picked, setPicked] = useState<GroupMemberState | null>(null);
+  // Video call layout (WhatsApp style): who is full screen, where my small picture sits, controls shown.
+  const [swapped, setSwapped] = useState(false);
+  const [corner, setCorner] = useState<PipCorner>('tr');
+  const [controlsShown, setControlsShown] = useState(true);
+  const [poke, setPoke] = useState(0);
+  const [dragAt, setDragAt] = useState<{ x: number; y: number } | null>(null);
+  const dragRef = useRef<{ startX: number; startY: number; offX: number; offY: number; moved: boolean } | null>(null);
 
   useBackButton(Boolean(activeCall) && !minimized, () => { if (sheet) setSheet(''); else setMinimized(true); }, 'active-call');
   useBackButton(Boolean(incomingCall || groupInvite) && !activeCall, () => { if (incomingCall) void rejectCall(); else declineGroupInvite(); }, 'incoming-call');
 
   useEffect(() => {
-    if (!activeCall) { setMinimized(false); setSheet(''); setTyped(''); setPicked(null); return; }
+    if (!activeCall) { setMinimized(false); setSheet(''); setTyped(''); setPicked(null); setSwapped(false); setCorner('tr'); setControlsShown(true); return; }
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [activeCall]);
+
+  // Video call: controls hide after 3 s without a touch (tap the screen to show them again).
+  useEffect(() => {
+    if (!activeCall || !controlsShown || sheet) return;
+    const timer = window.setTimeout(() => setControlsShown(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [activeCall, controlsShown, poke, sheet]);
 
   const showToast = (text: string) => {
     setToast(text);
@@ -259,12 +284,15 @@ const CallScreenView: React.FC = () => {
   };
 
   // My camera preview (a fresh stream object when the track changes, so <video> picks it up).
+  // The live camera track right now: the preview follows it even when the camera finishes starting after
+  // this screen first drew (otherwise my small picture could stay missing for the whole call).
+  const liveCameraId = localStreamRef.current?.getVideoTracks().find(item => item.readyState === 'live')?.id || '';
   const localPreview = useMemo(() => {
     const track = localStreamRef.current?.getVideoTracks().find(item => item.readyState === 'live');
     return cameraOn && track ? new MediaStream([track]) : null;
     // localVersion changes when the camera track is swapped (flip / on / off).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cameraOn, localVersion, localStreamRef]);
+  }, [cameraOn, localVersion, localStreamRef, liveCameraId]);
 
   const me = user?.id || '';
   const isHost = Boolean(group && group.hostId === me);
@@ -434,15 +462,65 @@ const CallScreenView: React.FC = () => {
     );
   }
   const fullVideo = !group && (partnerVideo || (cameraOn && Boolean(localPreview)));
+  // 1-to-1 video call: WhatsApp layout (small floating buttons that hide, swappable small picture).
+  const videoLayout = fullVideo;
+  const bothVideos = Boolean(!group && partnerVideo && cameraOn && localPreview);
+  const meBig = bothVideos && swapped;
+  const showControls = !videoLayout || controlsShown || Boolean(sheet) || Boolean(videoRequest);
+  const wake = () => { setControlsShown(true); setPoke(value => value + 1); };
+  /** Tap on the video: show / hide the controls, and restart any video the phone paused. */
+  const tapScreen = () => {
+    document.querySelectorAll<HTMLVideoElement>('[data-call-screen] video').forEach(video => { if (video.paused) void video.play().catch(() => {}); });
+    if (controlsShown) setControlsShown(false); else wake();
+  };
+  const pipStyle: React.CSSProperties = dragAt
+    ? { left: dragAt.x, top: dragAt.y, transition: 'none' }
+    : {
+        ...(corner[1] === 'l' ? { left: 12 } : { right: 12 }),
+        ...(corner[0] === 't'
+          ? { top: `calc(env(safe-area-inset-top) + ${showControls ? 92 : 12}px)` }
+          : { bottom: `calc(env(safe-area-inset-bottom) + ${showControls ? 84 : 16}px)` }),
+        transition: 'top 250ms ease, bottom 250ms ease'
+      };
+  const pipDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    const box = event.currentTarget.getBoundingClientRect();
+    dragRef.current = { startX: event.clientX, startY: event.clientY, offX: event.clientX - box.left, offY: event.clientY - box.top, moved: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const pipMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 8) return;
+    drag.moved = true;
+    const box = event.currentTarget.getBoundingClientRect();
+    setDragAt({
+      x: Math.min(Math.max(0, event.clientX - drag.offX), window.innerWidth - box.width),
+      y: Math.min(Math.max(0, event.clientY - drag.offY), window.innerHeight - box.height)
+    });
+  };
+  const pipUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    const drag = dragRef.current;
+    dragRef.current = null;
+    if (!drag) return;
+    if (!drag.moved) { setSwapped(value => !value); wake(); return; } // tap = swap who is full screen
+    const box = event.currentTarget.getBoundingClientRect();
+    const middleX = box.left + box.width / 2, middleY = box.top + box.height / 2;
+    setCorner(`${middleY < window.innerHeight / 2 ? 't' : 'b'}${middleX < window.innerWidth / 2 ? 'l' : 'r'}` as PipCorner);
+    setDragAt(null);
+  };
 
   // 3. Call screen
   return (
-    <div className="fixed inset-0 z-[9999] flex flex-col bg-[#111614] text-white" style={{ backgroundImage: fullVideo ? undefined : PATTERN }}>
-      {/* Video fills the whole screen, behind the top bar and the buttons */}
-      {fullVideo && <div className="absolute inset-0">{middle}</div>}
+    <div data-call-screen className="fixed inset-0 z-[9999] flex flex-col bg-[#111614] text-white" style={{ backgroundImage: fullVideo ? undefined : PATTERN }}
+      onClick={videoLayout ? tapScreen : undefined}>
+      {/* Video fills the whole screen, behind the top bar and the buttons (my video when swapped) */}
+      {fullVideo && <div className="absolute inset-0">{meBig ? <StreamVideo stream={localPreview} mirror={facingMode === 'user'} version={localVersion} /> : middle}</div>}
       <div className="relative min-h-0 flex-1">
         {/* Top: minimize · name + encrypted · add person */}
-        <div className={`relative z-20 flex items-start justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] ${fullVideo ? 'bg-black/35 pb-3' : ''}`}>
+        <div onClick={event => { if (videoLayout) { event.stopPropagation(); wake(); } }}
+          className={`relative z-20 flex items-start justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] transition-opacity duration-300 ${fullVideo ? 'bg-gradient-to-b from-black/45 to-transparent pb-6' : ''} ${showControls ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
           <button type="button" onClick={() => setMinimized(true)} aria-label="Minimize call" className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/10 hover:bg-white/15"><Minimize2 size={20} /></button>
           <div className="min-w-0 flex-1 pt-1 text-center">
             <h2 className="truncate text-lg font-semibold">{title}</h2>
@@ -460,10 +538,13 @@ const CallScreenView: React.FC = () => {
           </div>
         )}
 
-        {/* My camera in a small window when I can see the other person's video */}
-        {!group && partnerVideo && cameraOn && localPreview && (
-          <div className="absolute bottom-3 right-3 z-20 h-36 w-24 overflow-hidden rounded-lg border border-white/30 bg-black sm:h-48 sm:w-32">
-            <StreamVideo stream={localPreview} mirror={facingMode === 'user'} version={localVersion} />
+        {/* Small picture (me, or the other person when swapped): tap to swap, drag to any corner */}
+        {bothVideos && (
+          <div data-testid="call-pip" role="button" aria-label={meBig ? `Show ${partnerFirst} full screen` : 'Show me full screen'}
+            onPointerDown={pipDown} onPointerMove={pipMove} onPointerUp={pipUp} onPointerCancel={() => { dragRef.current = null; setDragAt(null); }} onClick={event => event.stopPropagation()}
+            className="fixed z-30 aspect-[3/4] w-[min(26vw,150px)] cursor-pointer touch-none select-none overflow-hidden rounded-xl bg-black shadow-[0_2px_10px_rgba(0,0,0,0.45)]"
+            style={pipStyle}>
+            {meBig ? <StreamVideo stream={remoteStream} /> : <StreamVideo stream={localPreview} mirror={facingMode === 'user'} version={localVersion} />}
           </div>
         )}
 
@@ -484,8 +565,21 @@ const CallScreenView: React.FC = () => {
         )}
       </div>
 
-      {/* Bottom controls: 2 rows x 3 */}
-      <div className="relative px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
+      {/* Video call: one row of small floating buttons (no box), hidden after 3 s */}
+      {videoLayout && (
+        <div data-testid="call-controls" onClick={event => event.stopPropagation()}
+          className={`absolute inset-x-0 bottom-0 z-30 flex items-center justify-center gap-3 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6 transition-opacity duration-300 ${showControls ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
+          <FloatButton label="More" onClick={() => { wake(); setSheet('more'); }}><MoreHorizontal size={20} /></FloatButton>
+          <FloatButton label="Speaker" active={speakerEnabled} onClick={() => { wake(); setSpeakerEnabled(!speakerEnabled); }}><Volume2 size={20} /></FloatButton>
+          <FloatButton label={cameraOn ? 'Turn video off' : 'Turn video on'} active={!cameraOn} onClick={() => { wake(); void toggleVideo(); }}>{cameraOn ? <Video size={20} /> : <VideoOff size={20} />}</FloatButton>
+          <FloatButton label={micMuted ? 'Unmute' : 'Mute'} active={micMuted} onClick={() => { wake(); setMicMuted(!micMuted); }}>{micMuted ? <MicOff size={20} /> : <Mic size={20} />}</FloatButton>
+          <FloatButton label="Flip" dim={!cameraOn} onClick={() => { wake(); void flip(); }}><SwitchCamera size={20} /></FloatButton>
+          <FloatButton label="End" danger onClick={() => void endCall()}><PhoneOff size={22} /></FloatButton>
+        </div>
+      )}
+
+      {/* Voice and group calls: 2 rows x 3 */}
+      {!videoLayout && <div className="relative px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
         <div className="mx-auto grid max-w-md grid-cols-3 gap-y-5 rounded-lg bg-[#1A1A1A] px-4 py-5">
           <RoundButton label="Speaker" active={speakerEnabled} onClick={() => setSpeakerEnabled(!speakerEnabled)}><Volume2 size={22} /></RoundButton>
           <RoundButton label="Video" active={cameraOn} green onClick={() => void toggleVideo()}>{cameraOn ? <Video size={22} /> : <VideoOff size={22} />}</RoundButton>
@@ -494,7 +588,7 @@ const CallScreenView: React.FC = () => {
           <RoundButton label="Flip" dim={!cameraOn} onClick={() => void flip()}><SwitchCamera size={22} /></RoundButton>
           <RoundButton label="End" danger onClick={() => void endCall()}><PhoneOff size={24} /></RoundButton>
         </div>
-      </div>
+      </div>}
 
       {/* They ask to switch to video: big popup, wait for my choice */}
       {videoRequest?.direction === 'in' && (
