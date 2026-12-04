@@ -227,14 +227,16 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
       {storyToast && <div role="status" aria-live="polite" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[210] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-medium text-white">{storyToast}</div>}
         <div className="relative">
           <div ref={rowRef} onScroll={updateArrows} data-testid="story-cards" className="flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain scroll-smooth pb-3 scrollbar-none select-none [scrollbar-width:none] [-webkit-overflow-scrolling:touch]">
-            {/* Create story: my photo, big blue +, "Create story" */}
+            {/* Create story: my photo fills the whole card, dark at the bottom, big blue +, "Create story" */}
             <button type="button" onClick={() => setMenuOpen(true)} aria-label="Create story" data-testid="create-story-card" style={CARD_STYLE} className={`${CARD} bg-[#242526] text-left`}>
-              <span className="absolute inset-x-0 top-0 h-[72%] overflow-hidden">
+              <span data-testid="create-story-photo" className="absolute inset-0 overflow-hidden">
                 <UserAvatar src={user.avatar} name={user.name || ''} fill shape="square" className="!rounded-none" imgClassName="h-full w-full object-cover" />
-                <span className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/35" />
               </span>
-              <span className="absolute left-1/2 top-[72%] grid h-8 w-8 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-[3px] border-[#242526] text-white sm:h-10 sm:w-10 sm:border-4" style={{ background: FB_BLUE }}><Plus size={18} strokeWidth={3} className="sm:h-[22px] sm:w-[22px]" /></span>
-              <span className="absolute inset-x-0 bottom-0 px-1 pb-2 text-center text-[12px] font-bold leading-tight text-white sm:pb-2.5 sm:text-[13px]">Create story</span>
+              <span className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/80 via-black/45 to-transparent" />
+              <span className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-1 px-1 pb-2 text-white sm:gap-1.5 sm:pb-2.5">
+                <span className="grid h-8 w-8 place-items-center rounded-full border-[3px] border-white text-white sm:h-10 sm:w-10" style={{ background: FB_BLUE }}><Plus size={18} strokeWidth={3} className="sm:h-[22px] sm:w-[22px]" /></span>
+                <span className="text-center text-[12px] font-bold leading-tight text-white sm:text-[13px]">Create story</span>
+              </span>
             </button>
 
             {[...(ownGroup ? [ownGroup] : []), ...otherGroups].map(group => {
