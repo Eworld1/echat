@@ -330,7 +330,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
           const clip = voiceClip;
           startBackgroundPost({
             scope, text, files: [clip.file], folder: 'echat/voice',
-            upload: async signal => [await api.uploadFile(clip.file, signal)],
+            upload: async (signal, onProgress) => [await api.uploadFile(clip.file, signal, undefined, onProgress)],
             publish: urls => api.createPost({ content: text, mediaUrl: urls[0], mediaType: 'audio', mediaDuration: clip.duration, mediaSize: clip.file.size, ...extra }),
             onPosted
           });
@@ -340,11 +340,15 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
           const duration = mediaDuration || undefined;
           startBackgroundPost({
             scope, text, files: [video], folder: 'echat/posts',
-            // Big / HD videos become 720p first (480p on a slow network), then upload.
-            upload: async (signal, onProgress) => {
-              const ready = await prepareVideoForUpload(video, percent => onProgress(percent * 0.5), small);
-              onProgress(55);
-              return [await api.uploadFile(ready, signal)];
+            // Big / HD videos are made smaller in the background first (720p, 480p on a slow network), like
+            // Facebook, then uploaded. Both steps report their real progress: preparing 0-40 %, uploading 40-99 %.
+            upload: async (signal, onProgress, onStage) => {
+              onStage('Preparing video');
+              const ready = await prepareVideoForUpload(video, percent => onProgress(percent * 0.4), small);
+              if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+              onStage('Uploading video');
+              onProgress(40);
+              return [await api.uploadFile(ready, signal, undefined, percent => onProgress(40 + percent * 0.59))];
             },
             publish: urls => api.createPost({ content: text, mediaUrl: urls[0], mediaUrls: urls, mediaType: 'video', type: 'post', mediaDuration: duration, mediaSize: video.size, ...extra }),
             onPosted

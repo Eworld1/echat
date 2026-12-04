@@ -411,14 +411,15 @@ export const api = {
   },
   // File upload (profile photos, cover photos, media). Returns a loadable URL.
   /** Uploads any file (photo, video, attachment) to Cloudinary and returns its https URL. */
-  async uploadFile(file: File, signal?: AbortSignal, folder = cloudinaryFolderFor(file)): Promise<string> {
+  /** onProgress: the real upload percentage (0-100), for the "Posting… 45%" card. */
+  async uploadFile(file: File, signal?: AbortSignal, folder = cloudinaryFolderFor(file), onProgress?: (percent: number) => void): Promise<string> {
     // Photos (posts, profile picture, cover, chat, payment screenshots…): the shared photo uploader.
     if (file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name)) {
       const { uploadPhoto } = await import('./photoUpload');
-      return uploadPhoto(file, folder, { signal });
+      return uploadPhoto(file, folder, { signal, onProgress });
     }
     try {
-      return await uploadToCloudinary(file, { folder, signal }).promise;
+      return await uploadToCloudinary(file, { folder, signal, onProgress }).promise;
     } catch (error) {
       if (error instanceof UploadCancelledError) throw reelUploadAbortError();
       const relayable = file.type.startsWith('image/') || (file.type.startsWith('audio/') && file.size <= 10 * 1024 * 1024);

@@ -445,7 +445,11 @@ export const Feed: React.FC<FeedProps> = ({
         isOpen={isCreateModalOpen}
         startWithVoice={createWithVoice}
         onClose={() => { setIsCreateModalOpen(false); setCreateWithVoice(false); setComposerDraft(null); }}
-        onPostCreated={() => loadPosts(true)}
+        onPostCreated={post => {
+          // The server saved it: show the real post at the top at once (it replaces the "Posting…" card), then refresh quietly.
+          if (post?.id && isFeedPost(post)) { invalidateApiReadCache('posts'); setPosts(prev => [post, ...prev.filter(p => p.id !== post.id)]); }
+          void loadPosts(true);
+        }}
         initialDraft={composerDraft}
       />
     </div>

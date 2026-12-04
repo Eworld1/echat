@@ -702,7 +702,8 @@ export function MainApp() {
       {/* "Turn on notifications?" after login (push works with eChat closed) */}
       <PushPermissionPrompt userId={user?.id ?? null} />
       <PermissionsWelcome userId={user?.id ?? null} />
-      {user && <PostingTopBar />}
+      {/* Home already shows the "Posting…" card in the feed; other pages get the thin bar. */}
+      {user && currentView !== 'feed' && <PostingTopBar />}
 
       {/* Full-screen profile picture viewer (tap any avatar) */}
       <AvatarViewerHost
