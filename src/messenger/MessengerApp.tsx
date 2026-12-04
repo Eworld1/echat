@@ -1,5 +1,5 @@
 import { PreviewLine } from '../components/chat/ChatIcons';
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { ArrowLeft, ChevronLeft, Download, LogOut, MoreHorizontal, Share, WifiOff, X } from 'lucide-react';
 import { AuthProvider, friendlyAuthError, useAuth } from '../context/AuthContext';
 import { SocketProvider } from '../context/SocketContext';
@@ -13,9 +13,10 @@ import { onBackActionOpened, runTopBackAction } from '../hooks/useBackButton';
 import { readCachedConversations, readCachedMessages, readCachedProfile, saveCachedProfile, type CachedProfile } from '../services/chatCache';
 import { messagePreview } from '../../server/messagePreview';
 import type { User } from '../types';
+import { lazyPage } from '../utils/lazyPage';
 
 /** Stories load after the chat list, so the first screen costs as little data as possible. */
-const StoriesBar = lazy(() => import('../components/StoriesBar').then(module => ({ default: module.StoriesBar })));
+const StoriesBar = lazyPage(() => import('../components/StoriesBar').then(module => ({ default: module.StoriesBar })));
 
 const CONTINUED_KEY = 'echat_messenger_continued';
 /** Profiles, sign-up and settings live in the main eChat app. */

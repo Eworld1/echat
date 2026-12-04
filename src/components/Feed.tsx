@@ -4,6 +4,8 @@ import { DraftBanner, PendingPostCards } from './PendingPosts';
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
+import { readLastSeen, saveLastSeen } from '../services/lastSeen';
+import { RECONNECTED_EVENT } from '../services/connection';
 import { api, invalidateApiReadCache } from '../services/api';
 import { LiveStream, Post, User } from '../types';
 import { StoriesBar } from './StoriesBar';
@@ -45,11 +47,13 @@ export const Feed: React.FC<FeedProps> = ({
   const { user, refreshUser, activePage, identityReady } = useAuth();
   const { t } = usePreferences();
   const { onNewPost, onPostUpdated, onPostDeleted } = useSocket();
-  const [posts, setPosts] = useState<Post[]>([]);
+  // Last posts this phone showed: on screen at once, fresh ones replace them (never an empty feed while the
+  // server is slow or updating).
+  const [posts, setPosts] = useState<Post[]>(() => readLastSeen<Post>('feed', user?.id));
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [composerDraft, setComposerDraft] = useState<{ text: string; files: File[] } | null>(null);
   const [createWithVoice, setCreateWithVoice] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => readLastSeen<Post>('feed', user?.id).length === 0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   // "[Name] updated their profile picture" posts live in Firestore; merged into the stream by time.
@@ -127,19 +131,29 @@ export const Feed: React.FC<FeedProps> = ({
     try {
       const data = await api.getPostsPage();
       setNextCursor(data.nextCursor);
-      setPosts(data.posts.filter(isFeedPost));
+      const fresh = data.posts.filter(isFeedPost);
+      setPosts(fresh);
+      saveLastSeen('feed', user?.id, fresh, 15);
       void loadSuggestionsUsers();
-
-      setPosts(data.posts.filter(isFeedPost));
     } catch (err) {
+      // Keep whatever is on screen (last posts); the small "Connecting…" bar explains the rest.
       console.error('Failed to load posts:', err);
     } finally {
       setIsLoading(false);
     }
   };
+  const loadPostsRef = useRef(loadPosts);
+  loadPostsRef.current = loadPosts;
+
+  // Connection back after an outage / update: refresh in place (the posts on screen stay until then).
+  useEffect(() => {
+    const refresh = () => { invalidateApiReadCache('posts'); void loadPostsRef.current(true); };
+    window.addEventListener(RECONNECTED_EVENT, refresh);
+    return () => window.removeEventListener(RECONNECTED_EVENT, refresh);
+  }, []);
 
   useEffect(() => {
-    loadPosts();
+    loadPosts(posts.length > 0);
 
     const unsubNew = onNewPost((newPost) => {
       if (newPost.type === 'post' && newPost.isReel !== true && newPost.videoType !== 'reel') {

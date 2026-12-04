@@ -58,8 +58,31 @@ app.use((req: Request, res: Response, next) => {
   // for cross-origin requests (including the Reel chunk upload preflight).
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-user-id, x-developer-key, x-page-id, x-live-auth-token, x-firebase-id-token');
   res.setHeader('Access-Control-Max-Age', '86400');
+  res.setHeader('Access-Control-Expose-Headers', 'Retry-After');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
+});
+
+/*
+ * Updates never show empty data: while a new server version is still loading the database, API requests
+ * wait for it (up to 20 s) instead of being answered from an empty / old copy. Nothing saved in that time
+ * can be lost either. If it takes longer, a clear "updating" 503 tells the app to keep what it has and retry.
+ */
+const STARTUP_WAIT_MS = 20_000;
+app.use('/api', (req: Request, res: Response, next: express.NextFunction) => {
+  if (db.isReady || req.path === '/health') return next();
+  let done = false;
+  const timer = setTimeout(() => {
+    if (done) return;
+    done = true;
+    res.set('Retry-After', '5').status(503).json({ error: 'Echat is updating. Please wait a moment.', updating: true });
+  }, STARTUP_WAIT_MS);
+  void db.ready.then(() => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    next();
+  });
 });
 
 app.use('/api', originCheck(CORS_ORIGINS)); // CSRF: changes only from the eChat app
@@ -212,6 +235,8 @@ setInterval(() => void pruneReelUploads(), 60 * 60 * 1000).unref();
 
 app.get('/api/health', async (_req: Request, res: Response) => {
   const storage = db.healthStatus;
+  // Still loading the data: "not ready yet", so Render keeps the old version serving until this one is.
+  if (!db.isReady) return res.status(503).json({ status: 'starting', uptime: process.uptime() });
   const cloudinary = await checkCloudinaryHealth().catch(() => 'unknown');
   res.status(storage.state === 'degraded' ? 503 : 200).json({
     status: storage.state === 'degraded' ? 'degraded' : 'ok',
@@ -5841,6 +5866,10 @@ async function startServer() {
 
   // Bind Render's port before starting the existing database initialization.
   void Promise.resolve(db.init()).then(() => {
+    // Old version kept serving while this one loaded: add whatever it saved meanwhile (only adds).
+    for (const delay of [30_000, 90_000, 240_000]) {
+      setTimeout(() => { void db.catchUpFromStore().catch(error => console.warn('[DB] Catch-up after update failed:', error instanceof Error ? error.message : error)); }, delay).unref?.();
+    }
     // One-time: refresh names/photos copied into older Firestore posts, comments, stories and reels.
     setTimeout(() => { void migrateEmbeddedProfilesOnce(firestore, lookupProfileOwner); }, 20_000);
     // Bell notifications when someone goes live (camera or OBS), with a deep link to the player.

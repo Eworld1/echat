@@ -90,6 +90,16 @@ export class WriteThroughSync {
     for (const c of COLLECTIONS) this.lastSaved.set(c, new Map());
   }
 
+  /** True when this record was loaded from, or saved to, the store by this server. */
+  knows(collection: CollectionName, key: string): boolean {
+    return Boolean(this.lastSaved.get(collection)?.has(key));
+  }
+
+  /** Remember a record that another server instance saved (so it is not sent back as a change). */
+  remember(collection: CollectionName, key: string, serialised: string): void {
+    this.lastSaved.get(collection)?.set(key, serialised);
+  }
+
   /** Record what the store already holds so the first flush only sends differences. */
   prime(snapshot: Snapshot): void {
     for (const c of COLLECTIONS) {

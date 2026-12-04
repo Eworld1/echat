@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import { Calendar, MapPin, Plus, Ticket } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { auth } from '../services/firebase';
@@ -11,9 +11,10 @@ import { CreateEventPage } from './events/CreateEventPage';
 import { EventDetailPage, legacyToEchatEvent } from './events/EventDetailPage';
 import type { EventItem } from '../types';
 import { friendlyError } from '../services/friendlyError';
+import { lazyPage } from '../utils/lazyPage';
 
 // The QR scanner library is only loaded when a creator opens the check-in page.
-const EventCheckinPage = lazy(() => import('./events/EventCheckinPage').then(module => ({ default: module.EventCheckinPage })));
+const EventCheckinPage = lazyPage(() => import('./events/EventCheckinPage').then(module => ({ default: module.EventCheckinPage })));
 
 type Filter = 'all' | 'upcoming' | 'weekend' | 'free' | 'paid';
 const FILTERS: { id: Filter; label: string }[] = [

@@ -35,6 +35,7 @@ import {
 import { Page, User } from '../types';
 import { api, invalidateApiReadCache } from '../services/api';
 import { friendlyError } from '../services/friendlyError';
+import { isNetworkErrorText, RECONNECTED_EVENT } from '../services/connection';
 
 interface AuthContextType {
   user: User | null;
@@ -197,6 +198,30 @@ function isRemovedDemoAccount(profile: Pick<User, 'id' | 'name'>): boolean {
 
 // Friends and friend requests live on the Echat server, not in Firebase. Without this merge the
 // UI keeps showing the stale Firebase copy, so "Add Friend" appears to do nothing.
+/**
+ * Last profile of the person signed in on this phone. Used only when the Echat server can't be reached
+ * (no internet, or a new server version starting) AND Firebase says the same person is still signed in,
+ * so nobody is shown the login page or "logged out" just because the server is busy for a minute.
+ */
+const LAST_PROFILE_KEY = 'echat_last_profile';
+function saveLastProfile(profile: User | null): void {
+  try {
+    if (profile?.id) localStorage.setItem(LAST_PROFILE_KEY, JSON.stringify(profile));
+  } catch { /* storage full: not needed to work */ }
+}
+function readLastProfile(uid: string | null | undefined): User | null {
+  if (!uid) return null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAST_PROFILE_KEY) || 'null') as User | null;
+    return saved && saved.id === uid ? saved : null;
+  } catch {
+    return null;
+  }
+}
+function forgetLastProfile(): void {
+  try { localStorage.removeItem(LAST_PROFILE_KEY); } catch { /* ignore */ }
+}
+
 async function withServerSocial<T extends { friends: string[]; friendRequestsSent: string[]; friendRequestsReceived: string[]; savedPosts?: string[]; blockedUsers?: string[]; privacySettings?: unknown; role?: User['role']; isVerified?: boolean; isOfficialDeveloper?: boolean; paymentInfo?: User['paymentInfo'] }>(raw: T): Promise<T> {
   // A Firestore profile can be partial (e.g. only the blue tick fields): lists must never be missing.
   const profile = { ...raw, friends: raw.friends || [], friendRequestsSent: raw.friendRequestsSent || [], friendRequestsReceived: raw.friendRequestsReceived || [] };
@@ -277,6 +302,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPendingVerification(current => current?.kind === 'email' && current.email === email ? current : { kind: 'email', email, justSignedUp: false });
     return true;
   };
+
+  useEffect(() => { if (user) saveLastProfile(user); }, [user]);
 
   useEffect(() => {
     const onProfileUpdated = (event: Event) => {
@@ -388,21 +415,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     } catch (err) {
       console.error('refreshUser failed:', err);
-      localStorage.removeItem('echat_user_id');
-      localStorage.removeItem('echat_token');
-      localStorage.removeItem('echat_live_auth');
-      setUser(null);
+      // Server busy / no internet: stay signed in with the last profile (never log out for a network error).
+      const saved = readLastProfile(auth.currentUser?.uid || storedId);
+      if (saved && isNetworkErrorText(err instanceof Error ? err.message : String(err))) {
+        setUser(current => current || saved);
+      } else {
+        localStorage.removeItem('echat_user_id');
+        localStorage.removeItem('echat_token');
+        localStorage.removeItem('echat_live_auth');
+        setUser(null);
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
+  // Connection back after an outage / update: load the fresh profile (it may have come from the saved copy).
+  const refreshUserRef = useRef(refreshUser);
+  refreshUserRef.current = refreshUser;
+  useEffect(() => {
+    const onBack = () => { if (auth.currentUser) void refreshUserRef.current(); };
+    window.addEventListener(RECONNECTED_EVENT, onBack);
+    return () => window.removeEventListener(RECONNECTED_EVENT, onBack);
+  }, []);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser && await holdForVerification(firebaseUser)) { setIsLoading(false); return; }
       if (firebaseUser) {
+        let found = false;
         try {
           const userDoc = await getUserById(firebaseUser.uid);
+          found = Boolean(userDoc);
           if (userDoc && isRemovedDemoAccount(userDoc)) {
             await signOut(auth);
             localStorage.removeItem('echat_user_id');
@@ -420,6 +464,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             withServerSocial(userDoc).then(setUser);
           } else if (firebaseUser.email) {
             const byEmail = await getUserByEmail(firebaseUser.email);
+            found = Boolean(byEmail);
             if (byEmail && isRemovedDemoAccount(byEmail)) {
               await signOut(auth);
               localStorage.removeItem('echat_user_id');
@@ -436,6 +481,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         } catch (err) {
           console.error('onAuthStateChanged profile fetch error:', err);
+        }
+        // Profile could not be loaded (server starting / no internet): same person still signed in with
+        // Firebase -> open the app with their last profile instead of the login page. It refreshes later.
+        if (!found) {
+          const saved = readLastProfile(firebaseUser.uid);
+          if (saved) setUser(current => current || saved);
         }
       } else {
         const storedId = localStorage.getItem('echat_user_id');
@@ -827,6 +878,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
+    forgetLastProfile();
     try {
       const current = auth.currentUser;
       // Stop this phone getting the next person's notifications (needs the session, so before signOut).

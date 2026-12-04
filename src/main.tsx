@@ -7,12 +7,16 @@ import './index.css';
 import { installAvatarFallback } from './utils/avatar';
 import { installConnectionWatcher } from './services/connection';
 import { preloadEchatLogo } from './components/EchatLogo';
+import { UpdateToast } from './components/UpdateToast.tsx';
+import { startUpdateChecks } from './services/appUpdate';
 
 // Any profile picture that fails to load turns into an initials circle (no broken-image icons).
 installAvatarFallback();
 
-// Offline / server unreachable -> full "Connecting to eChat..." screen on every page (no red error text).
+// Offline / server busy -> a small "Connecting to Echat…" bar on top (the page stays on screen).
 installConnectionWatcher();
+// A new version is out -> small "New update available · Refresh" toast (never a forced reload).
+startUpdateChecks();
 // The official logo is kept in memory so the offline screen can still show it.
 preloadEchatLogo();
 
@@ -30,6 +34,7 @@ createRoot(document.getElementById('root')!).render(
     <PreferencesProvider>
       <ConnectionScreen />
       <App />
+      <UpdateToast />
     </PreferencesProvider>
   </ErrorBoundary>,
 );

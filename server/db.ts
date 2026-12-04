@@ -4,7 +4,7 @@ import path from 'path';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { isStoryReactionText } from './messagePreview.js';
-import { WriteThroughSync, type DirectMessageRecord, type DirectMessageUpdate, type PersistenceDriver, type Snapshot } from './persistence.js';
+import { COLLECTIONS, WriteThroughSync, keyOf, type DirectMessageRecord, type DirectMessageUpdate, type PersistenceDriver, type Snapshot } from './persistence.js';
 import { AuditLog, User, Post, Story, Message, Notification, Comment, ReactionType, AdminStats, Page, PagePost, Group, GroupPost, EventItem, JobItem, SiteConfig, LiveAccessRequest, LiveAccessMode, VerificationRequest, PlaceTrashItem, PlaceReport } from './types.js';
 
 // FIX: Try multiple locations because AI Studio wipes process.cwd()/data on Republish
@@ -71,6 +71,12 @@ class Database {
   private startTime = Date.now();
   private currentDbPath: string;
   private persistenceState: 'initializing' | 'local-file' | 'mongodb' | 'degraded' = 'initializing';
+  private markReady: () => void = () => {};
+  /**
+   * Resolves once the real data is loaded (or the server gave up and uses the local file). Until then the
+   * API waits instead of answering with empty lists, so nobody "disappears" while the server starts.
+   */
+  readonly ready: Promise<void> = new Promise(resolve => { this.markReady = resolve; });
 
   constructor() {
     const loaded = this.load();
@@ -544,7 +550,47 @@ class Database {
    * truth: its data is loaded into memory, and existing local data is migrated up on the first run.
    * Without it the app keeps using the local JSON file, exactly as before.
    */
+  get isReady(): boolean {
+    return this.persistenceState !== 'initializing';
+  }
+
   async init(driverOverride?: PersistenceDriver): Promise<void> {
+    try {
+      await this.connectStore(driverOverride);
+    } finally {
+      this.markReady();
+    }
+  }
+
+  /**
+   * Updates without losing anything: while a new server version starts, the old one keeps serving and
+   * saving. After the switch, pick up the records the old one saved in that time (new messages, posts,
+   * people…) that this server has never seen. Only adds; never overwrites or deletes anything.
+   */
+  async catchUpFromStore(): Promise<number> {
+    if (!this.driver || !this.sync || this.persistenceState !== 'mongodb') return 0;
+    const stored: Snapshot = await this.driver.load();
+    const data = this.data as unknown as Record<string, Record<string, unknown>[]>;
+    let added = 0;
+    for (const collection of COLLECTIONS) {
+      const list = data[collection];
+      if (!Array.isArray(list)) continue;
+      const have = new Set(list.map(item => keyOf(collection, item)));
+      const missing = (stored[collection] ?? []).filter(item => {
+        const key = keyOf(collection, item);
+        return key && !have.has(key) && !this.sync!.knows(collection, key);
+      });
+      if (!missing.length) continue;
+      for (const item of missing) this.sync.remember(collection, keyOf(collection, item), JSON.stringify(item));
+      if (collection === 'posts') this.normalizePostTypes(missing as unknown as Post[]);
+      list.push(...missing);
+      added += missing.length;
+    }
+    if (added) console.info(`[DB] Picked up ${added} records saved during the update.`);
+    return added;
+  }
+
+  private async connectStore(driverOverride?: PersistenceDriver): Promise<void> {
     try {
       let driver = driverOverride ?? null;
       if (!driver) {

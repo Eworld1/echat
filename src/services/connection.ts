@@ -17,6 +17,9 @@ export type ConnectionStatus = 'ok' | 'offline' | 'unreachable';
 /** Plain message used instead of the browser's "Failed to fetch" / "Load failed" (keeps the word "network"). */
 export const NETWORK_ERROR_MESSAGE = 'No network connection. Check your internet and try again.';
 
+/** Fired when the connection is back after an outage: pages refresh their data in place. */
+export const RECONNECTED_EVENT = 'echat:reconnected';
+
 /** How often to look again while the screen is showing (ms). */
 const RECHECK_MS = 5000;
 /** A check that takes longer than this counts as "can't reach" (Render may be waking up; we keep trying). */
@@ -37,8 +40,11 @@ function setStatus(next: ConnectionStatus) {
   status = next;
   if (next === 'ok') {
     window.clearTimeout(recheckTimer);
-    // Back online after a real outage: pages remount and load fresh data (no stale error text).
-    if (wasDown) reconnectCount += 1;
+    // Back online after an outage: pages refresh their data in place (nothing is cleared, an open chat stays open).
+    if (wasDown) {
+      reconnectCount += 1;
+      window.dispatchEvent(new Event(RECONNECTED_EVENT));
+    }
   } else {
     scheduleRecheck();
   }
@@ -57,7 +63,8 @@ async function serverAnswers(): Promise<boolean> {
   const timer = window.setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
   try {
     const res = await doFetch(apiUrl('/api/push/status'), { cache: 'no-store', signal: controller.signal });
-    return (res.headers.get('content-type') || '').includes('application/json');
+    // 503 = the server is starting a new version: not ready yet, keep showing the small bar.
+    return res.status !== 503 && (res.headers.get('content-type') || '').includes('application/json');
   } catch {
     return false;
   } finally {
@@ -96,7 +103,11 @@ export function installConnectionWatcher(): void {
   const watchedFetch: typeof fetch = async (input, init) => {
     try {
       const res = await originalFetch!(input, init);
-      if (status !== 'ok' && isApiRequest(input)) setStatus('ok');
+      if (isApiRequest(input)) {
+        // The server is busy putting a new version live: show the small "Connecting…" bar, keep the page.
+        if (res.status === 503 && res.headers.get('Retry-After')) void checkConnection();
+        else if (status !== 'ok') setStatus('ok');
+      }
       return res;
     } catch (error) {
       if (isAbort(error) || !isApiRequest(input)) throw error;

@@ -6,7 +6,7 @@ import { PushPermissionPrompt } from './components/PushNotifications';
 import { PermissionsWelcome } from './components/AppPermissions';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { badgeLabel, useUnreadCounts } from './services/unread';
-import React, { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SocketProvider, useSocket } from './context/SocketContext';
 import { User, LiveStream } from './types';
@@ -30,37 +30,38 @@ import { ECHAT_V2_ENABLED } from './config/featureFlags';
 import type { V2MarketListing } from './services/v2Market';
 import { Film, Home, Menu, MessageSquare, ShoppingBag } from 'lucide-react';
 import { PostingTopBar } from './components/PendingPosts';
+import { lazyPage } from './utils/lazyPage';
 
-const GuestExplore = lazy(() => import('./components/GuestExplore').then(module => ({ default: module.GuestExplore })));
-const DesktopLanding = lazy(() => import('./components/DesktopLanding').then(module => ({ default: module.DesktopLanding })));
-const AuthModal = lazy(() => import('./components/AuthModal').then(module => ({ default: module.AuthModal })));
-const HashtagPage = lazy(() => import('./pages/HashtagPage').then(module => ({ default: module.HashtagPage })));
-const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
-const ChatFloatingWindow = lazy(() => import('./components/ChatFloatingWindow').then(module => ({ default: module.ChatFloatingWindow })));
-const Events = lazy(() => import('./pages/Events').then(module => ({ default: module.Events })));
-const Feed = lazy(() => import('./components/Feed').then(module => ({ default: module.Feed })));
-const FriendsView = lazy(() => import('./components/FriendsView').then(module => ({ default: module.FriendsView })));
-const GoLiveModal = lazy(() => import('./components/GoLiveModal').then(module => ({ default: module.GoLiveModal })));
-const Groups = lazy(() => import('./pages/Groups').then(module => ({ default: module.Groups })));
-const Jobs = lazy(() => import('./pages/Jobs').then(module => ({ default: module.Jobs })));
-const Games = lazy(() => import('./pages/Games').then(module => ({ default: module.Games })));
-const Wallet = lazy(() => import('./pages/Wallet').then(module => ({ default: module.Wallet })));
-const AdminWallet = lazy(() => import('./pages/AdminWallet').then(module => ({ default: module.AdminWallet })));
-const MyTickets = lazy(() => import('./pages/MyTickets').then(module => ({ default: module.MyTickets })));
-const LiveDiscoveryFeed = lazy(() => import('./components/LiveDiscoveryFeed').then(module => ({ default: module.LiveDiscoveryFeed })));
-const AskEchatChat = lazy(() => import('./components/askechat/AskEchatChat').then(module => ({ default: module.AskEchatChat })));
-const LiveViewerModal = lazy(() => import('./components/LiveViewerModal').then(module => ({ default: module.LiveViewerModal })));
-const MessagesPage = lazy(() => import('./pages/MessagesPage').then(module => ({ default: module.MessagesPage })));
-const Pages = lazy(() => import('./pages/Pages').then(module => ({ default: module.Pages })));
-const ProfileView = lazy(() => import('./components/ProfileView').then(module => ({ default: module.ProfileView })));
-const Reels = lazy(() => import('./pages/Reels').then(module => ({ default: module.Reels })));
-const SavedPosts = lazy(() => import('./components/SavedPosts').then(module => ({ default: module.SavedPosts })));
-const SearchPage = lazy(() => import('./pages/SearchPage').then(module => ({ default: module.SearchPage })));
-const MyVerification = lazy(() => import('./pages/MyVerification').then(module => ({ default: module.MyVerification })));
-const Settings = lazy(() => import('./pages/Settings').then(module => ({ default: module.Settings })));
-const Dashboard = lazy(() => import('./pages/Dashboard').then(module => ({ default: module.Dashboard })));
-const V2Market = lazy(() => import('./pages/v2/V2Market').then(module => ({ default: module.V2Market })));
-const V2MarketOrders = lazy(() => import('./pages/v2/V2MarketOrders').then(module => ({ default: module.V2MarketOrders })));
+const GuestExplore = lazyPage(() => import('./components/GuestExplore').then(module => ({ default: module.GuestExplore })));
+const DesktopLanding = lazyPage(() => import('./components/DesktopLanding').then(module => ({ default: module.DesktopLanding })));
+const AuthModal = lazyPage(() => import('./components/AuthModal').then(module => ({ default: module.AuthModal })));
+const HashtagPage = lazyPage(() => import('./pages/HashtagPage').then(module => ({ default: module.HashtagPage })));
+const AdminDashboard = lazyPage(() => import('./components/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
+const ChatFloatingWindow = lazyPage(() => import('./components/ChatFloatingWindow').then(module => ({ default: module.ChatFloatingWindow })));
+const Events = lazyPage(() => import('./pages/Events').then(module => ({ default: module.Events })));
+const Feed = lazyPage(() => import('./components/Feed').then(module => ({ default: module.Feed })));
+const FriendsView = lazyPage(() => import('./components/FriendsView').then(module => ({ default: module.FriendsView })));
+const GoLiveModal = lazyPage(() => import('./components/GoLiveModal').then(module => ({ default: module.GoLiveModal })));
+const Groups = lazyPage(() => import('./pages/Groups').then(module => ({ default: module.Groups })));
+const Jobs = lazyPage(() => import('./pages/Jobs').then(module => ({ default: module.Jobs })));
+const Games = lazyPage(() => import('./pages/Games').then(module => ({ default: module.Games })));
+const Wallet = lazyPage(() => import('./pages/Wallet').then(module => ({ default: module.Wallet })));
+const AdminWallet = lazyPage(() => import('./pages/AdminWallet').then(module => ({ default: module.AdminWallet })));
+const MyTickets = lazyPage(() => import('./pages/MyTickets').then(module => ({ default: module.MyTickets })));
+const LiveDiscoveryFeed = lazyPage(() => import('./components/LiveDiscoveryFeed').then(module => ({ default: module.LiveDiscoveryFeed })));
+const AskEchatChat = lazyPage(() => import('./components/askechat/AskEchatChat').then(module => ({ default: module.AskEchatChat })));
+const LiveViewerModal = lazyPage(() => import('./components/LiveViewerModal').then(module => ({ default: module.LiveViewerModal })));
+const MessagesPage = lazyPage(() => import('./pages/MessagesPage').then(module => ({ default: module.MessagesPage })));
+const Pages = lazyPage(() => import('./pages/Pages').then(module => ({ default: module.Pages })));
+const ProfileView = lazyPage(() => import('./components/ProfileView').then(module => ({ default: module.ProfileView })));
+const Reels = lazyPage(() => import('./pages/Reels').then(module => ({ default: module.Reels })));
+const SavedPosts = lazyPage(() => import('./components/SavedPosts').then(module => ({ default: module.SavedPosts })));
+const SearchPage = lazyPage(() => import('./pages/SearchPage').then(module => ({ default: module.SearchPage })));
+const MyVerification = lazyPage(() => import('./pages/MyVerification').then(module => ({ default: module.MyVerification })));
+const Settings = lazyPage(() => import('./pages/Settings').then(module => ({ default: module.Settings })));
+const Dashboard = lazyPage(() => import('./pages/Dashboard').then(module => ({ default: module.Dashboard })));
+const V2Market = lazyPage(() => import('./pages/v2/V2Market').then(module => ({ default: module.V2Market })));
+const V2MarketOrders = lazyPage(() => import('./pages/v2/V2MarketOrders').then(module => ({ default: module.V2MarketOrders })));
 
 /** Signed-out people on a computer see the landing page first. Phones, the Android app and shared links do not. */
 const showDesktopLanding = () => ['/', '/home'].includes(window.location.pathname) && !/[?&](post|source)=/.test(window.location.search) &&
@@ -551,7 +552,7 @@ export function MainApp() {
         />
 
         {/* Central Stage */}
-        <main key={reconnectKey} className={`box-border mx-auto w-full min-w-0 flex-1 px-2 py-4 sm:px-4 lg:px-6 ${pageWidth(currentView)}`}>
+        <main className={`box-border mx-auto w-full min-w-0 flex-1 px-2 py-4 sm:px-4 lg:px-6 ${pageWidth(currentView)}`}>
           {/* TEMP DISABLED FOR V2 ROLLBACK: V2 route renderer remains in EchatV2App.tsx for reactivation. */}
           {currentView === 'feed' && (
             <Feed

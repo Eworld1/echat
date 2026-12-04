@@ -11,6 +11,8 @@ import { VerifiedBadge } from './VerifiedBadge';
 import { TermsModal } from './TermsModal';
 import { BirthdayCard } from './BirthdayCard';
 import type { LiveStream, User } from '../types';
+import { readLastSeen, saveLastSeen } from '../services/lastSeen';
+import { RECONNECTED_EVENT } from '../services/connection';
 
 interface RightSidebarProps {
   onOpenChat: (user: User) => void;
@@ -37,7 +39,8 @@ const Panel: React.FC<{ title: string; icon: React.ReactNode; action?: React.Rea
 export const RightSidebar: React.FC<RightSidebarProps> = ({ onOpenChat, onViewProfile = () => {}, onWatchLive, onOpenLive }) => {
   const { user } = useAuth();
   const { onlineUserIds, startCall } = useSocket();
-  const [people, setPeople] = useState<User[]>([]);
+  // Last contacts shown on this phone: never an empty list while the server is slow or updating.
+  const [people, setPeople] = useState<User[]>(() => readLastSeen<User>('contacts', user?.id));
   const [lives, setLives] = useState<LiveStream[]>([]);
   const [trending, setTrending] = useState<{ tag: string; count: number }[]>([]);
   const [following, setFollowing] = useState<Set<string>>(new Set());
@@ -61,9 +64,19 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({ onOpenChat, onViewPr
   const liveHosts = useLiveProfiles(lives.map(stream => stream.hostId));
   useEffect(() => (user?.id ? listenFollowingIds(user.id, ids => setFollowing(new Set(ids)), () => {}) : undefined), [user?.id]);
   useEffect(() => {
-    api.getUsers()
-      .then(list => setPeople(Array.isArray(list) ? list.filter(person => person && person.id !== user?.id) : []))
-      .catch(() => setPeople([]));
+    const load = () => api.getUsers()
+      .then(list => {
+        const fresh = Array.isArray(list) ? list.filter(person => person && person.id !== user?.id) : [];
+        if (!fresh.length) return; // an empty answer never wipes the contacts on screen
+        setPeople(fresh);
+        saveLastSeen('contacts', user?.id, fresh.map(({ id, name, avatar, isVerified, role, lastSeen }) => ({ id, name, avatar, isVerified, role, lastSeen }) as unknown as User), 60);
+      })
+      .catch(() => { /* keep the contacts already on screen */ });
+    void load();
+    // Back after an outage / update: refresh in place.
+    const refresh = () => { void load(); };
+    window.addEventListener(RECONNECTED_EVENT, refresh);
+    return () => window.removeEventListener(RECONNECTED_EVENT, refresh);
   }, [user?.id]);
 
   // Contacts: official account first, then people online.
