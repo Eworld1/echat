@@ -210,7 +210,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
         </div>}
       </div>
     </div>
-    <Suspense fallback={<div className="h-[184px]" />}>
+    <Suspense fallback={<div className="h-[170px]" />}>
       {/* Facebook-style story cards, same as the Home Feed */}
       <div className="px-3 pt-2"><StoriesBar onOpenChatWithUser={partner => setOpenUserId(partner.id)} /></div>
     </Suspense>

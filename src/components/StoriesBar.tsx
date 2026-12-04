@@ -21,8 +21,8 @@ interface StoriesBarProps {
 // Facebook blue (set inline: the eChat theme turns blue Tailwind classes green).
 const FB_BLUE = '#1877F2';
 const SEEN_GREY = '#BCC0C4';
-/** Card size: about 98 x 171 on phones (Facebook app size), growing to 160 x 280 on bigger screens. */
-const CARD = 'relative h-auto w-[clamp(88px,25vw,160px)] shrink-0 snap-start overflow-hidden aspect-[4/7]';
+/** Card size: about 90 x 157 on phones, growing to 160 x 280 on bigger screens. */
+const CARD = 'relative h-auto w-[clamp(80px,23vw,160px)] shrink-0 snap-start overflow-hidden aspect-[4/7]';
 /** 16px corners, set inline: the flat eChat theme rounds big corners down to 8px. */
 const CARD_STYLE: React.CSSProperties = { borderRadius: 16 };
 
