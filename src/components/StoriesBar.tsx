@@ -21,8 +21,8 @@ interface StoriesBarProps {
 // Facebook blue (set inline: the eChat theme turns blue Tailwind classes green).
 const FB_BLUE = '#1877F2';
 const SEEN_GREY = '#BCC0C4';
-/** Card size: about 113 x 198 on phones (3 cards across, like Facebook), up to 160 x 280 on bigger screens. */
-const CARD = 'relative h-auto w-[clamp(108px,29vw,160px)] shrink-0 snap-start overflow-hidden aspect-[4/7]';
+/** Card size: about 98 x 171 on phones (Facebook app size), growing to 160 x 280 on bigger screens. */
+const CARD = 'relative h-auto w-[clamp(88px,25vw,160px)] shrink-0 snap-start overflow-hidden aspect-[4/7]';
 /** 16px corners, set inline: the flat eChat theme rounds big corners down to 8px. */
 const CARD_STYLE: React.CSSProperties = { borderRadius: 16 };
 
@@ -233,8 +233,8 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
                 <UserAvatar src={user.avatar} name={user.name || ''} fill shape="square" className="!rounded-none" imgClassName="h-full w-full object-cover" />
                 <span className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/35" />
               </span>
-              <span className="absolute left-1/2 top-[72%] grid h-10 w-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-4 border-[#242526] text-white" style={{ background: FB_BLUE }}><Plus size={22} strokeWidth={3} /></span>
-              <span className="absolute inset-x-0 bottom-0 px-1 pb-2.5 text-center text-[13px] font-bold leading-tight text-white">Create story</span>
+              <span className="absolute left-1/2 top-[72%] grid h-8 w-8 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-[3px] border-[#242526] text-white sm:h-10 sm:w-10 sm:border-4" style={{ background: FB_BLUE }}><Plus size={18} strokeWidth={3} className="sm:h-[22px] sm:w-[22px]" /></span>
+              <span className="absolute inset-x-0 bottom-0 px-1 pb-2 text-center text-[12px] font-bold leading-tight text-white sm:pb-2.5 sm:text-[13px]">Create story</span>
             </button>
 
             {[...(ownGroup ? [ownGroup] : []), ...otherGroups].map(group => {
@@ -245,13 +245,13 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
               return (
                 <button key={group.authorId} type="button" onClick={() => setViewerGroup(index)} aria-label={`${own ? 'Your' : `${group.authorName}'s`} story${unseen ? ', not seen' : ', seen'}`} data-testid="story-card" data-seen={unseen ? 'false' : 'true'} style={CARD_STYLE} className={`${CARD} bg-[#3A3B3C] text-left`}>
                   <StoryCardBackground story={latest} />
-                  {latest?.kind === 'video' && <span aria-hidden="true" className="absolute right-2 top-2.5 grid h-6 w-6 place-items-center rounded-full bg-black/45 text-white"><Play size={11} fill="currentColor" className="ml-px" /></span>}
+                  {latest?.kind === 'video' && <span aria-hidden="true" className="absolute right-1.5 top-2 grid h-5 w-5 sm:right-2 sm:top-2.5 sm:h-6 sm:w-6 place-items-center rounded-full bg-black/45 text-white"><Play size={11} fill="currentColor" className="ml-px" /></span>}
                   {/* Profile photo with a ring: blue = not seen yet, grey = seen */}
-                  <span data-testid="story-ring" className="absolute left-2 top-2 block h-10 w-10 rounded-full p-[3px]" style={{ background: unseen ? FB_BLUE : SEEN_GREY }}>
+                  <span data-testid="story-ring" className="absolute left-1.5 top-1.5 block h-8 w-8 rounded-full p-[2.5px] sm:left-2 sm:top-2 sm:h-10 sm:w-10 sm:p-[3px]" style={{ background: unseen ? FB_BLUE : SEEN_GREY }}>
                     <UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-[#242526]" />
                   </span>
                   <span className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/75 to-transparent" />
-                  <span className="absolute inset-x-0 bottom-0 line-clamp-2 break-words px-2 pb-2 text-[13px] font-bold leading-tight text-white">{own ? 'Your story' : (group.authorName || 'eChat member')}</span>
+                  <span className="absolute inset-x-0 bottom-0 line-clamp-2 break-words px-1.5 pb-1.5 text-[12px] font-bold leading-tight text-white sm:px-2 sm:pb-2 sm:text-[13px]">{own ? 'Your story' : (group.authorName || 'eChat member')}</span>
                 </button>
               );
             })}
