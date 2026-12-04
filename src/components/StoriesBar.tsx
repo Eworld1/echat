@@ -1,11 +1,11 @@
 import { UserAvatar } from './UserAvatar';
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Story, User } from '../types';
 import { api } from '../services/api';
 import { auth } from '../services/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
-import { Images, Mic, Plus, Shapes, Type, X, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Images, Mic, Plus, Shapes, Type, X, Play } from 'lucide-react';
 import { CreateStoryModal } from './CreateStoryModal';
 import { CreateStudio } from './reels/CreateStudio';
 import { StoryViewer, type StoryGroup, type StoryMusic, type ViewerStory } from './reels/StoryViewer';
@@ -16,7 +16,28 @@ import { useLiveProfiles } from '../services/liveProfiles';
 interface StoriesBarProps {
   /** Not used any more: story replies stay on the story (kept so callers still compile). */
   onOpenChatWithUser?: (user: User) => void;
+  /** 'cards' (Home Feed, Facebook style, default) or 'circles' (compact row in eChat Messenger). */
+  variant?: 'cards' | 'circles';
 }
+
+// Facebook blue (set inline: the eChat theme turns blue Tailwind classes green).
+const FB_BLUE = '#1877F2';
+const SEEN_GREY = '#BCC0C4';
+/** Card size: about 113 x 198 on phones (3 cards across, like Facebook), up to 160 x 280 on bigger screens. */
+const CARD = 'relative h-auto w-[clamp(108px,29vw,160px)] shrink-0 snap-start overflow-hidden aspect-[4/7]';
+/** 16px corners, set inline: the flat eChat theme rounds big corners down to 8px. */
+const CARD_STYLE: React.CSSProperties = { borderRadius: 16 };
+
+/** What a story card shows as its background: the person's latest story. */
+const StoryCardBackground: React.FC<{ story: ViewerStory | undefined }> = ({ story }) => {
+  if (!story) return <div className="absolute inset-0 bg-[#3A3B3C]" />;
+  const image = story.kind === 'image' ? (story.slides?.[0]?.url || story.mediaUrl || story.coverUrl) : story.kind === 'video' ? story.coverUrl : '';
+  if (image) return <img src={image} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" />;
+  if (story.kind === 'video' && story.mediaUrl) return <video src={`${story.mediaUrl}#t=0.1`} muted playsInline preload="metadata" className="pointer-events-none absolute inset-0 h-full w-full object-cover" />;
+  if (story.kind === 'voice') return <div className="absolute inset-0 grid place-items-center" style={{ background: story.voice?.color || '#0B5C3F' }}><Mic size={34} className="text-white/90" /></div>;
+  // Text story: its own background with the first words.
+  return <div className="absolute inset-0 flex items-center justify-center p-3 text-center text-[13px] font-bold leading-snug text-white" style={{ background: story.background || '#0B5C3F' }}><span className="line-clamp-5 break-words">{story.text}</span></div>;
+};
 
 const SEEN_KEY = 'echat_seen_stories';
 function readSeen(): Set<string> {
@@ -76,7 +97,7 @@ function fromLegacy(story: Story): ViewerStory {
 }
 
 /** Stories row (Feed + Reels): new Firebase stories and older stories, one bubble per person. */
-export const StoriesBar: React.FC<StoriesBarProps> = () => {
+export const StoriesBar: React.FC<StoriesBarProps> = ({ variant = 'cards' }) => {
   const { user } = useAuth();
   const { onStoryCreated } = useSocket();
   const uid = auth.currentUser?.uid || user?.id || '';
@@ -100,6 +121,16 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
   const [studioOpen, setStudioOpen] = useState(false);
   const [textOpen, setTextOpen] = useState(false);
   const [storyToast, setStoryToast] = useState('');
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const [canLeft, setCanLeft] = useState(false);
+  const [canRight, setCanRight] = useState(false);
+  const updateArrows = useCallback(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    setCanLeft(row.scrollLeft > 8);
+    setCanRight(row.scrollLeft + row.clientWidth < row.scrollWidth - 8);
+  }, []);
+  const scrollRow = (direction: 1 | -1) => rowRef.current?.scrollBy({ left: direction * rowRef.current.clientWidth * 0.8, behavior: 'smooth' });
 
   const loadLegacy = useCallback(async () => {
     try {
@@ -172,6 +203,13 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
     return () => window.clearTimeout(timer);
   }, [linkedStory]);
 
+  // Desktop scroll arrows: refresh when stories load and when the window changes size.
+  useEffect(() => {
+    updateArrows();
+    window.addEventListener('resize', updateArrows);
+    return () => window.removeEventListener('resize', updateArrows);
+  }, [groups.length, updateArrows]);
+
   const ownGroupIndex = groups.findIndex(group => group.authorId === uid);
   const otherGroups = groups.filter(group => group.authorId !== uid);
 
@@ -192,39 +230,77 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
   return (
     <>
       {storyToast && <div role="status" aria-live="polite" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[210] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-medium text-white">{storyToast}</div>}
-      <div className="flex items-start justify-start gap-4 overflow-x-auto pb-3 scrollbar-none select-none ">
-        {/* Your Story */}
-        <div className="relative flex w-[68px] shrink-0 flex-col items-center gap-1.5 text-center sm:w-[76px]">
-          <button
-            type="button"
-            onClick={() => ownGroup ? setViewerGroup(ownGroupIndex) : setMenuOpen(true)}
-            aria-label={ownGroup ? 'View your story' : 'Add to your story'}
-            className={`h-[68px] w-[68px] rounded-full p-[3px] sm:h-[76px] sm:w-[76px] ${ownGroup ? ring(ownGroup) : 'bg-[#E4E6EB] dark:bg-white/10'}`}
-          >
-            <UserAvatar src={user.avatar} name={user.name || ''} fill className="border-2 border-white" />
-          </button>
-          <button type="button" onClick={() => setMenuOpen(true)} aria-label="Add to story" className="absolute right-0 top-[48px] grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-[#0B5C3F] text-white sm:top-[54px] dark:border-[#242526]"><Plus size={17} /></button>
-          <span className="w-full truncate text-xs font-medium text-[#1A1A1A] dark:text-slate-200">Your story</span>
-        </div>
-
-        {otherGroups.map(group => {
-          const index = groups.indexOf(group);
-          return (
-            <button key={group.authorId} type="button" onClick={() => setViewerGroup(index)} aria-label={`${group.authorName}'s story`} className="flex w-[68px] shrink-0 flex-col items-center gap-1.5 text-center sm:w-[76px]">
-              <span className={`relative block h-[68px] w-[68px] rounded-full p-[3px] sm:h-[76px] sm:w-[76px] ${ring(group)}`}>
-                <UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-white" />
-                {group.stories[group.stories.length - 1]?.kind === 'video' && <span aria-label="Video story" className="absolute bottom-0 right-0 grid h-6 w-6 place-items-center rounded-full border-2 border-white bg-[#1A1A1A] text-white"><Play size={11} fill="currentColor" className="ml-px" /></span>}
+      {variant === 'cards' ? (
+        <div className="relative">
+          <div ref={rowRef} onScroll={updateArrows} data-testid="story-cards" className="flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain scroll-smooth pb-3 scrollbar-none select-none [scrollbar-width:none] [-webkit-overflow-scrolling:touch]">
+            {/* Create story: my photo, big blue +, "Create story" */}
+            <button type="button" onClick={() => setMenuOpen(true)} aria-label="Create story" data-testid="create-story-card" style={CARD_STYLE} className={`${CARD} bg-[#242526] text-left`}>
+              <span className="absolute inset-x-0 top-0 h-[72%] overflow-hidden">
+                <UserAvatar src={user.avatar} name={user.name || ''} fill shape="square" className="!rounded-none" imgClassName="h-full w-full object-cover" />
+                <span className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/35" />
               </span>
-              <span className="w-full truncate text-xs font-medium text-[#1A1A1A] dark:text-slate-200" aria-hidden="true">{(group.authorName || 'eChat member').trim().split(/\s+/)[0]}</span>
+              <span className="absolute left-1/2 top-[72%] grid h-10 w-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-4 border-[#242526] text-white" style={{ background: FB_BLUE }}><Plus size={22} strokeWidth={3} /></span>
+              <span className="absolute inset-x-0 bottom-0 px-1 pb-2.5 text-center text-[13px] font-bold leading-tight text-white">Create story</span>
             </button>
-          );
-        })}
-      </div>
+
+            {[...(ownGroup ? [ownGroup] : []), ...otherGroups].map(group => {
+              const index = groups.indexOf(group);
+              const latest = group.stories[group.stories.length - 1];
+              const unseen = group.stories.some(story => !seen.has(story.key));
+              const own = group.authorId === uid;
+              return (
+                <button key={group.authorId} type="button" onClick={() => setViewerGroup(index)} aria-label={`${own ? 'Your' : `${group.authorName}'s`} story${unseen ? ', not seen' : ', seen'}`} data-testid="story-card" data-seen={unseen ? 'false' : 'true'} style={CARD_STYLE} className={`${CARD} bg-[#3A3B3C] text-left`}>
+                  <StoryCardBackground story={latest} />
+                  {latest?.kind === 'video' && <span aria-hidden="true" className="absolute right-2 top-2.5 grid h-6 w-6 place-items-center rounded-full bg-black/45 text-white"><Play size={11} fill="currentColor" className="ml-px" /></span>}
+                  {/* Profile photo with a ring: blue = not seen yet, grey = seen */}
+                  <span data-testid="story-ring" className="absolute left-2 top-2 block h-10 w-10 rounded-full p-[3px]" style={{ background: unseen ? FB_BLUE : SEEN_GREY }}>
+                    <UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-[#242526]" />
+                  </span>
+                  <span className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/75 to-transparent" />
+                  <span className="absolute inset-x-0 bottom-0 line-clamp-2 break-words px-2 pb-2 text-[13px] font-bold leading-tight text-white">{own ? 'Your story' : (group.authorName || 'eChat member')}</span>
+                </button>
+              );
+            })}
+          </div>
+          {/* Computers: round arrows to scroll the row, like Facebook */}
+          {canLeft && <button type="button" onClick={() => scrollRow(-1)} aria-label="Previous stories" className="absolute left-2 top-[calc(50%-6px)] hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white text-[#1A1A1A] shadow-[0_1px_4px_rgba(0,0,0,0.3)] md:grid"><ChevronLeft size={22} /></button>}
+          {canRight && <button type="button" onClick={() => scrollRow(1)} aria-label="More stories" className="absolute right-2 top-[calc(50%-6px)] hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white text-[#1A1A1A] shadow-[0_1px_4px_rgba(0,0,0,0.3)] md:grid"><ChevronRight size={22} /></button>}
+        </div>
+      ) : (
+      <div className="flex items-start justify-start gap-4 overflow-x-auto pb-3 scrollbar-none select-none ">
+          {/* Your Story */}
+          <div className="relative flex w-[68px] shrink-0 flex-col items-center gap-1.5 text-center sm:w-[76px]">
+            <button
+              type="button"
+              onClick={() => ownGroup ? setViewerGroup(ownGroupIndex) : setMenuOpen(true)}
+              aria-label={ownGroup ? 'View your story' : 'Add to your story'}
+              className={`h-[68px] w-[68px] rounded-full p-[3px] sm:h-[76px] sm:w-[76px] ${ownGroup ? ring(ownGroup) : 'bg-[#E4E6EB] dark:bg-white/10'}`}
+            >
+              <UserAvatar src={user.avatar} name={user.name || ''} fill className="border-2 border-white" />
+            </button>
+            <button type="button" onClick={() => setMenuOpen(true)} aria-label="Add to story" className="absolute right-0 top-[48px] grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-[#0B5C3F] text-white sm:top-[54px] dark:border-[#242526]"><Plus size={17} /></button>
+            <span className="w-full truncate text-xs font-medium text-[#1A1A1A] dark:text-slate-200">Your story</span>
+          </div>
+  
+          {otherGroups.map(group => {
+            const index = groups.indexOf(group);
+            return (
+              <button key={group.authorId} type="button" onClick={() => setViewerGroup(index)} aria-label={`${group.authorName}'s story`} className="flex w-[68px] shrink-0 flex-col items-center gap-1.5 text-center sm:w-[76px]">
+                <span className={`relative block h-[68px] w-[68px] rounded-full p-[3px] sm:h-[76px] sm:w-[76px] ${ring(group)}`}>
+                  <UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-white" />
+                  {group.stories[group.stories.length - 1]?.kind === 'video' && <span aria-label="Video story" className="absolute bottom-0 right-0 grid h-6 w-6 place-items-center rounded-full border-2 border-white bg-[#1A1A1A] text-white"><Play size={11} fill="currentColor" className="ml-px" /></span>}
+                </span>
+                <span className="w-full truncate text-xs font-medium text-[#1A1A1A] dark:text-slate-200" aria-hidden="true">{(group.authorName || 'eChat member').trim().split(/\s+/)[0]}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {menuOpen && (
         <div className="fixed inset-0 z-[215] flex items-end justify-center bg-black/50 sm:items-center" role="dialog" aria-modal="true" aria-label="Add to story" onClick={() => setMenuOpen(false)}>
           <div className="w-full max-w-sm space-y-1 rounded-t-lg bg-white p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-lg dark:bg-[#242526]" onClick={event => event.stopPropagation()}>
-            <div className="flex items-center justify-between"><h2 className="text-[17px] font-semibold text-[#1A1A1A] dark:text-white">Add to story</h2><button type="button" onClick={() => setMenuOpen(false)} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button></div>
+            <div className="flex items-center justify-between"><h2 className="text-[17px] font-semibold text-[#1A1A1A] dark:text-white">Create story</h2><button type="button" onClick={() => setMenuOpen(false)} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button></div>
             <button type="button" onClick={() => { setMenuOpen(false); setComposerSound(null); setComposerMode('photo'); setComposerOpen(true); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><Images size={18} /></span>Photos and video<span className="ml-auto text-xs font-normal text-[#65676B]">up to 10 photos</span></button>
             <button type="button" onClick={() => { setMenuOpen(false); setComposerSound(null); setComposerMode('voice'); setComposerOpen(true); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><Mic size={18} /></span>Voice story<span className="ml-auto text-xs font-normal text-[#65676B]">up to 60 seconds</span></button>
             <button type="button" onClick={() => { setMenuOpen(false); setStudioOpen(true); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><Shapes size={18} /></span>Stickers and polls</button>

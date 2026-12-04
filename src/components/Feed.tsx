@@ -240,7 +240,7 @@ export const Feed: React.FC<FeedProps> = ({
       {/* Welcome, today's date, Go Live and my stats */}
       <DashboardHeader onGoLive={onOpenGoLive} onOpen={target => (target === 'profile' && user ? onViewProfile(user.id) : onOpenSection?.(target))} />
 
-      {/* 24-Hour Stories (circles) */}
+      {/* 24-Hour Stories: Facebook-style cards */}
       <div className="rounded-lg border border-[#DADDE1] bg-white px-3 pt-3 dark:border-white/10 dark:bg-[#242526]">
         <StoriesBar onOpenChatWithUser={onOpenChat} />
       </div>
