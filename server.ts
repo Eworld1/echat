@@ -1014,7 +1014,7 @@ async function computeUnread(userId: string) {
   const dmUnread = dms.filter(m => m.senderId !== userId && !(m as { readAt?: number | null }).readAt && visibleDm(userId, m)).length;
   return {
     messages: dmUnread + db.countUnreadLegacyMessages(userId),
-    notifications: db.getNotifications(userId).filter(n => !n.read && n.type !== 'message').length
+    notifications: db.getNotifications(userId).filter(n => !n.read && !n.seen && n.type !== 'message').length
   };
 }
 const unreadTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -1044,6 +1044,8 @@ function syncUnread(userId: string | undefined) {
   db.upsertMessageNotification = (userId, actorId, message) => { const created = upsertMessageNotification(userId, actorId, message); syncUnread(userId); return created; };
   const markNotificationsRead = db.markNotificationsRead.bind(db);
   db.markNotificationsRead = (userId, exceptTypes) => { markNotificationsRead(userId, exceptTypes); syncUnread(userId); };
+  const markNotificationsSeen = db.markNotificationsSeen.bind(db);
+  db.markNotificationsSeen = (userId, exceptTypes) => { markNotificationsSeen(userId, exceptTypes); syncUnread(userId); };
   const markMessageNotificationsRead = db.markMessageNotificationsRead.bind(db);
   db.markMessageNotificationsRead = (userId, actorId) => { markMessageNotificationsRead(userId, actorId); syncUnread(userId); };
   const markConversationSeen = db.markConversationSeen.bind(db);
@@ -2708,7 +2710,9 @@ app.post('/api/notifications/read', (req: Request, res: Response) => {
   }
   // Message notifications are cleared when the chat is opened, so the bell can skip them.
   const except = req.body?.exceptMessages === true ? ['message'] : [];
-  db.markNotificationsRead(authUser.id, except);
+  // Opened the list: the badge clears, but untapped ones stay highlighted as new (Facebook style).
+  if (req.body?.seenOnly === true) db.markNotificationsSeen(authUser.id, except);
+  else db.markNotificationsRead(authUser.id, except);
   res.json({ success: true });
 });
 

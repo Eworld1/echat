@@ -990,7 +990,7 @@ export const api = {
     });
   },
 
-  async markNotificationsRead(options: { exceptMessages?: boolean; ids?: string[] } = {}) {
+  async markNotificationsRead(options: { exceptMessages?: boolean; ids?: string[]; /** Only clear the badge; each stays new until tapped. */ seenOnly?: boolean } = {}) {
     const res = await fetch(apiUrl('/api/notifications/read'), {
       method: 'POST',
       headers: await privateHeaders(),

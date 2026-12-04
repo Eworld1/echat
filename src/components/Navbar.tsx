@@ -8,6 +8,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { api } from '../services/api';
+import { groupNotifications, notificationTime } from '../utils/notificationGroups';
 import { getNotifications as getFirestoreNotifications, markNotificationsRead as markFirestoreNotificationsRead } from '../services/db';
 import { setAppBadge } from '../services/push';
 import { cleanNotificationText } from '../../server/messagePreview';
@@ -341,6 +342,12 @@ export const Navbar: React.FC<NavbarProps> = ({
     const t = setTimeout(() => setToast(null), 7000);
     return () => clearTimeout(t);
   }, [toast]);
+
+  // Opening the bell clears the red number only; each notification stays highlighted until it is tapped.
+  const handleNotificationsSeen = async () => {
+    setUnreadCounts({ notifications: 0 });
+    await api.markNotificationsRead({ exceptMessages: true, seenOnly: true }).catch(() => {});
+  };
 
   const handleMarkNotificationsRead = async () => {
     if (user?.id) {
@@ -956,7 +963,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
 
           <button onClick={onOpenMessenger} className="relative flex h-12 min-w-14 max-w-28 flex-1 flex-col items-center justify-center gap-0 border-b-[3px] border-transparent text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 min-[1025px]:hidden" title="Messages"><MessageSquare size={20} /><span className="text-[9px] leading-3">Messages</span>{unreadMessageCount > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold text-white">{unreadMessageCount}</span>}</button>
-          <button onClick={() => { setShowNotifications(value => !value); if (!showNotifications) handleMarkNotificationsRead(); }} className="relative flex h-12 min-w-14 max-w-28 flex-1 flex-col items-center justify-center gap-0 border-b-[3px] border-transparent text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 min-[1025px]:hidden" title="Notifications"><Bell size={20} /><span className="text-[9px] leading-3">Notifications</span>{unreadNotificationsCount > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">{unreadNotificationsCount}</span>}</button>
+          <button onClick={() => { setShowNotifications(value => !value); if (!showNotifications) void handleNotificationsSeen(); }} className="relative flex h-12 min-w-14 max-w-28 flex-1 flex-col items-center justify-center gap-0 border-b-[3px] border-transparent text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 min-[1025px]:hidden" title="Notifications"><Bell size={20} /><span className="text-[9px] leading-3">Notifications</span>{unreadNotificationsCount > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">{unreadNotificationsCount}</span>}</button>
 
         </div>
 
@@ -988,7 +995,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => {
                 setShowNotifications(!showNotifications);
                 if (!showNotifications) {
-                  handleMarkNotificationsRead();
+                  void handleNotificationsSeen();
                 }
               }}
               className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] transition-colors hover:bg-[#D8DADF] min-[1025px]:relative min-[1025px]:flex min-[1025px]:h-10 min-[1025px]:w-10 cursor-pointer dark:bg-white/10 dark:text-white dark:hover:bg-white/15"
@@ -1004,33 +1011,39 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             {/* Notifications Dropdown */}
             {showNotifications && (
-              <div className="absolute right-0 top-12 w-80 sm:w-96 bg-white rounded-3xl shadow-2xl border border-slate-100 py-3 z-40 max-h-96 overflow-y-auto animate-in fade-in">
+              <div className="absolute right-0 top-12 z-40 max-h-[480px] w-80 overflow-y-auto rounded-lg border border-[#DADDE1] bg-white py-3 shadow-md sm:w-96">
                 <div className="px-4 pb-2 border-b border-slate-100 flex items-center justify-between">
-                  <h3 className="font-bold text-slate-900 text-sm">{t('notifications')}</h3>
+                  <h3 className="text-xl font-bold text-[#1A1A1A]">{t('notifications')}</h3>
                   <div className="flex items-center gap-3">
                     <button
                       onClick={handleMarkNotificationsRead}
-                      className="text-xs text-blue-600 hover:underline font-semibold"
+                      className="text-xs font-semibold text-[#0B5C3F] hover:underline"
                     >
                       {t('mark_all_read')}
                     </button>
-                    <button onClick={() => { setShowNotifications(false); onNavigate('notifications'); }} className="text-xs font-semibold text-blue-600 hover:underline">See all</button>
+                    <button onClick={() => { setShowNotifications(false); onNavigate('notifications'); }} className="text-xs font-semibold text-[#0B5C3F] hover:underline">See all</button>
                   </div>
                 </div>
 
-                <div className="divide-y divide-slate-50">
+                <div>
                   {notifications.length === 0 ? (
                     <div className="p-6 text-center text-slate-400 text-xs">
                       {t('no_notifications')}
                     </div>
                   ) : (
-                    notifications.map(n => (
+                    groupNotifications(notifications).map(group => (
+                    <section key={group.section} data-testid={`bell-section-${group.section}`}>
+                    <h4 className="px-4 pb-1 pt-3 text-[15px] font-bold text-[#1A1A1A]">{group.section}</h4>
+                    {group.items.map(n => (
                       <div
                         key={n.id}
                         onClick={() => {
                           setShowNotifications(false);
                           // Facebook style: the exact post / comment, chat or person (never just Home); stays read.
-                          if (!n.read) void api.markNotificationsRead({ ids: [n.id] }).catch(() => {});
+                          if (!n.read) {
+                            void api.markNotificationsRead({ ids: [n.id] }).catch(() => {});
+                            setNotifications(prev => prev.map(item => (item.id === n.id ? { ...item, read: true } : item)));
+                          }
                           const openPost = (commentId = '', openComments = false) => window.dispatchEvent(new CustomEvent('echat:open-post', { detail: { postId: n.targetId, commentId, openComments } }));
                           const openLink = (link: string) => { window.history.pushState({ echatApp: true }, '', link); window.dispatchEvent(new Event('echat:navigate')); };
                           if (n.type === 'message' || n.type === 'missed_call') onOpenMessenger();
@@ -1042,7 +1055,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           else if (n.actorId) onNavigate('profile', n.actorId);
                         }}
                         className={`p-3.5 flex items-start gap-3 hover:bg-slate-50 transition cursor-pointer ${
-                          !n.read ? 'bg-blue-50/50' : ''
+                          !n.read ? 'bg-[#E7F1EC]/70' : ''
                         }`}
                       >
                         <div className="relative flex-shrink-0">
@@ -1065,8 +1078,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                           <p className={`text-xs leading-snug ${n.type === 'missed_call' ? 'text-red-700 font-semibold' : 'text-slate-800'}`}>
                             <NotificationText text={cleanNotificationText(n.message)} />
                           </p>
-                          <span className="text-[10px] text-slate-400 mt-1 block">
-                            {new Date(n.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                          <span className={`mt-1 block text-[11px] ${n.read ? 'text-[#65676B]' : 'font-semibold text-[#0B5C3F]'}`}>
+                            {notificationTime(n.createdAt)}
                           </span>
                           {n.type === 'missed_call' && n.actor && (
                             <button
@@ -1081,7 +1094,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                             </button>
                           )}
                         </div>
+                        {!n.read && <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-[#0B5C3F]" role="img" aria-label="New" />}
                       </div>
+                    ))}
+                    </section>
                     ))
                   )}
                 </div>

@@ -9,6 +9,7 @@ import { setUnreadCounts, useUnreadCounts } from '../services/unread';
 
 import type { Notification } from '../types';
 import { cleanNotificationText } from '../../server/messagePreview';
+import { groupNotifications, notificationTime } from '../utils/notificationGroups';
 
 /**
  * Notifications tab: EVERYTHING in one place, newest first - messages, friend requests, accepted
@@ -42,15 +43,6 @@ const ICONS: Partial<Record<Notification['type'], { icon: React.ReactNode; bg: s
 const FRIEND_TYPES = new Set(['friend_request', 'friend_accept', 'page_follow']);
 const ACTIVITY_TYPES = new Set(['post_reaction', 'post_comment', 'post_tag', 'post_share', 'market_like']);
 
-function timeAgo(at: number): string {
-  const s = Math.max(0, Math.floor((Date.now() - at) / 1000));
-  if (s < 60) return 'Just now';
-  const m = Math.floor(s / 60); if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60); if (h < 24) return `${h}h`;
-  const d = Math.floor(h / 24); if (d < 7) return `${d}d`;
-  return new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short' });
-}
-
 interface Props {
   onOpenChat: (userId: string) => void;
   onViewProfile: (userId: string) => void;
@@ -75,11 +67,11 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
     catch { setError('Could not load notifications. Check your connection and try again.'); setItems(current => current ?? []); }
   }, []);
 
-  // First load, then clear the bell badge (Facebook-style: seeing the list = read). Messages stay unread
-  // until that chat is opened.
+  // First load, then clear the bell badge (Facebook style: opening the list clears the red number, but each
+  // notification stays highlighted as new until it is tapped). Messages stay unread until that chat is opened.
   useEffect(() => {
     if (!user?.id) return;
-    void load().then(() => api.markNotificationsRead({ exceptMessages: true }).catch(() => {}));
+    void load().then(() => api.markNotificationsRead({ exceptMessages: true, seenOnly: true }).catch(() => {}));
     setUnreadCounts({ notifications: 0 });
   }, [user?.id, load]);
 
@@ -93,6 +85,8 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
   const shown = useMemo(() => (items || [])
     .filter(n => filter === 'all' ? true : filter === 'unread' ? !n.read : filter === 'messages' ? n.type === 'message' || n.type === 'missed_call' : filter === 'friends' ? FRIEND_TYPES.has(n.type) : ACTIVITY_TYPES.has(n.type))
     .sort((a, b) => b.createdAt - a.createdAt), [items, filter]);
+  // Today / Yesterday / This week / Earlier, newest first inside each (never mixed).
+  const sections = useMemo(() => groupNotifications(shown), [shown]);
 
   /**
    * Facebook style: a like opens THAT post, a comment opens the post at THAT comment (highlighted),
@@ -152,27 +146,34 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
             <p className="mt-1 text-sm text-[#65676B]">Messages, friend requests, likes and comments will show here.</p>
           </div>
         ) : (
-          <ul role="list">
-            {shown.map(n => {
-              const look = ICONS[n.type] || { icon: <Bell size={12} />, bg: 'bg-[#65676B]' };
-              const name = n.actor?.name || 'eChat';
-              return (
-                <li key={n.id}>
-                  <button type="button" onClick={() => open(n)} className={`flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-[#F0F2F5] dark:hover:bg-white/5 ${n.read ? '' : 'bg-[#E7F1EC]/60 dark:bg-[#0B5C3F]/15'}`}>
-                    <span className="relative shrink-0">
-                      <img src={avatarSrc(n.actor?.avatar, name)} data-avatar="" alt="" className="h-14 w-14 rounded-full object-cover" />
-                      <span className={`absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full text-white ring-2 ring-white dark:ring-[#242526] ${look.bg}`}>{look.icon}</span>
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className={`block text-[14px] leading-snug ${n.read ? 'text-[#65676B] dark:text-slate-300' : 'font-semibold text-[#1A1A1A] dark:text-white'}`}><NotificationText text={cleanNotificationText(n.message)} /></span>
-                      <span className={`mt-0.5 block text-xs ${n.read ? 'text-[#65676B]' : 'font-semibold text-[#0B5C3F] dark:text-[#6fcf9f]'}`}>{timeAgo(n.createdAt)}</span>
-                    </span>
-                    {!n.read && <span className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full bg-[#0B5C3F]" aria-label="Unread" />}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          <div>
+            {sections.map(group => (
+              <section key={group.section} aria-labelledby={`ntf-${group.section}`} data-testid={`notif-section-${group.section}`}>
+                <h2 id={`ntf-${group.section}`} className="px-4 pb-1 pt-4 text-[17px] font-bold text-[#1A1A1A] dark:text-white">{group.section}</h2>
+                <ul role="list">
+                  {group.items.map(n => {
+                    const look = ICONS[n.type] || { icon: <Bell size={12} />, bg: 'bg-[#65676B]' };
+                    const name = n.actor?.name || 'eChat';
+                    return (
+                      <li key={n.id}>
+                        <button type="button" onClick={() => open(n)} data-unread={n.read ? undefined : 'true'} className={`flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-[#F0F2F5] dark:hover:bg-white/5 ${n.read ? '' : 'bg-[#E7F1EC]/70 dark:bg-[#0B5C3F]/15'}`}>
+                          <span className="relative shrink-0">
+                            <img src={avatarSrc(n.actor?.avatar, name)} data-avatar="" alt="" className="h-14 w-14 rounded-full object-cover" />
+                            <span className={`absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full text-white ring-2 ring-white dark:ring-[#242526] ${look.bg}`}>{look.icon}</span>
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className={`block text-[14px] leading-snug ${n.read ? 'text-[#65676B] dark:text-slate-300' : 'font-semibold text-[#1A1A1A] dark:text-white'}`}><NotificationText text={cleanNotificationText(n.message)} /></span>
+                            <span className={`mt-0.5 block text-xs ${n.read ? 'text-[#65676B]' : 'font-semibold text-[#0B5C3F] dark:text-[#6fcf9f]'}`}>{notificationTime(n.createdAt)}</span>
+                          </span>
+                          {!n.read && <span className="mt-2 h-3 w-3 shrink-0 rounded-full bg-[#0B5C3F]" role="img" aria-label="New" />}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
         )}
         {error && <p role="alert" className="border-t border-[#E4E6EB] p-3 text-center text-sm font-semibold text-red-600">{error} <button type="button" onClick={() => void load()} className="ml-1 underline">Try again</button></p>}
       </div>

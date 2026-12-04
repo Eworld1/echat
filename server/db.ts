@@ -1359,6 +1359,18 @@ class Database {
     if (changed) this.save();
   }
 
+  /** Facebook style: opening the list clears the badge, but each one stays "new" (highlighted) until tapped. */
+  markNotificationsSeen(userId: string, exceptTypes: string[] = []): void {
+    let changed = false;
+    for (const notif of this.data.notifications) {
+      if (notif.userId === userId && !notif.read && !notif.seen && !exceptTypes.includes(notif.type)) {
+        notif.seen = true;
+        changed = true;
+      }
+    }
+    if (changed) this.save();
+  }
+
   createPasswordResetToken(email: string): string {
     const token = crypto.randomBytes(16).toString('hex');
     const expiresAt = Date.now() + 60 * 60 * 1000;
