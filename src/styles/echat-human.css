@@ -73,3 +73,7 @@ html.dark .ec-tag, html.dark .ec-human .ec-tag { color: #4599FF; }
 .ec-btn-blue, .ec-human .ec-btn-blue { background-color: #1877F2; color: #FFFFFF; }
 .ec-btn-blue:hover, .ec-human .ec-btn-blue:hover { background-color: #166FE5; }
 .ec-btn-blue:disabled { opacity: 0.6; }
+
+/* Notification → this comment: a soft highlight that fades (Facebook style). */
+.ec-comment-highlight { background-color: #FFF4CC; box-shadow: 0 0 0 4px #FFF4CC; }
+html.dark .ec-comment-highlight { background-color: rgba(255, 214, 102, 0.18); box-shadow: 0 0 0 4px rgba(255, 214, 102, 0.18); }

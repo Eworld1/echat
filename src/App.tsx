@@ -1,3 +1,4 @@
+import { PostDetail } from './pages/PostDetail';
 import { MonimeReturn } from './components/payments/PaymentPieces';
 import { AvatarViewerHost } from './components/AvatarViewer';
 import { OPEN_PROFILE_EVENT } from './utils/profileNav';
@@ -91,6 +92,8 @@ export function MainApp() {
 
   const [currentView, setCurrentView] = useState<AppView>('feed');
   const [marketRoute, setMarketRoute] = useState<string>('/marketplace');
+  /** Post screen (notification / push / link): the post, and the comment to highlight. */
+  const [postView, setPostView] = useState<{ id: string; commentId: string; openComments: boolean } | null>(null);
   // Marketplace back stack: each page inside Marketplace is pushed ON TOP of the page it was opened from
   // (with that page's scroll position). Back pops it. Only the Home tab goes to Home.
   const marketRouteRef = useRef(marketRoute); marketRouteRef.current = marketRoute;
@@ -119,11 +122,21 @@ export function MainApp() {
       // re-drew the page first, so the handler read the wrong current page and Back went to the wrong place.
       if (event?.type === 'popstate') return;
       setRouteSearch(window.location.search);
-      // Shared links: /post/<id> → the post in the feed; /u/<id> → that person's profile.
-      const shared = window.location.pathname.match(/^\/(post|u)\/([^/]+)\/?$/);
+      // /post/<id>[?comment=<id>] (notifications, push, shared links): that exact post on its own screen.
+      const postLink = window.location.pathname.match(/^\/post\/([^/]+)\/?$/);
+      if (postLink) {
+        let id = postLink[1];
+        try { id = decodeURIComponent(id); } catch { /* keep raw */ }
+        const comment = new URLSearchParams(window.location.search).get('comment') || '';
+        setPostView({ id, commentId: comment, openComments: Boolean(comment) });
+        setCurrentView('post');
+        return;
+      }
+      // Shared links: /u/<id> → that person's profile.
+      const shared = window.location.pathname.match(/^\/u\/([^/]+)\/?$/);
       if (shared) {
-        const id = encodeURIComponent(decodeURIComponent(shared[2]));
-        window.history.replaceState({ echatApp: true, tab: shared[1] === 'u' ? 'profile' : 'feed' }, '', shared[1] === 'u' ? `/profile?user=${id}` : `/home?post=${id}`);
+        const id = encodeURIComponent(decodeURIComponent(shared[1]));
+        window.history.replaceState({ echatApp: true, tab: 'profile' }, '', `/profile?user=${id}`);
       }
       const path = window.location.pathname;
       if ((path.startsWith('/v2/') || path === '/v2') && !ECHAT_V2_ENABLED) {
@@ -279,8 +292,10 @@ export function MainApp() {
     targetRoute?: string
   ) => {
     if (view === 'admin' && !canAdmin) return;
+    // "Go to this post" (notifications, search, links): the post's own screen, never the top of Home.
+    if (targetPostId) { openPostRef.current(targetPostId); return; }
     if (view !== currentView) previousViewRef.current = currentView;
-    const routeByView:Record<AppView,string>={feed:'/home',live:'/live',reels:'/reels',friends:'/friends',messages:'/messages',admin:'/admin',profile:'/profile',pages:'/pages',groups:'/groups',jobs:'/jobs',events:'/events',wallet:'/wallet',games:'/games',adminWallet:'/admin/wallet',myTickets:'/my-tickets',settings:'/settings',saved:'/saved',dashboard:'/dashboard',marketplace:'/marketplace',orders:'/orders',search:'/search',notifications:'/notifications',verification:'/verification',hashtag:'/hashtag'};
+    const routeByView:Record<AppView,string>={feed:'/home',live:'/live',reels:'/reels',friends:'/friends',messages:'/messages',admin:'/admin',profile:'/profile',pages:'/pages',groups:'/groups',jobs:'/jobs',events:'/events',wallet:'/wallet',games:'/games',adminWallet:'/admin/wallet',myTickets:'/my-tickets',settings:'/settings',saved:'/saved',dashboard:'/dashboard',marketplace:'/marketplace',orders:'/orders',search:'/search',notifications:'/notifications',verification:'/verification',hashtag:'/hashtag',post:'/post'};
     const routePath=view==='marketplace' ? (targetRoute?.startsWith('/marketplace/') ? targetRoute : '/marketplace') : routeByView[view];
     if(view==='marketplace'){
       const stack=marketStackRef.current;
@@ -339,6 +354,33 @@ export function MainApp() {
     [0, 80, 250, 600].forEach(delay => window.setTimeout(() => window.scrollTo({ top: below.scrollY }), delay));
   };
   const marketBackRef = useRef(marketBack); marketBackRef.current = marketBack;
+  /** Open one post on its own screen (scrolled to / highlighting a comment when given). */
+  const openPost = (postId: string, commentId = '', openComments = false) => {
+    if (!postId) return;
+    if (currentViewRef.current !== 'post') previousViewRef.current = currentViewRef.current;
+    setPostView({ id: postId, commentId, openComments: openComments || Boolean(commentId) });
+    window.history.pushState({ echatApp: true, tab: 'post' }, '', `/post/${encodeURIComponent(postId)}${commentId ? `?comment=${encodeURIComponent(commentId)}` : ''}`);
+    setActiveChatPartner(null);
+    setCurrentView('post');
+    currentViewRef.current = 'post';
+  };
+  const openPostRef = useRef(openPost); openPostRef.current = openPost;
+  /** Back from the Post screen: the page it was opened from (Notifications…), Home only if nothing else. */
+  const closePost = () => {
+    const previous = previousViewRef.current && previousViewRef.current !== 'post' ? previousViewRef.current : 'feed';
+    setPostView(null);
+    setCurrentView(previous);
+    currentViewRef.current = previous;
+    previousViewRef.current = 'feed';
+    const routes: Partial<Record<AppView, string>> = { notifications: '/notifications', feed: '/home', profile: '/profile', marketplace: marketRouteRef.current, search: '/search', saved: '/saved', hashtag: window.location.pathname };
+    window.history.pushState({ echatApp: true, tab: previous }, '', routes[previous] || '/home');
+  };
+  const closePostRef = useRef(closePost); closePostRef.current = closePost;
+  useEffect(() => {
+    const onOpen = (event: Event) => { const detail = (event as CustomEvent<{ postId: string; commentId?: string; openComments?: boolean }>).detail; if (detail?.postId) openPostRef.current(detail.postId, detail.commentId || '', Boolean(detail.openComments)); };
+    window.addEventListener('echat:open-post', onOpen);
+    return () => window.removeEventListener('echat:open-post', onOpen);
+  }, []);
   const navigateMarket = (route: string) => {
     if (route === '/orders' || route === '/my-orders' || route === '/marketplace/orders') {
       handleNavigate('orders');
@@ -372,6 +414,8 @@ export function MainApp() {
         return;
       }
       const view = currentViewRef.current;
+      // Post screen: back to where it was opened from (Notifications, Profile…).
+      if (view === 'post') { closePostRef.current(); return; }
       // Inside Marketplace (and its Orders page), Back goes to the Marketplace page underneath, never Home.
       if (view === 'marketplace' || view === 'orders') {
         if (view === 'orders') {
@@ -427,7 +471,7 @@ export function MainApp() {
     const postId = new URLSearchParams(window.location.search).get('post');
     if (!postId) return;
     window.history.replaceState({ echatApp: true, tab: 'feed' }, '', window.location.pathname);
-    const timer = setTimeout(() => handleNavigate('feed', undefined, postId), 900);
+    const timer = setTimeout(() => openPostRef.current(postId), 300);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
@@ -575,12 +619,14 @@ export function MainApp() {
             <div className="ec-human"><Settings onNavigateHome={() => handleNavigate('feed')} /></div>
           )}
 
+          {currentView === 'post' && postView && <PostDetail key={`${postView.id}:${postView.commentId}`} postId={postView.id} commentId={postView.commentId} openComments={postView.openComments} onBack={closePost} onViewProfile={uid => handleNavigate('profile', uid)} />}
+
           {currentView === 'notifications' && (
             <NotificationsPage
               onOpenChat={id => handleOpenDm({ id } as User)}
               onViewProfile={id => handleNavigate('profile', id)}
               onOpenFriends={() => handleNavigate('friends')}
-              onOpenPost={id => handleNavigate('feed', undefined, id)}
+              onOpenPost={(id, commentId, openComments) => openPost(id, commentId, openComments)}
               onOpenLive={() => handleNavigate('live')}
               onOpenPath={path => {
                 // Live notification: open the player for THAT live straight away (Live Ended if it's over).
@@ -593,7 +639,7 @@ export function MainApp() {
                 }
                 if (path.startsWith('/marketplace/')) { navigateMarket(path); return; }
                 const post = path.match(/^\/post\/([^/?#]+)/);
-                if (post) { handleNavigate('feed', undefined, decodeURIComponent(post[1])); return; }
+                if (post) { openPost(decodeURIComponent(post[1]), new URLSearchParams(path.split('?')[1] || '').get('comment') || '', true); return; }
                 window.history.pushState({ echatApp: true }, '', path);
                 window.dispatchEvent(new Event('echat:navigate'));
               }}

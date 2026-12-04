@@ -1348,15 +1348,18 @@ function findMentions(text: string, requestedIds: unknown, author: User) {
 }
 
 /** "<name> tagged you in a …": bell + push, once per person and place. */
-function notifyMentions(author: User, people: { id: string }[], message: string, targetId: string, link?: string) {
+function notifyMentions(author: User, people: { id: string }[], message: string, targetId: string, link?: string, commentId?: string) {
   for (const person of people) {
     if (person.id === author.id) continue;
     if (db.getNotifications(person.id).some(n => n.type === 'post_tag' && n.actorId === author.id && n.targetId === targetId && n.message === message)) continue;
-    const notification = db.addNotification({ userId: person.id, actorId: author.id, type: 'post_tag', message, targetId, ...(link ? { link } : {}), read: false });
+    const notification = db.addNotification({ userId: person.id, actorId: author.id, type: 'post_tag', message, targetId, ...(commentId ? { commentId } : {}), ...(link ? { link } : {}), read: false });
     socketManager.sendToUser(person.id, { type: 'new_notification', notification: populateNotification(notification) });
-    pushTo([person.id], { kind: 'activity', title: 'eChat', body: message, url: link || `/post/${encodeURIComponent(targetId)}`, tag: `tag-${targetId}`, icon: pushIcon(author.avatar) });
+    pushTo([person.id], { kind: 'activity', title: 'eChat', body: message, url: link || postUrl(targetId, commentId), tag: `tag-${targetId}`, icon: pushIcon(author.avatar) });
   }
 }
+
+/** The exact post (and comment) a notification / push opens: /post/<id>?comment=<commentId>. */
+const postUrl = (postId: string, commentId?: string) => `/post/${encodeURIComponent(postId)}${commentId ? `?comment=${encodeURIComponent(commentId)}` : ''}`;
 
 function populatePost(post: any) {
   const author = db.getUserById(post.authorId);
@@ -1751,24 +1754,32 @@ app.post('/api/posts/:id/comment', (req: Request, res: Response) => {
   if (!result) return res.status(404).json({ error: 'Post not found' });
   if (target && target.authorId !== authUser.id && !db.isBlockedBetween(target.authorId, authUser.id)) {
     const message = `${authUser.name} replied to your comment`;
-    const replyNote = db.addNotification({ userId: target.authorId, actorId: authUser.id, type: 'post_comment', message, targetId: result.post.id, read: false });
+    const replyNote = db.addNotification({ userId: target.authorId, actorId: authUser.id, type: 'post_comment', message, targetId: result.post.id, commentId: result.comment.id, read: false });
     socketManager.sendToUser(target.authorId, { type: 'new_notification', notification: populateNotification(replyNote) });
-    pushTo([target.authorId], { kind: 'activity', title: 'eChat', body: message, url: `/post/${encodeURIComponent(result.post.id)}`, tag: `reply-${result.comment.id}`, icon: pushIcon(authUser.avatar) });
+    pushTo([target.authorId], { kind: 'activity', title: 'eChat', body: message, url: postUrl(result.post.id, result.comment.id), tag: `reply-${result.comment.id}`, icon: pushIcon(authUser.avatar) });
   }
   const mentions = findMentions(text, req.body.mentionIds, authUser);
   if (mentions.length) {
     db.setMentions(result.post.id, result.comment.id, mentions);
-    notifyMentions(authUser, mentions.filter(person => person.id !== result.post.authorId && db.canViewPost(result.post, person.id)), `${authUser.name} tagged you in a comment`, result.post.id);
+    notifyMentions(authUser, mentions.filter(person => person.id !== result.post.authorId && db.canViewPost(result.post, person.id)), `${authUser.name} tagged you in a comment`, result.post.id, undefined, result.comment.id);
   }
 
   const populated = populatePost(result.post);
   socketManager.broadcast({ type: 'post_updated', post: populated });
   if (result.post.authorId !== authUser.id && result.post.authorId !== target?.authorId) {
-    const notification = db.addNotification({ userId: result.post.authorId, actorId: authUser.id, type: 'post_comment', message: `${authUser.name} commented on your post`, targetId: result.post.id, read: false });
+    const notification = db.addNotification({ userId: result.post.authorId, actorId: authUser.id, type: 'post_comment', message: `${authUser.name} commented on your post`, targetId: result.post.id, commentId: result.comment.id, read: false });
     socketManager.sendToUser(result.post.authorId, { type: 'new_notification', notification: populateNotification(notification) });
   }
 
   res.json(populated);
+});
+
+/** One post (Post screen: notifications, push, shared links). Gone or not allowed → "no longer available". */
+app.get('/api/posts/:id', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  const post = db.getPostById(String(req.params.id));
+  if (!post || !db.canViewPost(post, authUser?.id || '')) return res.status(404).json({ error: 'This post is no longer available.', code: 'post-unavailable' });
+  res.json(populatePost(post));
 });
 
 app.post('/api/posts/:id/share', (req: Request, res: Response) => {
@@ -2609,6 +2620,11 @@ app.post('/api/notifications/read', (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.json({ success: true });
 
+  // Tapped one notification: only that one becomes read.
+  if (Array.isArray(req.body?.ids)) {
+    db.markNotificationsReadByIds(authUser.id, req.body.ids.filter((id: unknown): id is string => typeof id === 'string').slice(0, 100));
+    return res.json({ success: true });
+  }
   // Message notifications are cleared when the chat is opened, so the bell can skip them.
   const except = req.body?.exceptMessages === true ? ['message'] : [];
   db.markNotificationsRead(authUser.id, except);

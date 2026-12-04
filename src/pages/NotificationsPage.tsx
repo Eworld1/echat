@@ -53,7 +53,7 @@ interface Props {
   onOpenChat: (userId: string) => void;
   onViewProfile: (userId: string) => void;
   onOpenFriends: () => void;
-  onOpenPost: (postId: string) => void;
+  onOpenPost: (postId: string, commentId?: string, openComments?: boolean) => void;
   onOpenLive: () => void;
   /** In-app path such as /marketplace/listing/<id> or /post/<id>. */
   onOpenPath: (path: string) => void;
@@ -92,16 +92,27 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
     .filter(n => filter === 'all' ? true : filter === 'unread' ? !n.read : filter === 'messages' ? n.type === 'message' || n.type === 'missed_call' : filter === 'friends' ? FRIEND_TYPES.has(n.type) : ACTIVITY_TYPES.has(n.type))
     .sort((a, b) => b.createdAt - a.createdAt), [items, filter]);
 
+  /**
+   * Facebook style: a like opens THAT post, a comment opens the post at THAT comment (highlighted),
+   * a message opens the chat, follows / friends open the person; never just the top of Home.
+   * The tapped notification stays read (here and on the server).
+   */
   const open = (n: Notification) => {
     setItems(current => (current || []).map(item => item.id === n.id ? { ...item, read: true } : item));
-    if (n.link) return onOpenPath(n.link);
+    if (!n.read) void api.markNotificationsRead({ ids: [n.id] }).catch(() => {});
     switch (n.type) {
       case 'message': case 'missed_call': case 'call': return onOpenChat(n.actorId);
+      case 'post_comment': if (n.targetId) return onOpenPost(n.targetId, n.commentId || '', true); break;
+      case 'post_reaction': case 'post_share': case 'post_new': if (n.targetId && !n.link) return onOpenPost(n.targetId, '', false); break;
+      case 'post_tag': if (n.targetId && !n.link) return onOpenPost(n.targetId, n.commentId || '', Boolean(n.commentId)); break;
       case 'friend_request': return onOpenFriends();
       case 'friend_accept': case 'birthday': case 'birthday_today': case 'birthday_reminder': case 'page_follow': return onViewProfile(n.actorId);
-      case 'live_stream': return onOpenLive();
-      default: if (n.targetId) return onOpenPost(n.targetId);
+      case 'live_stream': if (!n.link) return onOpenLive(); break;
     }
+    if (n.link) return onOpenPath(n.link);
+    if (n.targetId && n.type.startsWith('post')) return onOpenPost(n.targetId, n.commentId || '', Boolean(n.commentId));
+    // Anything else (announcements…): the person it is about, never just Home.
+    if (n.actorId) return onViewProfile(n.actorId);
   };
 
   const markAll = async () => {

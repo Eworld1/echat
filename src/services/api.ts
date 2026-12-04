@@ -985,7 +985,7 @@ export const api = {
     });
   },
 
-  async markNotificationsRead(options: { exceptMessages?: boolean } = {}) {
+  async markNotificationsRead(options: { exceptMessages?: boolean; ids?: string[] } = {}) {
     const res = await fetch(apiUrl('/api/notifications/read'), {
       method: 'POST',
       headers: await privateHeaders(),
@@ -1237,6 +1237,13 @@ export const api = {
       ? await fetch(apiUrl(`/api/ask-echat?action=${encodeURIComponent(action)}`), { headers: await getVercelLiveHeaders(), cache: 'no-store' })
       : await fetch(apiUrl('/api/ask-echat'), { method: 'POST', headers: await getVercelLiveHeaders(), body: JSON.stringify({ ...data, action }) });
     return readResponse(res, 'Ask eChat could not answer now');
+  },
+
+  /** One post (Post screen). Throws with code 'post-unavailable' when it was deleted or can't be seen. */
+  async getPost(postId: string): Promise<Post> {
+    const res = await fetch(apiUrl(`/api/posts/${encodeURIComponent(postId)}`), { headers: getHeaders(), cache: 'no-store' });
+    if (res.status === 404) throw Object.assign(new Error('This post is no longer available.'), { code: 'post-unavailable' });
+    return readResponse<Post>(res, 'Could not open this post. Please try again.');
   },
 
   // ---- Payments (Wallet / Monime / withdraw / Marketplace) ----

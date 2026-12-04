@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { ArrowLeft, Camera, Check, CheckCheck, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Mic, MessageSquare, Paperclip, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
+import { ArrowLeft, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Mic, MessageSquare, Paperclip, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
@@ -134,11 +134,16 @@ const DayPill: React.FC<{ time: number }> = ({ time }) => (
 );
 
 /** Time (+ "Edited") and, on my messages, ✓ sent / blue ✓✓ read. Sits inside the bubble, bottom right. */
+/** A message shown at once on Send, still on its way to the server (clock instead of a tick). */
+const isSendingMessage = (message: Pick<DirectMessage, '_id'>) => String(message._id).startsWith('temp_');
+
 const MessageMeta: React.FC<{ message: DirectMessage; isMine: boolean; light?: boolean }> = ({ message, isMine, light }) => (
   <span className={`inline-flex items-center gap-1 whitespace-nowrap text-[11px] leading-none ${light ? 'text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.6)]' : 'text-[#667781]'}`}>
     {message.editedAt && !message.deletedForEveryone && <span>Edited</span>}
     <span>{timeLabel(message.createdAt)}</span>
-    {isMine && (message.readAt
+    {isMine && (isSendingMessage(message)
+      ? <Clock3 size={13} aria-label="Sending" />
+      : message.readAt
       ? <CheckCheck size={16} className={light ? 'text-white' : 'text-[#53BDEB]'} aria-label="Read" />
       : <Check size={15} aria-label="Sent" />)}
   </span>
@@ -512,7 +517,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   useEffect(() => {
     if (!currentUser?.id || !selectedUserId || !hasLoadedChat) return;
     // Only this chat's messages (right after switching chats the previous chat's list is still in state).
-    const rows = messages.filter(m => m.senderId === selectedUserId || m.receiverId === selectedUserId);
+    const rows = messages.filter(m => (m.senderId === selectedUserId || m.receiverId === selectedUserId) && !isSendingMessage(m));
     if (rows.length) saveCachedMessages(currentUser.id, selectedUserId, rows);
   }, [currentUser?.id, selectedUserId, hasLoadedChat, messages]);
 
@@ -520,6 +525,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     if (loadingConversationsRef.current) return true;
     loadingConversationsRef.current = true;
     try {
+      // Always the server's latest list (never the short read cache): new messages, previews and times.
+      invalidateApiReadCache('dm:conversations', currentUser?.id);
       setConversations(await api.getDmConversations(currentUser?.id));
       return true;
     } catch (error) {
@@ -544,7 +551,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
       const isSelected = selectedUserIdRef.current === partnerId;
       const isVisible = !document.hidden;
       if (isSelected) {
-        setMessages(previous => dedupeMessages([...previous, message]));
+        // My own message coming back live replaces its "sending" copy (no double bubble).
+        setMessages(previous => dedupeMessages([...previous.filter(item => !(isSendingMessage(item) && item.senderId === message.senderId && item.text === message.text)), message]));
         setHasLoadedChat(true);
         if (isIncoming && isVisible) {
           void api.markDmRead(partnerId, currentUser.id).then(() => {
@@ -644,6 +652,9 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     let alive = true;
     if (!isOnline) { setLoadingChat(false); return () => { alive = false; }; }
     setLoadingChat(true);
+    // Opening a chat always loads the latest messages from the server (never a cached copy), so the
+    // messages that made the badge are there at once.
+    invalidateApiReadCache(`dm:conversation:${selectedUserId}`, currentUser?.id);
     void api.getDmConversation(selectedUserId, currentUser?.id).then(rows => {
       if (!alive) return;
       const next = dedupeMessages(rows);
@@ -667,6 +678,60 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     });
     return () => { alive = false; };
   }, [selectedUserId, currentUser?.id, isOnline, chatReloadKey]);
+
+  /**
+   * Catch-up (Facebook style, never "refresh to see it"): new messages normally arrive live over the
+   * socket; if one was missed (connection dropped, phone asleep, app in the background) the open chat and
+   * the inbox are re-read from the server: every 3 s while the live connection is down, every 15 s as a
+   * safety net, and at once when the app comes back, the connection returns or the unread count goes up.
+   */
+  const syncChatNow = useCallback(async () => {
+    const partnerId = selectedUserIdRef.current;
+    if (!currentUser?.id || !partnerId || document.hidden || !navigator.onLine) return;
+    invalidateApiReadCache(`dm:conversation:${partnerId}`, currentUser.id);
+    try {
+      const rows = dedupeMessages(await api.getDmConversation(partnerId, currentUser.id));
+      if (selectedUserIdRef.current !== partnerId) return;
+      // Keep messages still being sent (not on the server yet), add everything new from the server.
+      setMessages(previous => {
+        const pending = previous.filter(message => String(message._id).startsWith('temp') && !rows.some(row => row._id === message._id));
+        const next = dedupeMessages([...rows, ...pending]);
+        return messagesAreEqual(previous, next) ? previous : next;
+      });
+      setHasLoadedChat(true);
+      const unread = rows.filter(message => message.senderId === partnerId && message.receiverId === currentUser.id && !message.readAt);
+      if (unread.length) {
+        clearUnreadMessages(unread.length);
+        setConversations(previous => previous.map(item => item.user.id === partnerId ? { ...item, unreadCount: 0 } : item));
+        void api.markDmRead(partnerId, currentUser.id).catch(() => {});
+      }
+    } catch { /* next round */ }
+  }, [currentUser?.id]);
+  const syncAllNow = useCallback(() => { void loadConversations(); void syncChatNow(); }, [loadConversations, syncChatNow]);
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const chatTimer = window.setInterval(() => { if (!document.hidden) void syncChatNow(); }, isConnected ? 15000 : 3000);
+    const listTimer = window.setInterval(() => { if (!document.hidden) void loadConversations(); }, isConnected ? 15000 : 5000);
+    const onVisible = () => { if (!document.hidden) syncAllNow(); };
+    let lastUnread = -1;
+    const onUnread = (event: Event) => {
+      const count = Number((event as CustomEvent<{ messages?: number }>).detail?.messages || 0);
+      if (count > lastUnread && lastUnread !== -1) syncAllNow();
+      lastUnread = count;
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', syncAllNow);
+    window.addEventListener('echat:unread', onUnread);
+    return () => {
+      window.clearInterval(chatTimer); window.clearInterval(listTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', syncAllNow);
+      window.removeEventListener('echat:unread', onUnread);
+    };
+  }, [currentUser?.id, isConnected, syncChatNow, loadConversations, syncAllNow]);
+  // The live connection just came back: fetch anything sent while it was down.
+  const wasConnectedRef = useRef(isConnected);
+  useEffect(() => { if (isConnected && !wasConnectedRef.current) syncAllNow(); wasConnectedRef.current = isConnected; }, [isConnected, syncAllNow]);
 
   // Switching chats: drop any reply / edit / menus from the previous chat.
   useEffect(() => { setReplyTo(null); setEditing(null); setActionFor(null); setDeleteFor(null); setChatMenuOpen(false); setClearOpen(false); }, [selectedUserId]);
@@ -738,10 +803,16 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     sendingRef.current=true;
     const reply=replyTo;
     setDraft(''); setReplyTo(null); setSending(true); setSendError(''); setFailedSend(false);
+    // Shown at once (Facebook / WhatsApp style) with a clock; swapped for the saved message when the server answers.
+    const tempId=`temp_${Date.now()}_${Math.random().toString(36).slice(2,7)}`;
+    const shown:DirectMessage={ _id:tempId, senderId:currentUser?.id||'', receiverId:selectedUserId, text, createdAt:Date.now(), readAt:null,
+      ...(reply?{ replyTo:{ id:reply._id, senderId:reply.senderId, senderName:reply.senderId===currentUser?.id?(currentUser?.name||''):(selectedUser?.name||''), preview:messagePreview(reply) } }:{}) } as DirectMessage;
+    isNearBottomRef.current=true; setMessages(p=>[...p,shown]); updateConversationPreview(shown);
     try{
       const sent=await api.sendDm(selectedUserId,text,undefined,currentUser?.id,reply?._id);
-      isNearBottomRef.current=true; setMessages(p=>dedupeMessages([...p,sent])); updateConversationPreview(sent);
+      setMessages(p=>dedupeMessages([...p.filter(m=>m._id!==tempId),sent])); updateConversationPreview(sent);
     }catch(err){
+      setMessages(p=>p.filter(m=>m._id!==tempId));
       console.error('[DM] User send failed',err);
       setDraft(current=>current.trim()?current:text); setReplyTo(current=>current||reply);
       setSendError('Failed to send, tap to retry'); setFailedSend(true);
@@ -879,7 +950,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
           </div>
           {chatMarket && <MarketPinnedBar {...chatMarket} />}
           <ChatActivityIndicator activity={partnerActivity} className="shrink-0 border-b border-slate-100 bg-white" />
-          <div ref={messagesContainerRef} onScroll={e=>{ const c=e.currentTarget; isNearBottomRef.current = c.scrollHeight - c.clientHeight - c.scrollTop <= 120; }} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-[#ECE5DD] px-3 pt-3 pb-3 sm:px-[6%]">
+          <div ref={messagesContainerRef} data-testid="chat-messages" onScroll={e=>{ const c=e.currentTarget; isNearBottomRef.current = c.scrollHeight - c.clientHeight - c.scrollTop <= 120; }} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-[#ECE5DD] px-3 pt-3 pb-3 sm:px-[6%]">
             {loadingChat && sortedMessages.length===0 && <p className="m-auto text-sm text-slate-500">Loading messages…</p>}
             {!loadingChat && !hasLoadedChat && sortedMessages.length===0 && <p className="m-auto max-w-xs text-center text-sm text-slate-500">{isOnline ? <>Unable to load messages. <button type="button" onClick={()=>{setSendError('');setChatReloadKey(key=>key+1);}} className="font-bold underline">Retry</button></> : 'Offline. Reconnect to load messages.'}</p>}
             {!loadingChat && hasLoadedChat && sortedMessages.length===0 && <p className="m-auto max-w-xs text-center text-sm text-slate-500">No messages yet. Say hi to start chatting.</p>}

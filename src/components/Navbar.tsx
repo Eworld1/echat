@@ -56,7 +56,7 @@ import {
 import { VerifiedBadge } from './VerifiedBadge';
 import { useBackButton } from '../hooks/useBackButton';
 
-export type AppView = 'feed' | 'live' | 'reels' | 'friends' | 'messages' | 'admin' | 'profile' | 'pages' | 'groups' | 'jobs' | 'events' | 'wallet' | 'adminWallet' | 'games' | 'myTickets' | 'settings' | 'saved' | 'dashboard' | 'marketplace' | 'orders' | 'search' | 'notifications' | 'verification' | 'hashtag';
+export type AppView = 'feed' | 'live' | 'reels' | 'friends' | 'messages' | 'admin' | 'profile' | 'pages' | 'groups' | 'jobs' | 'events' | 'wallet' | 'adminWallet' | 'games' | 'myTickets' | 'settings' | 'saved' | 'dashboard' | 'marketplace' | 'orders' | 'search' | 'notifications' | 'verification' | 'hashtag' | 'post';
 
 interface NavbarProps {
   currentView: AppView;
@@ -1027,19 +1027,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                         key={n.id}
                         onClick={() => {
                           setShowNotifications(false);
-                          if (n.type === 'message') onOpenMessenger();
-                          else if (n.link && /^\/(reels|home)\?(r|story)=/.test(n.link)) {
-                            // Reels / Stories tags: open that reel or story.
-                            window.history.pushState({ echatApp: true }, '', n.link);
-                            window.dispatchEvent(new Event('echat:navigate'));
-                          }
-                          else if (n.type === 'birthday' || n.type === 'birthday_reminder' || n.type === 'birthday_today') onNavigate('profile', n.actorId);
-                          else if ((n.type === 'post_tag' || n.type === 'post_share' || n.type === 'post_reaction' || n.type === 'post_comment' || n.type === 'post_new') && n.targetId) {
-                            onNavigate('feed', undefined, n.targetId);
-                          } else if (n.type === 'live_stream') onNavigate('feed');
+                          // Facebook style: the exact post / comment, chat or person (never just Home); stays read.
+                          if (!n.read) void api.markNotificationsRead({ ids: [n.id] }).catch(() => {});
+                          const openPost = (commentId = '', openComments = false) => window.dispatchEvent(new CustomEvent('echat:open-post', { detail: { postId: n.targetId, commentId, openComments } }));
+                          const openLink = (link: string) => { window.history.pushState({ echatApp: true }, '', link); window.dispatchEvent(new Event('echat:navigate')); };
+                          if (n.type === 'message' || n.type === 'missed_call') onOpenMessenger();
+                          else if (n.type === 'post_comment' && n.targetId) openPost(n.commentId || '', true);
+                          else if ((n.type === 'post_reaction' || n.type === 'post_share' || n.type === 'post_new' || n.type === 'post_tag') && n.targetId && !n.link) openPost(n.commentId || '', Boolean(n.commentId));
+                          else if (n.link) openLink(n.link);
                           else if (n.type === 'friend_request') onNavigate('friends');
-                          else if (n.type === 'friend_accept' || n.type === 'missed_call') onNavigate('profile', n.actorId);
-                          else if (n.type === 'page_follow') onNavigate('pages');
+                          else if (n.type === 'live_stream') onNavigate('live');
+                          else if (n.actorId) onNavigate('profile', n.actorId);
                         }}
                         className={`p-3.5 flex items-start gap-3 hover:bg-slate-50 transition cursor-pointer ${
                           !n.read ? 'bg-blue-50/50' : ''

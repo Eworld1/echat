@@ -1275,6 +1275,16 @@ class Database {
     return newNotif;
   }
 
+  /** Mark only these notifications read (the one the person tapped). */
+  markNotificationsReadByIds(userId: string, ids: string[]): void {
+    const wanted = new Set(ids);
+    let changed = false;
+    for (const notif of this.data.notifications) {
+      if (notif.userId === userId && !notif.read && wanted.has(notif.id)) { notif.read = true; changed = true; }
+    }
+    if (changed) this.save();
+  }
+
   markNotificationsRead(userId: string, exceptTypes: string[] = []): void {
     let changed = false;
     for (const notif of this.data.notifications) {

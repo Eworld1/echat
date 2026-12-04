@@ -69,6 +69,10 @@ interface PostCardProps {
   reelActive?: boolean;
   detailMode?: boolean;
   reelPreload?: 'metadata' | 'auto';
+  /** Opened from a comment notification: open the comments, scroll to this comment and highlight it. */
+  focusCommentId?: string;
+  /** Opened from a like / tag notification: show the comments open. */
+  openComments?: boolean;
 }
 
 type PostComment = Post['comments'][number];
@@ -119,7 +123,9 @@ export const PostCard: React.FC<PostCardProps> = ({
   reelMode = false,
   reelActive,
   detailMode = false,
-  reelPreload = 'metadata'
+  reelPreload = 'metadata',
+  focusCommentId = '',
+  openComments = false
 }) => {
   const { user, isDeveloper, updateUser } = useAuth();
   const { t } = usePreferences();
@@ -538,6 +544,28 @@ export const PostCard: React.FC<PostCardProps> = ({
   const [replyText, setReplyText] = useState('');
   const replyMention = useMentions<HTMLInputElement>(replyText, setReplyText);
   const [openThreads, setOpenThreads] = useState<Set<string>>(() => new Set());
+  // Notification → this exact comment: comments open, its reply thread open, scrolled into view, highlighted.
+  useEffect(() => {
+    if (!focusCommentId && !openComments) return;
+    setShowComments(true);
+    if (!focusCommentId) return;
+    const target = (postFromFeed.comments || []).find(item => item.id === focusCommentId);
+    if (target?.parentId) setOpenThreads(current => new Set(current).add(target.parentId!));
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      const el = document.getElementById(`comment-${focusCommentId}`);
+      tries += 1;
+      if (el) {
+        window.clearInterval(timer);
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.setAttribute('data-highlighted', 'true');
+        el.classList.add('ec-comment-highlight');
+        window.setTimeout(() => { el.classList.remove('ec-comment-highlight'); el.removeAttribute('data-highlighted'); }, 4000);
+      } else if (tries > 20) window.clearInterval(timer);
+    }, 150);
+    return () => window.clearInterval(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusCommentId, openComments, (postFromFeed.comments || []).length]);
   const toggleThread = (rootId: string) => setOpenThreads(current => { const next = new Set(current); if (next.has(rootId)) next.delete(rootId); else next.add(rootId); return next; });
   const startReply = (comment: PostComment) => {
     if (!user) return;
@@ -638,7 +666,7 @@ export const PostCard: React.FC<PostCardProps> = ({
     const pending = Boolean((comment as { pending?: boolean }).pending);
     const likeText = liked ? (likes.length === 1 ? 'You like this' : `You and ${likes.length - 1} other${likes.length - 1 === 1 ? '' : 's'}`) : `${likes.length} like${likes.length === 1 ? '' : 's'}`;
     return (
-      <div className="flex items-start gap-2">
+      <div id={`comment-${comment.id}`} className="flex scroll-mt-24 items-start gap-2 rounded-xl transition-colors duration-700">
         <UserAvatar src={commentAuthor.avatar} name={commentAuthor.name || 'eChat member'} size={isReply ? 28 : 34} onClick={() => onViewProfile(comment.authorId)} />
         <div className="min-w-0 flex-1">
           <div className={`relative inline-block max-w-full rounded-2xl bg-[#F0F2F5] px-3 py-2 ${pending ? 'opacity-70' : ''}`}>
