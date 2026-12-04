@@ -4,17 +4,20 @@ import { ShareAppsRow } from './ShareApps';
 import { api } from '../services/api';
 import { Post } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { initialsAvatar } from '../utils/avatar';
+import { avatarSrc } from './UserAvatar';
+import { assetUrl } from '../services/apiBase';
 import { echatCopyLink } from './EchatDialog';
-import { friendlyError } from '../services/friendlyError';
 import { useBackButton } from '../hooks/useBackButton';
 
 interface SharePostModalProps {
   post: Post;
   onClose: () => void;
-  /** Called after the post was re-shared to the user's timeline or sent to another app. */
-  onShared: (sharesCount: number) => void;
+  /** Called ONLY after the new shared post is saved on the user's timeline (never for other apps). */
+  onShared: (sharesCount: number, sharedPost: Post) => void;
 }
+
+/** Fired after a share is saved, with the new post: Home puts it at the top at once (no refresh needed). */
+export const POST_SHARED_EVENT = 'echat:post-shared';
 
 export function postPermalink(postId: string): string {
   // /post/<id> shows a rich preview (image + title) when pasted in WhatsApp, Facebook… (see api/preview.ts).
@@ -36,12 +39,9 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
   const url = postPermalink(post.id);
   const authorName = post.author?.name || 'Echat user';
   const text = `${authorName} on Echat: ${(post.content || '').slice(0, 120)}`.trim();
-  const countExternalShare = () => {
-    api.sharePost(post.id).then(r => {
-      const n = (r as { sharesCount?: number })?.sharesCount;
-      if (typeof n === 'number') onShared(n);
-    }).catch(() => {});
-  };
+  // The real original (sharing a share shares the original, like Facebook): its photo, text, author and time.
+  const original = post.sharedPostId && post.sharedPost ? post.sharedPost : { id: post.id, content: post.content, mediaUrl: post.mediaUrl, mediaType: post.mediaType, createdAt: post.createdAt, author: { id: post.authorId, name: authorName, avatar: post.author?.avatar || '' } };
+  const originalPhoto = original.mediaUrl && original.mediaType !== 'audio' ? assetUrl(original.mediaUrl) : '';
   const copyLink = async () => {
     try { await navigator.clipboard.writeText(url); } catch { void echatCopyLink(url); }
     setCopied(true);
@@ -53,11 +53,13 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
     setError('');
     try {
       const result = await api.sharePost(post.id, { toTimeline: true, comment, privacy });
-      onShared(result.sharesCount ?? (post.sharesCount || 0) + 1);
+      // Only a post that was really saved counts: no saved post = failed (no count, nothing shown).
+      if (!result?.post?.id || typeof result.sharesCount !== 'number') throw new Error('not saved');
+      onShared(result.sharesCount, result.post);
       setDone(true);
-      setTimeout(onClose, 1200);
-    } catch (err) {
-      setError(friendlyError(err, 'Could not share this post.'));
+      setTimeout(onClose, 900);
+    } catch {
+      setError('Sharing failed, try again');
     } finally {
       setBusy(false);
     }
@@ -79,7 +81,7 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
           {canReshare ? (
             <>
               <div className="flex items-center gap-2.5">
-                <img src={user?.avatar || initialsAvatar(user?.name || '')} alt="" className="h-10 w-10 rounded-full object-cover" />
+                <img src={avatarSrc(user?.avatar, user?.name || '')} data-avatar="" alt="" className="h-10 w-10 rounded-full object-cover" />
                 <div className="min-w-0">
                   <p className="truncate text-[15px] font-semibold">{user?.name || 'You'}</p>
                   <select value={privacy} onChange={ev => setPrivacy(ev.target.value as 'public' | 'friends' | 'only_me')} aria-label="Who can see it"
@@ -92,8 +94,19 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
               </div>
               <textarea value={comment} onChange={ev => setComment(ev.target.value)} rows={2} placeholder="Say something about this..."
                 className="mt-3 w-full resize-none bg-transparent text-[16px] outline-none placeholder:text-[#65676B]" />
-              <div className="rounded-lg border border-[#E4E6EB] bg-[#F7F8FA] p-2.5 text-[13px] text-[#65676B] line-clamp-2">
-                <span className="font-semibold text-[#1A1A1A]">{authorName}: </span>{post.content || (post.mediaUrl ? 'Photo / video' : '')}
+              {/* The original post, as it will show inside your shared post. */}
+              <div data-testid="share-preview" className="overflow-hidden rounded-lg border border-[#DADDE1]">
+                {originalPhoto && (original.mediaType === 'video'
+                  ? <video src={originalPhoto} muted playsInline preload="metadata" className="block max-h-48 w-full bg-black object-cover" />
+                  : <img src={originalPhoto} alt="" className="block max-h-48 w-full object-cover" />)}
+                <div className="flex items-center gap-2 px-3 pt-2.5">
+                  <img src={avatarSrc(original.author?.avatar, original.author?.name || 'eChat user')} data-avatar="" alt="" className="h-8 w-8 rounded-full object-cover" />
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-semibold">{original.author?.name || 'eChat user'}</p>
+                    <p className="text-[11px] text-[#65676B]">{new Date(original.createdAt).toLocaleDateString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
+                  </div>
+                </div>
+                <p className="line-clamp-3 whitespace-pre-wrap break-words px-3 pb-2.5 pt-1.5 text-[13px] text-[#1A1A1A]">{original.content || (original.mediaUrl ? (original.mediaType === 'video' ? 'Video' : original.mediaType === 'audio' ? 'Voice note' : 'Photo') : '')}</p>
               </div>
               <div className="mt-3 flex justify-end">
                 <button type="button" onClick={shareToTimeline} disabled={busy || done}
@@ -101,7 +114,8 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
                   {done ? <><Check size={15} /> Shared</> : busy ? 'Sharing…' : 'Share now'}
                 </button>
               </div>
-              {error && <p className="mt-2 text-xs font-semibold text-[#C62828]">{error}</p>}
+              {done && <p role="status" className="mt-2 text-right text-xs font-semibold text-[#0B5C3F]">Shared to your timeline</p>}
+              {error && <p role="alert" className="mt-2 text-right text-sm font-semibold text-[#C62828]">{error}</p>}
             </>
           ) : (
             <p className="text-sm text-[#65676B]">Only public posts can be shared to your Feed. This post is limited to its audience.</p>
@@ -110,9 +124,10 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
 
         {/* 2. Send with other apps */}
         <div className="mt-4 border-t border-[#E4E6EB] px-4 pt-3">
-          <p className="mb-2 text-[17px] font-bold">Share to</p>
+          <p className="text-[17px] font-bold">Share to other apps</p>
+          <p className="mb-2 text-xs text-[#65676B]">Send a link outside eChat</p>
           {isPublic
-            ? <ShareAppsRow url={url} text={text} subject={`${authorName} shared a post on eChat`} onShared={countExternalShare} />
+            ? <ShareAppsRow url={url} text={text} subject={`${authorName} shared a post on eChat`} />
             : <div className="flex items-center justify-between gap-3">
                 <p className="text-sm text-[#65676B]">This post is not public, so it can't be sent to other apps.</p>
                 <button type="button" onClick={() => void copyLink()} className="whitespace-nowrap rounded-md bg-[#E4E6EB] px-3.5 py-2 text-xs font-semibold">{copied ? 'Copied' : 'Copy link'}</button>

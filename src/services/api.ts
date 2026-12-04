@@ -102,6 +102,8 @@ export interface DirectMessage {
   autoReply?: boolean;
 }
 
+export interface PostShareItem { postId: string; createdAt: number; text: string; user: User }
+
 export interface VerificationRequestItem {
   id: string; userId: string; name: string; avatar: string; email?: string;
   screenshotUrl: string; transactionId: string; amount: number; method: string;
@@ -1256,6 +1258,12 @@ export const api = {
     const res = await fetch(apiUrl(`/api/posts/${encodeURIComponent(postId)}`), { headers: getHeaders(), cache: 'no-store' });
     if (res.status === 404) throw Object.assign(new Error('This post is no longer available.'), { code: 'post-unavailable' });
     return readResponse<Post>(res, 'Could not open this post. Please try again.');
+  },
+
+  /** "2 shares" tapped: the people who shared this post to their timeline, newest first. */
+  async getPostShares(postId: string): Promise<{ shares: PostShareItem[]; total: number }> {
+    const res = await fetch(apiUrl(`/api/posts/${encodeURIComponent(postId)}/shares`), { headers: getHeaders(), cache: 'no-store' });
+    return readResponse<{ shares: PostShareItem[]; total: number }>(res, 'Could not load who shared this.');
   },
 
   // ---- Payments (Wallet / Monime / withdraw / Marketplace) ----

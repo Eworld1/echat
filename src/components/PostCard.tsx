@@ -3,7 +3,7 @@ import { LikersSheet } from './LikersSheet';
 import { usePreferences } from '../context/PreferencesContext';
 import { UserAvatar } from './UserAvatar';
 import { getReelsMuted, setReelsMuted } from '../services/reels/reelSound';
-import { SharePostModal, postPermalink } from './SharePostModal';
+import { POST_SHARED_EVENT, SharePostModal, postPermalink } from './SharePostModal';
 import { initialsAvatar } from '../utils/avatar';
 import React, { useEffect, useRef, useState } from 'react';
 import { Post, ReactionType, User } from '../types';
@@ -14,7 +14,7 @@ import { useLiveProfiles, withLive } from '../services/liveProfiles';
 import { VerifiedBadge } from './VerifiedBadge';
 import { VideoLinkCard } from './VideoLinkCard';
 import { LinkPreviewCard } from './LinkPreviewCard';
-import confetti from 'canvas-confetti';
+import { SharesListModal } from './SharesListModal';
 import { useBackButton } from '../hooks/useBackButton';
 import { SharedFromBox } from './PlacePostCard';
 import { PhotoViewer } from './PhotoViewer';
@@ -167,6 +167,10 @@ export const PostCard: React.FC<PostCardProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [showSharesList, setShowSharesList] = useState(false);
+  const sharesButton = (label: string, className = '') => (
+    <button type="button" onClick={event => { event.stopPropagation(); setShowSharesList(true); }} className={`whitespace-nowrap hover:underline ${className}`} aria-label={`${label}. See who shared`}>{label}</button>
+  );
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -614,9 +618,10 @@ export const PostCard: React.FC<PostCardProps> = ({
 
   // Profile picture posts: Like + Comment only (the post type decides, see utils/postRules).
   const shareable = canSharePost(post);
-  const handleSharedCount = (sharesCount: number) => {
-    confetti({ particleCount: 35, spread: 50, origin: { y: 0.8 } });
+  /** Runs only after the shared post was saved: real count, and Home shows the new post at the top. */
+  const handleSharedCount = (sharesCount: number, sharedPost: Post) => {
     onPostUpdated({ ...postFromFeedRef.current, sharesCount });
+    window.dispatchEvent(new CustomEvent<Post>(POST_SHARED_EVENT, { detail: sharedPost }));
   };
 
   const handleDelete = async () => {
@@ -835,6 +840,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       {shareable && showShareModal && (
         <SharePostModal post={post} onClose={() => setShowShareModal(false)} onShared={handleSharedCount} />
       )}
+      {showSharesList && <SharesListModal postId={post.sharedPostId || post.id} onClose={() => setShowSharesList(false)} onViewProfile={onViewProfile} />}
 
       {/* Delete confirmation (in-app, works in every browser) */}
       {showDeleteConfirm && (
@@ -1009,7 +1015,7 @@ export const PostCard: React.FC<PostCardProps> = ({
             </div>
             <div className="flex shrink-0 items-center gap-3 text-[13px] text-slate-500">
               {(post.comments || []).length > 0 && <button onClick={() => setShowComments(!showComments)} className="whitespace-nowrap hover:underline">{(post.comments || []).length} comment{(post.comments || []).length === 1 ? '' : 's'}</button>}
-              {shareable && (post.sharesCount || 0) > 0 && <span className="whitespace-nowrap">{post.sharesCount} share{post.sharesCount === 1 ? '' : 's'}</span>}
+              {shareable && (post.sharesCount || 0) > 0 && sharesButton(`${post.sharesCount} share${post.sharesCount === 1 ? '' : 's'}`)}
               {user?.id === post.authorId
                 ? <button type="button" onClick={handleLoadPostViewers} className="flex items-center gap-1 whitespace-nowrap hover:underline" title="See who viewed this post" aria-label={`${post.viewsCount || 0} views. See who viewed`}><Eye size={14} />{(post.viewsCount || 0).toLocaleString()}</button>
                 : <span className="flex items-center gap-1 whitespace-nowrap" title="Views" aria-label={`${post.viewsCount || 0} views`}><Eye size={14} />{(post.viewsCount || 0).toLocaleString()}</span>}
@@ -1044,7 +1050,7 @@ export const PostCard: React.FC<PostCardProps> = ({
               >
                 {(post.comments || []).length} comments
               </button>
-              {shareable && <span>{post.sharesCount || 0} shares</span>}
+              {shareable && ((post.sharesCount || 0) > 0 ? sharesButton(`${post.sharesCount} share${post.sharesCount === 1 ? '' : 's'}`) : <span>0 shares</span>)}
               {user?.id === post.authorId ? (
                 <button onClick={handleLoadPostViewers} className="hover:underline" title="See who viewed this post">Viewed by {post.viewsCount || 0}</button>
               ) : <span>{post.viewsCount || 0} views</span>}
@@ -1239,7 +1245,7 @@ export const PostCard: React.FC<PostCardProps> = ({
           </div>
           <div className="flex shrink-0 items-center gap-3">
             {rootCount + replyCount > 0 && <button type="button" onClick={() => setShowComments(true)} className="hover:underline">{rootCount + replyCount} comment{rootCount + replyCount === 1 ? '' : 's'}</button>}
-            {shareable && (post.sharesCount || 0) > 0 && <span>{post.sharesCount} share{post.sharesCount === 1 ? '' : 's'}</span>}
+            {shareable && (post.sharesCount || 0) > 0 && sharesButton(`${post.sharesCount} share${post.sharesCount === 1 ? '' : 's'}`)}
             {user?.id === post.authorId && <button type="button" onClick={handleLoadPostViewers} className="flex items-center gap-1 hover:underline" title="See who viewed this post" aria-label={`${post.viewsCount || 0} views. See who viewed`}><Eye size={15} />{(post.viewsCount || 0).toLocaleString()}</button>}
           </div>
         </div>

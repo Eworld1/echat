@@ -4,30 +4,28 @@ import { BrandLogo, type BrandName } from './BrandLogos';
 import { echatCopyLink } from './EchatDialog';
 
 type AppName = BrandName | 'email';
-const isPhone = () => /android|iphone|ipad|ipod/i.test(navigator.userAgent);
 
 /**
- * Open the chosen app with the link + text, like Facebook's share sheet. On phones WhatsApp and Telegram
- * open as apps directly; if the app is not installed, their website opens instead.
+ * Open the chosen app with the link + text, like Facebook's share sheet. Opened straight from the tap (never
+ * after a delay), so the browser never shows "Pop-up blocked". wa.me / t.me links open the WhatsApp /
+ * Telegram app on phones when it is installed, and their website when it is not.
  */
 export function openShareApp(app: AppName, share: { url: string; text: string; subject?: string }): void {
   const e = encodeURIComponent;
   const message = `${share.text}\n${share.url}`.trim();
-  const openWeb = (href: string) => { window.open(href, '_blank', 'noopener,noreferrer'); };
-  const tryApp = (appHref: string, webHref: string) => {
-    if (!isPhone()) { openWeb(webHref); return; }
-    let left = false;
-    const away = () => { if (document.visibilityState === 'hidden') left = true; };
-    document.addEventListener('visibilitychange', away);
-    window.location.href = appHref;
-    window.setTimeout(() => { document.removeEventListener('visibilitychange', away); if (!left) openWeb(webHref); }, 1500);
+  const open = (href: string) => {
+    // ("noopener" would make window.open return null even when the tab opened, so cut the link by hand.)
+    const win = window.open(href, '_blank');
+    if (win) { try { win.opener = null; } catch { /* other site */ } }
+    // Installed app that allows no new windows: go there in this tab instead.
+    else window.location.href = href;
   };
   switch (app) {
-    case 'whatsapp': tryApp(`whatsapp://send?text=${e(message)}`, `https://wa.me/?text=${e(message)}`); return;
-    case 'telegram': tryApp(`tg://msg_url?url=${e(share.url)}&text=${e(share.text)}`, `https://t.me/share/url?url=${e(share.url)}&text=${e(share.text)}`); return;
-    case 'facebook': openWeb(`https://www.facebook.com/sharer/sharer.php?u=${e(share.url)}`); return;
-    case 'x': openWeb(`https://x.com/intent/post?text=${e(share.text)}&url=${e(share.url)}`); return;
-    case 'linkedin': openWeb(`https://www.linkedin.com/sharing/share-offsite/?url=${e(share.url)}`); return;
+    case 'whatsapp': open(`https://wa.me/?text=${e(message)}`); return;
+    case 'telegram': open(`https://t.me/share/url?url=${e(share.url)}&text=${e(share.text)}`); return;
+    case 'facebook': open(`https://www.facebook.com/sharer/sharer.php?u=${e(share.url)}`); return;
+    case 'x': open(`https://x.com/intent/post?text=${e(share.text)}&url=${e(share.url)}`); return;
+    case 'linkedin': open(`https://www.linkedin.com/sharing/share-offsite/?url=${e(share.url)}`); return;
     case 'email': window.location.href = `mailto:?subject=${e(share.subject || 'Shared from eChat')}&body=${e(message)}`; return;
   }
 }

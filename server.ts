@@ -1881,14 +1881,30 @@ app.post('/api/posts/:id/share', (req: Request, res: Response) => {
       return res.status(201).json({ success: true, post: populatedShared, sharesCount: db.getPostById(rootId)?.sharesCount });
     }
 
-    // Shared outside Echat (WhatsApp, Facebook...): just count it
-    db.sharePost(req.params.id);
-    const post = db.getPostById(req.params.id);
-    if (post) socketManager.broadcast({ type: 'post_updated', post: populatePost(post) });
-    res.json({ success: true, sharesCount: post?.sharesCount });
+    // Sent to another app (WhatsApp, Facebook...): not counted. The share count is only real eChat shares
+    // (a saved post on someone's timeline), so "2 shares" always matches the people in the shares list.
+    res.json({ success: true, sharesCount: original.sharesCount || 0 });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
+});
+
+/** "2 shares" tapped: the people who shared this post to their timeline (only shares this viewer may see), newest first. */
+app.get('/api/posts/:id/shares', (req: Request, res: Response) => {
+  const viewer = getAuthUser(req);
+  const post = db.getPostById(String(req.params.id));
+  if (!post || !db.canViewPost(post, viewer?.id || '')) return res.status(404).json({ error: 'This post is no longer available.' });
+  const rootId = post.sharedPostId ?? post.id;
+  const shares = db.getPosts(viewer?.id)
+    .filter(item => item.sharedPostId === rootId && db.canViewPost(item, viewer?.id || ''))
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 200)
+    .map(item => {
+      const author = db.getUserById(item.authorId);
+      return author ? { postId: item.id, createdAt: item.createdAt, text: (item.content || '').slice(0, 140), user: db.sanitizeUser(author, viewer?.id) } : null;
+    })
+    .filter(Boolean);
+  res.json({ shares, total: db.getPostById(rootId)?.sharesCount || shares.length });
 });
 
 app.post('/api/posts/:id/report', (req: Request, res: Response) => {

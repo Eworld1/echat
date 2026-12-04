@@ -85,3 +85,6 @@ html.dark .ec-comment-highlight { background-color: rgba(11, 92, 63, 0.35); box-
 :is(button, div).ec-unread-row:hover { background-color: #DBEBFF; }
 html.dark .ec-unread-row { background-color: rgba(24, 119, 242, 0.16); }
 html.dark :is(button, div).ec-unread-row:hover { background-color: rgba(24, 119, 242, 0.24); }
+
+/* A post you just shared: a short green outline on Home so you see where it landed. */
+.ec-just-shared { box-shadow: 0 0 0 2px #0B5C3F; transition: box-shadow 0.4s ease; }

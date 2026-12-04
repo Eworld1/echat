@@ -1,3 +1,4 @@
+import { POST_SHARED_EVENT } from './SharePostModal';
 import { usePreferences } from '../context/PreferencesContext';
 import { UserAvatar, avatarSrc } from './UserAvatar';
 import { DraftBanner, PendingPostCards } from './PendingPosts';
@@ -144,6 +145,26 @@ export const Feed: React.FC<FeedProps> = ({
   };
   const loadPostsRef = useRef(loadPosts);
   loadPostsRef.current = loadPosts;
+
+  // A share was saved: the new post goes to the top of Home at once (no waiting for the live update), the
+  // page scrolls up to it and it is highlighted for a moment, so the person sees it really worked.
+  useEffect(() => {
+    const onShared = (event: Event) => {
+      const shared = (event as CustomEvent<Post>).detail;
+      if (!shared?.id) return;
+      invalidateApiReadCache('posts');
+      setPosts(prev => [shared, ...prev.filter(p => p.id !== shared.id)]);
+      window.setTimeout(() => {
+        const card = document.getElementById(`post-${shared.id}`);
+        if (!card) return;
+        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        card.classList.add('ec-just-shared');
+        window.setTimeout(() => card.classList.remove('ec-just-shared'), 2500);
+      }, 950);
+    };
+    window.addEventListener(POST_SHARED_EVENT, onShared);
+    return () => window.removeEventListener(POST_SHARED_EVENT, onShared);
+  }, []);
 
   // Connection back after an outage / update: refresh in place (the posts on screen stay until then).
   useEffect(() => {
