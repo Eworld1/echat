@@ -4,6 +4,7 @@ import path from 'path';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { isStoryReactionText } from './messagePreview.js';
+import { isAssistantAccount } from './autoAssistant.js';
 import { COLLECTIONS, WriteThroughSync, keyOf, type DirectMessageRecord, type DirectMessageUpdate, type PersistenceDriver, type Snapshot } from './persistence.js';
 import { AuditLog, User, Post, Story, Message, Notification, Comment, ReactionType, AdminStats, Page, PagePost, Group, GroupPost, EventItem, JobItem, SiteConfig, LiveAccessRequest, LiveAccessMode, VerificationRequest, PlaceTrashItem, PlaceReport } from './types.js';
 
@@ -790,7 +791,8 @@ class Database {
     const { passwordHash, liveAuthSecret, dob, dobVisibility = 'public', chatClearedAt: _cleared, ...rest } = user;
     void _cleared;
     // Never send a stock / generated face: no uploaded photo = '' (the app shows the grey person icon).
-    const safe = { ...rest, avatar: realAvatar(rest.avatar) };
+    // EWORLD / E-Chat Admin: the app shows the E-Chat Assistant greeting in chats with them.
+    const safe = { ...rest, avatar: realAvatar(rest.avatar), ...(isAssistantAccount(user) ? { autoAssistant: true } : {}) };
     const isOwner = viewerId === user.id;
     const viewer = viewerId ? this.getUserById(viewerId) : undefined;
     // Email and phone are private: only the person themself (and eChat admins) see them.

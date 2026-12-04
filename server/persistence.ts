@@ -61,6 +61,8 @@ export interface DirectMessageRecord {
   deletedFor?: string[];
   /** Swipe-to-reply: a small snapshot of the quoted message. */
   replyTo?: { id: string; senderId: string; senderName: string; preview: string };
+  /** Sent by the E-Chat Assistant (not typed by the admin): the app labels it "Auto reply by E-Chat Assistant". */
+  autoReply?: boolean;
 }
 
 export interface DirectMessageUpdate {

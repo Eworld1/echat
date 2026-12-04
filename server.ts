@@ -25,6 +25,7 @@ import { migrateEmbeddedProfilesOnce, publicProfile, refreshEmbeddedProfile } fr
 import { resolveLiveCreatedAt } from './serverless/live-age.js';
 import { blockSensitivePaths, fileMatchesType, hideServerErrors, isDangerousFile, originCheck, rateLimit, securityHeaders, validateForms } from './server/security.js';
 import { hasHashtag, resolveMentions } from './server/mentions.js';
+import { createAutoAssistant, type AutoReply } from './server/autoAssistant.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
 
 const isProd = process.env.NODE_ENV === 'production' || process.argv.includes('--production');
@@ -2236,6 +2237,37 @@ async function deliverDm(sender: User, receiverId: string, text: string, notifyT
   return message;
 }
 
+/** E-Chat Assistant reply: saved as a message from the team account, flagged autoReply, live to both phones + push. */
+async function deliverAutoReply(teamId: string, receiverId: string, reply: AutoReply) {
+  const team = db.getUserById(teamId);
+  const receiver = db.getUserById(receiverId);
+  if (!team || !receiver) return;
+  const message: DirectMessageRecord = { _id: crypto.randomUUID(), senderId: teamId, receiverId, text: reply.text, ...(reply.replyTo ? { replyTo: reply.replyTo } : {}), autoReply: true, createdAt: Date.now(), readAt: null };
+  await db.insertDirectMessage(message);
+  socketManager.sendToUser(teamId, { type: 'direct_message', message, partner: db.sanitizeUser(receiver, teamId) });
+  socketManager.sendToUser(receiverId, { type: 'direct_message', message, partner: db.sanitizeUser(team, receiverId) });
+  const preview = reply.text.length > 50 ? `${reply.text.slice(0, 50)}…` : reply.text;
+  const notif = db.upsertMessageNotification(receiverId, teamId, `${team.name}: ${preview}`);
+  socketManager.sendToUser(receiverId, { type: 'new_notification', notification: populateNotification(notif) });
+  pushTo([receiverId], { kind: 'message', title: team.name, body: preview, url: `/messages?chat=${encodeURIComponent(teamId)}`, tag: `chat-${teamId}`, icon: pushIcon(team.avatar) });
+}
+
+// ON / OFF switch for the E-Chat Assistant (siteConfig/autoAssistant { enabled }), read at most once a minute. ON by default.
+let assistantSwitch = { at: 0, enabled: true };
+const autoAssistant = createAutoAssistant({
+  getUser: id => db.getUserById(id),
+  listBetween: (a, b) => db.listDirectMessagesBetween(a, b),
+  isBlockedBetween: (a, b) => db.isBlockedBetween(a, b),
+  async isEnabled() {
+    if (!firestore || Date.now() - assistantSwitch.at < 60_000) return assistantSwitch.enabled;
+    // Firestore slow or down: keep the last known setting (never hold up a reply for long).
+    const snap = await Promise.race([firestore.collection('siteConfig').doc('autoAssistant').get().catch(() => null), new Promise<null>(resolve => setTimeout(() => resolve(null), 3_000))]);
+    assistantSwitch = { at: Date.now(), enabled: snap ? snap.data()?.enabled !== false : assistantSwitch.enabled };
+    return assistantSwitch.enabled;
+  },
+  deliver: deliverAutoReply
+});
+
 const OFFERS_COLLECTION = 'echat_market_offers';
 const offerRate = new Map<string, number[]>();
 async function loadListing(id: string) {
@@ -2457,6 +2489,8 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
       const notif = db.upsertMessageNotification(receiverId, authUser.id, `${authUser.name}: ${preview}`);
       socketManager.sendToUser(receiverId, { type: 'new_notification', notification: populateNotification(notif) });
       pushTo([receiverId], { kind: 'message', title: authUser.name, body: preview, url: `/messages?chat=${encodeURIComponent(authUser.id)}`, tag: `chat-${authUser.id}`, icon: pushIcon(authUser.avatar) });
+      // Chat with EWORLD / E-Chat Admin: the E-Chat Assistant answers in a moment (unless the admin took over).
+      autoAssistant.onMessage(authUser, receiver);
     }
     return res.status(201).json(message);
   } catch (error) {

@@ -98,6 +98,8 @@ export interface DirectMessage {
   deletedAt?: number;
   /** Swipe-to-reply quote. */
   replyTo?: { id: string; senderId: string; senderName: string; preview: string };
+  /** Sent by the E-Chat Assistant, not typed by the admin. */
+  autoReply?: boolean;
 }
 
 export interface VerificationRequestItem {

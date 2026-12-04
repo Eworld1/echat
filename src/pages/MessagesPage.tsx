@@ -151,6 +151,12 @@ const MessageMeta: React.FC<{ message: DirectMessage; isMine: boolean; light?: b
   </span>
 );
 
+/** Small line on E-Chat Assistant messages, so nobody thinks the admin typed them. */
+const AutoReplyLabel: React.FC = () => <span data-testid="auto-reply-label" className="mb-0.5 block text-[12px] font-semibold leading-4 text-[#0B5C3F]">Auto reply by E-Chat Assistant</span>;
+const ASSISTANT_GREETING = "Hi, I'm E-Chat Assistant. Ask me anything about E-Chat — how to post, chat, call, marketplace, wallet, reels. I can reply even when admin is offline.";
+/** eChat team accounts (EWORLD / E-Chat Admin) never see the greeting themselves. */
+const isTeamAccount = (user?: Pick<User, 'role' | 'isOfficialDeveloper' | 'isAdmin'> | null) => Boolean(user && (['developer', 'super_admin', 'admin'].includes(user.role) || user.isOfficialDeveloper || user.isAdmin));
+
 const MessageBubble: React.FC<{
   message: DirectMessage;
   isMine: boolean;
@@ -212,6 +218,7 @@ const MessageBubble: React.FC<{
   const files = attachments.filter(item => item.kind !== 'image' && item.kind !== 'video');
   const onlyMedia = media.length > 0 && !displayText && !files.length;
   return <div className={`${bubble} ${media.length ? 'w-[280px] max-w-full p-[3px]' : 'px-2 pb-1.5 pt-1.5'}`}>
+    {message.autoReply && <AutoReplyLabel />}
     {quote && <div className={media.length ? 'px-1 pt-1' : ''}>{quote}</div>}
     {media.map((item, index) => <ChatMediaGate key={item.id} url={item.url} kind={item.kind as 'image' | 'video'} size={item.size} name={item.name}>
       <button type="button" onClick={()=>onOpenMedia(item.id)} aria-label={`Open ${item.kind === 'image' ? 'photo' : 'video'} full screen`} className={`relative block w-full overflow-hidden rounded-md bg-black/5 ${index ? 'mt-[3px]' : ''}`}>
@@ -450,6 +457,9 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const liveChatProfiles = useLiveProfiles([...savedConversations.map(c => c.user.id), savedSelectedUser?.id]);
   const conversations = useMemo(() => savedConversations.map(c => liveChatProfiles[c.user.id] ? { ...c, user: withLive(c.user, liveChatProfiles[c.user.id]) as User } : c), [savedConversations, liveChatProfiles]);
   const selectedUser = useMemo(() => savedSelectedUser && liveChatProfiles[savedSelectedUser.id] ? withLive(savedSelectedUser, liveChatProfiles[savedSelectedUser.id]) as User : savedSelectedUser, [savedSelectedUser, liveChatProfiles]);
+  // Chat with EWORLD / E-Chat Admin: the E-Chat Assistant greeting shows at the top (closable).
+  const [greetingClosed, setGreetingClosed] = useState<Record<string, boolean>>({});
+  const showAssistantGreeting = Boolean(selectedUser && selectedUserId && selectedUser.id !== currentUser?.id && (selectedUser.autoAssistant || selectedUser.isOfficialDeveloper || ['developer', 'super_admin'].includes(selectedUser.role)) && !isTeamAccount(currentUser) && !greetingClosed[selectedUserId]);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [hasLoadedChat, setHasLoadedChat] = useState(false);
   const [draft, setDraft] = useState('');
@@ -967,7 +977,14 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
           <div ref={messagesContainerRef} data-testid="chat-messages" onScroll={e=>{ const c=e.currentTarget; isNearBottomRef.current = c.scrollHeight - c.clientHeight - c.scrollTop <= 120; }} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-[#ECE5DD] px-3 pt-3 pb-3 sm:px-[6%]">
             {loadingChat && sortedMessages.length===0 && <p className="m-auto text-sm text-slate-500">Loading messages…</p>}
             {!loadingChat && !hasLoadedChat && sortedMessages.length===0 && <p className="m-auto max-w-xs text-center text-sm text-slate-500">{isOnline ? <>Unable to load messages. <button type="button" onClick={()=>{setSendError('');setChatReloadKey(key=>key+1);}} className="font-bold underline">Retry</button></> : 'Offline. Reconnect to load messages.'}</p>}
-            {!loadingChat && hasLoadedChat && sortedMessages.length===0 && <p className="m-auto max-w-xs text-center text-sm text-slate-500">No messages yet. Say hi to start chatting.</p>}
+            {showAssistantGreeting && <div data-testid="assistant-greeting" role="status" className="mb-2 flex justify-start">
+              <div className={`relative max-w-[85%] rounded-lg rounded-tl-none bg-white py-1.5 pl-2 pr-9 text-[14.5px] leading-[19px] text-[#111B21] ${BUBBLE_SHADOW}`}>
+                <AutoReplyLabel />
+                <p>{ASSISTANT_GREETING}</p>
+                <button type="button" onClick={()=>setGreetingClosed(closed=>({...closed,[selectedUserId||'']:true}))} aria-label="Close E-Chat Assistant message" className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-full text-[#667781] hover:bg-black/5"><X size={15}/></button>
+              </div>
+            </div>}
+            {!loadingChat && hasLoadedChat && sortedMessages.length===0 && !showAssistantGreeting && <p className="m-auto max-w-xs text-center text-sm text-slate-500">No messages yet. Say hi to start chatting.</p>}
             {sortedMessages.map((m,index)=>{
               const previous=sortedMessages[index-1];
               const newDay=!previous||startOfDay(previous.createdAt)!==startOfDay(m.createdAt);
