@@ -29,6 +29,8 @@ import {
 } from 'lucide-react';
 import { echatAlert } from '../components/EchatDialog';
 import { friendlyError } from '../services/friendlyError';
+import { startBackgroundPost } from '../services/backgroundPost';
+import { DraftBanner, PendingPostCards } from '../components/PendingPosts';
 
 interface GroupsProps {
   initialGroupId?: string | null;
@@ -72,7 +74,6 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
   // Group Post creation
   const [groupPostContent, setGroupPostContent] = useState('');
   const postPhotos = usePostPhotos();
-  const [isPosting, setIsPosting] = useState(false);
 
   // Shared links (?post=<id>): scroll to that post once it is on screen.
   useEffect(() => {
@@ -150,34 +151,26 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
     }
   };
 
-  const handleCreateGroupPost = async (groupId: string) => {
-    if (!groupPostContent.trim() && postPhotos.photos.length === 0) return;
-    setIsPosting(true);
+  /**
+   * Facebook style: Post clears the box at once and the post shows above the group feed as "Posting… N%"
+   * (real upload progress, Keep E-Chat open, X to cancel) while photos upload in the background. It joins
+   * the feed only after the server saved it; a failure shows "Posting failed - Tap to Retry".
+   */
+  const handleCreateGroupPost = (groupId: string) => {
+    const content = groupPostContent.trim();
+    const files = postPhotos.photos.map(photo => photo.file);
+    if (!content && files.length === 0) return;
     setPostNotice('');
-    try {
-      // Photos go to cloud storage first; the post keeps all their links: images: [url1, url2, ...].
-      const images = await postPhotos.uploadAll('echat/groups');
-      const newPost = await api.createGroupPost(groupId, {
-        content: groupPostContent.trim(),
-        ...(images.length ? { images } : {})
-      });
-      setGroups(prev => prev.map(g => {
-        if (g.id === groupId) {
-          return {
-            ...g,
-            posts: [newPost, ...(g.posts || [])]
-          };
-        }
-        return g;
-      }));
-      setGroupPostContent('');
-      postPhotos.clear();
-      setPostNotice(newPost.status === 'pending' ? APPROVAL_MESSAGES.waiting : '');
-    } catch (e: any) {
-      postPhotos.setMessage(friendlyError(e, 'Could not post to the group. Try again.'));
-    } finally {
-      setIsPosting(false);
-    }
+    startBackgroundPost({
+      scope: `group:${groupId}`, text: content, files, folder: 'echat/groups',
+      publish: images => api.createGroupPost(groupId, { content, ...(images.length ? { images } : {}) }),
+      onPosted: newPost => {
+        setGroups(prev => prev.map(g => g.id === groupId ? { ...g, posts: [newPost, ...(g.posts || []).filter(p => p.id !== newPost.id)] } : g));
+        setPostNotice(newPost.status === 'pending' ? APPROVAL_MESSAGES.waiting : '');
+      }
+    });
+    setGroupPostContent('');
+    postPhotos.clear();
   };
 
 
@@ -331,16 +324,16 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
               rows={3}
               className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30 resize-none"
             />
-            <PostPhotosPreview state={postPhotos} disabled={isPosting} />
+            <PostPhotosPreview state={postPhotos} />
             <div className="mt-2 flex flex-col sm:flex-row gap-2 items-center justify-between">
-              <PostPhotosButton state={postPhotos} disabled={isPosting} className="w-full justify-center sm:w-auto" />
+              <PostPhotosButton state={postPhotos} className="w-full justify-center sm:w-auto" />
               <button
                 onClick={() => handleCreateGroupPost(activeGroup.id)}
-                disabled={isPosting || (!groupPostContent.trim() && postPhotos.photos.length === 0)}
+                disabled={!groupPostContent.trim() && postPhotos.photos.length === 0}
                 className="w-full sm:w-auto px-4 py-2 bg-[#0B5C3F] text-white rounded-md text-xs font-bold hover:bg-[#094A33] transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 <Send size={14} />
-                {isPosting ? (postPhotos.uploading ? 'Uploading…' : 'Posting...') : 'Post to Group'}
+                Post to Group
               </button>
             </div>
             {postNotice && <p role="status" className="mt-2 rounded-md bg-[#E7F1EC] px-3 py-2 text-xs font-semibold text-[#0B5C3F]">{postNotice}</p>}
@@ -352,6 +345,10 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
             <div className="mt-2 flex justify-center">{joinButton}</div>
           </div>
         )}
+
+        {/* "Posting… N%" cards (and a draft left by a closed app) */}
+        {user && <DraftBanner scope={`group:${activeGroup.id}`} onContinue={draft => { setGroupPostContent(draft.text); postPhotos.add(draft.files); }} />}
+        {user && <PendingPostCards scope={`group:${activeGroup.id}`} authorName={user.name} authorAvatar={user.avatar || initialsAvatar(user.name)} />}
 
         {/* Group Feed */}
         <div className="space-y-4">

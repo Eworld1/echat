@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 import { echatAlert } from '../components/EchatDialog';
 import { friendlyError } from '../services/friendlyError';
+import { startBackgroundPost } from '../services/backgroundPost';
+import { DraftBanner, PendingPostCards } from '../components/PendingPosts';
 
 interface PagesProps {
   initialPageId?: string | null;
@@ -100,7 +102,6 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
   // Post as page
   const [pagePostContent, setPagePostContent] = useState('');
   const postPhotos = usePostPhotos();
-  const [isPosting, setIsPosting] = useState(false);
 
   // Shared links (?post=<id>): scroll to that post once it is on screen.
   useEffect(() => {
@@ -195,34 +196,26 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
     }
   };
 
-  const handleCreatePagePost = async (pageId: string) => {
-    if (!pagePostContent.trim() && postPhotos.photos.length === 0) return;
-    setIsPosting(true);
+  /**
+   * Facebook style: Publish clears the box at once and the post shows above the Page's posts as
+   * "Posting… N%" (real upload progress, Keep E-Chat open, X to cancel) while photos upload in the
+   * background. It joins the list only after the server saved it; a failure shows "Tap to Retry".
+   */
+  const handleCreatePagePost = (pageId: string) => {
+    const content = pagePostContent.trim();
+    const files = postPhotos.photos.map(photo => photo.file);
+    if (!content && files.length === 0) return;
     setPostNotice('');
-    try {
-      // Photos go to cloud storage first; the post keeps all their links: images: [url1, url2, ...].
-      const images = await postPhotos.uploadAll('echat/pages');
-      const newPost = await api.createPagePost(pageId, {
-        content: pagePostContent.trim(),
-        ...(images.length ? { images } : {})
-      });
-      setPages(prev => prev.map(p => {
-        if (p.id === pageId) {
-          return {
-            ...p,
-            posts: [newPost, ...(p.posts || [])]
-          };
-        }
-        return p;
-      }));
-      setPagePostContent('');
-      postPhotos.clear();
-      setPostNotice(newPost.status === 'pending' ? APPROVAL_MESSAGES.waiting : '');
-    } catch (e: any) {
-      postPhotos.setMessage(friendlyError(e, 'Could not publish the post. Try again.'));
-    } finally {
-      setIsPosting(false);
-    }
+    startBackgroundPost({
+      scope: `page:${pageId}`, text: content, files, folder: 'echat/pages',
+      publish: images => api.createPagePost(pageId, { content, ...(images.length ? { images } : {}) }),
+      onPosted: newPost => {
+        setPages(prev => prev.map(p => p.id === pageId ? { ...p, posts: [newPost, ...(p.posts || []).filter(item => item.id !== newPost.id)] } : p));
+        setPostNotice(newPost.status === 'pending' ? APPROVAL_MESSAGES.waiting : '');
+      }
+    });
+    setPagePostContent('');
+    postPhotos.clear();
   };
 
   const activePage = pages.find(p => p.id === selectedPageId);
@@ -346,21 +339,25 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
               rows={3}
               className="w-full text-sm p-3 bg-slate-50 rounded-md border border-[#DADDE1] focus:outline-none focus:ring-2 focus:ring-[#0B5C3F]/30 resize-none"
             />
-            <PostPhotosPreview state={postPhotos} disabled={isPosting} />
+            <PostPhotosPreview state={postPhotos} />
             <div className="mt-2 flex flex-col sm:flex-row gap-2 items-center justify-between">
-              <PostPhotosButton state={postPhotos} disabled={isPosting} className="w-full justify-center sm:w-auto" />
+              <PostPhotosButton state={postPhotos} className="w-full justify-center sm:w-auto" />
               <button
                 onClick={() => handleCreatePagePost(activePage.id)}
-                disabled={isPosting || (!pagePostContent.trim() && postPhotos.photos.length === 0)}
+                disabled={!pagePostContent.trim() && postPhotos.photos.length === 0}
                 className="w-full sm:w-auto px-4 py-2 bg-[#0B5C3F] text-white rounded-md text-xs font-bold hover:bg-[#094A33] transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 <Send size={14} />
-                {isPosting ? (postPhotos.uploading ? 'Uploading…' : 'Publishing...') : 'Publish Post'}
+                Publish Post
               </button>
             </div>
             {postNotice && <p role="status" className="mt-2 rounded-md bg-[#E7F1EC] px-3 py-2 text-xs font-semibold text-[#0B5C3F]">{postNotice}</p>}
           </div>
         )}
+
+        {/* "Posting… N%" cards (and a draft left by a closed app) */}
+        {user && canPost && <DraftBanner scope={`page:${activePage.id}`} onContinue={draft => { setPagePostContent(draft.text); postPhotos.add(draft.files); }} />}
+        {user && <PendingPostCards scope={`page:${activePage.id}`} authorName={canPostAsPage ? activePage.name : user.name} authorAvatar={canPostAsPage ? (activePage.avatar || initialsAvatar(activePage.name)) : (user.avatar || initialsAvatar(user.name))} />}
 
         {/* Page Posts Feed */}
         <div className="space-y-4">

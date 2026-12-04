@@ -9,7 +9,6 @@ import { DraftBanner, PendingPostCards } from './PendingPosts';
 import { startBackgroundPost } from '../services/backgroundPost';
 import { PagePeopleSheet } from './PagePeopleSheet';
 import { VerifiedBadge } from './VerifiedBadge';
-import { friendlyError } from '../services/friendlyError';
 
 const greeting = () => {
   const hour = new Date().getHours();
@@ -25,7 +24,6 @@ export const PageHome: React.FC<{ page: Page; onGoLive: () => void; onOpenPage: 
   const [loading, setLoading] = useState(true);
   const [composerOpen, setComposerOpen] = useState(false);
   const [text, setText] = useState('');
-  const [posting, setPosting] = useState(false);
   const [people, setPeople] = useState<'followers' | 'likes' | null>(null);
   const [note, setNote] = useState('');
   const photos = usePostPhotos();
@@ -51,36 +49,21 @@ export const PageHome: React.FC<{ page: Page; onGoLive: () => void; onOpenPage: 
   const updatePosts = (fn: (list: PagePost[]) => PagePost[]) => setPage(current => ({ ...current, posts: fn(current.posts || []) }));
 
   const draftScope = `page:${page.id}`;
-  const publish = async () => {
-    if (posting || (!text.trim() && photos.photos.length === 0)) return;
-    // With photos: post in the background like Facebook ("Posting…" card with progress), as the Page.
-    if (photos.photos.length) {
-      const content = text.trim();
-      const pageId = page.id;
-      const pageName = page.name;
-      startBackgroundPost({
-        scope: draftScope, text: content, files: photos.photos.map(photo => photo.file), folder: 'echat/pages',
-        publish: images => api.createPagePost(pageId, { content, images }),
-        onPosted: created => { updatePosts(list => [created, ...list.filter(item => item.id !== created.id)]); setNote(`Posted as ${pageName}`); }
-      });
-      setText('');
-      photos.clear();
-      setComposerOpen(false);
-      return;
-    }
-    setPosting(true);
-    try {
-      const created = await api.createPagePost(page.id, { content: text.trim() });
-      updatePosts(list => [created, ...list]);
-      setText('');
-      photos.clear();
-      setComposerOpen(false);
-      setNote(`Posted as ${page.name}`);
-    } catch (error) {
-      photos.setMessage(friendlyError(error, 'Could not publish the post. Try again.'));
-    } finally {
-      setPosting(false);
-    }
+  const publish = () => {
+    if (!text.trim() && photos.photos.length === 0) return;
+    // Post in the background like Facebook ("Posting…" card with real progress, X, Tap to Retry), as the Page.
+    // Text-only posts too: the post joins the list only after the server saved it.
+    const content = text.trim();
+    const pageId = page.id;
+    const pageName = page.name;
+    startBackgroundPost({
+      scope: draftScope, text: content, files: photos.photos.map(photo => photo.file), folder: 'echat/pages',
+      publish: images => api.createPagePost(pageId, { content, ...(images.length ? { images } : {}) }),
+      onPosted: created => { updatePosts(list => [created, ...list.filter(item => item.id !== created.id)]); setNote(`Posted as ${pageName}`); }
+    });
+    setText('');
+    photos.clear();
+    setComposerOpen(false);
   };
 
   const avatar = page.avatar || initialsAvatar(page.name);
@@ -139,14 +122,14 @@ export const PageHome: React.FC<{ page: Page; onGoLive: () => void; onOpenPage: 
             <textarea ref={textRef} value={text} onChange={event => setText(event.target.value)} rows={3} maxLength={5000}
               placeholder={`What's on your mind, ${page.name}?`} aria-label={`Write a post as ${page.name}`}
               className="w-full resize-none rounded-md border border-[#DADDE1] bg-[#F0F2F5] p-3 text-[15px] text-[#1A1A1A] outline-none focus:border-[#0B5C3F] focus:bg-white" />
-            <PostPhotosPreview state={photos} disabled={posting} />
+            <PostPhotosPreview state={photos} />
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <PostPhotosButton state={photos} disabled={posting} />
+              <PostPhotosButton state={photos} />
               <div className="flex gap-2">
-                <button type="button" onClick={() => { setComposerOpen(false); setText(''); photos.clear(); }} disabled={posting} className="h-10 rounded-md bg-[#E4E6EB] px-4 text-sm font-semibold text-[#1A1A1A] hover:bg-[#D8DADF] disabled:opacity-50">Cancel</button>
-                <button type="button" onClick={() => void publish()} disabled={posting || (!text.trim() && photos.photos.length === 0)}
+                <button type="button" onClick={() => { setComposerOpen(false); setText(''); photos.clear(); }} className="h-10 rounded-md bg-[#E4E6EB] px-4 text-sm font-semibold text-[#1A1A1A] hover:bg-[#D8DADF] disabled:opacity-50">Cancel</button>
+                <button type="button" onClick={publish} disabled={!text.trim() && photos.photos.length === 0}
                   className="inline-flex h-10 items-center gap-2 rounded-md bg-[#0B5C3F] px-4 text-sm font-semibold text-white hover:bg-[#094A33] disabled:opacity-50">
-                  <Send size={15} />{posting ? (photos.uploading ? 'Uploading…' : 'Posting…') : 'Post'}
+                  <Send size={15} />Post
                 </button>
               </div>
             </div>
