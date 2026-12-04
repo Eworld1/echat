@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { EchatLogo } from './EchatLogo';
 import { Download, Share, PlusSquare, X } from 'lucide-react';
 import { useInstallPrompt } from '../hooks/useInstallPrompt';
 
@@ -28,18 +29,18 @@ export const InstallAppBanner: React.FC = () => {
 
   return (
     <>
-      <div className="fixed bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-[70] bg-white rounded-2xl shadow-2xl border border-slate-200 p-3.5 flex items-center gap-3">
-        <img src="/icon-192.png" alt="" className="w-11 h-11 rounded-xl flex-shrink-0" />
+      <div className="fixed bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-[70] bg-white rounded-lg shadow-[0_2px_8px_rgba(0,0,0,0.12)] border border-[#DADDE1] p-3 flex items-center gap-3">
+        <EchatLogo size={44} className="flex-shrink-0" />
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-extrabold text-slate-900 leading-tight">Install Echat</p>
-          <p className="text-[11px] text-slate-500 leading-snug">
+          <p className="text-sm font-semibold text-[#1A1A1A] leading-tight">Install Echat</p>
+          <p className="text-xs text-[#65676B] leading-snug">
             {ios ? 'Add it to your Home Screen for the full app experience.' : 'Get the app on your device: faster, full screen, no browser bar.'}
           </p>
         </div>
-        <button onClick={handleInstall} className="px-3.5 py-2 rounded-xl bg-[#0B5C3F] hover:bg-[#094A33] text-white text-xs font-bold inline-flex items-center gap-1.5">
+        <button onClick={handleInstall} className="px-3 py-2 rounded-md bg-[#0B5C3F] hover:bg-[#094A33] text-white text-sm font-semibold inline-flex items-center gap-1.5">
           <Download size={14} /> Install
         </button>
-        <button onClick={dismiss} aria-label="Not now" className="text-slate-400 hover:text-slate-600">
+        <button onClick={dismiss} aria-label="Not now" className="text-[#65676B] hover:text-[#1A1A1A]">
           <X size={18} />
         </button>
       </div>

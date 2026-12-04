@@ -46,7 +46,7 @@ export const PostPhotoGrid: React.FC<PostPhotoGridProps> = ({
     const light = isLight(url);
     const preview = light ? blurPreviewUrl(url) : '';
     const image = light && !preview ? (
-      <span aria-label={`${altPrefix} ${index + 1}`} role="img" className={single ? 'block aspect-[4/3] w-full bg-gradient-to-br from-slate-300 to-slate-400 dark:from-slate-700 dark:to-slate-800' : 'block h-full w-full bg-gradient-to-br from-slate-300 to-slate-400 dark:from-slate-700 dark:to-slate-800'} />
+      <span aria-label={`${altPrefix} ${index + 1}`} role="img" className={single ? 'block aspect-[4/3] w-full bg-[#E4E6EB] dark:bg-[#3A3B3C]' : 'block h-full w-full bg-[#E4E6EB] dark:bg-[#3A3B3C]'} />
     ) : (
       <img
         src={light ? preview : url}

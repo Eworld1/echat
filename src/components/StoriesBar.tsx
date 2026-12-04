@@ -19,7 +19,8 @@ interface StoriesBarProps {
 }
 
 // Facebook blue (set inline: the eChat theme turns blue Tailwind classes green).
-const FB_BLUE = '#1877F2';
+/** The one Echat brand colour: the Create story + and the unseen-story ring. */
+const BRAND_GREEN = '#0B5C3F';
 const SEEN_GREY = '#BCC0C4';
 /** Card size: about 90 x 157 on phones, growing to 160 x 280 on bigger screens. */
 const CARD = 'relative h-auto w-[clamp(80px,23vw,160px)] shrink-0 snap-start overflow-hidden aspect-[4/7]';
@@ -227,14 +228,14 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
       {storyToast && <div role="status" aria-live="polite" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[210] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-medium text-white">{storyToast}</div>}
         <div className="relative">
           <div ref={rowRef} onScroll={updateArrows} data-testid="story-cards" className="flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain scroll-smooth pb-3 scrollbar-none select-none [scrollbar-width:none] [-webkit-overflow-scrolling:touch]">
-            {/* Create story: my photo fills the whole card, dark at the bottom, big blue +, "Create story" */}
+            {/* Create story: my photo fills the whole card, dark at the bottom, big green +, "Create story" */}
             <button type="button" onClick={() => setMenuOpen(true)} aria-label="Create story" data-testid="create-story-card" style={CARD_STYLE} className={`${CARD} bg-[#242526] text-left`}>
               <span data-testid="create-story-photo" className="absolute inset-0 overflow-hidden">
                 <UserAvatar src={user.avatar} name={user.name || ''} fill shape="square" className="!rounded-none" imgClassName="h-full w-full object-cover" />
               </span>
               <span className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/80 via-black/45 to-transparent" />
               <span className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-1 px-1 pb-2 text-white sm:gap-1.5 sm:pb-2.5">
-                <span className="grid h-8 w-8 place-items-center rounded-full border-[3px] border-white text-white sm:h-10 sm:w-10" style={{ background: FB_BLUE }}><Plus size={18} strokeWidth={3} className="sm:h-[22px] sm:w-[22px]" /></span>
+                <span className="grid h-8 w-8 place-items-center rounded-full border-[3px] border-white text-white sm:h-10 sm:w-10" style={{ background: BRAND_GREEN }}><Plus size={18} strokeWidth={3} className="sm:h-[22px] sm:w-[22px]" /></span>
                 <span data-testid="create-story-label" className="text-center text-[11px] font-bold leading-tight text-white sm:text-[12px]">Create story</span>
               </span>
             </button>
@@ -249,7 +250,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
                   <StoryCardBackground story={latest} />
                   {latest?.kind === 'video' && <span aria-hidden="true" className="absolute right-1.5 top-2 grid h-5 w-5 sm:right-2 sm:top-2.5 sm:h-6 sm:w-6 place-items-center rounded-full bg-black/45 text-white"><Play size={11} fill="currentColor" className="ml-px" /></span>}
                   {/* Profile photo with a ring: blue = not seen yet, grey = seen */}
-                  <span data-testid="story-ring" className="absolute left-1.5 top-1.5 block h-8 w-8 rounded-full p-[2.5px] sm:left-2 sm:top-2 sm:h-10 sm:w-10 sm:p-[3px]" style={{ background: unseen ? FB_BLUE : SEEN_GREY }}>
+                  <span data-testid="story-ring" className="absolute left-1.5 top-1.5 block h-8 w-8 rounded-full p-[2.5px] sm:left-2 sm:top-2 sm:h-10 sm:w-10 sm:p-[3px]" style={{ background: unseen ? BRAND_GREEN : SEEN_GREY }}>
                     <UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-[#242526]" />
                   </span>
                   <span className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/75 to-transparent" />

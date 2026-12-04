@@ -11,7 +11,6 @@ import { PostCard } from './PostCard';
 import { ProfilePhotoPostCard } from './ProfilePhotoPostCard';
 import { listenProfilePhotoPosts, removeOldProfilePhotoPosts, type ProfilePhotoPost } from '../services/profilePhotoPosts';
 import { CreatePostModal } from './CreatePostModal';
-import { DashboardHeader } from './DashboardHeader';
 import { PageHome } from './PageHome';
 import { LiveFeedBanner } from './LiveFeedBanner';
 import { useLowDataMode } from '../services/lowData';
@@ -236,9 +235,6 @@ export const Feed: React.FC<FeedProps> = ({
 
       {/* LIVE NOW at the very top: everyone who is live right now (realtime, no refresh) */}
       {onWatchLive && <LiveFeedBanner onWatch={onWatchLive} onSeeAll={() => onOpenSection?.('live')} />}
-
-      {/* Welcome, today's date, Go Live and my stats */}
-      <DashboardHeader onGoLive={onOpenGoLive} onOpen={target => (target === 'profile' && user ? onViewProfile(user.id) : onOpenSection?.(target))} />
 
       {/* 24-Hour Stories: Facebook-style cards */}
       <div className="rounded-lg border border-[#DADDE1] bg-white px-3 pt-3 dark:border-white/10 dark:bg-[#242526]">

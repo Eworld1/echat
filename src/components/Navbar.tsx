@@ -52,7 +52,8 @@ import {
   Wallet as WalletIcon,
   Gamepad2,
   LayoutGrid,
-  ShoppingBag
+  ShoppingBag,
+  Cake
 } from 'lucide-react';
 import { VerifiedBadge } from './VerifiedBadge';
 import { useBackButton } from '../hooks/useBackButton';
@@ -1053,10 +1054,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                           {(n.type === 'message' || n.type === 'missed_call' || n.type === 'birthday' || n.type === 'birthday_reminder' || n.type === 'birthday_today') && (
                             <span
                               className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center text-white ring-2 ring-white ${
-                                n.type === 'missed_call' ? 'bg-red-600' : n.type.startsWith('birthday') ? 'bg-amber-500' : 'bg-blue-600'
+                                n.type === 'missed_call' ? 'bg-red-600' : 'bg-[#0B5C3F]'
                               }`}
                             >
-                              {n.type === 'missed_call' ? <PhoneMissed size={11} /> : n.type.startsWith('birthday') ? <span aria-hidden="true">🎂</span> : <MessageCircle size={11} />}
+                              {n.type === 'missed_call' ? <PhoneMissed size={11} /> : n.type.startsWith('birthday') ? <Cake size={11} /> : <MessageCircle size={11} />}
                             </span>
                           )}
                         </div>
