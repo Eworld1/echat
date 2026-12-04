@@ -560,7 +560,8 @@ export const PostCard: React.FC<PostCardProps> = ({
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         el.setAttribute('data-highlighted', 'true');
         el.classList.add('ec-comment-highlight');
-        window.setTimeout(() => { el.classList.remove('ec-comment-highlight'); el.removeAttribute('data-highlighted'); }, 4000);
+        // Stays 5 s, then fades out slowly over 2.5 s (the transition on the comment row).
+        window.setTimeout(() => { el.classList.remove('ec-comment-highlight'); el.removeAttribute('data-highlighted'); }, 5000);
       } else if (tries > 20) window.clearInterval(timer);
     }, 150);
     return () => window.clearInterval(timer);
@@ -666,7 +667,7 @@ export const PostCard: React.FC<PostCardProps> = ({
     const pending = Boolean((comment as { pending?: boolean }).pending);
     const likeText = liked ? (likes.length === 1 ? 'You like this' : `You and ${likes.length - 1} other${likes.length - 1 === 1 ? '' : 's'}`) : `${likes.length} like${likes.length === 1 ? '' : 's'}`;
     return (
-      <div id={`comment-${comment.id}`} className="flex scroll-mt-24 items-start gap-2 rounded-xl transition-colors duration-700">
+      <div id={`comment-${comment.id}`} className="flex scroll-mt-24 items-start gap-2 rounded-xl transition-[background-color,box-shadow] duration-[2500ms] ease-in-out">
         <UserAvatar src={commentAuthor.avatar} name={commentAuthor.name || 'eChat member'} size={isReply ? 28 : 34} onClick={() => onViewProfile(comment.authorId)} />
         <div className="min-w-0 flex-1">
           <div className={`relative inline-block max-w-full rounded-2xl bg-[#F0F2F5] px-3 py-2 ${pending ? 'opacity-70' : ''}`}>
