@@ -1,6 +1,6 @@
 import { PaymentNumberLine } from './payments/PaymentSettings';
 import { useSocket } from '../context/SocketContext';
-import { UserAvatar } from './UserAvatar';
+import { DefaultAvatar, UserAvatar } from './UserAvatar';
 import { openMyVerification } from '../utils/verificationNav';
 import { VerifiedBadge } from './VerifiedBadge';
 import { assetUrl } from '../services/apiBase';
@@ -20,7 +20,7 @@ import { ScheduledLiveCard } from './live/ScheduledLiveCard';
 import { PastLives } from './live/LiveReplay';
 import { listenFollowerCount, listenFollowingIds } from '../services/liveDiscovery';
 import { useProfilePhotoUpload } from './ProfilePhotoEditor';
-import { isGeneratedImage } from '../utils/avatar';
+import { isGeneratedImage, isUsableAvatarUrl } from '../utils/avatar';
 import {
   Camera,
   MapPin,
@@ -754,8 +754,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </div>
                   <div className="flex justify-center">
                     <button type="button" disabled={photoUpload.uploading !== null} onClick={() => photoUpload.choose('avatar')} className="group relative block h-40 w-40 rounded-full" aria-label="Upload profile picture">
-                      <span className="absolute inset-0 grid place-items-center rounded-full bg-[#0B5C3F] text-5xl font-semibold text-white">{(editName || user.name || '?').trim().charAt(0).toUpperCase()}</span>
-                      {editAvatar && <img key={editAvatar} src={assetUrl(editAvatar)} alt="Profile picture" onError={event => { event.currentTarget.style.display = 'none'; }} className="absolute inset-0 h-full w-full rounded-full object-cover" />}
+                      <span className="absolute inset-0 overflow-hidden rounded-full"><DefaultAvatar /></span>
+                      {isUsableAvatarUrl(editAvatar) && <img key={editAvatar} src={assetUrl(editAvatar)} alt="Profile picture" onError={event => { event.currentTarget.style.display = 'none'; }} className="absolute inset-0 h-full w-full rounded-full object-cover" />}
                       <span className="absolute inset-0 rounded-full ring-1 ring-[#DADDE1]" />
                       {photoUpload.uploading === 'avatar'
                         ? <span className="absolute inset-0 grid place-items-center rounded-full bg-[#000000]/45 text-[#ffffff]"><span className="h-9 w-9 animate-spin rounded-full border-4 border-[#ffffff]/40 border-t-[#ffffff]" /></span>

@@ -22,17 +22,32 @@ export function initialsOf(name: string): string {
   return (first + last).toUpperCase();
 }
 
+/**
+ * No generated avatars (no initials pictures, no AI / stock faces): a person without an uploaded photo
+ * has an EMPTY avatar, and the app shows the Facebook-style grey person icon. Kept as a function so
+ * older callers still compile.
+ */
 export function initialsAvatar(name: string): string {
-  const color = PALETTE[hash(name || '?') % PALETTE.length];
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">` +
-    `<rect width="256" height="256" fill="${color}"/>` +
-    `<text x="50%" y="50%" dy=".35em" text-anchor="middle" fill="#fff" ` +
-    `font-family="Arial,Helvetica,sans-serif" font-size="104" font-weight="700">${initialsOf(name)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')}</text></svg>`;
-  return toDataUrl(svg);
+  void name;
+  return '';
 }
+
+/**
+ * Stock / generated pictures that are NOT a real uploaded photo: demo stock portraits (Unsplash),
+ * avatar generators (DiceBear, Pravatar, RandomUser, UI Avatars, RoboHash, ThisPersonDoesNotExist…)
+ * and our old initials pictures. Treated as "no photo".
+ */
+const PLACEHOLDER_AVATAR = /^https?:\/\/([a-z0-9-]+\.)*(unsplash\.com|dicebear\.com|pravatar\.cc|randomuser\.me|ui-avatars\.com|robohash\.org|thispersondoesnotexist\.com|generated\.photos|picsum\.photos|placehold\.co|placeholder\.com|boringavatars\.com|avatars\.dicebear\.com)\//i;
+export function isPlaceholderAvatar(url?: string | null): boolean {
+  const value = String(url || '').trim();
+  if (!value) return false;
+  if (PLACEHOLDER_AVATAR.test(value)) return true;
+  // Our old generated initials pictures (an SVG with letters in it).
+  if (/^data:image\/svg\+xml/i.test(value)) return /%3Ctext|<text/i.test(value);
+  return false;
+}
+/** The real uploaded photo, or '' (shown as the grey person icon). */
+export const realAvatar = (url?: string | null): string => (isPlaceholderAvatar(url) ? '' : String(url || ''));
 
 export function gradientCover(seed: string): string {
   const h = hash(seed || 'echat');

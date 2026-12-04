@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { assetUrl } from '../services/apiBase';
-import { initialsAvatar, initialsOf, isUsableAvatarUrl } from '../utils/avatar';
+import { DEFAULT_AVATAR_BG, PERSON_ICON_PATH, PERSON_ICON_TRANSFORM, initialsAvatar, isUsableAvatarUrl } from '../utils/avatar';
 
 interface UserAvatarProps {
   src?: string | null;
@@ -20,13 +20,18 @@ interface UserAvatarProps {
   imgClassName?: string;
 }
 
-/** Flat eChat green circle with white initials. Scales to any box. */
-export const AvatarInitials: React.FC<{ name: string }> = ({ name }) => (
-  <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className="absolute inset-0 h-full w-full">
-    <rect width="100" height="100" fill="#0B5C3F" />
-    <text x="50" y="50" dy=".35em" textAnchor="middle" fill="#fff" fontFamily="Inter, Arial, Helvetica, sans-serif" fontSize="40" fontWeight="600">{initialsOf(name || '?')}</text>
+/**
+ * Facebook default profile picture: grey circle with a white person (Material Icons "person").
+ * Shown for everyone without an uploaded photo. No faces, no initials, no colours. PERMANENT.
+ */
+export const DefaultAvatar: React.FC = () => (
+  <svg viewBox="0 0 24 24" preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-default-avatar="" className="absolute inset-0 h-full w-full">
+    <rect width="24" height="24" fill={DEFAULT_AVATAR_BG} />
+    <path fill="#FFFFFF" transform={PERSON_ICON_TRANSFORM} d={PERSON_ICON_PATH} />
   </svg>
 );
+/** Older name kept so nothing breaks: it is the grey person icon now. */
+export const AvatarInitials: React.FC<{ name?: string }> = () => <DefaultAvatar />;
 
 const SHAPES = { circle: 'rounded-full', rounded: 'rounded-2xl', square: '' } as const;
 
@@ -43,9 +48,9 @@ const sizedPhotoUrl = (src: string, px: number) => {
 };
 
 /**
- * THE profile picture, used everywhere. The initials circle is always drawn underneath; the photo
- * fades in on top once it has loaded and is removed if it fails: never a broken-image icon, and a
- * missing / dead URL shows "ES" for Elvera Smith, "EL" for Elder.
+ * THE profile picture, used everywhere. The grey person icon is always drawn underneath; the real photo
+ * fades in on top once it has loaded and is removed if it fails: never a broken-image icon, and no photo
+ * (or a stock / generated face) shows the Facebook grey person icon.
  */
 export const UserAvatar: React.FC<UserAvatarProps> = ({ src, name, size = 40, className = '', ring, onClick, title, shape = 'circle', fill = false, imgClassName = '' }) => {
   const photoUrl = isUsableAvatarUrl(src) ? sizedPhotoUrl(src, fill ? 320 : size) : '';
@@ -69,7 +74,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({ src, name, size = 40, cl
       className={`relative inline-block shrink-0 overflow-hidden align-middle ${SHAPES[shape]} ${fill ? 'h-full w-full' : ''} ${onClick ? 'cursor-pointer transition hover:opacity-90' : ''} ${className}`}
       style={{ ...(fill ? {} : { width: size, height: size }), boxShadow: ring ? `0 0 0 2px #fff, 0 0 0 4px ${ring}` : undefined }}
     >
-      <AvatarInitials name={name} />
+      <DefaultAvatar />
       {showPhoto && (
         <img
           ref={checkComplete}

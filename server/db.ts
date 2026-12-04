@@ -1,4 +1,4 @@
-import { gradientCover, initialsAvatar } from './avatar.js';
+import { gradientCover, initialsAvatar, isPlaceholderAvatar, realAvatar } from './avatar.js';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -727,9 +727,24 @@ class Database {
     return changed;
   }
 
+  /**
+   * Once at start: remove stock / generated faces (demo Unsplash portraits, DiceBear, old initials
+   * pictures) from accounts, pages and groups, so only real uploaded photos remain. Returns how many.
+   */
+  clearPlaceholderAvatars(): number {
+    let changed = 0;
+    for (const user of this.data.users) if (user.avatar && isPlaceholderAvatar(user.avatar)) { user.avatar = ''; changed += 1; }
+    for (const page of (this.data.pages || []) as Array<{ avatar?: string }>) if (page.avatar && isPlaceholderAvatar(page.avatar)) { page.avatar = ''; changed += 1; }
+    for (const group of (this.data.groups || []) as Array<{ avatar?: string }>) if (group.avatar && isPlaceholderAvatar(group.avatar)) { group.avatar = ''; changed += 1; }
+    if (changed) this.save();
+    return changed;
+  }
+
   sanitizeUser(user: User, viewerId?: string): Omit<User, 'passwordHash'> & { dobMonthDay?: string } {
-    const { passwordHash, liveAuthSecret, dob, dobVisibility = 'public', chatClearedAt: _cleared, ...safe } = user;
+    const { passwordHash, liveAuthSecret, dob, dobVisibility = 'public', chatClearedAt: _cleared, ...rest } = user;
     void _cleared;
+    // Never send a stock / generated face: no uploaded photo = '' (the app shows the grey person icon).
+    const safe = { ...rest, avatar: realAvatar(rest.avatar) };
     const isOwner = viewerId === user.id;
     const viewer = viewerId ? this.getUserById(viewerId) : undefined;
     // Email and phone are private: only the person themself (and eChat admins) see them.
@@ -1455,7 +1470,7 @@ class Database {
       category: data.category || 'General',
       bio: data.bio || '',
       cover: data.cover || '',
-      avatar: data.avatar || `https://api.dicebear.com/7.x/identicon/svg?seed=${encodeURIComponent(data.name)}`,
+      avatar: realAvatar(data.avatar),
       ownerId: data.ownerId,
       ownerName: data.ownerName || 'Creator',
       followers: [data.ownerId],
@@ -1568,7 +1583,7 @@ class Database {
       privacy: data.privacy || 'public',
       cover: data.cover || 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=1200&q=80',
       description: data.description || '',
-      avatar: data.avatar || `https://api.dicebear.com/7.x/identicon/svg?seed=${encodeURIComponent(data.name)}`,
+      avatar: realAvatar(data.avatar),
       ownerId: data.ownerId,
       ownerName: data.ownerName || 'Community Leader',
       members: [data.ownerId],

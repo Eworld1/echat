@@ -1,4 +1,4 @@
-import { gradientCover, initialsAvatar } from '../utils/avatar';
+import { gradientCover } from '../utils/avatar';
 import { apiUrl } from './apiBase';
 import { 
   collection, 
@@ -165,7 +165,7 @@ export async function createUser(data: {
     email: cleanEmail,
     dob: data.dob,
     passwordHash: '', // Firebase Auth owns the password; never store a hash in Firestore
-    avatar: data.avatar || initialsAvatar(data.name),
+    avatar: data.avatar || '',
     coverPhoto: data.coverPhoto || gradientCover(data.name),
     bio: data.bio || 'Excited to be on Echat! 👋',
     location: data.location || 'Global',
@@ -208,7 +208,7 @@ export async function loginUser(email: string, password: string): Promise<User> 
         email: cleanEmail,
         dob: '2000-01-01',
         passwordHash: '',
-        avatar: userCredential.user.photoURL || initialsAvatar(userCredential.user.displayName || cleanEmail.split('@')[0]),
+        avatar: userCredential.user.photoURL || '',
         coverPhoto: gradientCover(userCredential.user.displayName || cleanEmail.split('@')[0]),
         bio: 'Excited to be on Echat! 👋',
         location: 'Global',

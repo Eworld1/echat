@@ -1,11 +1,12 @@
 import { NotificationText } from '../components/chat/ChatIcons';
+import { avatarSrc } from '../components/UserAvatar';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, CheckCheck, Heart, Loader2, MessageCircle, MessageSquare, PhoneIncoming, Radio, ShoppingBag, UserCheck, UserPlus, Cake, Megaphone, Share2, AtSign, FileText } from 'lucide-react';
 import { api, invalidateApiReadCache } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { setUnreadCounts, useUnreadCounts } from '../services/unread';
-import { initialsAvatar } from '../utils/avatar';
+
 import type { Notification } from '../types';
 import { cleanNotificationText } from '../../server/messagePreview';
 
@@ -159,7 +160,7 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
                 <li key={n.id}>
                   <button type="button" onClick={() => open(n)} className={`flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-[#F0F2F5] dark:hover:bg-white/5 ${n.read ? '' : 'bg-[#E7F1EC]/60 dark:bg-[#0B5C3F]/15'}`}>
                     <span className="relative shrink-0">
-                      <img src={n.actor?.avatar || initialsAvatar(name)} alt="" className="h-14 w-14 rounded-full object-cover" />
+                      <img src={avatarSrc(n.actor?.avatar, name)} data-avatar="" alt="" className="h-14 w-14 rounded-full object-cover" />
                       <span className={`absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full text-white ring-2 ring-white dark:ring-[#242526] ${look.bg}`}>{look.icon}</span>
                     </span>
                     <span className="min-w-0 flex-1">

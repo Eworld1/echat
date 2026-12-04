@@ -1,6 +1,6 @@
 import { compressImage } from '../utils/image';
 import { onProfilePictureChanged } from '../services/profilePhotoPosts';
-import { gradientCover, initialsAvatar } from '../utils/avatar';
+import { gradientCover } from '../utils/avatar';
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import {
   createUserWithEmailAndPassword,
@@ -477,7 +477,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           email: cleanEmail,
           dob: '2000-01-01',
           passwordHash: '', // Firebase Auth owns the password; never store a hash in Firestore
-          avatar: cred.user.photoURL || initialsAvatar(cred.user.displayName || cleanEmail.split('@')[0]),
+          avatar: cred.user.photoURL || '', // no photo yet → grey person icon (never a generated face)
           coverPhoto: gradientCover(cred.user.displayName || cleanEmail.split('@')[0]),
           bio: 'Excited to be on Echat! 👋',
           location: 'Global',
@@ -603,7 +603,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       email,
       dob: data.dob,
       passwordHash: '',
-      avatar: /^https:\/\//.test(pendingSocialSignup.photoURL) ? pendingSocialSignup.photoURL : initialsAvatar(name),
+      avatar: /^https:\/\//.test(pendingSocialSignup.photoURL) ? pendingSocialSignup.photoURL : '',
       coverPhoto: gradientCover(name),
       bio: 'Excited to be on Echat! 👋',
       location: 'Global',
@@ -655,7 +655,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       dob: data.dob,
       passwordHash: '', // Firebase Auth owns the password; never store a hash in Firestore
       // No stock photos: a generated initials avatar until the person uploads their own picture.
-      avatar: initialsAvatar(data.name),
+      avatar: '', // no photo yet → grey person icon
       coverPhoto: gradientCover(data.name),
       bio: 'Excited to be on Echat! 👋',
       location: 'Global',

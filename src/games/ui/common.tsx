@@ -1,3 +1,5 @@
+import { DefaultAvatar } from '../../components/UserAvatar';
+import { isUsableAvatarUrl } from '../../utils/avatar';
 import React, { useEffect, useRef, useState } from 'react';
 import { Bot, Crown, WifiOff } from 'lucide-react';
 
@@ -14,14 +16,13 @@ export interface SeatInfo {
   isHost?: boolean;
 }
 
-const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || '?';
 
 export const Avatar: React.FC<{ name: string; src: string; size?: number; ring?: string; dim?: boolean }> = ({ name, src, size = 44, ring, dim }) => {
   const [broken, setBroken] = useState(false);
   return (
-    <span className={`relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full bg-[#E4E6EB] font-bold text-[#1A1A1A] ${dim ? 'opacity-40 grayscale' : ''}`}
+    <span role="img" aria-label={name} className={`relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full bg-[#E4E6EB] font-bold text-[#1A1A1A] ${dim ? 'opacity-40 grayscale' : ''}`}
       style={{ width: size, height: size, fontSize: size * 0.38, boxShadow: ring ? `0 0 0 3px ${ring}` : undefined }}>
-      {src && !broken ? <img src={src} alt="" className="h-full w-full object-cover" onError={() => setBroken(true)} /> : initials(name)}
+      {isUsableAvatarUrl(src) && !broken ? <img src={src} alt="" className="h-full w-full object-cover" onError={() => setBroken(true)} /> : <DefaultAvatar />}
     </span>
   );
 };

@@ -16,15 +16,39 @@ export function initialsOf(name: string): string {
   return (Array.from(parts[0])[0] + Array.from(parts[parts.length - 1])[0]).toUpperCase();
 }
 
-/** The same initials circle as an image URL (purple → blue gradient, white bold initials). */
+/**
+ * Facebook-style default profile picture for people who have not uploaded a photo: light grey circle
+ * (#D8DADF) with a white person (head + shoulders). The person shape is the standard Material Icons
+ * "person" icon (not a drawing, not a face, no initials). PERMANENT: never generate faces / AI avatars.
+ */
+export const DEFAULT_AVATAR_BG = '#D8DADF';
+export const PERSON_ICON_PATH = 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z';
+/** Bigger, lower person (shoulders reach the bottom edge), like Facebook's default picture. */
+export const PERSON_ICON_TRANSFORM = 'translate(12 14.6) scale(1.2) translate(-12 -12)';
+export const DEFAULT_AVATAR = toDataUrl(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 24 24">` +
+  `<rect width="24" height="24" fill="${DEFAULT_AVATAR_BG}"/>` +
+  `<path fill="#FFFFFF" transform="${PERSON_ICON_TRANSFORM}" d="${PERSON_ICON_PATH}"/></svg>`
+);
+
+/** Kept for older callers: there are no initials pictures any more, only the grey person icon. */
 export function initialsAvatar(name: string): string {
-  const text = initialsOf(name || '?').replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">` +
-    `<rect width="256" height="256" fill="#0B5C3F"/>` +
-    `<text x="50%" y="50%" dy=".35em" text-anchor="middle" fill="#fff" ` +
-    `font-family="Inter,Arial,Helvetica,sans-serif" font-size="104" font-weight="600">${text}</text></svg>`;
-  return toDataUrl(svg);
+  void name;
+  return DEFAULT_AVATAR;
+}
+
+/**
+ * Stock / generated pictures that are NOT a real uploaded photo: demo stock portraits (Unsplash),
+ * avatar generators (DiceBear, Pravatar, RandomUser, UI Avatars, RoboHash, ThisPersonDoesNotExist…)
+ * and our old initials pictures. They are shown as the grey person icon.
+ */
+const PLACEHOLDER_AVATAR = /^https?:\/\/([a-z0-9-]+\.)*(unsplash\.com|dicebear\.com|pravatar\.cc|randomuser\.me|ui-avatars\.com|robohash\.org|thispersondoesnotexist\.com|generated\.photos|picsum\.photos|placehold\.co|placeholder\.com|boringavatars\.com)\//i;
+export function isPlaceholderAvatar(url?: string | null): boolean {
+  const value = String(url || '').trim();
+  if (!value) return false;
+  if (PLACEHOLDER_AVATAR.test(value)) return true;
+  if (/^data:image\/svg\+xml/i.test(value)) return true; // generated SVGs (old initials, our default)
+  return false;
 }
 
 /** Placeholder cover when someone has no cover photo: flat light grey, like Facebook (no gradient). */
@@ -47,6 +71,7 @@ export function isUsableAvatarUrl(url?: string | null): url is string {
   if (!url || typeof url !== 'string') return false;
   const value = url.trim();
   if (!value || value === 'undefined' || value === 'null') return false;
+  if (isPlaceholderAvatar(value)) return false; // stock / generated → the grey person icon
   if (value.startsWith('data:image/')) return true;
   if (value.startsWith('blob:')) return false;
   if (/firebasestorage\.googleapis\.com|\.firebasestorage\.app\/|\.appspot\.com\/o\//i.test(value)) return false;
@@ -72,8 +97,16 @@ export function installAvatarFallback(): void {
       const absolute = assetUrl(raw);
       if (absolute !== raw) { img.dataset.avatarRetried = '1'; img.src = absolute; return; }
     }
-    const name = img.dataset.name || (img.alt && !/^(you|avatar|user|profile|profile picture)$/i.test(img.alt) ? img.alt : '') || '?';
     img.removeAttribute('srcset');
-    img.src = initialsAvatar(name);
+    img.src = DEFAULT_AVATAR;
+  }, true);
+  // An avatar <img> that shows a stock / generated face (old saved copies): swap in the grey person icon.
+  document.addEventListener('load', event => {
+    const img = event.target;
+    if (!(img instanceof HTMLImageElement) || img.src === DEFAULT_AVATAR) return;
+    if (img.dataset.avatar === undefined && !img.classList.contains('rounded-full')) return;
+    if (!isPlaceholderAvatar(img.getAttribute('src'))) return;
+    img.removeAttribute('srcset');
+    img.src = DEFAULT_AVATAR;
   }, true);
 }

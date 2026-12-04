@@ -5818,6 +5818,8 @@ async function startServer() {
   server.listen(PORT, '0.0.0.0', () => {
     console.info(`[Echat] Listening on ${PORT}`);
   });
+  // No stock / AI faces: clear demo portraits and generated pictures from accounts (real photos stay).
+  try { const cleared = db.clearPlaceholderAvatars(); if (cleared) console.info(`[Echat] Removed ${cleared} stock / generated avatars`); } catch (error) { console.warn('[Echat] Avatar clean-up failed', error); }
   // Paid blue ticks: remove the ones past 30 days, now and every hour.
   expirePaidTicks();
   setInterval(expirePaidTicks, 60 * 60 * 1000).unref?.();
