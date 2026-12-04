@@ -1055,7 +1055,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           else if (n.actorId) onNavigate('profile', n.actorId);
                         }}
                         className={`p-3.5 flex items-start gap-3 hover:bg-slate-50 transition cursor-pointer ${
-                          !n.read ? 'bg-[#E7F1EC]/70' : ''
+                          !n.read ? 'ec-unread-row' : ''
                         }`}
                       >
                         <div className="relative flex-shrink-0">
@@ -1094,7 +1094,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                             </button>
                           )}
                         </div>
-                        {!n.read && <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-[#1877F2]" role="img" aria-label="New" />}
+                        {!n.read && <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ec-unread-dot" role="img" aria-label="New" />}
                       </div>
                     ))}
                     </section>

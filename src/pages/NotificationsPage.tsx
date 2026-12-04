@@ -156,7 +156,7 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
                     const name = n.actor?.name || 'eChat';
                     return (
                       <li key={n.id}>
-                        <button type="button" onClick={() => open(n)} data-unread={n.read ? undefined : 'true'} className={`flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-[#F0F2F5] dark:hover:bg-white/5 ${n.read ? '' : 'bg-[#E7F1EC]/70 dark:bg-[#0B5C3F]/15'}`}>
+                        <button type="button" onClick={() => open(n)} data-unread={n.read ? undefined : 'true'} className={`flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-[#F0F2F5] dark:hover:bg-white/5 ${n.read ? '' : 'ec-unread-row'}`}>
                           <span className="relative shrink-0">
                             <img src={avatarSrc(n.actor?.avatar, name)} data-avatar="" alt="" className="h-14 w-14 rounded-full object-cover" />
                             <span className={`absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full text-white ring-2 ring-white dark:ring-[#242526] ${look.bg}`}>{look.icon}</span>
@@ -165,7 +165,7 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
                             <span className={`block text-[14px] leading-snug ${n.read ? 'text-[#65676B] dark:text-slate-300' : 'font-semibold text-[#1A1A1A] dark:text-white'}`}><NotificationText text={cleanNotificationText(n.message)} /></span>
                             <span className={`mt-0.5 block text-xs ${n.read ? 'text-[#65676B]' : 'font-semibold text-[#0B5C3F] dark:text-[#6fcf9f]'}`}>{notificationTime(n.createdAt)}</span>
                           </span>
-                          {!n.read && <span className="mt-2 h-3 w-3 shrink-0 rounded-full bg-[#1877F2]" role="img" aria-label="New" />}
+                          {!n.read && <span className="mt-2 h-3 w-3 shrink-0 rounded-full ec-unread-dot" role="img" aria-label="New" />}
                         </button>
                       </li>
                     );

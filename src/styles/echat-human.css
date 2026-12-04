@@ -77,3 +77,11 @@ html.dark .ec-tag, html.dark .ec-human .ec-tag { color: #4599FF; }
 /* Notification → this comment: a soft eChat-green highlight that fades. */
 .ec-comment-highlight { background-color: #D7EEE3; box-shadow: 0 0 0 4px #D7EEE3; }
 html.dark .ec-comment-highlight { background-color: rgba(11, 92, 63, 0.35); box-shadow: 0 0 0 4px rgba(11, 92, 63, 0.35); }
+
+/* Unread notifications, Facebook style (user request 2026-12-04): blue dot + light blue row until tapped.
+   Own class names so the green "no blue" rules above never repaint them. */
+.ec-unread-dot { background-color: #1877F2; }
+.ec-unread-row { background-color: #E7F3FF; }
+:is(button, div).ec-unread-row:hover { background-color: #DBEBFF; }
+html.dark .ec-unread-row { background-color: rgba(24, 119, 242, 0.16); }
+html.dark :is(button, div).ec-unread-row:hover { background-color: rgba(24, 119, 242, 0.24); }
