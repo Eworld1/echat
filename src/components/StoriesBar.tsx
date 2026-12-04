@@ -16,8 +16,6 @@ import { useLiveProfiles } from '../services/liveProfiles';
 interface StoriesBarProps {
   /** Not used any more: story replies stay on the story (kept so callers still compile). */
   onOpenChatWithUser?: (user: User) => void;
-  /** 'cards' (Home Feed, Facebook style, default) or 'circles' (compact row in eChat Messenger). */
-  variant?: 'cards' | 'circles';
 }
 
 // Facebook blue (set inline: the eChat theme turns blue Tailwind classes green).
@@ -97,7 +95,7 @@ function fromLegacy(story: Story): ViewerStory {
 }
 
 /** Stories row (Feed + Reels): new Firebase stories and older stories, one bubble per person. */
-export const StoriesBar: React.FC<StoriesBarProps> = ({ variant = 'cards' }) => {
+export const StoriesBar: React.FC<StoriesBarProps> = () => {
   const { user } = useAuth();
   const { onStoryCreated } = useSocket();
   const uid = auth.currentUser?.uid || user?.id || '';
@@ -220,9 +218,6 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ variant = 'cards' }) => 
     });
   }, []);
 
-  const ring = (group: StoryGroup) => group.stories.some(story => !seen.has(story.key))
-    ? 'bg-[#0B5C3F]'
-    : 'bg-[#CED0D4] dark:bg-white/20';
 
   if (!user) return null;
   const ownGroup = ownGroupIndex >= 0 ? groups[ownGroupIndex] : null;
@@ -230,7 +225,6 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ variant = 'cards' }) => 
   return (
     <>
       {storyToast && <div role="status" aria-live="polite" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[210] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-medium text-white">{storyToast}</div>}
-      {variant === 'cards' ? (
         <div className="relative">
           <div ref={rowRef} onScroll={updateArrows} data-testid="story-cards" className="flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain scroll-smooth pb-3 scrollbar-none select-none [scrollbar-width:none] [-webkit-overflow-scrolling:touch]">
             {/* Create story: my photo, big blue +, "Create story" */}
@@ -266,36 +260,6 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ variant = 'cards' }) => 
           {canLeft && <button type="button" onClick={() => scrollRow(-1)} aria-label="Previous stories" className="absolute left-2 top-[calc(50%-6px)] hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white text-[#1A1A1A] shadow-[0_1px_4px_rgba(0,0,0,0.3)] md:grid"><ChevronLeft size={22} /></button>}
           {canRight && <button type="button" onClick={() => scrollRow(1)} aria-label="More stories" className="absolute right-2 top-[calc(50%-6px)] hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white text-[#1A1A1A] shadow-[0_1px_4px_rgba(0,0,0,0.3)] md:grid"><ChevronRight size={22} /></button>}
         </div>
-      ) : (
-      <div className="flex items-start justify-start gap-4 overflow-x-auto pb-3 scrollbar-none select-none ">
-          {/* Your Story */}
-          <div className="relative flex w-[68px] shrink-0 flex-col items-center gap-1.5 text-center sm:w-[76px]">
-            <button
-              type="button"
-              onClick={() => ownGroup ? setViewerGroup(ownGroupIndex) : setMenuOpen(true)}
-              aria-label={ownGroup ? 'View your story' : 'Add to your story'}
-              className={`h-[68px] w-[68px] rounded-full p-[3px] sm:h-[76px] sm:w-[76px] ${ownGroup ? ring(ownGroup) : 'bg-[#E4E6EB] dark:bg-white/10'}`}
-            >
-              <UserAvatar src={user.avatar} name={user.name || ''} fill className="border-2 border-white" />
-            </button>
-            <button type="button" onClick={() => setMenuOpen(true)} aria-label="Add to story" className="absolute right-0 top-[48px] grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-[#0B5C3F] text-white sm:top-[54px] dark:border-[#242526]"><Plus size={17} /></button>
-            <span className="w-full truncate text-xs font-medium text-[#1A1A1A] dark:text-slate-200">Your story</span>
-          </div>
-  
-          {otherGroups.map(group => {
-            const index = groups.indexOf(group);
-            return (
-              <button key={group.authorId} type="button" onClick={() => setViewerGroup(index)} aria-label={`${group.authorName}'s story`} className="flex w-[68px] shrink-0 flex-col items-center gap-1.5 text-center sm:w-[76px]">
-                <span className={`relative block h-[68px] w-[68px] rounded-full p-[3px] sm:h-[76px] sm:w-[76px] ${ring(group)}`}>
-                  <UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-white" />
-                  {group.stories[group.stories.length - 1]?.kind === 'video' && <span aria-label="Video story" className="absolute bottom-0 right-0 grid h-6 w-6 place-items-center rounded-full border-2 border-white bg-[#1A1A1A] text-white"><Play size={11} fill="currentColor" className="ml-px" /></span>}
-                </span>
-                <span className="w-full truncate text-xs font-medium text-[#1A1A1A] dark:text-slate-200" aria-hidden="true">{(group.authorName || 'eChat member').trim().split(/\s+/)[0]}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
 
       {menuOpen && (
         <div className="fixed inset-0 z-[215] flex items-end justify-center bg-black/50 sm:items-center" role="dialog" aria-modal="true" aria-label="Add to story" onClick={() => setMenuOpen(false)}>
