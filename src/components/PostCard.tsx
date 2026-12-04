@@ -1,4 +1,5 @@
 import { canSharePost } from '../utils/postRules';
+import { LikersSheet } from './LikersSheet';
 import { usePreferences } from '../context/PreferencesContext';
 import { UserAvatar } from './UserAvatar';
 import { getReelsMuted, setReelsMuted } from '../services/reels/reelSound';
@@ -152,6 +153,7 @@ export const PostCard: React.FC<PostCardProps> = ({
   }, [postFromFeed, myReactionOverride, tempComments, commentLikeOverrides, user]);
   const [showReactionsBar, setShowReactionsBar] = useState(false);
   const [showComments, setShowComments] = useState(false);
+  const [showLikers, setShowLikers] = useState(false);
   const [textExpanded, setTextExpanded] = useState(false);
   const [likePop, setLikePop] = useState(0);
   const [commentInput, setCommentInput] = useState('');
@@ -829,6 +831,7 @@ export const PostCard: React.FC<PostCardProps> = ({
         </div>
       </div>
 
+      {showLikers && <LikersSheet postId={post.id} myId={user?.id} onClose={() => setShowLikers(false)} onViewProfile={onViewProfile} />}
       {shareable && showShareModal && (
         <SharePostModal post={post} onClose={() => setShowShareModal(false)} onShared={handleSharedCount} />
       )}
@@ -1221,14 +1224,18 @@ export const PostCard: React.FC<PostCardProps> = ({
       {((post.reactions?.length || 0) > 0 || (post.comments || []).length > 0 || (shareable && (post.sharesCount || 0) > 0) || user?.id === post.authorId) && (
         <div className="flex items-center justify-between gap-2 px-4 py-2.5 text-[15px] text-[#65676B]">
           <div className="flex min-w-0 items-center gap-1.5">
-            {(post.reactions?.length || 0) > 0 && <>
-              <span className="flex items-center">
-                {(topReactions.length ? topReactions : REACTIONS.slice(0, 1)).map(r => (
-                  <span key={r.type} title={r.label} className="-ml-1 grid h-[18px] w-[18px] place-items-center rounded-full bg-white text-[12px] ring-2 ring-white first:ml-0">{r.emoji}</span>
-                ))}
-              </span>
-              <span className="truncate">{reactionSummary}</span>
-            </>}
+            {/* "You and 4 others": tap to see who reacted (Facebook style) */}
+            {(post.reactions?.length || 0) > 0 && (
+              <button type="button" onClick={event => { event.stopPropagation(); setShowLikers(true); }} data-testid="reaction-summary"
+                aria-label={`${reactionSummary} reacted. See who reacted`} className="flex min-w-0 items-center gap-1.5 hover:underline">
+                <span className="flex items-center">
+                  {(topReactions.length ? topReactions : REACTIONS.slice(0, 1)).map(r => (
+                    <span key={r.type} title={r.label} className="-ml-1 grid h-[18px] w-[18px] place-items-center rounded-full bg-white text-[12px] ring-2 ring-white first:ml-0">{r.emoji}</span>
+                  ))}
+                </span>
+                <span className="truncate">{reactionSummary}</span>
+              </button>
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-3">
             {rootCount + replyCount > 0 && <button type="button" onClick={() => setShowComments(true)} className="hover:underline">{rootCount + replyCount} comment{rootCount + replyCount === 1 ? '' : 's'}</button>}

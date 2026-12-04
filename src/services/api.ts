@@ -125,6 +125,9 @@ export interface DirectConversation {
   market?: { listingId: string; title: string; photo: string; price: number };
 }
 
+/** One person who reacted to a post. */
+export interface PostLiker { userId: string; name: string; username: string; avatar: string; isVerified: boolean; type: ReactionType; createdAt: number }
+
 /** "I Have Paid" after a Monime payment (checked by an admin). */
 export interface PaymentClaim {
   id: string; purpose: 'badge' | 'wallet' | 'gift'; amount: number; transactionId: string; userId: string; username: string; label: string;
@@ -1237,6 +1240,13 @@ export const api = {
       ? await fetch(apiUrl(`/api/ask-echat?action=${encodeURIComponent(action)}`), { headers: await getVercelLiveHeaders(), cache: 'no-store' })
       : await fetch(apiUrl('/api/ask-echat'), { method: 'POST', headers: await getVercelLiveHeaders(), body: JSON.stringify({ ...data, action }) });
     return readResponse(res, 'Ask eChat could not answer now');
+  },
+
+  /** People who reacted to a post (newest first): name, @username, photo, reaction. */
+  async getPostLikes(postId: string): Promise<{ total: number; likers: PostLiker[] }> {
+    const res = await fetch(apiUrl(`/api/posts/${encodeURIComponent(postId)}/likes`), { headers: getHeaders(), cache: 'no-store' });
+    if (res.status === 404) throw Object.assign(new Error('This post is no longer available.'), { code: 'post-unavailable' });
+    return readResponse(res, 'Could not load who reacted. Please try again.');
   },
 
   /** One post (Post screen). Throws with code 'post-unavailable' when it was deleted or can't be seen. */

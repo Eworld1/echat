@@ -1774,6 +1774,27 @@ app.post('/api/posts/:id/comment', (req: Request, res: Response) => {
   res.json(populated);
 });
 
+/**
+ * Who reacted to a post (Facebook "You and 4 others" → list): newest first, with name, @username,
+ * photo and the reaction. Only for people who may see the post.
+ */
+app.get('/api/posts/:id/likes', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  const post = db.getPostById(String(req.params.id));
+  if (!post || !db.canViewPost(post, authUser?.id || '')) return res.status(404).json({ error: 'This post is no longer available.', code: 'post-unavailable' });
+  const handle = (name: string) => `@${(name || 'echatuser').toLowerCase().replace(/[^a-z0-9]+/g, '') || 'echatuser'}`;
+  const likers = [...(post.reactions || [])]
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+    .map(reaction => {
+      const person = db.getUserById(reaction.userId);
+      if (!person || (authUser && db.isBlockedBetween(authUser.id, person.id))) return null;
+      return { userId: person.id, name: person.name, username: handle(person.name), avatar: person.avatar || '', isVerified: Boolean(person.isVerified), type: reaction.type, createdAt: reaction.createdAt };
+    })
+    .filter(Boolean);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ postId: post.id, total: likers.length, likers });
+});
+
 /** One post (Post screen: notifications, push, shared links). Gone or not allowed → "no longer available". */
 app.get('/api/posts/:id', (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
