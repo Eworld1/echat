@@ -1,3 +1,4 @@
+import { canSharePost } from '../utils/postRules';
 import { usePreferences } from '../context/PreferencesContext';
 import { UserAvatar } from './UserAvatar';
 import { getReelsMuted, setReelsMuted } from '../services/reels/reelSound';
@@ -580,6 +581,8 @@ export const PostCard: React.FC<PostCardProps> = ({
       .catch(() => { clear(); setImageToast('Could not save your like. Please try again.'); });
   };
 
+  // Profile picture posts: Like + Comment only (the post type decides, see utils/postRules).
+  const shareable = canSharePost(post);
   const handleSharedCount = (sharesCount: number) => {
     confetti({ particleCount: 35, spread: 50, origin: { y: 0.8 } });
     onPostUpdated({ ...postFromFeedRef.current, sharesCount });
@@ -797,7 +800,7 @@ export const PostCard: React.FC<PostCardProps> = ({
         </div>
       </div>
 
-      {showShareModal && (
+      {shareable && showShareModal && (
         <SharePostModal post={post} onClose={() => setShowShareModal(false)} onShared={handleSharedCount} />
       )}
 
@@ -974,7 +977,7 @@ export const PostCard: React.FC<PostCardProps> = ({
             </div>
             <div className="flex shrink-0 items-center gap-3 text-[13px] text-slate-500">
               {(post.comments || []).length > 0 && <button onClick={() => setShowComments(!showComments)} className="whitespace-nowrap hover:underline">{(post.comments || []).length} comment{(post.comments || []).length === 1 ? '' : 's'}</button>}
-              {(post.sharesCount || 0) > 0 && <span className="whitespace-nowrap">{post.sharesCount} share{post.sharesCount === 1 ? '' : 's'}</span>}
+              {shareable && (post.sharesCount || 0) > 0 && <span className="whitespace-nowrap">{post.sharesCount} share{post.sharesCount === 1 ? '' : 's'}</span>}
               {user?.id === post.authorId
                 ? <button type="button" onClick={handleLoadPostViewers} className="flex items-center gap-1 whitespace-nowrap hover:underline" title="See who viewed this post" aria-label={`${post.viewsCount || 0} views. See who viewed`}><Eye size={14} />{(post.viewsCount || 0).toLocaleString()}</button>
                 : <span className="flex items-center gap-1 whitespace-nowrap" title="Views" aria-label={`${post.viewsCount || 0} views`}><Eye size={14} />{(post.viewsCount || 0).toLocaleString()}</span>}
@@ -1009,7 +1012,7 @@ export const PostCard: React.FC<PostCardProps> = ({
               >
                 {(post.comments || []).length} comments
               </button>
-              <span>{post.sharesCount || 0} shares</span>
+              {shareable && <span>{post.sharesCount || 0} shares</span>}
               {user?.id === post.authorId ? (
                 <button onClick={handleLoadPostViewers} className="hover:underline" title="See who viewed this post">Viewed by {post.viewsCount || 0}</button>
               ) : <span>{post.viewsCount || 0} views</span>}
@@ -1067,14 +1070,14 @@ export const PostCard: React.FC<PostCardProps> = ({
           <span>{t('comment')}</span>
         </button>
 
-        {/* Share Button */}
-        <button
+        {/* Share Button (not on profile picture posts) */}
+        {shareable && <button
           onClick={() => setShowShareModal(true)}
           className={`min-w-0 flex-1 py-2 flex items-center justify-center gap-1.5 rounded-xl transition cursor-pointer ${reelMode ? 'text-white hover:bg-white/15' : 'text-slate-600 hover:bg-slate-50'}`}
         >
           <Share2 size={18} />
           <span>{t('share')}</span>
-        </button>
+        </button>}
 
         {/* Save (bookmark) — saved posts appear in Menu > Saved */}
         {!reelMode && (
@@ -1186,7 +1189,7 @@ export const PostCard: React.FC<PostCardProps> = ({
 
       </>) : (<>
       {/* Counts: reactions on the left, comments · shares on the right */}
-      {((post.reactions?.length || 0) > 0 || (post.comments || []).length > 0 || (post.sharesCount || 0) > 0 || user?.id === post.authorId) && (
+      {((post.reactions?.length || 0) > 0 || (post.comments || []).length > 0 || (shareable && (post.sharesCount || 0) > 0) || user?.id === post.authorId) && (
         <div className="flex items-center justify-between gap-2 px-4 py-2.5 text-[15px] text-[#65676B]">
           <div className="flex min-w-0 items-center gap-1.5">
             {(post.reactions?.length || 0) > 0 && <>
@@ -1200,7 +1203,7 @@ export const PostCard: React.FC<PostCardProps> = ({
           </div>
           <div className="flex shrink-0 items-center gap-3">
             {rootCount + replyCount > 0 && <button type="button" onClick={() => setShowComments(true)} className="hover:underline">{rootCount + replyCount} comment{rootCount + replyCount === 1 ? '' : 's'}</button>}
-            {(post.sharesCount || 0) > 0 && <span>{post.sharesCount} share{post.sharesCount === 1 ? '' : 's'}</span>}
+            {shareable && (post.sharesCount || 0) > 0 && <span>{post.sharesCount} share{post.sharesCount === 1 ? '' : 's'}</span>}
             {user?.id === post.authorId && <button type="button" onClick={handleLoadPostViewers} className="flex items-center gap-1 hover:underline" title="See who viewed this post" aria-label={`${post.viewsCount || 0} views. See who viewed`}><Eye size={15} />{(post.viewsCount || 0).toLocaleString()}</button>}
           </div>
         </div>
@@ -1237,10 +1240,10 @@ export const PostCard: React.FC<PostCardProps> = ({
           <MessageCircle size={20} />
           <span>{t('comment')}</span>
         </button>
-        <button type="button" onClick={() => setShowShareModal(true)} className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-md transition hover:bg-[#F0F2F5]">
+        {shareable && <button type="button" onClick={() => setShowShareModal(true)} className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-md transition hover:bg-[#F0F2F5]">
           <Forward size={21} />
           <span>{t('share')}</span>
-        </button>
+        </button>}
       </div>
 
       {imageToast && postMediaUrls.length === 0 && <p role="status" className="mx-4 mb-2 rounded-full bg-[#1A1A1A] px-4 py-2 text-center text-xs font-semibold text-white">{imageToast}</p>}
@@ -1379,7 +1382,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       {photoIndex !== null && post.mediaType !== 'video' && <PhotoViewer post={post} images={postMediaUrls} initialIndex={photoIndex} onClose={() => setPhotoIndex(null)}
         liked={Boolean(myReaction)} onLike={() => handleReact(myReaction ? myReaction.type : 'like')}
         onComment={() => { setShowComments(true); window.setTimeout(() => { const input = cardRef.current?.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'); input?.scrollIntoView({ block: 'center' }); input?.focus(); }, 120); }}
-        onShare={() => setShowShareModal(true)} />}
+        onShare={shareable ? () => setShowShareModal(true) : undefined} />}
     </div>
   );
 };

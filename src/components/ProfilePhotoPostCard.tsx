@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Globe2, MessageCircle, MoreHorizontal, Send, Share2, ThumbsUp, Trash2 } from 'lucide-react';
+import { Globe2, MessageCircle, MoreHorizontal, Send, ThumbsUp, Trash2 } from 'lucide-react';
+import { canSharePost } from '../utils/postRules';
 import { useAuth } from '../context/AuthContext';
 import { UserAvatar, avatarSrc } from './UserAvatar';
 import { openAvatarViewer } from './AvatarViewer';
@@ -7,7 +8,7 @@ import { timeAgo } from '../services/market';
 import { useLiveProfiles, withLive } from '../services/liveProfiles';
 import { VerifiedBadge } from './VerifiedBadge';
 import {
-  addProfilePhotoComment, deleteProfilePhotoComment, deleteProfilePhotoPost, listenProfilePhotoComments, profilePhotoPostLink,
+  addProfilePhotoComment, deleteProfilePhotoComment, deleteProfilePhotoPost, listenProfilePhotoComments,
   setProfilePhotoLike, type ProfilePhotoComment, type ProfilePhotoPost
 } from '../services/profilePhotoPosts';
 import { echatConfirm } from './EchatDialog';
@@ -51,17 +52,7 @@ export const ProfilePhotoPostCard: React.FC<Props> = ({ post, onViewProfile }) =
     setBusy(true);
     try { await addProfilePhotoComment(post.id, user, draft); setDraft(''); } catch { setNotice('Could not post your comment.'); } finally { setBusy(false); }
   };
-  const share = async () => {
-    const url = profilePhotoPostLink(post.id);
-    const text = `${name} updated their profile picture on EChat`;
-    try {
-      if (navigator.share) { await navigator.share({ title: 'EChat', text, url }); return; }
-      await navigator.clipboard.writeText(url);
-      setNotice('Link copied');
-    } catch (error) {
-      if ((error as DOMException)?.name !== 'AbortError') setNotice('Could not share this post.');
-    }
-  };
+  const shareable = canSharePost(post); // always false for profile picture posts
   const remove = async () => {
     setMenuOpen(false);
     if (!(await echatConfirm({ title: 'Delete post?', message: 'Your profile picture stays the same.', confirmLabel: 'Delete', danger: true }))) return;
@@ -113,12 +104,12 @@ export const ProfilePhotoPostCard: React.FC<Props> = ({ post, onViewProfile }) =
         </div>
       )}
 
-      <div className="mx-3 mt-2 grid grid-cols-3 border-t border-slate-200 py-1">
+      {/* Profile picture posts: Like + Comment only (no Share), decided by the post type. */}
+      <div className={`mx-3 mt-2 grid ${shareable ? 'grid-cols-3' : 'grid-cols-2'} border-t border-slate-200 py-1`}>
         <button type="button" onClick={() => void toggleLike()} aria-pressed={liked} className={`flex min-h-10 items-center justify-center gap-2 rounded-lg text-sm font-semibold hover:bg-slate-100 ${liked ? 'text-[#1877F2]' : 'text-slate-600'}`}>
           <ThumbsUp size={18} fill={liked ? 'currentColor' : 'none'} className={likePop ? 'scale-125 transition-transform' : 'transition-transform'} />Like
         </button>
         <button type="button" onClick={openComments} className="flex min-h-10 items-center justify-center gap-2 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-100"><MessageCircle size={18} />Comment</button>
-        <button type="button" onClick={() => void share()} className="flex min-h-10 items-center justify-center gap-2 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-100"><Share2 size={18} />Share</button>
       </div>
 
       {commentsOpen && (

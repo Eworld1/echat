@@ -90,6 +90,10 @@ export function MainApp() {
 
   const [currentView, setCurrentView] = useState<AppView>('feed');
   const [marketRoute, setMarketRoute] = useState<string>('/marketplace');
+  // Marketplace back stack: each page inside Marketplace is pushed ON TOP of the page it was opened from
+  // (with that page's scroll position). Back pops it. Only the Home tab goes to Home.
+  const marketRouteRef = useRef(marketRoute); marketRouteRef.current = marketRoute;
+  const marketStackRef = useRef<Array<{ route: string; scrollY: number }>>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [activeChatPartner, setActiveChatPartner] = useState<User | null>(null);
@@ -109,7 +113,10 @@ export function MainApp() {
   const handleProfileMenuChange = useCallback(() => {}, []);
   currentViewRef.current = currentView;
   useEffect(() => {
-    const syncRoute = () => {
+    const syncRoute = (event?: Event) => {
+      // Phone Back is decided only by the Back handler below (Marketplace stack, Home…). Reacting here too
+      // re-drew the page first, so the handler read the wrong current page and Back went to the wrong place.
+      if (event?.type === 'popstate') return;
       setRouteSearch(window.location.search);
       // Shared links: /post/<id> → the post in the feed; /u/<id> → that person's profile.
       const shared = window.location.pathname.match(/^\/(post|u)\/([^/]+)\/?$/);
@@ -274,7 +281,16 @@ export function MainApp() {
     if (view !== currentView) previousViewRef.current = currentView;
     const routeByView:Record<AppView,string>={feed:'/home',live:'/live',reels:'/reels',friends:'/friends',messages:'/messages',admin:'/admin',profile:'/profile',pages:'/pages',groups:'/groups',jobs:'/jobs',events:'/events',wallet:'/wallet',games:'/games',adminWallet:'/admin/wallet',myTickets:'/my-tickets',settings:'/settings',saved:'/saved',dashboard:'/dashboard',marketplace:'/marketplace',orders:'/orders',search:'/search',notifications:'/notifications',verification:'/verification',hashtag:'/hashtag'};
     const routePath=view==='marketplace' ? (targetRoute?.startsWith('/marketplace/') ? targetRoute : '/marketplace') : routeByView[view];
-    if(view==='marketplace')setMarketRoute(routePath);
+    if(view==='marketplace'){
+      const stack=marketStackRef.current;
+      const from=marketRouteRef.current;
+      if(currentView!=='marketplace'&&currentView!=='orders')stack.length=0; // a fresh visit starts a fresh stack
+      else if(routePath==='/marketplace')stack.length=0; // the list itself is the bottom of the stack
+      else if(stack.length&&stack[stack.length-1].route===routePath)stack.pop(); // a link back to the page underneath
+      else if(currentView==='marketplace'&&from!==routePath)stack.push({route:from,scrollY:window.scrollY});
+      setMarketRoute(routePath);
+      marketRouteRef.current=routePath;
+    }
     // Profiles get a shareable address (/profile?user=<id>); other pages drop it.
     const search = new URLSearchParams(window.location.search);
     search.delete('user');
@@ -307,6 +323,21 @@ export function MainApp() {
     }
   };
 
+  /** Marketplace Back (phone Back and the on-screen arrow): show the page underneath, never Home. */
+  const marketBack = () => {
+    const stack = marketStackRef.current;
+    const current = marketRouteRef.current;
+    const below = stack.pop() || (current !== '/marketplace' ? { route: '/marketplace', scrollY: 0 } : null);
+    setCurrentView('marketplace');
+    currentViewRef.current = 'marketplace';
+    if (!below) { window.history.pushState({ echatApp: true, tab: 'marketplace' }, '', '/marketplace'); return; } // on the list: stay
+    setMarketRoute(below.route);
+    marketRouteRef.current = below.route;
+    window.history.pushState({ echatApp: true, tab: 'marketplace' }, '', below.route);
+    // Same place in the list: restore the scroll once the list has drawn again.
+    [0, 80, 250, 600].forEach(delay => window.setTimeout(() => window.scrollTo({ top: below.scrollY }), delay));
+  };
+  const marketBackRef = useRef(marketBack); marketBackRef.current = marketBack;
   const navigateMarket = (route: string) => {
     if (route === '/orders' || route === '/my-orders' || route === '/marketplace/orders') {
       handleNavigate('orders');
@@ -340,6 +371,17 @@ export function MainApp() {
         return;
       }
       const view = currentViewRef.current;
+      // Inside Marketplace (and its Orders page), Back goes to the Marketplace page underneath, never Home.
+      if (view === 'marketplace' || view === 'orders') {
+        if (view === 'orders') {
+          setCurrentView('marketplace');
+          currentViewRef.current = 'marketplace';
+          window.history.pushState({ echatApp: true, tab: 'marketplace' }, '', marketRouteRef.current);
+          return;
+        }
+        marketBackRef.current();
+        return;
+      }
       if (view === 'profile' && profileUserId && profileUserId !== user?.id && previousViewRef.current !== 'profile') {
         const previous = previousViewRef.current;
         setProfileUserId(null);
@@ -563,7 +605,7 @@ export function MainApp() {
             <SavedPosts onViewProfile={(uid) => handleNavigate('profile', uid)} />
           )}
 
-          {currentView === 'marketplace' && <div className="ec-human"><V2Market route={marketRoute} onNavigate={navigateMarket} onChat={(_listing: V2MarketListing, partner: User) => handleOpenChat(partner)} onViewProfile={uid => handleNavigate('profile', uid)} /></div>}
+          {currentView === 'marketplace' && <div className="ec-human"><V2Market route={marketRoute} onNavigate={navigateMarket} onBack={marketBack} onChat={(_listing: V2MarketListing, partner: User) => handleOpenChat(partner)} onViewProfile={uid => handleNavigate('profile', uid)} /></div>}
           {currentView === 'orders' && <div className="ec-human"><V2MarketOrders onChat={(_listing: V2MarketListing, partner: User) => handleOpenChat(partner)} onShop={() => handleNavigate('marketplace')} /></div>}
 
           {currentView === 'admin' && canAdmin && (

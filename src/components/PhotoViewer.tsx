@@ -17,7 +17,8 @@ interface Props {
   liked: boolean;
   onLike: () => void;
   onComment: () => void;
-  onShare: () => void;
+  /** Missing = this post can't be shared (profile picture posts): no Share button. */
+  onShare?: () => void;
 }
 const photoPath = (postId: string, index: number) => `/photo/${encodeURIComponent(postId)}/${index}`;
 const distance = (a: React.Touch, b: React.Touch) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -197,7 +198,7 @@ export const PhotoViewer: React.FC<Props> = ({ post, images, initialIndex, onClo
           <div className="mt-1.5 flex border-t border-white/20 pt-1">
             <button type="button" onClick={onLike} aria-pressed={liked} className={`${buttonCls} ${liked ? 'text-[#4599FF]' : ''}`}><ThumbsUp size={20} fill={liked ? 'currentColor' : 'none'} />Like</button>
             <button type="button" onClick={() => { close(); window.setTimeout(onComment, 60); }} className={buttonCls}><MessageCircle size={20} />Comment</button>
-            <button type="button" onClick={() => { close(); window.setTimeout(onShare, 60); }} className={buttonCls}><Share2 size={20} />Share</button>
+            {onShare && <button type="button" onClick={() => { close(); window.setTimeout(onShare, 60); }} className={buttonCls}><Share2 size={20} />Share</button>}
           </div>
         </div>
       </div>

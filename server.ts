@@ -1775,6 +1775,8 @@ app.post('/api/posts/:id/share', (req: Request, res: Response) => {
   try {
     const original = db.getPostById(req.params.id);
     if (!original) return res.status(404).json({ error: 'Post not found' });
+    // Profile picture posts have Like + Comment only (same rule as the app: utils/postRules).
+    if (['profile_picture_update', 'profile_picture'].includes(String((original as { type?: unknown }).type || ''))) return res.status(400).json({ error: 'Profile picture posts cannot be shared.' });
     const { toTimeline, comment, privacy } = (req.body ?? {}) as { toTimeline?: unknown; comment?: unknown; privacy?: unknown };
 
     // Share onto your own timeline: creates a new post that embeds the original

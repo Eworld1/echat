@@ -17,7 +17,7 @@ import { friendlyError } from '../../services/friendlyError';
  * EChat Marketplace router. Listings live in Firestore (echat_v2_market_listings); photos on Cloudinary.
  * Routes: /marketplace · /listing/:id · /sell · /edit/:id · /mine · /saved · /seller/:id · /seller-settings
  */
-interface Props { route:string; onNavigate:(route:string)=>void; onChat:(listing:V2MarketListing,seller:User)=>void; onViewProfile?:(userId:string)=>void; }
+interface Props { route:string; onNavigate:(route:string)=>void; /** Back to the Marketplace page underneath (never Home). */ onBack?:()=>void; onChat:(listing:V2MarketListing,seller:User)=>void; onViewProfile?:(userId:string)=>void; }
 const categories=['Vehicles','Phones','Electronics','Fashion','Furniture','Homes','Jobs','Services','Other'];
 const deliveryChoices=['Pickup','Delivery in Freetown','Delivery Nationwide'];
 const inputClass='min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-[#0B5C3F] focus:ring-2 focus:ring-[#0B5C3F]/20';
@@ -25,7 +25,7 @@ const whatsappUrl=(number:string,item:string)=>`https://wa.me/${number.replace(/
 
 const routeId=(route:string,prefix:string)=>route.startsWith(prefix)?decodeURIComponent(route.slice(prefix.length).split('/')[0]):'';
 
-export const V2Market:React.FC<Props>=({route,onNavigate,onChat,onViewProfile})=>{
+export const V2Market:React.FC<Props>=({route,onNavigate,onBack,onChat,onViewProfile})=>{
   const {user}=useAuth();
   const uid=user?.id||'';
   const [listings,setListings]=useState<Listing[]>([]);
@@ -86,7 +86,7 @@ export const V2Market:React.FC<Props>=({route,onNavigate,onChat,onViewProfile})=
 
   if(listingId){
     const live=listings.find(item=>item.id===listingId)||null;
-    return <>{toastView}<ListingDetail key={listingId} id={listingId} live={live} me={user||null} saved={favorites.has(listingId)} onToggleSave={item=>void toggleFavorite(item)} onBack={()=>{if(window.history.length>1)window.history.back();else onNavigate('/marketplace');}} onNavigate={onNavigate} onChat={(item,partner)=>onChat(item,partner)} onViewProfile={onViewProfile}/></>;
+    return <>{toastView}<ListingDetail key={listingId} id={listingId} live={live} me={user||null} saved={favorites.has(listingId)} onToggleSave={item=>void toggleFavorite(item)} onBack={()=>{if(onBack)onBack();else onNavigate('/marketplace');}} onNavigate={onNavigate} onChat={(item,partner)=>onChat(item,partner)} onViewProfile={onViewProfile}/></>;
   }
 
   if(isMine){if(!user)return signInNotice;return <MyListings listings={listings} loading={loadingListings} uid={user.id} favorites={favorites} onNavigate={onNavigate}/>;}
