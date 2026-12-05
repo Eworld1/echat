@@ -201,6 +201,19 @@ export function lightVideoPoster(url: string): string {
   return transform(url, 'video', 'so_0,c_limit,w_480,q_auto:low', 'jpg');
 }
 
+/**
+ * Home "Reels" card picture: a sharp, full-colour frame from 30 % into the video (the first frame is often
+ * black or an intro). '' when the video isn't on Cloudinary.
+ */
+export function reelCardPoster(url: string): string {
+  return transform(url, 'video', 'so_30p,c_fill,ar_9:16,w_360,q_auto:good', 'jpg');
+}
+
+/** Home "Reels" card video: small 9:16 copy in good (not economy) quality, so it plays sharp, not blurry. */
+export function reelCardVideo(url: string): string {
+  return transform(url, 'video', 'c_fill,ar_9:16,w_360,q_auto:good', 'mp4') || url;
+}
+
 /* ---------------- file sizes ("2.1 MB") ---------------- */
 
 const sizeCache = new Map<string, Promise<number | null>>();

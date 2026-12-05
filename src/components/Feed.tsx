@@ -18,7 +18,7 @@ import { CreatePostModal } from './CreatePostModal';
 import { PageHome } from './PageHome';
 import { LiveFeedBanner } from './LiveFeedBanner';
 import { useLowDataMode } from '../services/lowData';
-import { Video, Image, PenSquare, RefreshCw, ArrowDown, UserPlus, Users } from 'lucide-react';
+import { Video, Image, Mic, Radio, PenSquare, RefreshCw, ArrowDown, UserPlus, Users } from 'lucide-react';
 import { VerifiedBadge } from './VerifiedBadge';
 import { echatAlert } from './EchatDialog';
 import { friendlyError } from '../services/friendlyError';
@@ -287,10 +287,11 @@ export const Feed: React.FC<FeedProps> = ({
             {t('composer_mind', { name: user?.name?.split(' ')[0] || '' })}
           </button>
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-2 text-[15px] font-semibold text-[#1A1A1A] dark:text-slate-200">
-          {([['photo', 'Photo', 'image/*', <Image key="i" size={22} className="text-[#45BD62]" />], ['video', 'Video', 'video/*', <Video key="v" size={22} style={{ color: '#1877F2' }} />]] as const).map(([kind, label, accept, icon]) => (
-            <label key={kind} className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#F0F2F5] transition-colors hover:bg-[#E4E6EB] dark:bg-white/5 dark:hover:bg-white/10">
-              {icon}{label}
+        {/* Photo | Video | Voice Note | Go Live — all four, always (do not remove any of them). */}
+        <div className="mt-3 grid grid-cols-4 gap-1.5 text-[13px] font-semibold text-[#1A1A1A] sm:text-[15px] dark:text-slate-200" data-testid="composer-actions">
+          {([['photo', 'Photo', 'Photo', 'image/*', <Image key="i" size={21} className="shrink-0 text-[#45BD62]" />], ['video', 'Video', 'Video', 'video/*', <Video key="v" size={21} className="shrink-0" style={{ color: '#1877F2' }} />]] as const).map(([kind, label, short, accept, icon]) => (
+            <label key={kind} className="flex h-11 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#F0F2F5] px-1 transition-colors hover:bg-[#E4E6EB] dark:bg-white/5 dark:hover:bg-white/10">
+              {icon}<span className="truncate"><span className="sm:hidden">{short}</span><span className="hidden sm:inline">{label}</span></span>
               <input type="file" accept={accept} multiple={kind === 'photo'} className="hidden" data-testid={`composer-${kind}`} onChange={event => {
                 const files = Array.from(event.target.files || []);
                 event.target.value = '';
@@ -300,6 +301,14 @@ export const Feed: React.FC<FeedProps> = ({
               }} />
             </label>
           ))}
+          <button type="button" data-testid="composer-voice" aria-label="Voice note" onClick={() => { setCreateWithVoice(true); setIsCreateModalOpen(true); }}
+            className="flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg bg-[#F0F2F5] px-1 transition-colors hover:bg-[#E4E6EB] dark:bg-white/5 dark:hover:bg-white/10">
+            <Mic size={21} className="shrink-0 text-[#0B5C3F] dark:text-[#6fcf9f]" /><span className="truncate"><span className="sm:hidden">Voice</span><span className="hidden sm:inline">Voice note</span></span>
+          </button>
+          <button type="button" data-testid="composer-live" aria-label="Go Live" onClick={onOpenGoLive}
+            className="flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg bg-[#F0F2F5] px-1 transition-colors hover:bg-[#E4E6EB] dark:bg-white/5 dark:hover:bg-white/10">
+            <Radio size={21} className="shrink-0 text-[#E41E3F]" /><span className="truncate"><span className="sm:hidden">Live</span><span className="hidden sm:inline">Go Live</span></span>
+          </button>
         </div>
       </div>
 
