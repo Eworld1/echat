@@ -1,4 +1,5 @@
 import type { ChatSettings } from './chatSettings.js';
+import type { AccountSecurity } from './accountSecurity.js';
 export type ReactionType = 'like' | 'love' | 'haha' | 'wow' | 'sad' | 'angry';
 export interface Reaction { userId: string; type: ReactionType; createdAt: number; }
 export interface User {
@@ -9,6 +10,8 @@ export interface User {
   chatClearedAt?: Record<string, number>;
   /** Chat settings (wallpaper, text size, Enter is Send, theme, muted chats, disappearing messages). Only the owner sees them. */
   chatSettings?: ChatSettings;
+  /** Login security (2-step, sessions, login history, alerts). Never sent to the app as-is: see /api/security. */
+  security?: AccountSecurity;
   avatar: string; coverPhoto: string; bio: string; location: string;
   dob?: string; dobVisibility?: 'public' | 'friends' | 'only_me' | 'month_day_only'; birthdayReminderEnabled?: boolean; work?: string; education?: string;
   reelsAutoplay?: boolean; reelsWifiOnly?: boolean;

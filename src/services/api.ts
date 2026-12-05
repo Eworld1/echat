@@ -105,6 +105,9 @@ export interface DirectMessage {
 }
 
 import type { ChatSettingsData } from './chatSettings';
+export interface SecuritySession { id: string; name: string; country: string; network: string; lastSeen: number; createdAt: number; current: boolean }
+export interface SecurityEvent { at: number; kind: 'login' | 'password-changed' | '2fa-on' | '2fa-off' | 'logout-device' | 'logout-others'; name: string; country: string; network: string; current: boolean }
+export interface SecurityView { email: string; emailWorks: boolean; loginAlerts: boolean; twoFactor: { authenticator: boolean; email: boolean; recoveryCodesLeft: number }; sessions: SecuritySession[]; history: SecurityEvent[]; recoveryCodes?: string[] | null }
 export interface PostShareItem { postId: string; createdAt: number; text: string; user: User; /** Page / Group shares: where it was shared to. */ where?: string }
 
 export interface VerificationRequestItem {
@@ -227,6 +230,11 @@ async function fetchWithTimeout(
   }
 }
 
+/** The server logged this device out (Settings > Security on another device). */
+export const SESSION_REVOKED_EVENT = 'echat:session-revoked';
+/** This device must enter its 2-step login code before it can use the account. */
+export const TWO_STEP_REQUIRED_EVENT = 'echat:2fa-required';
+
 /**
  * The eChat server only trusts a request that changes data when it also carries the person's real
  * Firebase login token (x-user-id alone could be typed by anyone). Every call to the eChat API that
@@ -243,6 +251,8 @@ if (typeof window !== 'undefined') {
       const target = new URL(raw, window.location.href);
       if (API_ORIGINS.has(target.origin) && target.pathname.startsWith('/api/')) {
         const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+        // This phone / browser: login alerts, "Where you're logged in", log out a device, 2-step login.
+        if (!headers.has('x-device-id')) { headers.set('x-device-id', deviceId()); init = { ...init, headers }; }
         const creating = target.pathname === '/api/auth/register';
         if ((headers.has('x-user-id') || creating) && !headers.has('x-firebase-id-token')) {
           if (!auth.currentUser) await auth.authStateReady(); // app just opened: wait for the saved login
@@ -254,7 +264,20 @@ if (typeof window !== 'undefined') {
         }
       }
     } catch { /* never block a request because of this */ }
-    return nativeFetch(input, init);
+    const response = await nativeFetch(input, init);
+    // Security answers from the eChat server: this device was logged out / needs its 2-step code.
+    if (response.status === 401 || response.status === 403) {
+      try {
+        const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const target = new URL(raw, window.location.href);
+        if (API_ORIGINS.has(target.origin) && target.pathname.startsWith('/api/') && (response.headers.get('content-type') || '').includes('application/json')) {
+          const body = await response.clone().json().catch(() => null) as { code?: string } | null;
+          if (body?.code === 'session-revoked') window.dispatchEvent(new Event(SESSION_REVOKED_EVENT));
+          if (body?.code === '2fa-required') window.dispatchEvent(new Event(TWO_STEP_REQUIRED_EVENT));
+        }
+      } catch { /* the request's own error handling still runs */ }
+    }
+    return response;
   };
 }
 
@@ -394,8 +417,8 @@ export interface PlaceManageData {
   verificationStatus: 'not_verified' | 'pending' | 'verified' | 'paid';
 }
 export interface PlaceTrashEntry { id: string; kind: 'page' | 'group'; placeName: string; ownerId: string; ownerName: string; deletedAt: number; reason: string; note: string; avatar: string }
-/** This phone / browser (for "New login to your Page from …" alerts). */
-function deviceId(): string {
+/** This phone / browser (login alerts, "Where you're logged in", 2-step login, Page login alerts). */
+export function deviceId(): string {
   try {
     let id = localStorage.getItem('echat_device_id');
     if (!id) { id = `dev_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`; localStorage.setItem('echat_device_id', id); }
@@ -579,6 +602,13 @@ export const api = {
     await readResponse<{ success: boolean }>(res, 'Could not delete this message');
     invalidateApiReadCache('dm:conversations');
   },
+  // ---- Login security (Settings > Security & Privacy) ----
+  async securityCall<T = SecurityView>(path: string, method: 'GET' | 'POST' | 'PATCH' = 'POST', body?: Record<string, unknown>): Promise<T> {
+    const res = await fetch(apiUrl(`/api/security${path}`), { method, headers: await privateHeaders(), cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}) });
+    return readResponse<T>(res, 'Could not save. Please try again.');
+  },
+  getSecurity() { return this.securityCall('', 'GET'); },
+
   /** Chat settings saved on the account (wallpaper, text size, Enter is Send, theme, muted chats, disappearing). */
   async getChatSettings(): Promise<{ settings: ChatSettingsData; blockedUsers: string[] }> {
     const res = await fetch(apiUrl('/api/me/chat-settings'), { headers: await privateHeaders(), cache: 'no-store' });

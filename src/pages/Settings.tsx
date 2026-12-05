@@ -14,6 +14,7 @@ import { AppPermissionsCard } from '../components/AppPermissions';
 import { ProfilePhotoEditor } from '../components/ProfilePhotoEditor';
 import {
   MessageSquare,
+  ShieldCheck,
   Settings as SettingsIcon,
   Shield,
   User as UserIcon,
@@ -35,6 +36,7 @@ import { echatAlert } from '../components/EchatDialog';
 import { friendlyError } from '../services/friendlyError';
 import { SoundsToggle } from '../components/SoundsToggle';
 import { ChatSettingsSection } from '../components/chat/ChatSettingsSheets';
+import { SecuritySettings } from '../components/security/SecuritySettings';
 
 interface SettingsProps {
   onNavigateHome?: () => void;
@@ -42,12 +44,11 @@ interface SettingsProps {
 
 export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
   const { user, updateUser, updateCurrentUser, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState<'privacy' | 'settings' | 'profile' | 'payments'>(() => (typeof window !== 'undefined' && window.location.hash === '#data-storage' ? 'settings' : typeof window !== 'undefined' && window.location.hash === '#payment-settings' ? 'payments' : 'privacy'));
+  const [activeTab, setActiveTab] = useState<'security' | 'privacy' | 'settings' | 'profile' | 'payments'>(() => (typeof window !== 'undefined' && window.location.hash === '#data-storage' ? 'settings' : typeof window !== 'undefined' && window.location.hash === '#payment-settings' ? 'payments' : typeof window !== 'undefined' && (window.location.hash === '#security' || new URLSearchParams(window.location.search).get('tab') === 'security') ? 'security' : 'privacy'));
 
   // Tab 1: Privacy State
   const [postVisibility, setPostVisibility] = useState<'public' | 'friends' | 'only_me'>('public');
   const [whoCanCallMe, setWhoCanCallMe] = useState<'everyone' | 'friends' | 'nobody'>('everyone');
-  const [is2FAEnabled, setIs2FAEnabled] = useState(false);
   const [blockedUsers, setBlockedUsers] = useState<string[]>([]);
   const [liveBlockedUsers, setLiveBlockedUsers] = useState<string[]>([]);
   const [privacySaved, setPrivacySaved] = useState(false);
@@ -103,7 +104,6 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       if (user.privacySettings) {
         setPostVisibility(user.privacySettings.postVisibility || 'public');
         setWhoCanCallMe(user.privacySettings.whoCanCallMe || 'everyone');
-        setIs2FAEnabled(Boolean(user.privacySettings.twoFactorAuth));
       }
     }
   }, [user]);
@@ -132,8 +132,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       const updated = await api.updateProfile(user.id, {
         privacySettings: {
           postVisibility,
-          whoCanCallMe,
-          twoFactorAuth: is2FAEnabled
+          whoCanCallMe
         }
       });
       updateUser(updated);
@@ -289,6 +288,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       <nav aria-label="Settings menu" className="sticky top-20 hidden rounded-lg bg-white p-2 shadow-[0_1px_2px_rgba(0,0,0,0.12)] md:block">
         <p className="px-2 pb-2 pt-1 text-xl font-bold text-[#1A1A1A]">Settings</p>
         {([
+          ['security', <ShieldCheck size={19} />, 'Security & Privacy', undefined],
           ['privacy', <Shield size={19} />, 'Privacy', undefined],
           ['settings', <SettingsIcon size={19} />, 'Preferences', undefined],
           ['profile', <UserIcon size={19} />, 'Edit profile', undefined],
@@ -329,7 +329,19 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
         </div>
 
         {/* Navigation Tabs (phones; computers use the menu on the left) */}
-        <div className="flex gap-2 mt-6 border-b border-slate-100 pb-1 md:hidden">
+        <div className="flex gap-2 mt-6 overflow-x-auto border-b border-slate-100 pb-1 [scrollbar-width:none] md:hidden">
+          <button
+            onClick={() => setActiveTab('security')}
+            className={`shrink-0 px-4 py-2 rounded-md text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
+              activeTab === 'security'
+                ? 'bg-[#0B5C3F] text-white'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <ShieldCheck size={16} />
+            Security
+          </button>
+
           <button
             onClick={() => setActiveTab('privacy')}
             className={`px-4 py-2 rounded-md text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
@@ -394,6 +406,8 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       </div>
 
       {/* TAB 1: PRIVACY */}
+      {activeTab === 'security' && <SecuritySettings />}
+
       {activeTab === 'privacy' && (
         <div className="bg-white rounded-lg p-6 border border-[#DADDE1] space-y-6">
           <div>
@@ -439,31 +453,14 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
               </select>
             </div>
 
-            {/* Two-Factor Authentication Mock */}
-            <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-              <div>
-                <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Smartphone size={16} className="text-[#65676B]" />
-                  Two-Factor Authentication (2FA)
-                </h4>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Protect your account by requiring an extra verification code when logging in.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIs2FAEnabled(!is2FAEnabled)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  is2FAEnabled ? 'bg-[#0B5C3F]' : 'bg-slate-300'
-                }`}
-              >
-                <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                    is2FAEnabled ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-            </div>
+            {/* 2-step login (real) lives in Security & Privacy. */}
+            <button type="button" onClick={() => setActiveTab('security')} className="flex w-full items-center justify-between border-t border-slate-100 pt-4 text-left">
+              <span>
+                <span className="flex items-center gap-2 text-sm font-bold text-slate-900"><ShieldCheck size={16} className="text-[#65676B]" />Two-step login, password and devices</span>
+                <span className="mt-0.5 block text-xs text-slate-500">Open Security &amp; Privacy</span>
+              </span>
+              <span className="text-sm font-semibold text-[#0B5C3F]">Open</span>
+            </button>
 
             {/* Blocked Users List */}
             <div className="pt-4 border-t border-slate-100">

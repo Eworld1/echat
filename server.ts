@@ -19,6 +19,7 @@ import { canManage, canModerateLevel, canPostAsPage, contentProblem, deviceName,
 import type { DirectMessageRecord } from './server/persistence.js';
 import type { Comment, Group, GroupPost, Message, Page, PagePost, User } from './server/types.js';
 import { isValidPushToken, pushReady, removePushToken, savePushToken, sendPush, type PushPayload } from './server/push.js';
+import { emailConfigured, sendPlainEmail } from './server/verification.js';
 import { RESPONSE_TIMING, VerificationError, completeReset, completeSignup, completeVerify, normalizeEmail, sendResetCode, sendSignupCode, sendVerifyCode, verificationStatus } from './server/verification.js';
 import { startLiveNotifier } from './server/liveNotifier.js';
 import { migrateEmbeddedProfilesOnce, publicProfile, refreshEmbeddedProfile } from './server/profileSync.js';
@@ -27,6 +28,7 @@ import { blockSensitivePaths, fileMatchesType, hideServerErrors, isDangerousFile
 import { hasHashtag, resolveMentions } from './server/mentions.js';
 import { createAutoAssistant, type AutoReply } from './server/autoAssistant.js';
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, disappearingSeconds, isChatMuted } from './server/chatSettings.js';
+import { addHistory, checkEnrolmentEmailCode, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
 
 const isProd = process.env.NODE_ENV === 'production' || process.argv.includes('--production');
@@ -117,7 +119,12 @@ app.use('/api', async (req: Request, res: Response, next: express.NextFunction) 
   if (token) {
     try {
       const decoded = await verifyIdTokenCached(token);
-      if (decoded.uid === userId || await tokenOwnsUser(userId, token)) return next();
+      if (decoded.uid === userId || await tokenOwnsUser(userId, token)) {
+        // Logged-out device / 2-step code still needed on this device (Security settings).
+        const blocked = securityGate(req, userId, decoded.authTime, full);
+        if (blocked) return res.status(blocked.status).json(blocked.body);
+        return next();
+      }
     } catch { /* expired or fake token */ }
   }
   if (full.startsWith('/api/live/') && req.get('x-live-auth-token') && getLiveAuthUser(req)) return next();
@@ -2586,6 +2593,262 @@ app.post('/api/users/:id/block', (req: Request, res: Response) => {
   const blockedUsers = req.body.blocked ? Array.from(new Set([...current, targetId])).slice(0, 500) : current.filter(id => id !== targetId);
   db.updateUser(authUser.id, { blockedUsers });
   res.json({ blockedUsers });
+});
+
+// ----- Login security (Settings > Security & Privacy): sessions, login alerts, 2-step login -----
+/** While a device still needs its 2-step code it may only do these (enter the code, get one by email, log out). */
+const TWO_STEP_ALLOWED = /^\/api\/security\/(2fa\/(challenge|email-code)|sessions\/current\/logout)$/;
+const realEmail = (email?: string) => Boolean(email && /@/.test(email) && !/@echat\.local$/i.test(email));
+const countryName = (code: string) => { try { return code ? new Intl.DisplayNames(['en'], { type: 'region' }).of(code) || code : ''; } catch { return code; } };
+
+function saveSecurity(userId: string, security: AccountSecurity) { db.updateUser(userId, { security }); }
+
+/** Login alert: bell notification + email (when on). Never includes secrets. */
+function sendLoginAlert(user: User, session: SessionRecord, what: string) {
+  const where = [session.name, countryName(session.country)].filter(Boolean).join(', ');
+  const message = `${what}: ${where}. Not you? Go to Settings > Security & Privacy, log out that device and change your password.`;
+  const notification = db.addNotification({ userId: user.id, actorId: user.id, type: 'announcement', message, link: '/settings?tab=security', read: false });
+  socketManager.sendToUser(user.id, { type: 'new_notification', notification: populateNotification(notification) });
+  if (user.security?.loginAlerts !== false && realEmail(user.email) && emailConfigured()) {
+    const when = new Date().toUTCString();
+    const text = `Hi ${user.name},\n\n${what} on your eChat account.\n\nDevice: ${session.name}\n${session.country ? `Country: ${countryName(session.country)}\n` : ''}Network: ${maskIp(session.ip)}\nTime: ${when}\n\nIf this was you, you can ignore this email.\nIf it wasn't you, open eChat > Settings > Security & Privacy, log out that device and change your password.\n\nFrom Eworld (LEK GOD)`;
+    const html = `<p>Hi ${user.name.replace(/[<>&]/g, '')},</p><p><b>${what}</b> on your eChat account.</p><p>Device: ${session.name}<br/>${session.country ? `Country: ${countryName(session.country)}<br/>` : ''}Network: ${maskIp(session.ip)}<br/>Time: ${when}</p><p>If this was you, you can ignore this email.<br/>If it wasn't you, open eChat &gt; Settings &gt; Security &amp; Privacy, log out that device and change your password.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>`;
+    void sendPlainEmail(user.email, `eChat security alert: ${what.toLowerCase()}`, text, html).catch(() => {});
+  }
+}
+
+/**
+ * Runs on every signed-in API request (after the Firebase token check): remembers this device, records new
+ * logins (history + alert), refuses a device that was logged out (until it logs in again), and holds a
+ * device at the 2-step screen until the code is entered.
+ */
+function securityGate(req: Request, userId: string, tokenAuthTime: number, path: string): { status: number; body: Record<string, unknown> } | null {
+  const user = db.getUserById(userId);
+  if (!user) return null;
+  const security: AccountSecurity = user.security || {};
+  const deviceId = validDeviceId(req.get('x-device-id'));
+  const needsCode = { status: 403, body: { error: 'Enter your 2-step login code to continue.', code: '2fa-required' } };
+  if (!deviceId) return twoFactorOn(security) && !TWO_STEP_ALLOWED.test(path) ? needsCode : null;
+  const now = Date.now();
+  const info = requestInfo(req.headers as Record<string, string>, req.ip || '');
+  const sessions = { ...(security.sessions || {}) };
+  let session = sessions[deviceId];
+  let newLogin = false;
+  if (!session) { session = { id: deviceId, ...info, createdAt: now, lastSeen: now }; newLogin = true; }
+  else if (session.revokedAt) {
+    // Logged out from Security settings: refused until someone logs in again on that device.
+    if (tokenAuthTime > session.revokedAt) { session = { id: deviceId, ...info, createdAt: now, lastSeen: now }; newLogin = true; }
+    else return { status: 401, body: { error: 'This device was logged out of your eChat account. Please log in again.', code: 'session-revoked' } };
+  }
+  let changed = newLogin;
+  if (!newLogin && now - session.lastSeen > 5 * 60_000) { session = { ...session, ...info, lastSeen: now }; changed = true; }
+  if (changed) {
+    const hadOthers = Object.values(sessions).some(item => item.id !== deviceId && !item.revokedAt);
+    sessions[deviceId] = session;
+    let next: AccountSecurity = { ...security, sessions };
+    if (newLogin) next = addHistory(next, { at: now, deviceId, name: session.name, ip: session.ip, country: session.country, kind: 'login' });
+    // Keep the list small: drop devices logged out or unused for 90 days.
+    for (const [id, item] of Object.entries(next.sessions || {})) if (id !== deviceId && now - item.lastSeen > 90 * 86400_000) delete next.sessions![id];
+    saveSecurity(user.id, next);
+    if (newLogin && hadOthers) sendLoginAlert({ ...user, security: next }, session, 'New login');
+  }
+  if (twoFactorOn(security) && !session.twoFactorOkAt && !TWO_STEP_ALLOWED.test(path)) return needsCode;
+  return null;
+}
+
+const currentDevice = (req: Request) => validDeviceId(req.get('x-device-id'));
+const securityView = (user: User, req: Request) => {
+  const security = user.security || {};
+  const device = currentDevice(req);
+  return {
+    email: realEmail(user.email) ? user.email : '',
+    emailWorks: emailConfigured(),
+    loginAlerts: security.loginAlerts !== false,
+    twoFactor: { authenticator: Boolean(security.totpEnabled), email: Boolean(security.emailCodes), recoveryCodesLeft: (security.recoveryCodes || []).length },
+    sessions: Object.values(security.sessions || {}).filter(item => !item.revokedAt).sort((a, b) => b.lastSeen - a.lastSeen)
+      .map(item => ({ id: item.id === device ? 'current' : item.id, name: item.name, country: countryName(item.country), network: maskIp(item.ip), lastSeen: item.lastSeen, createdAt: item.createdAt, current: item.id === device })),
+    history: (security.history || []).map(item => ({ at: item.at, kind: item.kind, name: item.name, country: countryName(item.country), network: maskIp(item.ip), current: item.deviceId === device }))
+  };
+};
+async function securityUser(req: Request, res: Response, opts: { recentLogin?: boolean } = {}) {
+  const authUser = getAuthUser(req);
+  if (!authUser) { res.status(401).json({ error: 'Please log in again.' }); return null; }
+  if (opts.recentLogin && !await hasRecentLogin(req, authUser)) { res.status(403).json({ error: 'Please enter your password again to confirm it\'s you.', code: 'reauth-required' }); return null; }
+  return authUser;
+}
+const historyEvent = (req: Request, kind: 'password-changed' | '2fa-on' | '2fa-off' | 'logout-device' | 'logout-others') => {
+  const info = requestInfo(req.headers as Record<string, string>, req.ip || '');
+  return { at: Date.now(), deviceId: currentDevice(req), name: info.name, ip: info.ip, country: info.country, kind };
+};
+/** Turning 2-step login on: devices already logged in stay logged in (like Facebook); new logins need a code. */
+const trustActiveSessions = (security: AccountSecurity): AccountSecurity => {
+  const sessions = { ...(security.sessions || {}) };
+  for (const [id, item] of Object.entries(sessions)) if (!item.revokedAt && !item.twoFactorOkAt) sessions[id] = { ...item, twoFactorOkAt: Date.now() };
+  return { ...security, sessions };
+};
+/** Mark this device as having passed the 2-step check. */
+const passDevice = (security: AccountSecurity, req: Request): AccountSecurity => {
+  const device = currentDevice(req);
+  const sessions = { ...(security.sessions || {}) };
+  if (device && sessions[device]) sessions[device] = { ...sessions[device], twoFactorOkAt: Date.now() };
+  return { ...security, sessions };
+};
+
+app.get('/api/security', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  res.json(securityView(user, req));
+});
+
+app.patch('/api/security', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  if (typeof req.body?.loginAlerts !== 'boolean') return res.status(400).json({ error: 'Choose On or Off.' });
+  saveSecurity(user.id, { ...(user.security || {}), loginAlerts: req.body.loginAlerts });
+  res.json(securityView(db.getUserById(user.id)!, req));
+});
+
+// Authenticator app: 1) setup gives the secret / QR, 2) the first correct code turns it on (+ recovery codes).
+app.post('/api/security/2fa/authenticator/setup', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res, { recentLogin: true }); if (!user) return;
+  const secret = newTotpSecret();
+  saveSecurity(user.id, { ...(user.security || {}), totpPending: encryptSecret(secret) });
+  res.json({ secret, otpauthUrl: otpauthUrl(secret, realEmail(user.email) ? user.email : user.name) });
+});
+app.post('/api/security/2fa/authenticator/enable', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res, { recentLogin: true }); if (!user) return;
+  const security = user.security || {};
+  const secret = decryptSecret(security.totpPending);
+  const step = secret ? matchTotp(secret, String(req.body?.code || '').replace(/\s/g, '')) : null;
+  if (step === null) return res.status(400).json({ error: 'That code is not right. Check the time on your phone and try the newest code.' });
+  const codes = security.recoveryCodes?.length ? null : newRecoveryCodes();
+  let next: AccountSecurity = { ...security, totpSecret: encryptSecret(secret), totpPending: undefined, totpEnabled: true, totpLastStep: step, ...(codes ? { recoveryCodes: codes.hashed } : {}) };
+  next = addHistory(trustActiveSessions(passDevice(next, req)), historyEvent(req, '2fa-on'));
+  saveSecurity(user.id, next);
+  res.json({ ...securityView(db.getUserById(user.id)!, req), recoveryCodes: codes?.plain || null });
+});
+
+// Email codes as a 2-step method: send a code to the account email, the code turns it on.
+app.post('/api/security/2fa/email/start', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res, { recentLogin: true }); if (!user) return;
+  if (!realEmail(user.email) || !emailConfigured()) return res.status(400).json({ error: 'Email codes are not available for this account.' });
+  const issued = issueEmailCode(user.id);
+  if ('waitSeconds' in issued) return res.status(429).json({ error: `Wait ${issued.waitSeconds} seconds, then ask for a new code.` });
+  try { await sendPlainEmail(user.email, `${issued.code} is your eChat security code`, `Your eChat security code is: ${issued.code}\n\nIt expires in 10 minutes. Never share it with anyone.\n\nFrom Eworld (LEK GOD)`, `<p>Your eChat security code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px">${issued.code}</p><p>It expires in 10 minutes. Never share it with anyone.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>`); }
+  catch { return res.status(502).json({ error: 'We couldn\'t send the email right now. Please try again in a minute.' }); }
+  res.json({ sent: true });
+});
+app.post('/api/security/2fa/email/enable', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res, { recentLogin: true }); if (!user) return;
+  if (!checkEnrolmentEmailCode(user.id, String(req.body?.code || ''))) return res.status(400).json({ error: 'That code is not right or has expired. Ask for a new one.' });
+  const security = user.security || {};
+  const codes = security.recoveryCodes?.length ? null : newRecoveryCodes();
+  let next: AccountSecurity = { ...security, emailCodes: true, ...(codes ? { recoveryCodes: codes.hashed } : {}) };
+  next = addHistory(trustActiveSessions(passDevice(next, req)), historyEvent(req, '2fa-on'));
+  saveSecurity(user.id, next);
+  res.json({ ...securityView(db.getUserById(user.id)!, req), recoveryCodes: codes?.plain || null });
+});
+
+// A code by email to finish a 2-step login (or to confirm an action) when email codes are on.
+app.post('/api/security/2fa/email-code', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  if (!user.security?.emailCodes || !realEmail(user.email) || !emailConfigured()) return res.status(400).json({ error: 'Use your authenticator app or a recovery code.' });
+  const issued = issueEmailCode(user.id);
+  if ('waitSeconds' in issued) return res.status(429).json({ error: `Wait ${issued.waitSeconds} seconds, then ask for a new code.` });
+  try { await sendPlainEmail(user.email, `${issued.code} is your eChat login code`, `Your eChat login code is: ${issued.code}\n\nIt expires in 10 minutes. Never share it with anyone — eChat staff will never ask for it.\n\nFrom Eworld (LEK GOD)`, `<p>Your eChat login code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px">${issued.code}</p><p>It expires in 10 minutes. Never share it with anyone — eChat staff will never ask for it.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>`); }
+  catch { return res.status(502).json({ error: 'We couldn\'t send the email right now. Please try again in a minute.' }); }
+  const [name, domain] = user.email.split('@');
+  res.json({ sent: true, to: `${name.slice(0, 2)}${'*'.repeat(Math.max(1, name.length - 2))}@${domain}` });
+});
+
+// Finish a 2-step login on this device.
+const challengeTries = new Map<string, number[]>();
+app.post('/api/security/2fa/challenge', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  const key = `${user.id}:${currentDevice(req)}`;
+  const recent = (challengeTries.get(key) || []).filter(at => Date.now() - at < 15 * 60_000);
+  if (recent.length >= 10) return res.status(429).json({ error: 'Too many wrong codes. Wait 15 minutes and try again.' });
+  const security = user.security || {};
+  const next = verifySecondFactor(user.id, security, String(req.body?.code || ''));
+  if (!next) { challengeTries.set(key, [...recent, Date.now()]); return res.status(400).json({ error: 'That code is not right. Try again.' }); }
+  challengeTries.delete(key);
+  saveSecurity(user.id, passDevice(next, req));
+  res.json({ ok: true, recoveryCodesLeft: (next.recoveryCodes || []).length });
+});
+
+// Confirm a sensitive action with a 2-step code (e.g. before changing the password).
+app.post('/api/security/verify-code', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  const security = user.security || {};
+  if (!twoFactorOn(security)) return res.json({ ok: true });
+  const next = verifySecondFactor(user.id, security, String(req.body?.code || ''));
+  if (!next) return res.status(400).json({ error: 'That code is not right. Try again.' });
+  saveSecurity(user.id, next);
+  res.json({ ok: true });
+});
+
+// Turn 2-step login off: password again (recent login) + a valid code.
+app.post('/api/security/2fa/disable', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res, { recentLogin: true }); if (!user) return;
+  const security = user.security || {};
+  if (!twoFactorOn(security)) return res.json(securityView(user, req));
+  const checked = verifySecondFactor(user.id, security, String(req.body?.code || ''));
+  if (!checked) return res.status(400).json({ error: 'That code is not right. Try again.' });
+  const next = addHistory({ ...checked, totpEnabled: false, totpSecret: undefined, totpPending: undefined, totpLastStep: undefined, emailCodes: false, recoveryCodes: [] }, historyEvent(req, '2fa-off'));
+  saveSecurity(user.id, next);
+  const fresh = db.getUserById(user.id)!;
+  const session = next.sessions?.[currentDevice(req)];
+  if (session) sendLoginAlert(fresh, session, '2-step login was turned off');
+  res.json(securityView(fresh, req));
+});
+
+app.post('/api/security/2fa/recovery-codes', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res, { recentLogin: true }); if (!user) return;
+  const security = user.security || {};
+  if (!twoFactorOn(security)) return res.status(400).json({ error: 'Turn on 2-step login first.' });
+  const checked = verifySecondFactor(user.id, security, String(req.body?.code || ''));
+  if (!checked) return res.status(400).json({ error: 'That code is not right. Try again.' });
+  const codes = newRecoveryCodes();
+  saveSecurity(user.id, { ...checked, recoveryCodes: codes.hashed });
+  res.json({ recoveryCodes: codes.plain });
+});
+
+// Log out one device ('current' = this one), or every other device.
+function revokeDevices(user: User, ids: string[], req: Request, kind: 'logout-device' | 'logout-others') {
+  const security = user.security || {};
+  const sessions = { ...(security.sessions || {}) };
+  const now = Date.now();
+  for (const id of ids) if (sessions[id]) sessions[id] = { ...sessions[id], revokedAt: now, twoFactorOkAt: undefined };
+  saveSecurity(user.id, addHistory({ ...security, sessions }, historyEvent(req, kind)));
+  for (const id of ids) socketManager.sendToUser(user.id, { type: 'session_revoked', deviceId: id });
+}
+app.post('/api/security/sessions/logout-others', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res, { recentLogin: true }); if (!user) return;
+  const device = currentDevice(req);
+  const others = Object.values(user.security?.sessions || {}).filter(item => item.id !== device && !item.revokedAt).map(item => item.id);
+  revokeDevices(user, others, req, 'logout-others');
+  res.json({ ...securityView(db.getUserById(user.id)!, req), loggedOut: others.length });
+});
+app.post('/api/security/sessions/:deviceId/logout', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  const id = req.params.deviceId === 'current' ? currentDevice(req) : validDeviceId(req.params.deviceId);
+  if (!id || !user.security?.sessions?.[id]) return res.status(404).json({ error: 'That device was not found.' });
+  revokeDevices(user, [id], req, 'logout-device');
+  res.json(securityView(db.getUserById(user.id)!, req));
+});
+
+// The app changed the password with Firebase (old password checked there): history, alert, other devices out.
+app.post('/api/security/password-changed', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res, { recentLogin: true }); if (!user) return;
+  let security = addHistory(user.security || {}, historyEvent(req, 'password-changed'));
+  saveSecurity(user.id, security);
+  const device = currentDevice(req);
+  if (req.body?.logoutOthers === true) {
+    const others = Object.values(security.sessions || {}).filter(item => item.id !== device && !item.revokedAt).map(item => item.id);
+    revokeDevices(db.getUserById(user.id)!, others, req, 'logout-others');
+    security = db.getUserById(user.id)!.security || security;
+  }
+  const session = security.sessions?.[device] || { id: device, ...requestInfo(req.headers as Record<string, string>, req.ip || ''), createdAt: Date.now(), lastSeen: Date.now() };
+  sendLoginAlert(db.getUserById(user.id)!, session, 'Your password was changed');
+  res.json(securityView(db.getUserById(user.id)!, req));
 });
 
 app.get('/api/conversations', (req: Request, res: Response) => {

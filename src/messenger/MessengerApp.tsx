@@ -4,6 +4,7 @@ import { ArrowLeft, ChevronLeft, Download, LogOut, MoreHorizontal, Share, WifiOf
 import { AuthProvider, friendlyAuthError, useAuth } from '../context/AuthContext';
 import { SocketProvider } from '../context/SocketContext';
 import { ChatSettingsSync } from '../components/chat/ChatSettingsSync';
+import { TwoStepGate } from '../components/security/TwoStepGate';
 import { CallScreen } from '../components/CallScreen';
 import { UserAvatar } from '../components/UserAvatar';
 import { MessagesPage } from '../pages/MessagesPage';
@@ -269,6 +270,7 @@ export const MessengerRoot: React.FC = () => (
   <AuthProvider>
     <SocketProvider>
       <ChatSettingsSync />
+      <TwoStepGate />
       <MessengerApp />
     </SocketProvider>
   </AuthProvider>

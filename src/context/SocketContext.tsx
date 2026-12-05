@@ -1,5 +1,5 @@
 import { wsUrl } from '../services/apiBase';
-import { api, type DirectMessage } from '../services/api';
+import { api, SESSION_REVOKED_EVENT, deviceId, type DirectMessage } from '../services/api';
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import { useAuth } from './AuthContext';
 import { Message, Post, Story, LiveStream, LiveComment, Notification as AppNotification, User } from '../types';
@@ -804,6 +804,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             // Muted chat: no sound (the message still arrives).
             if (data.message?.senderId !== user?.id && localStorage.getItem('echat_active_chat') !== data.message?.senderId && !isChatMuted(getChatSettings(user?.id), String(data.message?.senderId || ''))) playSound('message_in');
             directMessageListeners.current.forEach(cb => cb({ message: data.message, partner: data.partner }));
+            break;
+
+          case 'session_revoked':
+            // This phone / browser was logged out from Settings > Security on another device.
+            if (data.deviceId === deviceId()) window.dispatchEvent(new Event(SESSION_REVOKED_EVENT));
             break;
 
           case 'chat_settings':

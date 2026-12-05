@@ -800,8 +800,8 @@ class Database {
   }
 
   sanitizeUser(user: User, viewerId?: string): Omit<User, 'passwordHash'> & { dobMonthDay?: string } {
-    const { passwordHash, liveAuthSecret, dob, dobVisibility = 'public', chatClearedAt: _cleared, chatSettings, blockedUsers, ...rest } = user;
-    void _cleared;
+    const { passwordHash, liveAuthSecret, dob, dobVisibility = 'public', chatClearedAt: _cleared, chatSettings, blockedUsers, security: _security, ...rest } = user;
+    void _cleared; void _security; // 2-step secrets, sessions and login history: only through /api/security
     // Never send a stock / generated face: no uploaded photo = '' (the app shows the grey person icon).
     // EWORLD / E-Chat Admin: the app shows the E-Chat Assistant greeting in chats with them.
     const safe = { ...rest, avatar: realAvatar(rest.avatar), ...(isAssistantAccount(user) ? { autoAssistant: true } : {}) };

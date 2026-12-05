@@ -33,7 +33,7 @@ import {
   getUserByEmail
 } from '../services/db';
 import { Page, User } from '../types';
-import { api, invalidateApiReadCache } from '../services/api';
+import { api, invalidateApiReadCache, SESSION_REVOKED_EVENT } from '../services/api';
 import { friendlyError } from '../services/friendlyError';
 import { isNetworkErrorText, RECONNECTED_EVENT } from '../services/connection';
 
@@ -889,6 +889,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await startEmailSignup({ name: data.name, email: data.email, password: data.password, dob: data.dob, avatarFile: data.avatarFile });
   };
 
+  // This device was logged out from Settings > Security (another device, or the server refused it): sign out here
+  // too and say why on the login page.
+  const logoutRef = useRef<() => Promise<void>>(async () => {});
+  useEffect(() => {
+    const onRevoked = () => {
+      if (!auth.currentUser && !localStorage.getItem('echat_user_id')) return;
+      try { sessionStorage.setItem('echat_logout_reason', 'This device was logged out of your eChat account. Log in again to continue.'); } catch { /* ignore */ }
+      void logoutRef.current();
+    };
+    window.addEventListener(SESSION_REVOKED_EVENT, onRevoked);
+    return () => window.removeEventListener(SESSION_REVOKED_EVENT, onRevoked);
+  }, []);
+
   const logout = async () => {
     forgetLastProfile();
     try {
@@ -966,6 +979,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw err;
     }
   };
+
+  logoutRef.current = logout;
 
   const updateUser = (updated: User) => {
     setUser(prev => (prev ? { ...prev, ...updated } : updated));

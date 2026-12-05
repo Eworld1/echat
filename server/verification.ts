@@ -187,10 +187,8 @@ function parseFrom(from: string): { name: string; email: string } {
   return match ? { name: match[1] || 'eChat', email: match[2] } : { name: 'eChat', email: from };
 }
 
-async function sendCodeEmail(to: string, code: string, purpose: CodePurpose): Promise<void> {
-  const subject = purpose === 'reset' ? `${code} is your eChat password reset code` : `${code} is your eChat verification code`;
-  const text = `Your eChat verification code is: ${code}\n\nIt expires in 10 minutes. Never share it with anyone.\n\nIf you didn't ask for this code, ignore this email.\n\nFrom Eworld (LEK GOD)`;
-  const html = emailHtml(code, purpose);
+/** Send one email through the configured provider (Brevo, else Resend). Throws a friendly error if it fails. */
+export async function sendPlainEmail(to: string, subject: string, text: string, html: string): Promise<void> {
   const sender = parseFrom(emailFrom());
   let response: Response;
   if (brevoKey()) {
@@ -209,10 +207,19 @@ async function sendCodeEmail(to: string, code: string, purpose: CodePurpose): Pr
     });
   }
   if (!response.ok) {
-    // Log the provider's status only: never the code or the recipient.
+    // Log the provider's status only: never the content or the recipient.
     console.error('[verification] email provider rejected the message:', response.status, (await response.text().catch(() => '')).slice(0, 300));
     throw new VerificationError('We couldn\'t send the email right now. Please try again in a minute.', 502, 'email-failed');
   }
+}
+
+/** True when an email provider key is set (codes and security alerts can be emailed). */
+export const emailConfigured = () => Boolean(brevoKey() || resendKey());
+
+async function sendCodeEmail(to: string, code: string, purpose: CodePurpose): Promise<void> {
+  const subject = purpose === 'reset' ? `${code} is your eChat password reset code` : `${code} is your eChat verification code`;
+  const text = `Your eChat verification code is: ${code}\n\nIt expires in 10 minutes. Never share it with anyone.\n\nIf you didn't ask for this code, ignore this email.\n\nFrom Eworld (LEK GOD)`;
+  await sendPlainEmail(to, subject, text, emailHtml(code, purpose));
 }
 
 async function issueCode(purpose: CodePurpose, email: string): Promise<void> {
