@@ -111,7 +111,8 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
   const [location, setLocation] = useState('');
   const [tagged, setTagged] = useState<User[]>([]);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
-  const [audience, setAudience] = useState<Audience>('public');
+  // Security & Privacy > Reels: the audience new reels start with (can still be changed for each reel).
+  const [audience, setAudience] = useState<Audience>(() => { const value = user?.privacySettings?.reelsAudience; return value === 'friends' || value === 'only_me' ? value : 'public'; });
   const [alsoStory, setAlsoStory] = useState(false);
 
   // upload

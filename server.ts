@@ -1,5 +1,5 @@
 import { configuredTurnProvider, getIceConfig } from './server/iceServers.js';
-import { gradientCover, initialsAvatar } from './server/avatar.js';
+import { gradientCover, initialsAvatar, realAvatar } from './server/avatar.js';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
@@ -1145,37 +1145,55 @@ app.get('/api/users-public', (req: Request, res: Response) => {
   res.json(out);
 });
 
+/**
+ * Security & Privacy > Profile (Public / Friends / Only Me): who may see this person's posts, reels and
+ * friends on their profile. The person themself and eChat admins always can.
+ */
+function canSeeProfile(owner: User, viewer: User | null): boolean {
+  const setting = owner.privacySettings?.profileVisibility || 'public';
+  if (setting === 'public') return true;
+  if (!viewer) return false;
+  if (viewer.id === owner.id || isAdminUser(viewer)) return true;
+  return setting === 'friends' && owner.friends.includes(viewer.id);
+}
+
 app.get('/api/users/:id', (req: Request, res: Response) => {
   const user = db.getUserById(req.params.id);
   if (!user) return res.status(404).json({ error: 'User not found' });
 
   // Get user's posts (only those the person looking at this profile is allowed to see)
   const viewer = getAuthUser(req);
-  const posts = db.getUserPosts(user.id, viewer?.id).map(p => populatePost(p));
-  const reels = db.getUserReels(user.id, viewer?.id).map(p => populatePost(p));
+  const open = canSeeProfile(user, viewer);
+  const posts = open ? db.getUserPosts(user.id, viewer?.id).map(p => populatePost(p)) : [];
+  const reels = open ? db.getUserReels(user.id, viewer?.id).map(p => populatePost(p)) : [];
 
   // Get friends details
-  const friends = user.friends
+  const friends = open ? user.friends
     .map(fId => db.getUserById(fId))
     .filter(Boolean)
-    .map(f => db.sanitizeUser(f!, viewer?.id));
+    .map(f => db.sanitizeUser(f!, viewer?.id)) : [];
 
   res.json({
     user: db.sanitizeUser(user, viewer?.id),
     posts,
     reels,
-    friends
+    friends,
+    ...(open ? {} : { profileLocked: user.privacySettings?.profileVisibility === 'only_me' ? 'only_me' : 'friends' })
   });
 });
 
 app.get('/api/users/:id/posts', (req: Request, res: Response) => {
   const viewer = getAuthUser(req);
+  const owner = db.getUserById(req.params.id);
+  if (owner && !canSeeProfile(owner, viewer)) return res.json([]);
   const visiblePosts = db.getUserPosts(req.params.id, viewer?.id).map(populatePost);
   res.json(visiblePosts);
 });
 
 app.get('/api/users/:id/reels', (req: Request, res: Response) => {
   const viewer = getAuthUser(req);
+  const reelOwner = db.getUserById(req.params.id);
+  if (reelOwner && !canSeeProfile(reelOwner, viewer)) return res.json([]);
   const visibleReels = db.getUserReels(req.params.id, viewer?.id).map(populatePost);
   res.json(visibleReels);
 });
@@ -2477,6 +2495,15 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
   if (receiverId === authUser.id) return res.status(400).json({ error: 'You cannot message yourself' });
   // Blocked (either way): the message is never sent, like WhatsApp.
   if (db.isBlockedBetween(authUser.id, receiverId)) return res.status(403).json({ error: 'You can\'t message this person.', code: 'blocked' });
+  // Security & Privacy > Messages: who can message this person (Everyone / Friends / No one). Admins always can.
+  {
+    const target = db.getUserById(receiverId)!;
+    const who = target.privacySettings?.whoCanMessage || 'everyone';
+    const friendsWithThem = target.friends.includes(authUser.id);
+    if (!isAdminUser(authUser) && (who === 'nobody' || (who === 'friends' && !friendsWithThem))) {
+      return res.status(403).json({ error: who === 'nobody' ? `${target.name} is not accepting messages.` : `${target.name} only accepts messages from friends.`, code: 'messages-limited' });
+    }
+  }
   // Disappearing messages on in this chat: the message is deleted for both after that time.
   const lifetime = disappearingSeconds(authUser.chatSettings, receiverId);
   // Swipe-to-reply: quote must be a message in THIS chat that the sender can still see.
@@ -2667,9 +2694,22 @@ const securityView = (user: User, req: Request) => {
     twoFactor: { authenticator: Boolean(security.totpEnabled), email: Boolean(security.emailCodes), recoveryCodesLeft: (security.recoveryCodes || []).length },
     sessions: Object.values(security.sessions || {}).filter(item => !item.revokedAt).sort((a, b) => b.lastSeen - a.lastSeen)
       .map(item => ({ id: item.id === device ? 'current' : item.id, name: item.name, country: countryName(item.country), network: maskIp(item.ip), lastSeen: item.lastSeen, createdAt: item.createdAt, current: item.id === device })),
-    history: (security.history || []).map(item => ({ at: item.at, kind: item.kind, name: item.name, country: countryName(item.country), network: maskIp(item.ip), current: item.deviceId === device }))
+    history: (security.history || []).map(item => ({ at: item.at, kind: item.kind, name: item.name, country: countryName(item.country), network: maskIp(item.ip), current: item.deviceId === device })),
+    privacy: privacyView(user),
+    blockedCount: (user.blockedUsers || []).length,
+    // The owner's own App Lock (salt + PIN hash made on the phone): needed to unlock offline.
+    appLock: security.appLock ? { pinSalt: security.appLock.pinSalt, pinHash: security.appLock.pinHash, fingerprint: security.appLock.fingerprint, autoLockSeconds: security.appLock.autoLockSeconds } : null,
+    reports: (security.reports || []).slice(0, 20).map(item => ({ id: item.id, at: item.at, type: item.type, subject: item.subject }))
   };
 };
+/** Security & Privacy > Privacy: the five choices as Public / Friends / Only Me. */
+type PrivacyChoice = 'public' | 'friends' | 'only_me';
+function privacyView(user: User): Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls', PrivacyChoice> {
+  const p = user.privacySettings || {};
+  const fromWho = (value: string | undefined): PrivacyChoice => value === 'friends' ? 'friends' : value === 'nobody' ? 'only_me' : 'public';
+  const plain = (value: string | undefined): PrivacyChoice => value === 'friends' || value === 'only_me' ? value : 'public';
+  return { profile: plain(p.profileVisibility), posts: plain(p.postVisibility), reels: plain(p.reelsAudience), messages: fromWho(p.whoCanMessage), calls: fromWho(p.whoCanCallMe) };
+}
 async function securityUser(req: Request, res: Response, opts: { recentLogin?: boolean } = {}) {
   const authUser = getAuthUser(req);
   if (!authUser) { res.status(401).json({ error: 'Please log in again.' }); return null; }
@@ -2809,6 +2849,69 @@ app.post('/api/security/2fa/recovery-codes', async (req: Request, res: Response)
   const codes = newRecoveryCodes();
   saveSecurity(user.id, { ...checked, recoveryCodes: codes.hashed });
   res.json({ recoveryCodes: codes.plain });
+});
+
+// Privacy choices (each saved at once). Messages / Calls: Public = everyone, Only Me = no one.
+app.patch('/api/security/privacy', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  const setting = String(req.body?.setting || '');
+  const value = String(req.body?.value || '');
+  if (!['public', 'friends', 'only_me'].includes(value)) return res.status(400).json({ error: 'Choose Public, Friends or Only Me.' });
+  const toWho = value === 'public' ? 'everyone' : value === 'friends' ? 'friends' : 'nobody';
+  const keys: Record<string, [string, string]> = { profile: ['profileVisibility', value], posts: ['postVisibility', value], reels: ['reelsAudience', value], messages: ['whoCanMessage', toWho], calls: ['whoCanCallMe', toWho] };
+  const change = keys[setting];
+  if (!change) return res.status(400).json({ error: 'Unknown setting.' });
+  const updated = db.updateUser(user.id, { privacySettings: { ...(user.privacySettings || {}), [change[0]]: change[1] } });
+  if (!updated) return res.status(503).json({ error: 'Could not save. Please try again.' });
+  res.json({ privacy: privacyView(updated), privacySettings: updated.privacySettings });
+});
+
+// Blocked people with names and photos (Security & Privacy > Blocked Users).
+app.get('/api/security/blocked', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  const people = (user.blockedUsers || []).map(id => db.getUserById(id)).filter((item): item is User => Boolean(item)).map(item => ({ id: item.id, name: item.name, avatar: realAvatar(item.avatar) }));
+  res.json({ blocked: people });
+});
+
+// Report a problem or a person: saved, and every eChat admin gets it in their bell.
+const REPORT_TYPES = ['A person', 'A post or reel', 'A message', 'A problem with eChat'];
+app.post('/api/security/reports', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  const type = String(req.body?.type || '');
+  const subject = String(req.body?.subject || '').trim().slice(0, 120);
+  const details = String(req.body?.details || '').trim().slice(0, 1500);
+  if (!REPORT_TYPES.includes(type)) return res.status(400).json({ error: 'Choose what you are reporting.' });
+  if (details.length < 5) return res.status(400).json({ error: 'Tell us a little more (at least a few words).' });
+  const security = user.security || {};
+  const recent = (security.reports || []).filter(item => Date.now() - item.at < 60 * 60_000);
+  if (recent.length >= 10) return res.status(429).json({ error: 'You sent many reports this hour. Please wait a little.' });
+  const report = { id: crypto.randomUUID(), at: Date.now(), type, subject, details };
+  saveSecurity(user.id, { ...security, reports: [report, ...(security.reports || [])].slice(0, 50) });
+  notifyAdmins(user.id, `Report from ${user.name} · ${type}${subject ? ` · ${subject}` : ''}: ${details.slice(0, 300)}`, user.id);
+  res.status(201).json(securityView(db.getUserById(user.id)!, req));
+});
+
+// App Lock: PIN (hash made on the phone with PBKDF2) + fingerprint + auto-lock. Changing or turning it off
+// needs the current PIN (its hash must match what is saved).
+app.patch('/api/security/app-lock', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  const security = user.security || {};
+  const current = security.appLock;
+  const body = (req.body || {}) as Record<string, unknown>;
+  const hex = (value: unknown, length: number) => typeof value === 'string' && new RegExp(`^[0-9a-f]{${length}}$`).test(value) ? value : '';
+  if (current && body.currentHash !== current.pinHash) return res.status(400).json({ error: 'That PIN is not right.' });
+  if (body.off === true) {
+    saveSecurity(user.id, { ...security, appLock: undefined });
+    return res.json(securityView(db.getUserById(user.id)!, req));
+  }
+  const pinSalt = hex(body.pinSalt, 32) || current?.pinSalt || '';
+  const pinHash = hex(body.pinHash, 64) || current?.pinHash || '';
+  if (!pinSalt || !pinHash) return res.status(400).json({ error: 'Set a PIN first.' });
+  // Lock after 1 minute / 5 minutes in the background, or -1 = only when eChat is opened ("Never").
+  const autoLockSeconds = [-1, 60, 300].includes(Number(body.autoLockSeconds)) ? Number(body.autoLockSeconds) : (current?.autoLockSeconds ?? 60);
+  const fingerprint = typeof body.fingerprint === 'boolean' ? body.fingerprint : Boolean(current?.fingerprint);
+  saveSecurity(user.id, { ...security, appLock: { pinSalt, pinHash, fingerprint, autoLockSeconds, updatedAt: Date.now() } });
+  res.json(securityView(db.getUserById(user.id)!, req));
 });
 
 // Log out one device ('current' = this one), or every other device.

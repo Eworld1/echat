@@ -36,7 +36,7 @@ import { echatAlert } from '../components/EchatDialog';
 import { friendlyError } from '../services/friendlyError';
 import { SoundsToggle } from '../components/SoundsToggle';
 import { ChatSettingsSection } from '../components/chat/ChatSettingsSheets';
-import { SecuritySettings } from '../components/security/SecuritySettings';
+import { SecurityPrivacy } from '../components/security/SecurityPrivacy';
 
 interface SettingsProps {
   onNavigateHome?: () => void;
@@ -314,6 +314,8 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       </nav>
 
       <div className="min-w-0 space-y-6">
+      {/* Security & Privacy: its own page (back arrow + title), nothing else of Settings around it. */}
+      {activeTab === 'security' ? <SecurityPrivacy onBack={() => { setActiveTab('privacy'); window.scrollTo({ top: 0 }); }} /> : <>
       {/* Settings Header */}
       <div className="bg-white rounded-lg p-6 border border-[#DADDE1]">
         <div className="flex items-center gap-3">
@@ -332,11 +334,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
         <div className="flex gap-2 mt-6 overflow-x-auto border-b border-slate-100 pb-1 [scrollbar-width:none] md:hidden">
           <button
             onClick={() => setActiveTab('security')}
-            className={`shrink-0 px-4 py-2 rounded-md text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
-              activeTab === 'security'
-                ? 'bg-[#0B5C3F] text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
+            className="shrink-0 px-4 py-2 rounded-md text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer text-slate-600 hover:bg-slate-100"
           >
             <ShieldCheck size={16} />
             Security
@@ -406,8 +404,6 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       </div>
 
       {/* TAB 1: PRIVACY */}
-      {activeTab === 'security' && <SecuritySettings />}
-
       {activeTab === 'privacy' && (
         <div className="bg-white rounded-lg p-6 border border-[#DADDE1] space-y-6">
           <div>
@@ -937,6 +933,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           </div>
         </div>
       )}
+      </>}
       </div>
     </div>
   );

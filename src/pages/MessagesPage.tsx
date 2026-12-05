@@ -909,7 +909,9 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
       setMessages(p=>p.filter(m=>m._id!==tempId));
       console.error('[DM] User send failed',err);
       setDraft(current=>current.trim()?current:text); setReplyTo(current=>current||reply);
-      if (/can't message this person/i.test(err instanceof Error ? err.message : '')) { setSendError("You can't message this person."); setFailedSend(false); }
+      const sendMessage = err instanceof Error ? err.message : '';
+      if (/can't message this person/i.test(sendMessage)) { setSendError("You can't message this person."); setFailedSend(false); }
+      else if (/accepting messages|only accepts messages/i.test(sendMessage)) { setSendError(sendMessage); setFailedSend(false); }
       else { setSendError('Failed to send, tap to retry'); setFailedSend(true); }
     }finally{ sendingRef.current=false; setSending(false); }
   };

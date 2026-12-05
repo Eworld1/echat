@@ -5,6 +5,7 @@ import { AuthProvider, friendlyAuthError, useAuth } from '../context/AuthContext
 import { SocketProvider } from '../context/SocketContext';
 import { ChatSettingsSync } from '../components/chat/ChatSettingsSync';
 import { TwoStepGate } from '../components/security/TwoStepGate';
+import { AppLockGate } from '../components/security/AppLockGate';
 import { CallScreen } from '../components/CallScreen';
 import { UserAvatar } from '../components/UserAvatar';
 import { MessagesPage } from '../pages/MessagesPage';
@@ -271,6 +272,7 @@ export const MessengerRoot: React.FC = () => (
     <SocketProvider>
       <ChatSettingsSync />
       <TwoStepGate />
+      <AppLockGate />
       <MessengerApp />
     </SocketProvider>
   </AuthProvider>

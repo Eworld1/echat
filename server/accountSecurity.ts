@@ -35,6 +35,10 @@ export interface AccountSecurity {
   loginAlerts?: boolean;     // default ON
   sessions?: Record<string, SessionRecord>;
   history?: LoginEvent[];
+  /** App Lock: PIN (PBKDF2 hash made on the phone, so the lock works offline), fingerprint, auto-lock. */
+  appLock?: { pinSalt: string; pinHash: string; fingerprint: boolean; autoLockSeconds: number; updatedAt: number };
+  /** "Report a problem or a person" sent from Security & Privacy (also sent to the admins' bell). */
+  reports?: { id: string; at: number; type: string; subject: string; details: string }[];
 }
 
 const KEY_SOURCE = process.env.ACCOUNT_SECURITY_KEY || process.env.FIREBASE_SERVICE_ACCOUNT_JSON || 'dev-only-key';

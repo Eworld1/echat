@@ -107,7 +107,8 @@ export interface DirectMessage {
 import type { ChatSettingsData } from './chatSettings';
 export interface SecuritySession { id: string; name: string; country: string; network: string; lastSeen: number; createdAt: number; current: boolean }
 export interface SecurityEvent { at: number; kind: 'login' | 'password-changed' | '2fa-on' | '2fa-off' | 'logout-device' | 'logout-others'; name: string; country: string; network: string; current: boolean }
-export interface SecurityView { email: string; emailWorks: boolean; loginAlerts: boolean; twoFactor: { authenticator: boolean; email: boolean; recoveryCodesLeft: number }; sessions: SecuritySession[]; history: SecurityEvent[]; recoveryCodes?: string[] | null }
+export type PrivacyChoice = 'public' | 'friends' | 'only_me';
+export interface SecurityView { email: string; emailWorks: boolean; loginAlerts: boolean; twoFactor: { authenticator: boolean; email: boolean; recoveryCodesLeft: number }; sessions: SecuritySession[]; history: SecurityEvent[]; recoveryCodes?: string[] | null; privacy: Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls', PrivacyChoice>; blockedCount: number; appLock: { pinSalt: string; pinHash: string; fingerprint: boolean; autoLockSeconds: number } | null; reports: { id: string; at: number; type: string; subject: string }[] }
 export interface PostShareItem { postId: string; createdAt: number; text: string; user: User; /** Page / Group shares: where it was shared to. */ where?: string }
 
 export interface VerificationRequestItem {
@@ -657,7 +658,7 @@ export const api = {
     return readResponse<import('../types').SiteConfig>(res, 'Could not save welcome page settings');
   },
 
-  async getUserProfile(id: string): Promise<{ user: User; posts: Post[]; reels?: Post[]; friends: User[] }> {
+  async getUserProfile(id: string): Promise<{ user: User; posts: Post[]; reels?: Post[]; friends: User[]; profileLocked?: 'friends' | 'only_me' }> {
     const res = await fetch(apiUrl(`/api/users/${id}`), { headers: getHeaders() });
     return readResponse<{ user: User; posts: Post[]; friends: User[] }>(res, 'User not found');
   },

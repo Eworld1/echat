@@ -73,7 +73,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 }) => {
   const { user: currentUser, updateCurrentUser, updateUser } = useAuth();
   const { startCall } = useSocket();
-  const [profileData, setProfileData] = useState<{ user: User; posts: Post[]; reels?: Post[]; friends: User[] } | null>(null);
+  const [profileData, setProfileData] = useState<{ user: User; posts: Post[]; reels?: Post[]; friends: User[]; profileLocked?: 'friends' | 'only_me' } | null>(null);
   const [activeTab, setActiveTab] = useState<'posts' | 'reels' | 'about' | 'friends' | 'photos' | 'videos'>('posts');
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isCreatePostOpen, setIsCreatePostOpen] = useState(false);
@@ -627,7 +627,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {normalPosts.length === 0 ? (
               <div className="bg-white rounded-lg p-8 text-center text-[#65676B] border border-[#DADDE1] dark:border-white/10">
                 <FileText size={32} className="mx-auto mb-2 opacity-50" />
-                <p className="text-sm font-semibold">No posts yet</p>
+                <p className="text-sm font-semibold">{profileData?.profileLocked ? (profileData.profileLocked === 'friends' ? `Only ${user.name.split(' ')[0]}'s friends can see their posts and friends` : `${user.name.split(' ')[0]} keeps their posts and friends private`) : 'No posts yet'}</p>
                 {isOwnProfile && <button type="button" onClick={() => setIsCreatePostOpen(true)} className="mt-3 rounded-md bg-[#0B5C3F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#094A33]">Create post</button>}
               </div>
             ) : (
