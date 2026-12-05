@@ -1,5 +1,5 @@
 import React from 'react';
 import { LoadingScreen } from './LoadingScreen';
 
-/** Echat opening screen: the official logo on white + "Connecting to Echat..." (same as every loading screen). */
+/** eChat opening screen: the green logo on white (dark in Dark Mode) + "from Eworld (LEK GOD)". Nothing else. */
 export const SplashScreen: React.FC<{ leaving?: boolean }> = ({ leaving = false }) => <LoadingScreen leaving={leaving} />;

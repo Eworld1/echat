@@ -2,49 +2,38 @@ import React, { useEffect, useState } from 'react';
 import { EchatLogo } from './EchatLogo';
 import { BrandFooter } from './BrandFooter';
 
-/** After this long the screen says "Still connecting..." and offers "Try Again". */
-const SLOW_MS = 8000;
+/** Only if the app is somehow still not open after this long: a small real "Retry" (never fake loading text). */
+const STUCK_MS = 10000;
 
 interface LoadingScreenProps {
   /** Fade out (the splash leaving). */
   leaving?: boolean;
-  /** Line under "Echat". */
-  message?: string;
-  /** "Try Again" action. Default: reload the page. */
+  /** Retry action. Default: reload the page. */
   onTryAgain?: () => void;
-  /** Show "Still connecting..." + "Try Again" right away (the connection screen uses this). */
-  slow?: boolean;
-  /** Override for the slow line. */
-  slowMessage?: string;
 }
 
 /**
- * Echat opening / loading screen: white page, the official logo big in the middle, "Echat" and
- * "Connecting to Echat...". If it takes long: "Still connecting..." + "Try Again". Never shows error text.
+ * eChat opening screen, like Facebook's: plain white (dark in Dark Mode), the green eChat logo in the
+ * middle, "from Eworld (LEK GOD)" at the bottom. Nothing else: no "Connecting…", no "Loading…".
+ * It shows for at most ~1.5 s; the app never waits for the network behind it.
  */
-export const LoadingScreen: React.FC<LoadingScreenProps> = ({ leaving = false, message = 'Connecting to Echat...', onTryAgain, slow, slowMessage = 'Still connecting...' }) => {
-  const [timedOut, setTimedOut] = useState(false);
+export const LoadingScreen: React.FC<LoadingScreenProps> = ({ leaving = false, onTryAgain }) => {
+  const [stuck, setStuck] = useState(false);
   useEffect(() => {
-    if (slow !== undefined) return;
-    const timer = window.setTimeout(() => setTimedOut(true), SLOW_MS);
+    const timer = window.setTimeout(() => setStuck(true), STUCK_MS);
     return () => window.clearTimeout(timer);
-  }, [slow]);
-  const showSlow = slow ?? timedOut;
-  const tryAgain = onTryAgain || (() => window.location.reload());
+  }, []);
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
   return (
-    <div role="status" aria-live="polite" className="fixed inset-0 z-[10000] flex flex-col items-center justify-center bg-white px-6 text-center transition-opacity duration-500"
-      style={{ opacity: leaving ? 0 : 1, colorScheme: 'light' }}>
-      <EchatLogo size={128} />
-      <p className="mt-5 text-[28px] font-bold leading-none text-[#1A1A1A]">Echat</p>
-      <p className="mt-3 text-sm text-[#65676B]">{showSlow ? slowMessage : message}</p>
-      <div className="mt-6 h-11 w-full max-w-[240px]">
-        {showSlow && (
-          <button type="button" onClick={tryAgain} className="h-11 w-full rounded-lg bg-[#0B5C3F] text-[15px] font-semibold text-white hover:bg-[#094A33] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F] focus-visible:ring-offset-2">
-            Try Again
-          </button>
-        )}
-      </div>
+    <div role="img" aria-label="eChat" data-testid="splash" className="fixed inset-0 z-[10000] flex flex-col items-center justify-center bg-white px-6 text-center transition-opacity duration-200 dark:bg-[#18191A]"
+      style={{ opacity: leaving ? 0 : 1 }}>
+      <EchatLogo size={96} />
+      {stuck && (
+        <button type="button" onClick={onTryAgain || (() => window.location.reload())} className="absolute bottom-[calc(96px+env(safe-area-inset-bottom))] rounded-md px-4 py-2 text-sm font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5] dark:text-[#6fcf9f] dark:hover:bg-white/10">
+          {offline ? 'No connection · Retry' : 'Retry'}
+        </button>
+      )}
       <BrandFooter fixed />
     </div>
   );

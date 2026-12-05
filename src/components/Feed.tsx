@@ -56,6 +56,8 @@ export const Feed: React.FC<FeedProps> = ({
   const [composerDraft, setComposerDraft] = useState<{ text: string; files: File[] } | null>(null);
   const [createWithVoice, setCreateWithVoice] = useState(false);
   const [isLoading, setIsLoading] = useState(() => readLastSeen<Post>('feed', user?.id).length === 0);
+  /** The last load failed (no internet / server not reachable). With nothing saved, the feed says so (+ Retry). */
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   // "[Name] updated their profile picture" posts live in Firestore; merged into the stream by time.
@@ -135,11 +137,13 @@ export const Feed: React.FC<FeedProps> = ({
       setNextCursor(data.nextCursor);
       const fresh = data.posts.filter(isFeedPost);
       setPosts(fresh);
+      setLoadFailed(false);
       saveLastSeen('feed', user?.id, fresh, 15);
       void loadSuggestionsUsers();
     } catch (err) {
-      // Keep whatever is on screen (last posts); the small "Connecting…" bar explains the rest.
+      // Keep whatever is on screen (last posts); with nothing saved the feed shows "No connection" + Retry.
       console.error('Failed to load posts:', err);
+      setLoadFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -311,6 +315,11 @@ export const Feed: React.FC<FeedProps> = ({
       {isLoading ? (
         <div className="space-y-4" aria-label={t('loading_feed')} role="status">
           {[0, 1, 2].map(index => <PostSkeleton key={index} withImage={index !== 1} />)}
+        </div>
+      ) : posts.length === 0 && photoPosts.length === 0 && loadFailed ? (
+        <div role="status" data-testid="feed-no-connection" className="rounded-lg border border-[#DADDE1] bg-white px-6 py-8 text-center dark:border-white/10 dark:bg-[#242526]">
+          <p className="text-[15px] font-semibold text-[#1A1A1A] dark:text-white">No connection - Pull to refresh</p>
+          <button type="button" onClick={() => { invalidateApiReadCache('posts'); void loadPosts(true); }} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-md bg-[#E4E6EB] px-4 text-sm font-semibold text-[#1A1A1A] hover:bg-[#D8DADF] dark:bg-white/10 dark:text-white"><RefreshCw size={15} />Retry</button>
         </div>
       ) : posts.length === 0 && photoPosts.length === 0 ? (
         <div className="rounded-lg border border-[#DADDE1] bg-white px-6 py-8 text-center dark:border-white/10 dark:bg-[#242526]">

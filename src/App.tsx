@@ -89,8 +89,10 @@ export function MainApp() {
   const [hashtagTag, setHashtagTag] = useState('');
   const linkParam = (name: string): string | null => new URLSearchParams(routeSearch).get(name);
   const [splashHidden, setSplashHidden] = useState(false);
-  useEffect(() => { const timer = window.setTimeout(() => setSplashElapsed(true), 2000); return () => window.clearTimeout(timer); }, []);
-  useEffect(() => { if (!splashElapsed || isLoading) return; const timer = window.setTimeout(() => setSplashHidden(true), 500); return () => window.clearTimeout(timer); }, [splashElapsed, isLoading]);
+  // Splash (logo only) for at most ~1.5 s, then straight to the app; nothing waits for the network.
+  // (the page's own splash already showed while the code loaded, so the total stays under ~1.5 s).
+  useEffect(() => { const timer = window.setTimeout(() => setSplashElapsed(true), 700); return () => window.clearTimeout(timer); }, []);
+  useEffect(() => { if (!splashElapsed || isLoading) return; const timer = window.setTimeout(() => setSplashHidden(true), 200); return () => window.clearTimeout(timer); }, [splashElapsed, isLoading]);
 
   const [currentView, setCurrentView] = useState<AppView>('feed');
   const [marketRoute, setMarketRoute] = useState<string>('/marketplace');
@@ -501,10 +503,8 @@ export function MainApp() {
 
   if (!splashHidden) return <SplashScreen leaving={splashElapsed && !isLoading} />;
 
-  if (isLoading) {
-    const checkingLiveLogin = ['/live', '/go-live'].includes(window.location.pathname);
-    return <LoadingScreen message={checkingLiveLogin ? 'Checking your login...' : 'Connecting to Echat...'} />;
-  }
+  // Still signing in (first time on this phone, no saved profile yet): the same plain splash, no text.
+  if (isLoading) return <LoadingScreen />;
 
   if (!user) {
     return (

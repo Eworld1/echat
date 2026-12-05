@@ -270,8 +270,15 @@ function loginLockMinutes(email: string): number {
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  // Opening eChat: the person saved on this phone is shown at once (no waiting for the network or for
+  // Firebase to restore the session). If Firebase then says nobody is signed in, it goes back to login.
+  const startedFromSaved = useRef(false);
+  const [user, setUser] = useState<User | null>(() => {
+    const saved = readLastProfile(typeof localStorage !== 'undefined' ? localStorage.getItem('echat_user_id') : null);
+    if (saved) startedFromSaved.current = true;
+    return saved;
+  });
+  const [isLoading, setIsLoading] = useState(() => !startedFromSaved.current);
   const [devKey, setDevKeyState] = useState<string | null>(() => localStorage.getItem('echat_dev_key'));
   const [myPages, setMyPages] = useState<Page[]>([]);
   const [activePage, setActivePage] = useState<Page | null>(null);
@@ -443,6 +450,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser && await holdForVerification(firebaseUser)) { setIsLoading(false); return; }
       if (firebaseUser) {
+        // Facebook style: open at once with the profile saved on this phone (no waiting for the network);
+        // the fresh profile below replaces it quietly when it arrives.
+        const savedNow = readLastProfile(firebaseUser.uid);
+        if (savedNow) { setUser(current => current || savedNow); setIsLoading(false); }
         let found = false;
         try {
           const userDoc = await getUserById(firebaseUser.uid);
@@ -490,10 +501,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } else {
         const storedId = localStorage.getItem('echat_user_id');
-        if (!storedId) {
+        if (!storedId || startedFromSaved.current) {
           setUser(null);
         }
       }
+      startedFromSaved.current = false;
       setIsLoading(false);
     });
     return () => unsubscribe();
