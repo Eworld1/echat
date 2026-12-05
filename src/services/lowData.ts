@@ -202,6 +202,14 @@ export function lightVideoPoster(url: string): string {
 }
 
 /**
+ * Feed photo cropped like Facebook: Cloudinary finds the face / main subject (g_auto) and cuts the photo to
+ * exactly this shape around it, so nothing important is cut off at a corner. '' when not on Cloudinary.
+ */
+export function smartCropUrl(url: string, ratio: string, width: number): string {
+  return transform(url, 'image', `c_fill,g_auto,ar_${ratio},w_${width},q_auto,f_auto`);
+}
+
+/**
  * Home "Reels" card picture: a sharp, full-colour frame from 30 % into the video (the first frame is often
  * black or an intro). '' when the video isn't on Cloudinary.
  */

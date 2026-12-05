@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ImageUp } from 'lucide-react';
-import { blurPreviewUrl, countSaving, fetchMediaSize, isUnlocked, unlock, useLowDataMode } from '../services/lowData';
+import { blurPreviewUrl, countSaving, fetchMediaSize, isUnlocked, smartCropUrl, unlock, useLowDataMode } from '../services/lowData';
 
 interface PostPhotoGridProps {
   urls: string[];
@@ -25,6 +25,10 @@ export const PostPhotoGrid: React.FC<PostPhotoGridProps> = ({
   // Low Data Mode: tiny blurred preview first, full photo only after "Tap to load HD".
   const [lowData] = useLowDataMode();
   const [, setHdVersion] = useState(0);
+  // Single photo taller than 2:3 (e.g. a full-screen screenshot): shown as 2:3, cropped around the face /
+  // subject. Up to 2:3 (most phone photos and quote pictures) the WHOLE photo shows, nothing cut off.
+  const [tallSingle, setTallSingle] = useState(false);
+  const [cropFailed, setCropFailed] = useState<Set<string>>(new Set());
   const isLight = (url: string) => lowData && /^https?:\/\//.test(url) && !isUnlocked(url); // never blur local previews (blob:)
   const lightKey = images.filter(isLight).join('|');
   useEffect(() => {
@@ -42,18 +46,33 @@ export const PostPhotoGrid: React.FC<PostPhotoGridProps> = ({
     </button>
   );
 
+  /**
+   * Facebook-style crop for each spot: Cloudinary cuts the photo to the tile's exact shape around the face /
+   * main subject (never stuck at a corner). Not on Cloudinary (or the crop failed): the whole photo, centred.
+   */
+  const shownUrl = (url: string, ratio: string | null, width: number) => {
+    if (!ratio || cropFailed.has(url)) return url;
+    return smartCropUrl(url, ratio, width) || url;
+  };
+  const tileRatio = (index: number): string => (images.length === 3 && index === 0 ? '1:2' : '1:1');
+
   const renderImage = (url: string, index: number, single = false) => {
     const light = isLight(url);
     const preview = light ? blurPreviewUrl(url) : '';
+    const ratio = single ? (tallSingle ? '2:3' : null) : tileRatio(index);
+    const src = light ? preview : shownUrl(url, ratio, single ? 1080 : 720);
     const image = light && !preview ? (
       <span aria-label={`${altPrefix} ${index + 1}`} role="img" className={single ? 'block aspect-[4/3] w-full bg-[#E4E6EB] dark:bg-[#3A3B3C]' : 'block h-full w-full bg-[#E4E6EB] dark:bg-[#3A3B3C]'} />
     ) : (
       <img
-        src={light ? preview : url}
+        src={src}
         alt={`${altPrefix} ${index + 1}`}
         loading="lazy"
+        data-photo-crop={ratio || 'full'}
+        onLoad={single && !light && !tallSingle ? event => { const image = event.currentTarget; if (image.naturalHeight > image.naturalWidth * 1.5) setTallSingle(true); } : undefined}
+        onError={src !== url && !light ? () => setCropFailed(current => new Set(current).add(url)) : undefined}
         className={`${single
-          ? 'mx-auto block h-auto max-h-[600px] w-full object-cover object-center'
+          ? `mx-auto block w-full object-cover object-center ${tallSingle ? 'aspect-[2/3]' : 'h-auto'}`
           : 'h-full w-full object-cover object-center transition group-hover:brightness-95'}${light ? ' scale-105 blur-md' : ''}`}
       />
     );
@@ -75,7 +94,7 @@ export const PostPhotoGrid: React.FC<PostPhotoGridProps> = ({
 
   if (images.length === 1) {
     return (
-      <div className="group relative mx-auto max-h-[600px] w-full overflow-hidden bg-[#F0F2F5] dark:bg-[#3A3B3C]">
+      <div className="group relative mx-auto w-full overflow-hidden bg-[#F0F2F5] dark:bg-[#3A3B3C]">
         {renderImage(images[0], 0, true)}
         {hdButton(images[0])}
         {renderTileControls?.(0)}
