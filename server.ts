@@ -56,9 +56,9 @@ app.use((req: Request, res: Response, next) => {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-  // x-page-id is sent by the client when acting as a Page. It must be allowed
-  // for cross-origin requests (including the Reel chunk upload preflight).
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-user-id, x-developer-key, x-page-id, x-live-auth-token, x-firebase-id-token');
+  // x-page-id is sent by the client when acting as a Page; x-device-id names this phone / browser (login
+  // alerts, "Where you're logged in"). Both must be allowed for cross-origin requests (incl. preflights).
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-user-id, x-developer-key, x-page-id, x-live-auth-token, x-firebase-id-token, x-device-id');
   res.setHeader('Access-Control-Max-Age', '86400');
   res.setHeader('Access-Control-Expose-Headers', 'Retry-After');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
