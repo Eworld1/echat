@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { ArrowLeft, Camera, Music2, Film, RefreshCw, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Music2, Film, RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import { api } from '../services/api';
 import { auth } from '../services/firebase';
 import type { Post } from '../types';
@@ -27,13 +27,6 @@ interface ReelsProps {
 }
 
 type FeedTab = 'foryou' | 'following' | 'trending' | 'nearby' | 'saved';
-const TABS: { id: FeedTab; label: string }[] = [
-  { id: 'foryou', label: 'For you' },
-  { id: 'following', label: 'Following' },
-  { id: 'trending', label: 'Popular' },
-  { id: 'nearby', label: 'Nearby' },
-  { id: 'saved', label: 'Saved' }
-];
 
 /** Feed item: a new Firebase reel, or an older reel from the Express API (rendered as before). */
 type FeedItem = { kind: 'fs'; id: string; createdAt: number; reel: Reel } | { kind: 'legacy'; id: string; createdAt: number; post: Post };
@@ -42,7 +35,7 @@ const isLegacyReel = (post: Post) => (post.type === 'reel' || post.isReel === tr
 const trendScore = (reel: Reel) => reel.likesCount * 3 + reel.commentsCount * 4 + reel.views;
 
 export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
-  const { user, updateUser } = useAuth();
+  const { user } = useAuth();
   // Firebase sign-in can finish after the first render; keep uid in state so listeners + "is this mine" update.
   const [uid, setUid] = useState(auth.currentUser?.uid || '');
   useEffect(() => onAuthStateChanged(auth, current => setUid(current?.uid || '')), []);
@@ -51,7 +44,7 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
   // ---- older Express reels (unchanged loading + paging) ----
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -202,13 +195,6 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
     return () => window.removeEventListener('echat:reels-settings', syncSettings);
   }, []);
 
-  const toggleAutoplay = () => {
-    const next = !autoplay;
-    setAutoplay(next);
-    localStorage.setItem('reels_autoplay', String(next));
-    window.dispatchEvent(new Event('echat:reels-settings'));
-    if (user) api.updateProfile(user.id, { reelsAutoplay: next }).then(updateUser).catch(() => {});
-  };
   /** Sets sound for ALL reels and remembers it. Applied to the playing video inside the tap (phones need that). */
   const applyMuted = (next: boolean) => {
     activePlayer.current?.setMutedNow(next);
@@ -274,22 +260,15 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
   return <div className="fixed inset-x-0 top-0 bottom-[calc(60px+env(safe-area-inset-bottom))] z-[45] flex flex-col bg-black text-white min-[769px]:relative min-[769px]:inset-auto min-[769px]:bottom-auto min-[769px]:z-auto min-[769px]:mx-auto min-[769px]:h-[calc(100dvh-140px)] min-[769px]:min-h-[520px] min-[769px]:w-full min-[769px]:max-w-[460px] min-[769px]:overflow-hidden min-[769px]:rounded-lg min-[1025px]:h-[calc(100dvh-100px)]">
     {successToast && <div role="status" aria-live="polite" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[95] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-semibold text-white">{successToast}</div>}
 
-    {/* Top bar: back, title, sound, camera */}
+    {/* Top bar (Facebook Reels): back, "Reels", speaker. Sound is changed ONLY here, never by tapping the video. */}
     <header className="flex shrink-0 items-center gap-1 px-1.5 pb-1 pt-[max(0.25rem,env(safe-area-inset-top))]">
-      <button type="button" onClick={goBack} aria-label="Back" className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10"><ArrowLeft size={22} /></button>
-      <h1 className="flex-1 text-lg font-bold">Reels</h1>
-      <button type="button" onClick={() => void load()} disabled={refreshing || loading} aria-label="Refresh Reels" title="Refresh Reels" className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10 disabled:opacity-50"><RefreshCw size={19} className={refreshing ? 'animate-spin' : ''} /></button>
-      <button type="button" onClick={toggleMuted} aria-pressed={!muted} aria-label={muted ? 'Sound is off — tap to turn on' : 'Sound is on — tap to mute'} title={muted ? 'Sound off' : 'Sound on'}
-        className={`flex h-11 items-center gap-1 rounded-full px-3 text-sm font-bold ${muted ? 'bg-white/15' : 'bg-[#0B5C3F]'}`}>
-        {muted ? <VolumeX size={19} /> : <Volume2 size={19} />}<span className="text-xs">{muted ? 'Off' : 'On'}</span>
+      <button type="button" onClick={() => (tab !== 'foryou' ? setTab('foryou') : goBack())} aria-label="Back" className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10"><ArrowLeft size={24} /></button>
+      <h1 className="flex-1 text-[19px] font-bold">{tab === 'saved' ? 'Saved reels' : 'Reels'}</h1>
+      <button type="button" onClick={toggleMuted} aria-pressed={!muted} data-testid="reels-sound" aria-label={muted ? 'Sound off. Tap to turn sound on' : 'Sound on. Tap to mute'} title={muted ? 'Sound off' : 'Sound on'}
+        className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10">
+        {muted ? <VolumeX size={25} /> : <Volume2 size={25} />}
       </button>
-      <button type="button" onClick={() => openStudio()} aria-label="Create a reel" title="Create a reel" className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10"><Camera size={22} /></button>
     </header>
-
-    <div className="flex shrink-0 gap-1.5 overflow-x-auto px-2 pb-2 [scrollbar-width:none]" role="tablist" aria-label="Reels feeds">
-      {TABS.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)} className={`min-h-9 shrink-0 rounded-full px-3.5 text-sm font-bold ${tab === item.id ? 'bg-white text-slate-900' : 'bg-white/12 text-white/85 hover:bg-white/20'}`}>{item.label}</button>)}
-      <button type="button" onClick={toggleAutoplay} aria-pressed={autoplay} title={`Autoplay ${autoplay ? 'on' : 'off'}`} className={`ml-auto flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-bold ${autoplay ? 'bg-[#0B5C3F] text-white' : 'bg-white/12 text-white/70'}`}><span className={`h-2 w-2 rounded-full ${autoplay ? 'bg-white' : 'bg-white/50'}`} />Auto</button>
-    </div>
 
     {loadError && items.length === 0 && <div role="alert" className="mx-2 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-rose-500/15 px-3 py-2 text-sm text-rose-100"><span>{loadError}</span><button type="button" onClick={() => void load()} className="min-h-10 rounded-md bg-[#E41E3F] px-3 font-semibold text-white">Try again</button></div>}
 
@@ -317,6 +296,7 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
                 saved={savedIds.has(item.reel.id)}
                 onSetMuted={applyMuted}
                 onActivePlayer={setActivePlayer}
+                hold={Boolean(sheet) || Boolean(studio)}
                 onLike={liked => { if (!requireViewer()) return; if (liked) playSound('like_pop'); void setReelLike(item.reel.id, uid, liked).catch(error => setSuccessToast(friendlyError(error, 'Could not like.'))); }}
                 onSave={saved => { if (requireViewer()) void setReelSave(item.reel.id, uid, saved).then(() => setSuccessToast(saved ? 'Saved to Saved Reels' : 'Removed from Saved Reels')).catch(error => setSuccessToast(friendlyError(error, 'Could not save.'))); }}
                 onComments={() => setSheet({ type: 'comments', reelId: item.reel.id })}
@@ -328,12 +308,12 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
                   // The browser refused sound on autoplay: show muted (truthfully) for this session.
                   setMuted(true);
                   setReelsMuted(true, false);
-                  if (!soundHintShown.current) { soundHintShown.current = true; setSuccessToast('Tap the video or the speaker to turn sound on'); }
+                  if (!soundHintShown.current) { soundHintShown.current = true; setSuccessToast('Tap the speaker at the top to turn sound on'); }
                 }}
               />
             ) : (
               <div className="relative h-full w-full">
-                {near && <PostCard post={item.post} onPostUpdated={handleLegacyUpdated} onPostDeleted={handleLegacyDeleted} onViewProfile={onViewProfile} reelMode detailMode reelActive={index === activeIndex} reelPreload={Math.abs(index - activeIndex) <= 1 ? 'auto' : 'metadata'} />}
+                {near && <PostCard post={item.post} onPostUpdated={handleLegacyUpdated} onPostDeleted={handleLegacyDeleted} onViewProfile={onViewProfile} reelMode detailMode reelActive={index === activeIndex && !sheet && !studio} reelPreload={Math.abs(index - activeIndex) <= 1 ? 'auto' : 'metadata'} />}
                 <span className="pointer-events-none absolute left-3 top-[68px] z-30 flex max-w-[70%] items-center gap-1 truncate rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-semibold text-white"><Music2 size={12} />Original audio · {item.post.author?.name || 'eChat user'}</span>
               </div>
             )}
@@ -347,7 +327,7 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
     {sheet && sheetReel && sheet.type === 'comments' && <CommentsSheet reel={sheetReel} viewer={viewer} onClose={() => setSheet(null)} />}
     {sheet && sheetReel && sheet.type === 'share' && <ShareSheet reel={sheetReel} viewer={viewer} onClose={() => setSheet(null)} onToast={setSuccessToast} />}
     {sheet && sheetReel && sheet.type === 'sound' && <SoundSheet reel={sheetReel} viewer={viewer} savedSounds={savedSounds} onClose={() => setSheet(null)} onUse={sound => openStudio({ sound })} onToast={setSuccessToast} />}
-    {sheet && sheetReel && sheet.type === 'more' && <MoreSheet reel={sheetReel} viewer={viewer} onClose={() => setSheet(null)} onStudio={openStudio} onToast={setSuccessToast} onDeleted={removeReel} onHidden={removeReel} onShare={() => setSheet({ type: 'share', reelId: sheetReel.id })} saved={savedIds.has(sheetReel.id)} onSave={saved => { if (requireViewer()) void setReelSave(sheetReel.id, uid, saved).then(() => setSuccessToast(saved ? 'Saved to Saved Reels' : 'Removed from Saved Reels')).catch(error => setSuccessToast(friendlyError(error, 'Could not save.'))); }} />}
+    {sheet && sheetReel && sheet.type === 'more' && <MoreSheet reel={sheetReel} viewer={viewer} onClose={() => setSheet(null)} onCreate={() => openStudio()} onOpenSaved={() => { setSheet(null); setTab('saved'); }} onStudio={openStudio} onToast={setSuccessToast} onDeleted={removeReel} onHidden={removeReel} onShare={() => setSheet({ type: 'share', reelId: sheetReel.id })} saved={savedIds.has(sheetReel.id)} onSave={saved => { if (requireViewer()) void setReelSave(sheetReel.id, uid, saved).then(() => setSuccessToast(saved ? 'Saved to Saved Reels' : 'Removed from Saved Reels')).catch(error => setSuccessToast(friendlyError(error, 'Could not save.'))); }} />}
 
     {studio && <CreateStudio mode="reel" preset={studio} onClose={() => setStudio(null)} onCreated={message => { setStudio(null); setTab('foryou'); setActiveIndex(0); feedRef.current?.scrollTo({ top: 0 }); setSuccessToast(message); }} />}
   </div>;
@@ -363,7 +343,7 @@ interface SlideProps {
 }
 
 /** Snap slide: only slides near the viewport mount their player (keeps scrolling smooth on phones). */
-const Slide: React.FC<SlideProps> = ({ index, activeIndex, onActive, root, thumbnail, children }) => {
+const Slide: React.FC<SlideProps> = ({ index, activeIndex: _activeIndex, onActive, root, thumbnail, children }) => {
   const slideRef = useRef<HTMLElement>(null);
   const [nearViewport, setNearViewport] = useState(index < 2);
 
@@ -382,6 +362,5 @@ const Slide: React.FC<SlideProps> = ({ index, activeIndex, onActive, root, thumb
     <div className="h-full w-full min-[769px]:max-w-[420px]">
       {nearViewport ? children(true) : <div className="h-full w-full bg-black" aria-hidden="true">{thumbnail && <img src={thumbnail} alt="" loading="lazy" className="h-full w-full object-cover opacity-80" />}</div>}
     </div>
-    {index === 0 && activeIndex === 0 && <span className="pointer-events-none absolute left-1/2 top-20 z-30 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1.5 text-xs font-semibold text-white min-[769px]:hidden">Swipe up for the next reel</span>}
   </section>;
 };

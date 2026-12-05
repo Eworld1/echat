@@ -8,8 +8,7 @@ import { useActiveLives } from '../services/liveDiscovery';
 import { initialsAvatar } from '../utils/avatar';
 import {
   BarChart3, Bookmark, Briefcase, Calendar, ChevronDown, Film, Flag, Gamepad2, Home, MessageCircle, MessagesSquare, Package, Radio,
-  Settings, ShoppingBag, Sparkles, Ticket, User as UserIcon, Users, Users2, Wallet, X
-} from 'lucide-react';
+  Settings, ShoppingBag, Sparkles, Ticket, User as UserIcon, Users, Users2, Wallet, X, UserCog } from 'lucide-react';
 
 interface LeftSidebarProps {
   currentView: string;
@@ -124,6 +123,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
           </span>
         </button>
       )}
+
+      {/* Phones: the header has no profile photo, so the account menu (switch to a Page, settings, log out) is here. */}
+      {mobileDrawer && <button type="button" onClick={() => { onClose?.(); window.setTimeout(() => window.dispatchEvent(new Event('echat:open-account-menu')), 50); }} className="mb-1 flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left text-[15px] font-semibold text-[#1A1A1A] transition-colors hover:bg-[#E4E6EB] dark:text-white dark:hover:bg-white/5">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#E4E6EB] dark:bg-white/10"><UserCog size={19} /></span>Account, Pages &amp; log out
+      </button>}
 
       <nav aria-label="Main" className="space-y-0.5">{primary.map(primaryButton)}</nav>
 

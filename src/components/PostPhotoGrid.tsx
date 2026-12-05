@@ -53,8 +53,8 @@ export const PostPhotoGrid: React.FC<PostPhotoGridProps> = ({
         alt={`${altPrefix} ${index + 1}`}
         loading="lazy"
         className={`${single
-          ? 'block h-auto max-h-[600px] w-full object-contain'
-          : 'h-full w-full object-cover object-top transition group-hover:brightness-95'}${light ? ' scale-105 blur-md' : ''}`}
+          ? 'mx-auto block h-auto max-h-[600px] w-full object-cover object-center'
+          : 'h-full w-full object-cover object-center transition group-hover:brightness-95'}${light ? ' scale-105 blur-md' : ''}`}
       />
     );
 
@@ -66,7 +66,7 @@ export const PostPhotoGrid: React.FC<PostPhotoGridProps> = ({
           onSelect(index);
         }}
         aria-label={`View photo ${index + 1}`}
-        className={single ? 'block w-full cursor-zoom-in bg-black' : 'absolute inset-0 z-0 block h-full w-full cursor-zoom-in bg-slate-100'}
+        className={single ? 'block w-full cursor-zoom-in bg-[#F0F2F5] dark:bg-[#3A3B3C]' : 'absolute inset-0 z-0 block h-full w-full cursor-zoom-in bg-slate-100'}
       >
         {image}
       </button>
@@ -75,7 +75,7 @@ export const PostPhotoGrid: React.FC<PostPhotoGridProps> = ({
 
   if (images.length === 1) {
     return (
-      <div className="group relative mx-auto max-h-[600px] w-full overflow-hidden bg-black">
+      <div className="group relative mx-auto max-h-[600px] w-full overflow-hidden bg-[#F0F2F5] dark:bg-[#3A3B3C]">
         {renderImage(images[0], 0, true)}
         {hdButton(images[0])}
         {renderTileControls?.(0)}

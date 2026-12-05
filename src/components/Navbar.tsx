@@ -138,6 +138,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   useBackButton(showSearchDropdown, () => setShowSearchDropdown(false), 'navbar-search');
   useBackButton(showNotifications, () => setShowNotifications(false), 'navbar-notifications');
 
+  // Phones: Menu > Account opens this same menu (the header has no profile photo there).
+  useEffect(() => {
+    const open = () => setShowProfileMenu(current => { if (!current) onProfileMenuChange(true); return true; });
+    window.addEventListener('echat:open-account-menu', open);
+    return () => window.removeEventListener('echat:open-account-menu', open);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const toggleProfileMenu = () => {
     setShowProfileMenu(open => {
       onProfileMenuChange(!open);
@@ -499,21 +506,22 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className={`ec-human sticky top-0 ${showProfileMenu ? 'z-[100]' : 'z-30'} border-b border-[#DADDE1] bg-white dark:border-white/10 dark:bg-[#242526]`}>
-      <div className="mx-auto grid h-auto w-full grid-cols-[80px_minmax(0,1fr)_auto] grid-rows-[56px_48px] items-center gap-x-2 px-3 sm:px-4 max-[768px]:grid-rows-[56px] min-[1025px]:grid-cols-[auto_minmax(200px,280px)_minmax(320px,1fr)_minmax(200px,auto)] min-[1025px]:grid-rows-[64px]">
+      <div className="mx-auto grid h-auto w-full grid-cols-[80px_minmax(0,1fr)_auto] max-[768px]:grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[56px_48px] items-center gap-x-2 px-3 sm:px-4 max-[768px]:grid-rows-[56px] min-[1025px]:grid-cols-[auto_minmax(200px,280px)_minmax(320px,1fr)_minmax(200px,auto)] min-[1025px]:grid-rows-[64px]">
         
         {/* Left: Brand Logo & Global Search Bar */}
         <div className="contents">
           <div className="col-start-1 row-start-1 flex min-w-0 shrink-0 items-center gap-1 group min-[1025px]:w-[220px]">
-            <button type="button" onClick={onOpenMenu} aria-label="Open navigation menu" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 min-[1025px]:hidden"><Menu size={22}/></button>
+            <button type="button" onClick={onOpenMenu} aria-label="Open navigation menu" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 max-[768px]:hidden min-[1025px]:hidden"><Menu size={22}/></button>
             <button type="button" onClick={() => onNavigate('feed')} aria-label="Go to eChat home" className="flex min-w-0 shrink-0 cursor-pointer items-center gap-2">
-              <span className="min-[1025px]:hidden"><FlatLogo size={32} /></span>
+              <span className="flex items-center gap-1.5 min-[1025px]:hidden"><FlatLogo size={32} /><span className="text-[24px] font-bold tracking-tight text-[#0B5C3F] dark:text-white min-[769px]:hidden">eChat</span></span>
               <span className="hidden items-center gap-2 min-[1025px]:flex"><FlatLogo size={36} /><span className="text-[22px] font-bold tracking-tight text-[#0B5C3F] dark:text-white">eChat</span></span>
             </button>
           </div>
 
           {/* Global Search Bar */}
           <div ref={searchContainerRef} className="relative col-start-2 row-start-1 mx-auto min-w-0 w-full min-[1025px]:max-w-[500px]">
-            <div className="relative flex items-center">
+            {/* Phones: a search icon on the right opens the full-screen search below (Facebook style). */}
+            <div className="relative flex items-center max-[768px]:hidden">
               <div className="absolute left-3 text-slate-400 flex items-center pointer-events-none">
                 {isSearching ? (
                   <Loader2 size={16} className="animate-spin text-blue-600" />
@@ -1139,14 +1147,17 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           )}
 
+          {/* Phone: search icon -> full-screen search */}
+          <button type="button" onClick={() => setShowSearchDropdown(true)} aria-label="Search" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#1A1A1A] hover:bg-[#F0F2F5] min-[769px]:hidden dark:text-white dark:hover:bg-white/10"><Search size={23} strokeWidth={2.4} /></button>
+
           {/* Phone: bell with red badge -> Notifications tab (the desktop bell above is hidden on phones) */}
           <button
             type="button"
             onClick={() => onNavigate('notifications')}
             aria-label={unreadNotificationsCount ? `Notifications, ${unreadNotificationsCount} unread` : 'Notifications'}
-            className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition min-[769px]:hidden ${currentView === 'notifications' ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#E4E6EB] text-[#1A1A1A] hover:bg-[#D8DADF] dark:bg-white/10 dark:text-white'}`}
+            className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition min-[769px]:hidden ${currentView === 'notifications' ? 'text-[#0B5C3F]' : 'text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/10'}`}
           >
-            <Bell size={19} />
+            <Bell size={23} strokeWidth={2.4} fill={currentView === 'notifications' ? 'currentColor' : 'none'} />
             {unreadNotificationsCount > 0 && (
               <span className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold leading-none text-white ring-2 ring-white">{badgeLabel(unreadNotificationsCount)}</span>
             )}
@@ -1156,7 +1167,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="relative">
             <button
               onClick={toggleProfileMenu}
-              className="flex items-center gap-1 cursor-pointer"
+              aria-label="Account menu"
+              className="flex items-center gap-1 cursor-pointer max-[768px]:hidden"
             >
               <img
                 src={activePage ? (activePage.avatar || initialsAvatar(activePage.name)) : (user?.avatar || initialsAvatar(user?.name || ''))}

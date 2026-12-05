@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { UserAvatar } from '../UserAvatar';
-import { Bookmark, BookmarkCheck, EyeOff, Flag, Heart, Link2, Loader2, Music2, Pause, Pencil, Play, Repeat2, Send, Share2, SquarePlus, Trash2, Users, X } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Camera, EyeOff, Flag, Heart, Link2, Loader2, Music2, Pause, Pencil, Play, Repeat2, SendHorizontal, Share2, SquarePlus, Trash2, Users, X } from 'lucide-react';
 import { api } from '../../services/api';
 import {
   addReelComment, createStory, deleteReel, hideReel, listenMyCommentLikes, listenReelComments, REEL_REPORT_REASONS, reelSound, reportReel, saveSound, setCommentLike, storyFromReel, unsaveSound, updateReelCaption,
@@ -22,8 +22,8 @@ const Sheet: React.FC<{ title: string; onClose: () => void; children: React.Reac
   useBackButton(true, onClose);
   return (
   <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 sm:items-center" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
-    <div className={`flex w-full max-w-md flex-col rounded-t-lg bg-white pb-[env(safe-area-inset-bottom)] sm:rounded-lg ${tall ? 'h-[75vh]' : 'max-h-[80vh]'}`} onClick={event => event.stopPropagation()}>
-      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><h2 className="font-extrabold text-slate-900">{title}</h2><button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button></div>
+    <div className={`flex w-full max-w-md flex-col rounded-t-lg bg-white pb-[env(safe-area-inset-bottom)] text-[#1A1A1A] sm:rounded-lg ${tall ? 'h-[75vh]' : 'max-h-[80vh]'}`} onClick={event => event.stopPropagation()}>
+      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><h2 className="font-extrabold text-slate-900">{title}</h2><button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] hover:bg-[#D8DADF]"><X size={20} /></button></div>
       {children}
     </div>
   </div>
@@ -79,22 +79,30 @@ export const CommentsSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClos
     void setCommentLike(comment.id, viewer.uid, !likedIds.has(comment.id)).catch(err => setError(friendlyError(err, 'Could not like comment.')));
   };
 
-  const row = (comment: ReelComment, isReply = false) => (
-    <li key={comment.id} className={`flex gap-2.5 ${isReply ? 'ml-10' : ''}`}>
-      <UserAvatar src={comment.authorAvatar} name={comment.authorName} size={isReply ? 28 : 36} />
-      <div className="min-w-0 flex-1">
-        <p className="text-xs font-bold text-slate-900">{comment.authorName} <span className="font-normal text-slate-400">· {ago(comment.createdAt)}</span></p>
-        <p className="whitespace-pre-wrap break-words text-sm text-slate-800"><RichText text={comment.text} /></p>
-        <button type="button" onClick={() => { setReplyTo(comment); inputRef.current?.focus(); }} className="mt-0.5 text-xs font-semibold text-slate-500">Reply</button>
-      </div>
-      <button type="button" onClick={() => toggleLike(comment)} aria-pressed={likedIds.has(comment.id)} aria-label="Like comment" className="flex shrink-0 flex-col items-center text-xs text-slate-500">
-        <Heart size={16} className={likedIds.has(comment.id) ? 'fill-rose-500 text-rose-500' : ''} />{comment.likesCount > 0 && comment.likesCount}
-      </button>
-    </li>
-  );
+  // Facebook style: photo, name, text, then "2h · Like · Reply" under it.
+  const row = (comment: ReelComment, isReply = false) => {
+    const liked = likedIds.has(comment.id);
+    return (
+      <li key={comment.id} data-testid="reel-comment" className={`flex gap-2.5 ${isReply ? 'ml-11' : ''}`}>
+        <UserAvatar src={comment.authorAvatar} name={comment.authorName} size={isReply ? 30 : 38} />
+        <div className="min-w-0 flex-1">
+          <div className="w-fit max-w-full rounded-2xl bg-[#F0F2F5] px-3 py-2">
+            <p className="text-[13px] font-bold text-[#1A1A1A]">{comment.authorName}</p>
+            <p className="whitespace-pre-wrap break-words text-[15px] text-[#1A1A1A]"><RichText text={comment.text} /></p>
+          </div>
+          <div className="mt-1 flex items-center gap-4 px-3 text-[12px] font-semibold text-[#65676B]">
+            <span>{ago(comment.createdAt)}</span>
+            <button type="button" onClick={() => toggleLike(comment)} aria-pressed={liked} aria-label={liked ? 'Unlike comment' : 'Like comment'} className={liked ? 'text-[#E41E3F]' : 'hover:underline'}>Like</button>
+            <button type="button" onClick={() => { setReplyTo(comment); inputRef.current?.focus(); }} className="hover:underline">Reply</button>
+            {comment.likesCount > 0 && <span className="ml-auto flex items-center gap-1 font-normal"><Heart size={12} className="fill-[#E41E3F] text-[#E41E3F]" />{comment.likesCount}</span>}
+          </div>
+        </div>
+      </li>
+    );
+  };
 
   return (
-    <Sheet title={`${reel.commentsCount} comment${reel.commentsCount === 1 ? '' : 's'}`} onClose={onClose} tall>
+    <Sheet title={`Comments ${reel.commentsCount}`} onClose={onClose} tall>
       <ul className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         {topLevel.length === 0 && <li className="py-10 text-center text-sm text-slate-500">No comments yet. Be the first to comment.</li>}
         {topLevel.map(comment => <React.Fragment key={comment.id}>{row(comment)}{(replies.get(comment.id) || []).map(reply => row(reply, true))}</React.Fragment>)}
@@ -104,8 +112,8 @@ export const CommentsSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClos
         {replyTo && <p className="mb-1 flex items-center justify-between text-xs text-slate-500">Replying to {replyTo.authorName}<button type="button" onClick={() => setReplyTo(null)} className="font-semibold">Cancel</button></p>}
         <div className="flex gap-2">
           {mention.popup}
-          <input ref={inputRef} value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { mention.onKeyDown(event); }} maxLength={500} placeholder={viewer ? 'Add a comment… (@ to tag)' : 'Sign in to comment'} disabled={!viewer} className="min-h-11 min-w-0 flex-1 rounded-full bg-[#F0F2F5] px-4 text-sm focus:outline-none" />
-          <button type="submit" disabled={!text.trim()} aria-label="Post comment" className="grid h-11 w-11 place-items-center rounded-full bg-[#0B5C3F] text-white disabled:opacity-50"><Send size={17} /></button>
+          <input ref={inputRef} value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { mention.onKeyDown(event); }} maxLength={500} placeholder={viewer ? 'Add a comment...' : 'Sign in to comment'} disabled={!viewer} className="min-h-11 min-w-0 flex-1 rounded-full bg-[#F0F2F5] px-4 text-sm focus:outline-none" />
+          <button type="submit" disabled={!text.trim()} aria-label="Post comment" className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[#0B5C3F] hover:bg-[#F0F2F5] disabled:text-[#BCC0C4]"><SendHorizontal size={24} /></button>
         </div>
       </form>
     </Sheet>
@@ -194,6 +202,10 @@ export const MoreSheet: React.FC<{
   onSave: (saved: boolean) => void;
   onClose: () => void;
   onStudio: (preset: StudioPreset) => void;
+  /** Make a new reel (moved here from the Reels top bar). */
+  onCreate?: () => void;
+  /** Open Saved reels. */
+  onOpenSaved?: () => void;
   onToast: (message: string) => void;
   /** Called right after a successful delete so the feed drops the reel instantly. */
   onDeleted: (reelId: string) => void;
@@ -201,7 +213,7 @@ export const MoreSheet: React.FC<{
   onHidden: (reelId: string) => void;
   /** Opens the share options. */
   onShare: () => void;
-}> = ({ reel, viewer, saved, onSave, onClose, onStudio, onToast, onDeleted, onHidden, onShare }) => {
+}> = ({ reel, viewer, saved, onSave, onClose, onStudio, onToast, onDeleted, onHidden, onShare, onCreate, onOpenSaved }) => {
   const sound = reelSound(reel);
   const isOwner = Boolean(viewer && viewer.uid === reel.creatorId);
   const [view, setView] = useState<MoreView>('menu');
@@ -315,6 +327,9 @@ export const MoreSheet: React.FC<{
   return (
     <Sheet title={isOwner ? 'Your reel' : 'More'} onClose={onClose}>
       <div className="space-y-1 p-3">
+        {onCreate && option(<Camera size={18} />, 'Create a reel', () => { onClose(); onCreate(); })}
+        {onOpenSaved && option(<BookmarkCheck size={18} />, 'Saved reels', () => { onClose(); onOpenSaved(); })}
+        {(onCreate || onOpenSaved) && <div className="my-1 border-t border-slate-100" />}
         {isOwner ? (
           <>
             {option(<Pencil size={18} />, 'Edit Reel', () => setView('editCaption'))}

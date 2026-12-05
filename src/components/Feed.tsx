@@ -1,4 +1,5 @@
 import { POST_SHARED_EVENT } from './SharePostModal';
+import { FeedReelsRow } from './reels/FeedReelsRow';
 import { usePreferences } from '../context/PreferencesContext';
 import { UserAvatar, avatarSrc } from './UserAvatar';
 import { DraftBanner, PendingPostCards } from './PendingPosts';
@@ -17,7 +18,7 @@ import { CreatePostModal } from './CreatePostModal';
 import { PageHome } from './PageHome';
 import { LiveFeedBanner } from './LiveFeedBanner';
 import { useLowDataMode } from '../services/lowData';
-import { Video, Image, Smile, PenSquare, RefreshCw, ArrowDown, UserPlus, Users, Mic } from 'lucide-react';
+import { Video, Image, PenSquare, RefreshCw, ArrowDown, UserPlus, Users } from 'lucide-react';
 import { VerifiedBadge } from './VerifiedBadge';
 import { echatAlert } from './EchatDialog';
 import { friendlyError } from '../services/friendlyError';
@@ -271,14 +272,9 @@ export const Feed: React.FC<FeedProps> = ({
       {/* LIVE NOW at the very top: everyone who is live right now (realtime, no refresh) */}
       {onWatchLive && <LiveFeedBanner onWatch={onWatchLive} onSeeAll={() => onOpenSection?.('live')} />}
 
-      {/* 24-Hour Stories: Facebook-style cards */}
-      <div className="rounded-lg border border-[#DADDE1] bg-white px-3 pt-3 dark:border-white/10 dark:bg-[#242526]">
-        <StoriesBar onOpenChatWithUser={onOpenChat} />
-      </div>
-
-      {/* Post Composer Card */}
-      <div className="rounded-lg border border-[#DADDE1] bg-white px-3 pb-1 pt-3 dark:border-white/10 dark:bg-[#242526]">
-        <div className="flex items-center gap-2 border-b border-[#DADDE1] pb-3 dark:border-white/10">
+      {/* Post Composer Card: avatar + "What's on your mind?" + Photo / Video (opens the gallery straight away) */}
+      <div className="rounded-lg border border-[#DADDE1] bg-white p-3 dark:border-white/10 dark:bg-[#242526]" data-testid="feed-composer">
+        <div className="flex items-center gap-2">
           <UserAvatar src={user?.avatar} name={user?.name || 'You'} size={40} onClick={() => user && onViewProfile(user.id)} />
           <button
             onClick={() => setIsCreateModalOpen(true)}
@@ -287,44 +283,26 @@ export const Feed: React.FC<FeedProps> = ({
             {t('composer_mind', { name: user?.name?.split(' ')[0] || '' })}
           </button>
         </div>
-
-        <div className="grid grid-cols-4 pt-1 text-sm font-semibold text-[#65676B] dark:text-slate-300">
-          <button
-            onClick={onOpenGoLive}
-            className="py-2 hover:bg-[#F0F2F5] rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer dark:hover:bg-white/5"
-          >
-            <Video size={20} className="text-[#E41E3F]" />
-            <span className="hidden sm:inline">{t('go_live')}</span>
-          </button>
-
-          <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="py-2 hover:bg-[#F0F2F5] rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer dark:hover:bg-white/5"
-          >
-            <Image size={20} className="text-[#45BD62]" />
-            <span className="hidden sm:inline">{t('photo_video')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => { setCreateWithVoice(true); setIsCreateModalOpen(true); }}
-            aria-label="Voice post"
-            className="py-2 hover:bg-[#F0F2F5] rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer dark:hover:bg-white/5"
-          >
-            <Mic size={20} className="text-[#0B5C3F] dark:text-[#6fcf9f]" />
-            <span className="hidden sm:inline">Voice</span>
-          </button>
-
-          <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="py-2 hover:bg-[#F0F2F5] rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer dark:hover:bg-white/5"
-          >
-            <Smile size={20} className="text-[#F7B928]" />
-            <span className="hidden sm:inline">{t('feeling_activity')}</span>
-          </button>
+        <div className="mt-3 grid grid-cols-2 gap-2 text-[15px] font-semibold text-[#1A1A1A] dark:text-slate-200">
+          {([['photo', 'Photo', 'image/*', <Image key="i" size={22} className="text-[#45BD62]" />], ['video', 'Video', 'video/*', <Video key="v" size={22} style={{ color: '#1877F2' }} />]] as const).map(([kind, label, accept, icon]) => (
+            <label key={kind} className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#F0F2F5] transition-colors hover:bg-[#E4E6EB] dark:bg-white/5 dark:hover:bg-white/10">
+              {icon}{label}
+              <input type="file" accept={accept} multiple={kind === 'photo'} className="hidden" data-testid={`composer-${kind}`} onChange={event => {
+                const files = Array.from(event.target.files || []);
+                event.target.value = '';
+                if (!files.length) return;
+                setComposerDraft({ text: '', files });
+                setIsCreateModalOpen(true);
+              }} />
+            </label>
+          ))}
         </div>
       </div>
 
+      {/* 24-Hour Stories: Facebook-style cards */}
+      <div className="rounded-lg border border-[#DADDE1] bg-white px-3 pt-3 dark:border-white/10 dark:bg-[#242526]">
+        <StoriesBar onOpenChatWithUser={onOpenChat} />
+      </div>
 
       {user && <DraftBanner scope={`personal:${user.id}`} onContinue={draft => { setComposerDraft({ text: draft.text, files: draft.files }); setIsCreateModalOpen(true); }} />}
       {user && <PendingPostCards scope={`personal:${user.id}`} authorName={user.name} authorAvatar={avatarSrc(user.avatar, user.name)} />}
@@ -347,6 +325,7 @@ export const Feed: React.FC<FeedProps> = ({
           const renderedElements: React.ReactNode[] = [];
           let postCount = 0;
           let pymkShown = false;
+          let reelsShown = false;
 
           feedItems.forEach((item, index) => {
             if (item.kind === 'photo') {
@@ -368,6 +347,9 @@ export const Feed: React.FC<FeedProps> = ({
               );
               postCount++;
             }
+
+            // Reels row (Facebook style) right after the first post.
+            if (postCount === 1 && !reelsShown) { reelsShown = true; renderedElements.push(<FeedReelsRow key="feed-reels" />); }
 
             // Show People You May Know row ONLY ONCE per feed load, after the 3rd post
             if (postCount === 3 && !pymkShown && suggestions.length > 0) {

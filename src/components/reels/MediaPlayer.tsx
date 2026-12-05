@@ -175,6 +175,17 @@ export const MediaPlayer = forwardRef<MediaPlayerHandle, MediaPlayerProps>(funct
     imageClock.current.last = performance.now();
   }, [shouldPlay, muted, edit.soundUrl, mediaUrl, src]);
 
+  // Keep-alive: while this reel should play, a video that the browser left paused (a play() cut off by
+  // loading, a reload of the source) is started again. Without this the reel could stay frozen.
+  useEffect(() => {
+    if (!shouldPlay || mediaType !== 'video') return;
+    const timer = window.setInterval(() => {
+      const video = videoRef.current;
+      if (video && video.paused && video.readyState >= 2 && activeRef.current) void video.play().catch(() => {});
+    }, 800);
+    return () => window.clearInterval(timer);
+  }, [shouldPlay, mediaType]);
+
   // Clock: trim loop, timed effects, progress, image timer.
   useEffect(() => {
     if (!shouldPlay) return;
@@ -227,7 +238,13 @@ export const MediaPlayer = forwardRef<MediaPlayerHandle, MediaPlayerProps>(funct
         onLoadStart={() => setBuffering(true)}
         onWaiting={() => setBuffering(true)}
         onPlaying={() => setBuffering(false)}
-        onCanPlay={() => setBuffering(false)}
+        onCanPlay={event => {
+          setBuffering(false);
+          // A play() started while the video was still loading can be cut off by the load and never retried
+          // (the reel looked frozen). When it is ready and should be playing, start it.
+          const video = event.currentTarget;
+          if (activeRef.current && video.paused) void video.play().catch(() => {});
+        }}
         onError={() => { if (!onLightError()) setBuffering(false); }}
         className="h-full w-full object-cover object-center"
         style={{ filter }}

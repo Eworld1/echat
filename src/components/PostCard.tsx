@@ -19,6 +19,7 @@ import { useBackButton } from '../hooks/useBackButton';
 import { SharedFromBox } from './PlacePostCard';
 import { PhotoViewer } from './PhotoViewer';
 import { PostPhotoGrid } from './PostPhotoGrid';
+import { PauseBars } from './reels/PauseBars';
 import { HoldToRecordButton, VoicePlayer, type VoiceClip } from './VoicePost';
 import { LowDataVideoCover } from './LowData';
 import { isUnlocked, lightVideoUrl, useLowDataMode } from '../services/lowData';
@@ -340,12 +341,6 @@ export const PostCard: React.FC<PostCardProps> = ({
     return () => window.removeEventListener('echat:reels-settings', onReelSettings);
   }, []);
 
-  /** Reel sound for every reel; applied to this video inside the tap so phones allow it. */
-  const setReelSound = (muted: boolean) => {
-    setIsReelMuted(muted);
-    if (videoRef.current) videoRef.current.muted = muted;
-    setReelsMuted(muted);
-  };
   // Reels: tap = sound on/off (or play if paused), press and hold = pause while held.
   const onReelPressStart = () => {
     reelHeld.current = false;
@@ -364,8 +359,8 @@ export const PostCard: React.FC<PostCardProps> = ({
     if (reelHeld.current) { reelHeld.current = false; return; }
     const video = videoRef.current;
     if (!video) return;
-    if (video.paused) { toggleReelPlayback(); return; }
-    setReelSound(!isReelMuted);
+    // Tap = Pause / Play only. Sound is changed ONLY with the speaker button in the Reels top bar.
+    toggleReelPlayback();
   };
 
   const toggleReelPlayback = () => {
@@ -989,7 +984,7 @@ export const PostCard: React.FC<PostCardProps> = ({
               {imageToast&&<p role="status" className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-full bg-black/80 px-4 py-2 text-xs font-semibold text-white">{imageToast}</p>}
             </>
           )}
-          {reelMode && !videoGated && !isReelPlaying && (autoplayBlockedByDataSaver || !reelsAutoplay || manualPauseRef.current) && <button type="button" onClick={event => { event.stopPropagation(); toggleReelPlayback(); }} aria-label="Play Reel" className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/25 text-white"><span className="grid h-14 w-14 place-items-center rounded-full bg-black/60"><Play size={24} fill="currentColor" /></span>{autoplayBlockedByDataSaver && <span className="rounded-full bg-black/60 px-3 py-1 text-xs">Tap to play — you’re on mobile data</span>}</button>}
+          {reelMode && !videoGated && !isReelPlaying && (autoplayBlockedByDataSaver || !reelsAutoplay || manualPauseRef.current) && <button type="button" onClick={event => { event.stopPropagation(); toggleReelPlayback(); }} aria-label="Play Reel" className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white"><PauseBars />{autoplayBlockedByDataSaver && <span className="rounded-full bg-black/60 px-3 py-1 text-xs">Tap to play — you’re on mobile data</span>}</button>}
           {reelMode && !videoGated && isReelBuffering && !isReelPlaying && !reelPlaybackError && ((reelsAutoplay && !autoplayBlockedByDataSaver) || manualPlayRef.current) && <div aria-label="Loading Reel" className="pointer-events-none absolute inset-0 grid place-items-center bg-black/10 text-white"><Loader2 size={32} className="animate-spin" /></div>}
           {reelMode && reelPlaybackError && <div className="absolute inset-0 grid place-items-center bg-black/60 p-4 text-center text-white"><div><p className="mb-2 text-sm font-semibold">This Reel couldn’t play.</p><button type="button" onClick={() => { setReelPlaybackError(false); setIsReelBuffering(true); videoRef.current?.load(); if (reelsAutoplay) videoRef.current?.play().catch(() => {}); }} className="rounded-full bg-white px-4 py-2 text-sm font-bold text-slate-900">Tap to retry</button></div></div>}
           {/* Reels sound: the 🔊/🔇 button in the Reels top bar (and tapping the video) controls every reel. */}
