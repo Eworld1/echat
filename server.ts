@@ -28,7 +28,7 @@ import { blockSensitivePaths, fileMatchesType, hideServerErrors, isDangerousFile
 import { hasHashtag, resolveMentions } from './server/mentions.js';
 import { createAutoAssistant, type AutoReply } from './server/autoAssistant.js';
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, disappearingSeconds, isChatMuted } from './server/chatSettings.js';
-import { addHistory, checkEnrolmentEmailCode, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
+import { LOCKDOWN_MS, addHistory, checkEnrolmentEmailCode, lockdownActive, pinHashOf, type AdvancedSecurity, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
 
 const isProd = process.env.NODE_ENV === 'production' || process.argv.includes('--production');
@@ -60,7 +60,7 @@ app.use((req: Request, res: Response, next) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
   // x-page-id is sent by the client when acting as a Page; x-device-id names this phone / browser (login
   // alerts, "Where you're logged in"). Both must be allowed for cross-origin requests (incl. preflights).
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-user-id, x-developer-key, x-page-id, x-live-auth-token, x-firebase-id-token, x-device-id');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-user-id, x-developer-key, x-page-id, x-live-auth-token, x-firebase-id-token, x-device-id, x-app-pin');
   res.setHeader('Access-Control-Max-Age', '86400');
   res.setHeader('Access-Control-Expose-Headers', 'Retry-After');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
@@ -109,7 +109,7 @@ app.use(['/api/auth/login', '/api/verify/reset/confirm', '/api/verify/signup/con
 // "x-user-id" is only a name tag: anyone could type someone else's. It only counts when the request
 // also carries that person's Firebase login token (or, on /api/live routes only, the signed Live token).
 // Without proof: reading works as a guest (the name tag is removed); changes and admin get 401.
-const TOKEN_FREE_PATHS = /^\/api\/(auth\/(login|register|forgot-password|reset-password)|verify\/|payments\/flutterwave\/webhook|livekit-webhook|net-test)/;
+const TOKEN_FREE_PATHS = /^\/api\/(auth\/(login|register|forgot-password|reset-password)|verify\/|payments\/flutterwave\/webhook|livekit-webhook|net-test|security\/login-failed$)/;
 app.use('/api', async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const full = req.originalUrl.split('?')[0].toLowerCase(); // Express ignores upper / lower case in paths
@@ -2110,6 +2110,10 @@ function visibleDm(viewerId: string, m: DirectMessageRecord): boolean {
 function presentDm(m: DirectMessageRecord): DirectMessageRecord {
   const { deletedFor: _hidden, ...rest } = m;
   void _hidden;
+  // View once: the photo / voice note never travels with the message; the receiver opens it once (open-once).
+  if (m.viewOnce && !m.deletedForEveryone) {
+    return { _id: m._id, senderId: m.senderId, receiverId: m.receiverId, text: '', viewOnce: m.viewOnce, ...(m.viewedAt ? { viewedAt: m.viewedAt } : {}), createdAt: m.createdAt, readAt: m.readAt, ...(m.replyTo ? { replyTo: m.replyTo } : {}), ...(m.expiresAt ? { expiresAt: m.expiresAt } : {}) };
+  }
   if (!m.deletedForEveryone) return rest as DirectMessageRecord;
   return { _id: m._id, senderId: m.senderId, receiverId: m.receiverId, text: '', createdAt: m.createdAt, readAt: m.readAt, deletedForEveryone: true, ...(m.deletedAt ? { deletedAt: m.deletedAt } : {}) };
 }
@@ -2505,7 +2509,16 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     }
   }
   // Disappearing messages on in this chat: the message is deleted for both after that time.
-  const lifetime = disappearingSeconds(authUser.chatSettings, receiverId);
+  // No timer chosen for this chat yet + a default timer (Advanced Security): the chat gets it, for both people.
+  let lifetime = disappearingSeconds(authUser.chatSettings, receiverId);
+  const defaultTimer = Number(authUser.security?.advanced?.defaultTimer || 0);
+  if (defaultTimer > 0 && !(receiverId in (authUser.chatSettings?.disappearing || {}))) {
+    lifetime = setChatTimer(authUser, db.getUserById(receiverId)!, defaultTimer);
+  }
+  // View once (Advanced Security): photos and voice notes from this person can be opened once.
+  const isVoice = text.startsWith('[VOICE]') || mediaType === 'audio';
+  const isPhoto = text.startsWith('[IMAGE]') || mediaType === 'image' || (attachments.length > 0 && attachments.every(item => item.mimeType.startsWith('image/')));
+  const viewOnce: 'photo' | 'voice' | undefined = authUser.security?.advanced?.viewOnce ? (isVoice ? 'voice' : isPhoto ? 'photo' : undefined) : undefined;
   // Swipe-to-reply: quote must be a message in THIS chat that the sender can still see.
   let replyTo: DirectMessageRecord['replyTo'];
   if (typeof req.body?.replyToId === 'string' && req.body.replyToId) {
@@ -2526,34 +2539,39 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     ...(attachments.length ? { attachments } : {}),
     createdAt: Date.now(),
     readAt: null,
-    ...(lifetime > 0 ? { expiresAt: Date.now() + lifetime * 1000 } : {})
-  };
+    ...(lifetime > 0 ? { expiresAt: Date.now() + lifetime * 1000 } : {}),
+    ...(viewOnce ? { viewOnce } : {})
+  } as DirectMessageRecord;
   try {
     await db.insertDirectMessage(message);
     const receiver = db.getUserById(receiverId);
     if (receiver) {
       socketManager.sendToUser(authUser.id, {
         type: 'direct_message',
-        message,
+        message: presentDm(message),
         partner: db.sanitizeUser(receiver, authUser.id)
       });
       socketManager.sendToUser(receiverId, {
         type: 'direct_message',
-        message,
+        message: presentDm(message),
         partner: db.sanitizeUser(authUser, receiverId)
       });
       // Never base64 in a notification: voice -> "🎤 Voice message", photo -> "📷 Photo", text -> 50 chars.
-      const preview = messagePreview({ text, mediaType, mediaUrl, attachments });
+      const preview = viewOnce ? (viewOnce === 'voice' ? 'Voice message (view once)' : 'Photo (view once)') : messagePreview({ text, mediaType, mediaUrl, attachments });
+      // Locked chat (Advanced Security): the notification says only "New message", no name, no words.
+      const lockedForReceiver = (receiver.security?.advanced?.lockedChats || []).includes(authUser.id);
       // Muted chat: the message arrives (and counts as unread) but no notification, push or sound.
       if (!isChatMuted(receiver.chatSettings, authUser.id)) {
-        const notif = db.upsertMessageNotification(receiverId, authUser.id, `${authUser.name}: ${preview}`);
+        const notif = db.upsertMessageNotification(receiverId, authUser.id, lockedForReceiver ? 'New message in a locked chat' : `${authUser.name}: ${preview}`);
         socketManager.sendToUser(receiverId, { type: 'new_notification', notification: populateNotification(notif) });
-        pushTo([receiverId], { kind: 'message', title: authUser.name, body: preview, url: `/messages?chat=${encodeURIComponent(authUser.id)}`, tag: `chat-${authUser.id}`, icon: pushIcon(authUser.avatar) });
+        pushTo([receiverId], lockedForReceiver
+          ? { kind: 'message', title: 'eChat', body: 'New message', url: '/messages', tag: 'chat-locked', icon: pushIcon('') }
+          : { kind: 'message', title: authUser.name, body: preview, url: `/messages?chat=${encodeURIComponent(authUser.id)}`, tag: `chat-${authUser.id}`, icon: pushIcon(authUser.avatar) });
       }
       // Chat with EWORLD / E-Chat Admin: the E-Chat Assistant answers in a moment (unless the admin took over).
       autoAssistant.onMessage(authUser, receiver);
     }
-    return res.status(201).json(message);
+    return res.status(201).json(presentDm(message));
   } catch (error) {
     console.error('[DM] Could not send message:', error);
     return res.status(503).json({ error: 'Messages are not available right now. Please try again.' });
@@ -2587,14 +2605,57 @@ app.post('/api/dm/:userId/disappearing', (req: Request, res: Response) => {
   if (db.isBlockedBetween(authUser.id, partner.id)) return res.status(403).json({ error: 'You can\'t change this chat.' });
   const seconds = Number(req.body?.seconds);
   if (!DISAPPEARING_CHOICES.includes(seconds)) return res.status(400).json({ error: 'Choose Off, 24 hours, 7 days or 90 days.' });
-  for (const [me, other] of [[authUser, partner], [partner, authUser]] as const) {
-    const disappearing = { ...(me.chatSettings?.disappearing || {}) };
-    if (seconds) disappearing[other.id] = seconds; else delete disappearing[other.id];
-    const settings = { ...(me.chatSettings || {}), disappearing };
-    db.updateUser(me.id, { chatSettings: settings });
-    socketManager.sendToUser(me.id, { type: 'chat_settings', settings, disappearingBy: authUser.id, partnerId: other.id });
-  }
+  setChatTimer(authUser, partner, seconds);
   res.json({ seconds });
+});
+/** Disappearing timer for one chat, the same for both people. Off is kept as 0 (a chosen "Off"). */
+function setChatTimer(by: User, partner: User, seconds: number): number {
+  for (const [me, other] of [[by, partner], [partner, by]] as const) {
+    const fresh = db.getUserById(me.id) || me;
+    const disappearing = { ...(fresh.chatSettings?.disappearing || {}), [other.id]: seconds };
+    const settings = { ...(fresh.chatSettings || {}), disappearing };
+    db.updateUser(me.id, { chatSettings: settings });
+    socketManager.sendToUser(me.id, { type: 'chat_settings', settings, disappearingBy: by.id, partnerId: other.id });
+  }
+  return seconds;
+}
+
+// View once: the receiver opens the photo / voice note one time; then it is removed from the chat for both.
+app.post('/api/dm/message/:id/open-once', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const message = await db.getDirectMessage(String(req.params.id || ''));
+  if (!message || !message.viewOnce || message.receiverId !== authUser.id || !visibleDm(authUser.id, message) || message.deletedForEveryone) return res.status(404).json({ error: 'Message not found.' });
+  if (message.viewedAt) return res.status(410).json({ error: 'You already opened this.' });
+  const content = { text: message.text, mediaUrl: message.mediaUrl, mediaType: message.mediaType, attachments: message.attachments, audioDuration: message.audioDuration };
+  const viewedAt = Date.now();
+  await db.updateDirectMessage(message._id, { set: { viewedAt, text: '' }, unset: ['mediaUrl', 'mediaType', 'attachments', 'audioDuration'] });
+  emitMessageUpdate({ ...message, viewedAt, text: '' });
+  // The photo file itself is removed a little later (the phone needs a moment to load it once).
+  const urls = [content.mediaUrl, content.text.startsWith('[IMAGE]') ? content.text.slice(7) : '', ...(content.attachments || []).map(item => item.url)].filter((url): url is string => Boolean(url && /res\.cloudinary\.com\/.+\/image\/upload\//.test(url)));
+  if (urls.length && cloudinaryDeleteConfigured()) setTimeout(() => { for (const url of urls) void destroyCloudinaryImage(url).catch(() => {}); }, 2 * 60_000);
+  res.json(content);
+});
+
+// Screenshot Block: is it on for this person? (their stories / profile are protected on the viewer's screen)
+app.get('/api/users/:id/protected', (req: Request, res: Response) => {
+  const user = db.getUserById(String(req.params.id || ''));
+  res.json({ protected: Boolean(user?.security?.advanced?.screenshotBlock) });
+});
+
+// Screenshot Block: a screenshot key was pressed on a computer while a protected chat was open: tell the other person.
+const screenshotNotices = new Map<string, number>();
+app.post('/api/dm/:userId/screenshot', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const partner = db.getUserById(String(req.params.userId || ''));
+  if (!partner || partner.id === authUser.id) return res.status(404).json({ error: 'Chat not found' });
+  const key = `${authUser.id}:${partner.id}`;
+  if (Date.now() - (screenshotNotices.get(key) || 0) < 60_000) return res.json({ ok: true });
+  screenshotNotices.set(key, Date.now());
+  const notification = db.addNotification({ userId: partner.id, actorId: authUser.id, type: 'announcement', message: `${authUser.name} tried to take a screenshot of your chat.`, link: `/messages?chat=${encodeURIComponent(authUser.id)}`, read: false });
+  socketManager.sendToUser(partner.id, { type: 'new_notification', notification: populateNotification(notification) });
+  res.json({ ok: true });
 });
 
 /** Delete chat (for me): every message so far is gone for me and the chat leaves my list until a new message. */
@@ -2631,12 +2692,12 @@ const countryName = (code: string) => { try { return code ? new Intl.DisplayName
 function saveSecurity(userId: string, security: AccountSecurity) { db.updateUser(userId, { security }); }
 
 /** Login alert: bell notification + email (when on). Never includes secrets. */
-function sendLoginAlert(user: User, session: SessionRecord, what: string) {
+function sendLoginAlert(user: User, session: SessionRecord, what: string, alwaysEmail = false) {
   const where = [session.name, countryName(session.country)].filter(Boolean).join(', ');
   const message = `${what}: ${where}. Not you? Go to Settings > Security & Privacy, log out that device and change your password.`;
   const notification = db.addNotification({ userId: user.id, actorId: user.id, type: 'announcement', message, link: '/settings?tab=security', read: false });
   socketManager.sendToUser(user.id, { type: 'new_notification', notification: populateNotification(notification) });
-  if (user.security?.loginAlerts !== false && realEmail(user.email) && emailConfigured()) {
+  if ((alwaysEmail || user.security?.loginAlerts !== false) && realEmail(user.email) && emailConfigured()) {
     const when = new Date().toUTCString();
     const text = `Hi ${user.name},\n\n${what} on your eChat account.\n\nDevice: ${session.name}\n${session.country ? `Country: ${countryName(session.country)}\n` : ''}Network: ${maskIp(session.ip)}\nTime: ${when}\n\nIf this was you, you can ignore this email.\nIf it wasn't you, open eChat > Settings > Security & Privacy, log out that device and change your password.\n\nFrom Eworld (LEK GOD)`;
     const html = `<p>Hi ${user.name.replace(/[<>&]/g, '')},</p><p><b>${what}</b> on your eChat account.</p><p>Device: ${session.name}<br/>${session.country ? `Country: ${countryName(session.country)}<br/>` : ''}Network: ${maskIp(session.ip)}<br/>Time: ${when}</p><p>If this was you, you can ignore this email.<br/>If it wasn't you, open eChat &gt; Settings &gt; Security &amp; Privacy, log out that device and change your password.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>`;
@@ -2680,6 +2741,10 @@ function securityGate(req: Request, userId: string, tokenAuthTime: number, path:
     if (newLogin && hadOthers) sendLoginAlert({ ...user, security: next }, session, 'New login');
   }
   if (twoFactorOn(security) && !session.twoFactorOkAt && !TWO_STEP_ALLOWED.test(path)) return needsCode;
+  // Suspicious Login Lockdown: a device that logged in after the lockdown started needs the emailed code.
+  if (lockdownActive(security, now) && session.createdAt >= security.lockdown!.at && !session.twoFactorOkAt && !TWO_STEP_ALLOWED.test(path)) {
+    return { status: 403, body: { error: 'Your account is locked for new devices. Enter the code we email to the account owner.', code: '2fa-required', reason: 'lockdown' } };
+  }
   return null;
 }
 
@@ -2699,9 +2764,25 @@ const securityView = (user: User, req: Request) => {
     blockedCount: (user.blockedUsers || []).length,
     // The owner's own App Lock (salt + PIN hash made on the phone): needed to unlock offline.
     appLock: security.appLock ? { pinSalt: security.appLock.pinSalt, pinHash: security.appLock.pinHash, fingerprint: security.appLock.fingerprint, autoLockSeconds: security.appLock.autoLockSeconds } : null,
-    reports: (security.reports || []).slice(0, 20).map(item => ({ id: item.id, at: item.at, type: item.type, subject: item.subject }))
+    reports: (security.reports || []).slice(0, 20).map(item => ({ id: item.id, at: item.at, type: item.type, subject: item.subject })),
+    advanced: advancedView(user)
   };
 };
+/** Settings > Security & Privacy > Advanced Security, as the app shows it. */
+function advancedView(user: User) {
+  const advanced: AdvancedSecurity = user.security?.advanced || {};
+  const security = user.security || {};
+  return {
+    defaultTimer: Number(advanced.defaultTimer || 0),
+    screenshotBlock: Boolean(advanced.screenshotBlock),
+    viewOnce: Boolean(advanced.viewOnce),
+    loginLockdown: Boolean(advanced.loginLockdown),
+    lockdownAvailable: realEmail(user.email) && emailConfigured(),
+    lockdownUntil: lockdownActive(security) ? security.lockdown!.at + LOCKDOWN_MS : 0,
+    pinForMoney: Boolean(advanced.pinForMoney && security.appLock),
+    lockedChats: (advanced.lockedChats || []).filter(id => db.getUserById(id))
+  };
+}
 /** Security & Privacy > Privacy: the five choices as Public / Friends / Only Me. */
 type PrivacyChoice = 'public' | 'friends' | 'only_me';
 function privacyView(user: User): Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls', PrivacyChoice> {
@@ -2790,7 +2871,7 @@ app.post('/api/security/2fa/email/enable', async (req: Request, res: Response) =
 // A code by email to finish a 2-step login (or to confirm an action) when email codes are on.
 app.post('/api/security/2fa/email-code', async (req: Request, res: Response) => {
   const user = await securityUser(req, res); if (!user) return;
-  if (!user.security?.emailCodes || !realEmail(user.email) || !emailConfigured()) return res.status(400).json({ error: 'Use your authenticator app or a recovery code.' });
+  if (!(user.security?.emailCodes || lockdownActive(user.security)) || !realEmail(user.email) || !emailConfigured()) return res.status(400).json({ error: 'Use your authenticator app or a recovery code.' });
   const issued = issueEmailCode(user.id);
   if ('waitSeconds' in issued) return res.status(429).json({ error: `Wait ${issued.waitSeconds} seconds, then ask for a new code.` });
   try { await sendPlainEmail(user.email, `${issued.code} is your eChat login code`, `Your eChat login code is: ${issued.code}\n\nIt expires in 10 minutes. Never share it with anyone — eChat staff will never ask for it.\n\nFrom Eworld (LEK GOD)`, `<p>Your eChat login code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px">${issued.code}</p><p>It expires in 10 minutes. Never share it with anyone — eChat staff will never ask for it.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>`); }
@@ -2807,7 +2888,9 @@ app.post('/api/security/2fa/challenge', async (req: Request, res: Response) => {
   const recent = (challengeTries.get(key) || []).filter(at => Date.now() - at < 15 * 60_000);
   if (recent.length >= 10) return res.status(429).json({ error: 'Too many wrong codes. Wait 15 minutes and try again.' });
   const security = user.security || {};
-  const next = verifySecondFactor(user.id, security, String(req.body?.code || ''));
+  const typed = String(req.body?.code || '');
+  const next = verifySecondFactor(user.id, security, typed)
+    || (lockdownActive(security) && !twoFactorOn(security) && checkEnrolmentEmailCode(user.id, typed) ? { ...security } : null);
   if (!next) { challengeTries.set(key, [...recent, Date.now()]); return res.status(400).json({ error: 'That code is not right. Try again.' }); }
   challengeTries.delete(key);
   saveSecurity(user.id, passDevice(next, req));
@@ -2901,7 +2984,8 @@ app.patch('/api/security/app-lock', async (req: Request, res: Response) => {
   const hex = (value: unknown, length: number) => typeof value === 'string' && new RegExp(`^[0-9a-f]{${length}}$`).test(value) ? value : '';
   if (current && body.currentHash !== current.pinHash) return res.status(400).json({ error: 'That PIN is not right.' });
   if (body.off === true) {
-    saveSecurity(user.id, { ...security, appLock: undefined });
+    // PIN for Live & Payments and Locked Chats use this PIN: they turn off with it.
+    saveSecurity(user.id, { ...security, appLock: undefined, advanced: { ...(security.advanced || {}), pinForMoney: false, lockedChats: [] } });
     return res.json(securityView(db.getUserById(user.id)!, req));
   }
   const pinSalt = hex(body.pinSalt, 32) || current?.pinSalt || '';
@@ -2911,6 +2995,115 @@ app.patch('/api/security/app-lock', async (req: Request, res: Response) => {
   const autoLockSeconds = [-1, 60, 300].includes(Number(body.autoLockSeconds)) ? Number(body.autoLockSeconds) : (current?.autoLockSeconds ?? 60);
   const fingerprint = typeof body.fingerprint === 'boolean' ? body.fingerprint : Boolean(current?.fingerprint);
   saveSecurity(user.id, { ...security, appLock: { pinSalt, pinHash, fingerprint, autoLockSeconds, updatedAt: Date.now() } });
+  res.json(securityView(db.getUserById(user.id)!, req));
+});
+
+// ----- Advanced Security -----
+const pinTries = new Map<string, number[]>();
+/** Check the App Lock PIN typed on the phone (sent over HTTPS, hashed here like on the phone). 5 wrong = wait 15 min. */
+async function checkPin(user: User, pin: unknown): Promise<{ status: number; body: Record<string, unknown> } | null> {
+  const lock = user.security?.appLock;
+  if (!lock) return { status: 400, body: { error: 'Create your eChat PIN first (Security & Privacy > PIN).' } };
+  const recent = (pinTries.get(user.id) || []).filter(at => Date.now() - at < 15 * 60_000);
+  if (recent.length >= 5) return { status: 429, body: { error: 'Too many wrong PINs. Wait 15 minutes and try again.', code: 'pin-required' } };
+  const typed = typeof pin === 'string' && /^\d{4}$/.test(pin) ? pin : '';
+  if (!typed) return { status: 403, body: { error: 'Enter your eChat PIN to continue.', code: 'pin-required' } };
+  if (await pinHashOf(typed, lock.pinSalt) !== lock.pinHash) { pinTries.set(user.id, [...recent, Date.now()]); return { status: 403, body: { error: 'That PIN is not right.', code: 'pin-required', wrong: true } }; }
+  pinTries.delete(user.id);
+  return null;
+}
+/** PIN for Live & Payments: when it is on, Go Live and every payment need the PIN (header x-app-pin). */
+async function moneyPinProblem(req: Request, user: User) {
+  if (!user.security?.advanced?.pinForMoney || !user.security.appLock) return null;
+  return checkPin(user, req.get('x-app-pin'));
+}
+
+app.patch('/api/security/advanced', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  const security = user.security || {};
+  const advanced: AdvancedSecurity = { ...(security.advanced || {}) };
+  const setting = String(req.body?.setting || '');
+  const value = req.body?.value;
+  const onOff = typeof value === 'boolean' ? value : null;
+  if (setting === 'defaultTimer') {
+    if (!DISAPPEARING_CHOICES.includes(Number(value))) return res.status(400).json({ error: 'Choose Off, 24 hours, 7 days or 90 days.' });
+    advanced.defaultTimer = Number(value);
+  } else if (setting === 'screenshotBlock' || setting === 'viewOnce') {
+    if (onOff === null) return res.status(400).json({ error: 'Choose On or Off.' });
+    advanced[setting] = onOff;
+  } else if (setting === 'loginLockdown') {
+    if (onOff === null) return res.status(400).json({ error: 'Choose On or Off.' });
+    if (onOff && !(realEmail(user.email) && emailConfigured())) return res.status(400).json({ error: 'Add an email address to your account first: the lockdown code is sent there.' });
+    advanced.loginLockdown = onOff;
+  } else if (setting === 'pinForMoney') {
+    if (onOff === null) return res.status(400).json({ error: 'Choose On or Off.' });
+    if (!security.appLock) return res.status(400).json({ error: 'Create your eChat PIN first (Security & Privacy > PIN).' });
+    if (!onOff || advanced.pinForMoney) { const problem = await checkPin(user, req.body?.pin); if (problem) return res.status(problem.status).json(problem.body); }
+    advanced.pinForMoney = onOff;
+  } else if (setting === 'lockChat' || setting === 'unlockChat') {
+    const partnerId = typeof value === 'string' ? value : '';
+    if (!partnerId || partnerId === user.id || !db.getUserById(partnerId)) return res.status(404).json({ error: 'Chat not found.' });
+    if (!security.appLock) return res.status(400).json({ error: 'Create your eChat PIN first (Security & Privacy > PIN). Locked chats open with it.' });
+    const current = advanced.lockedChats || [];
+    if (setting === 'unlockChat') { const problem = await checkPin(user, req.body?.pin); if (problem) return res.status(problem.status).json(problem.body); }
+    advanced.lockedChats = setting === 'lockChat' ? Array.from(new Set([...current, partnerId])).slice(0, 200) : current.filter(id => id !== partnerId);
+  } else return res.status(400).json({ error: 'Unknown setting.' });
+  saveSecurity(user.id, { ...security, advanced });
+  const fresh = db.getUserById(user.id)!;
+  socketManager.sendToUser(user.id, { type: 'advanced_security', advanced: advancedView(fresh) }); // other phones / tabs
+  res.json(securityView(fresh, req));
+});
+
+// Locked Chats list (names + photos), shown after the PIN / fingerprint.
+app.get('/api/security/locked-chats', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  const people = (user.security?.advanced?.lockedChats || []).map(id => db.getUserById(id)).filter((item): item is User => Boolean(item)).map(item => ({ id: item.id, name: item.name, avatar: realAvatar(item.avatar) }));
+  res.json({ chats: people });
+});
+
+// Check the PIN (opening Locked Chats, before Go Live / paying when the phone wants to confirm first).
+app.post('/api/security/pin/check', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  const problem = await checkPin(user, req.body?.pin);
+  if (problem) return res.status(problem.status).json(problem.body);
+  res.json({ ok: true });
+});
+
+// Suspicious Login Lockdown: the login page reports a wrong password (Firebase checks passwords on the phone).
+// 3 wrong passwords within an hour from a device that is not logged in to the account = lockdown.
+const failedLoginLimit = new Map<string, number[]>();
+app.post('/api/security/login-failed', (req: Request, res: Response) => {
+  const ip = req.ip || '';
+  const recent = (failedLoginLimit.get(ip) || []).filter(at => Date.now() - at < 15 * 60_000);
+  if (recent.length >= 30) return res.status(429).json({ ok: false });
+  failedLoginLimit.set(ip, [...recent, Date.now()]);
+  const email = String(req.body?.email || '').toLowerCase().trim().slice(0, 200);
+  const user = email ? db.getUserByEmail(email) : undefined;
+  const device = currentDevice(req);
+  res.json({ ok: true }); // the same answer for every email: nobody learns who has an account
+  if (!user || !device || !user.security?.advanced?.loginLockdown || !realEmail(user.email) || !emailConfigured()) return;
+  const security = user.security;
+  const known = security.sessions?.[device];
+  if (known && !known.revokedAt) return; // a device already logged in typed a wrong password: not a stranger
+  if (lockdownActive(security)) return;
+  const now = Date.now();
+  const failed = { ...(security.failedLogins || {}) };
+  for (const [id, item] of Object.entries(failed)) if (now - item.first > 3600_000) delete failed[id];
+  const info = requestInfo(req.headers as Record<string, string>, ip);
+  const entry = failed[device] || { count: 0, first: now, name: info.name };
+  entry.count += 1;
+  failed[device] = entry;
+  if (entry.count < 3) { saveSecurity(user.id, { ...security, failedLogins: failed }); return; }
+  delete failed[device];
+  saveSecurity(user.id, { ...security, failedLogins: failed, lockdown: { at: now, device } });
+  const session = { id: device, ...info, createdAt: now, lastSeen: now };
+  sendLoginAlert(db.getUserById(user.id)!, session, '3 wrong passwords from a new device. Your account is locked for new devices for 24 hours (they need a code we email you)', true);
+});
+
+// The owner ends a lockdown early (from a device that is already logged in).
+app.post('/api/security/lockdown/end', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  saveSecurity(user.id, { ...(user.security || {}), lockdown: undefined });
   res.json(securityView(db.getUserById(user.id)!, req));
 });
 
@@ -4106,9 +4299,10 @@ app.get('/api/live/current', (_req: Request, res: Response) => {
   res.json({ live: activeLiveSession });
 });
 
-app.post('/api/live/start', (req: Request, res: Response) => {
+app.post('/api/live/start', async (req: Request, res: Response) => {
   const authUser = getLiveAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+  { const pinProblem = await moneyPinProblem(req, authUser); if (pinProblem) return res.status(pinProblem.status).json(pinProblem.body); } // PIN for Live & Payments
   autoApproveMatureLiveUser(authUser);
   if (!canStartLive(authUser)) return res.status(403).json({ error: authUser.liveAccess === 'blocked' ? 'Your Go Live access is blocked.' : 'Request Go Live access from an administrator first.' });
   const isDev = isDeveloperUser(authUser);
@@ -4269,6 +4463,7 @@ const newId = (prefix: string) => `${prefix}_${Date.now().toString(36)}${crypto.
 app.post('/api/wallet/pay-badge', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  { const pinProblem = await moneyPinProblem(req, authUser); if (pinProblem) return res.status(pinProblem.status).json(pinProblem.body); } // PIN for Live & Payments
   if (!firestore) return res.status(503).json({ error: 'Wallet is not available right now. Please try again.' });
   const current = db.getUserById(authUser.id) || authUser;
   if (paidTickStatus(current).permanent) return res.status(400).json({ error: 'You already have a blue tick.' });
@@ -4307,6 +4502,7 @@ type ClaimPurpose = 'badge' | 'wallet' | 'gift';
 app.post('/api/payments/claims', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  { const pinProblem = await moneyPinProblem(req, authUser); if (pinProblem) return res.status(pinProblem.status).json(pinProblem.body); } // PIN for Live & Payments
   if (!firestore) return res.status(503).json({ error: 'Payments are not available right now. Please try again.' });
   const body = (req.body || {}) as Record<string, unknown>;
   const purpose = String(body.purpose || '') as ClaimPurpose;
@@ -4415,6 +4611,7 @@ app.post('/api/admin/payment-claims/:id/review', async (req: Request, res: Respo
 app.post('/api/wallet/withdraw', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  { const pinProblem = await moneyPinProblem(req, authUser); if (pinProblem) return res.status(pinProblem.status).json(pinProblem.body); } // PIN for Live & Payments
   if (!firestore) return res.status(503).json({ error: 'Wallet is not available right now. Please try again.' });
   const amount = wholeAmount(req.body?.amount);
   if (!amount) return res.status(400).json({ error: 'Enter how much to withdraw in Leones.' });
@@ -4503,6 +4700,7 @@ const paymentCardText = (payment: FirebaseFirestore.DocumentData) => `[PAYMENT]$
 app.post('/api/market/listings/:id/buy', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Please log in to buy.' });
+  { const pinProblem = await moneyPinProblem(req, authUser); if (pinProblem) return res.status(pinProblem.status).json(pinProblem.body); } // PIN for Live & Payments
   if (!firestore) return res.status(503).json({ error: 'Marketplace is not available right now. Please try again.' });
   try {
     const listing = await loadListing(String(req.params.id));
@@ -4554,6 +4752,7 @@ app.post('/api/market/listings/:id/buy', async (req: Request, res: Response) => 
 app.post('/api/market/listings/:id/direct-payment', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Please log in to buy.' });
+  { const pinProblem = await moneyPinProblem(req, authUser); if (pinProblem) return res.status(pinProblem.status).json(pinProblem.body); } // PIN for Live & Payments
   if (!firestore) return res.status(503).json({ error: 'Marketplace is not available right now. Please try again.' });
   const transactionId = cleanTxnId(req.body?.transactionId);
   if (!TXN_ID.test(transactionId)) return res.status(400).json({ error: 'Enter the Transaction ID from your mobile money message.' });

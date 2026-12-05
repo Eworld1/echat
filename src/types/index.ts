@@ -17,6 +17,8 @@ export interface User {
   isVerified?: boolean; isOfficialDeveloper?: boolean;
   /** EWORLD / E-Chat Admin account: chats with it get E-Chat Assistant auto replies. */
   autoAssistant?: boolean;
+  /** Screenshot Block is on for this person (Advanced Security): protect their chat / profile / stories. */
+  contentProtected?: boolean;
   verifiedUntil?: number; verificationSource?: 'paid' | 'admin';
   /** Sign-in verification (not the blue badge): true once the Firebase verification link is clicked, or after Google / phone sign-in. */
   emailVerified?: boolean; phoneVerified?: boolean; phoneNumber?: string;

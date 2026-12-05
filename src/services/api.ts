@@ -102,13 +102,17 @@ export interface DirectMessage {
   autoReply?: boolean;
   /** Disappearing messages: deleted for both people at this time. */
   expiresAt?: number;
+  /** View once: the photo / voice note is opened once with api.openViewOnce, then removed. */
+  viewOnce?: 'photo' | 'voice';
+  viewedAt?: number;
 }
 
 import type { ChatSettingsData } from './chatSettings';
+import { readAdvanced, requestPin, type AdvancedView } from './advancedSecurity';
 export interface SecuritySession { id: string; name: string; country: string; network: string; lastSeen: number; createdAt: number; current: boolean }
 export interface SecurityEvent { at: number; kind: 'login' | 'password-changed' | '2fa-on' | '2fa-off' | 'logout-device' | 'logout-others'; name: string; country: string; network: string; current: boolean }
 export type PrivacyChoice = 'public' | 'friends' | 'only_me';
-export interface SecurityView { email: string; emailWorks: boolean; loginAlerts: boolean; twoFactor: { authenticator: boolean; email: boolean; recoveryCodesLeft: number }; sessions: SecuritySession[]; history: SecurityEvent[]; recoveryCodes?: string[] | null; privacy: Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls', PrivacyChoice>; blockedCount: number; appLock: { pinSalt: string; pinHash: string; fingerprint: boolean; autoLockSeconds: number } | null; reports: { id: string; at: number; type: string; subject: string }[] }
+export interface SecurityView { email: string; emailWorks: boolean; loginAlerts: boolean; twoFactor: { authenticator: boolean; email: boolean; recoveryCodesLeft: number }; sessions: SecuritySession[]; history: SecurityEvent[]; recoveryCodes?: string[] | null; privacy: Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls', PrivacyChoice>; blockedCount: number; appLock: { pinSalt: string; pinHash: string; fingerprint: boolean; autoLockSeconds: number } | null; reports: { id: string; at: number; type: string; subject: string }[]; advanced: AdvancedView }
 export interface PostShareItem { postId: string; createdAt: number; text: string; user: User; /** Page / Group shares: where it was shared to. */ where?: string }
 
 export interface VerificationRequestItem {
@@ -272,14 +276,39 @@ if (typeof window !== 'undefined') {
         const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         const target = new URL(raw, window.location.href);
         if (API_ORIGINS.has(target.origin) && target.pathname.startsWith('/api/') && (response.headers.get('content-type') || '').includes('application/json')) {
-          const body = await response.clone().json().catch(() => null) as { code?: string } | null;
+          const body = await response.clone().json().catch(() => null) as { code?: string; reason?: string } | null;
           if (body?.code === 'session-revoked') window.dispatchEvent(new Event(SESSION_REVOKED_EVENT));
-          if (body?.code === '2fa-required') window.dispatchEvent(new Event(TWO_STEP_REQUIRED_EVENT));
+          if (body?.code === '2fa-required') window.dispatchEvent(new CustomEvent(TWO_STEP_REQUIRED_EVENT, { detail: { reason: body.reason || '' } }));
         }
       } catch { /* the request's own error handling still runs */ }
     }
     return response;
   };
+}
+
+/**
+ * PIN for Live & Payments (Advanced Security): ask for the PIN, send it with the request (x-app-pin);
+ * the server checks it. A wrong PIN asks again (the server stops after 5 wrong tries).
+ */
+async function withMoneyPin(send: (pinHeader: Record<string, string>) => Promise<Response>, title: string): Promise<Response> {
+  let message = '';
+  let pin = '';
+  if (readAdvanced()?.pinForMoney) {
+    const answer = await requestPin({ title, message });
+    if (!answer?.pin) throw Object.assign(new Error('Cancelled. Your PIN is needed for this.'), { code: 'pin-cancelled' });
+    pin = answer.pin;
+  }
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const res = await send(pin ? { 'x-app-pin': pin } : {});
+    if (res.status !== 403 && res.status !== 429) return res;
+    const body = await res.clone().json().catch(() => null) as { code?: string; error?: string } | null;
+    if (body?.code !== 'pin-required' || res.status === 429) return res;
+    message = body.error || 'Enter your eChat PIN.';
+    const answer = await requestPin({ title, message: pin ? message : '' });
+    if (!answer?.pin) throw Object.assign(new Error('Cancelled. Your PIN is needed for this.'), { code: 'pin-cancelled' });
+    pin = answer.pin;
+  }
+  return send(pin ? { 'x-app-pin': pin } : {});
 }
 
 function getHeaders(customHeaders: Record<string, string> = {}) {
@@ -609,6 +638,21 @@ export const api = {
     return readResponse<T>(res, 'Could not save. Please try again.');
   },
   getSecurity() { return this.securityCall('', 'GET'); },
+  /** Advanced Security: one setting at a time (some need the PIN). */
+  advancedSetting(setting: string, value: unknown, pin?: string) { return this.securityCall('/advanced', 'PATCH', { setting, value, ...(pin ? { pin } : {}) }); },
+  /** View once: get the photo / voice note one time (then the server removes it). */
+  async openViewOnce(messageId: string): Promise<{ text: string; mediaUrl?: string; mediaType?: string; attachments?: { url: string; name: string; mimeType: string; size: number }[]; audioDuration?: number }> {
+    const res = await fetch(apiUrl(`/api/dm/message/${encodeURIComponent(messageId)}/open-once`), { method: 'POST', headers: await privateHeaders(), cache: 'no-store' });
+    return readResponse(res, 'Could not open it. Please try again.');
+  },
+  /** Screenshot Block: a screenshot key was pressed while this chat was open. */
+  async reportScreenshot(partnerId: string): Promise<void> {
+    await fetch(apiUrl(`/api/dm/${encodeURIComponent(partnerId)}/screenshot`), { method: 'POST', headers: await privateHeaders() }).catch(() => undefined);
+  },
+  /** Suspicious Login Lockdown: tell the server a password was wrong on this device (no login, no token). */
+  async reportLoginFailure(email: string): Promise<void> {
+    await fetch(apiUrl('/api/security/login-failed'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }).catch(() => undefined);
+  },
 
   /** Chat settings saved on the account (wallpaper, text size, Enter is Send, theme, muted chats, disappearing). */
   async getChatSettings(): Promise<{ settings: ChatSettingsData; blockedUsers: string[] }> {
@@ -1276,6 +1320,11 @@ export const api = {
   },
 
   async startLive(title?: string, taggedPageIds: string[] = [], options: { category?: string; location?: string } & Partial<LiveSetupPayload> = {}): Promise<{ success: boolean; live: LiveStream; liveKitUrl?: string; liveKitToken?: string }> {
+    // PIN for Live & Payments: the eChat server checks the PIN before the live starts.
+    if (readAdvanced()?.pinForMoney) {
+      const checked = await withMoneyPin(async pin => fetch(`${LEGACY_API_URL}/api/security/pin/check`, { method: 'POST', headers: await privateHeaders(pin), body: JSON.stringify({ pin: pin['x-app-pin'] || '' }) }), 'Enter your PIN to Go Live');
+      await readResponse(checked, 'Your PIN is needed to Go Live.');
+    }
     const res = await fetch(apiUrl('/api/live/start'), {
       method: 'POST',
       headers: await getVercelLiveHeaders(),
@@ -1328,11 +1377,11 @@ export const api = {
 
   // ---- Payments (Wallet / Monime / withdraw / Marketplace) ----
   async payBadgeWithWallet(): Promise<VerificationStatus & { balance: number }> {
-    const res = await fetch(apiUrl('/api/wallet/pay-badge'), { method: 'POST', headers: getHeaders() });
+    const res = await withMoneyPin(pin => fetch(apiUrl('/api/wallet/pay-badge'), { method: 'POST', headers: getHeaders(pin) }), 'Enter your PIN to pay');
     return readResponse(res, 'Could not pay for the badge. Please try again.');
   },
   async submitPaymentClaim(claim: { purpose: 'badge' | 'wallet' | 'gift'; amount: number; transactionId: string; recipientId?: string; recipientName?: string; label?: string }): Promise<{ claim: PaymentClaim }> {
-    const res = await fetch(apiUrl('/api/payments/claims'), { method: 'POST', headers: getHeaders(), body: JSON.stringify(claim) });
+    const res = await withMoneyPin(pin => fetch(apiUrl('/api/payments/claims'), { method: 'POST', headers: getHeaders(pin), body: JSON.stringify(claim) }), 'Enter your PIN to send this payment');
     return readResponse(res, 'Could not send your payment details. Please try again.');
   },
   async getMyPaymentClaims(): Promise<PaymentClaim[]> {
@@ -1340,7 +1389,7 @@ export const api = {
     return (await readResponse<{ claims: PaymentClaim[] }>(res, 'Could not load your payments.')).claims || [];
   },
   async requestWithdraw(amount: number, orangeNumber: string): Promise<{ balance: number }> {
-    const res = await fetch(apiUrl('/api/wallet/withdraw'), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ amount, orangeNumber }) });
+    const res = await withMoneyPin(pin => fetch(apiUrl('/api/wallet/withdraw'), { method: 'POST', headers: getHeaders(pin), body: JSON.stringify({ amount, orangeNumber }) }), 'Enter your PIN to withdraw');
     return readResponse(res, 'Could not create the withdraw request. Please try again.');
   },
   async adminPaymentClaims(): Promise<{ pending: PaymentClaim[]; recent: PaymentClaim[] }> {
@@ -1364,11 +1413,11 @@ export const api = {
     return readResponse(res, 'Could not save your payment settings. Please try again.');
   },
   async buyListingWithWallet(listingId: string): Promise<{ balance: number; payment: MarketPayment; sellerId: string }> {
-    const res = await fetch(apiUrl(`/api/market/listings/${encodeURIComponent(listingId)}/buy`), { method: 'POST', headers: getHeaders() });
+    const res = await withMoneyPin(pin => fetch(apiUrl(`/api/market/listings/${encodeURIComponent(listingId)}/buy`), { method: 'POST', headers: getHeaders(pin) }), 'Enter your PIN to pay');
     return readResponse(res, 'Could not pay. Please try again.');
   },
   async payListingDirect(listingId: string, transactionId: string): Promise<{ payment: MarketPayment; sellerId: string }> {
-    const res = await fetch(apiUrl(`/api/market/listings/${encodeURIComponent(listingId)}/direct-payment`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ transactionId }) });
+    const res = await withMoneyPin(pin => fetch(apiUrl(`/api/market/listings/${encodeURIComponent(listingId)}/direct-payment`), { method: 'POST', headers: getHeaders(pin), body: JSON.stringify({ transactionId }) }), 'Enter your PIN to pay');
     return readResponse(res, 'Could not send your payment details. Please try again.');
   },
   async answerMarketPayment(paymentId: string, action: 'confirm' | 'not-received'): Promise<{ status: string }> {

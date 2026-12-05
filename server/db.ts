@@ -804,7 +804,7 @@ class Database {
     void _cleared; void _security; // 2-step secrets, sessions and login history: only through /api/security
     // Never send a stock / generated face: no uploaded photo = '' (the app shows the grey person icon).
     // EWORLD / E-Chat Admin: the app shows the E-Chat Assistant greeting in chats with them.
-    const safe = { ...rest, avatar: realAvatar(rest.avatar), ...(isAssistantAccount(user) ? { autoAssistant: true } : {}) };
+    const safe = { ...rest, avatar: realAvatar(rest.avatar), ...(isAssistantAccount(user) ? { autoAssistant: true } : {}), ...(_security?.advanced?.screenshotBlock ? { contentProtected: true } : {}) };
     const isOwner = viewerId === user.id;
     // Chat settings and who someone blocked are private: only the person themself gets them.
     if (isOwner) Object.assign(safe, { ...(chatSettings ? { chatSettings } : {}), ...(blockedUsers ? { blockedUsers } : {}) });

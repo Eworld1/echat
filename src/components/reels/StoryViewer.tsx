@@ -24,6 +24,8 @@ import { openHashtag } from '../../utils/mentions';
 import { playSound } from '../../utils/sounds';
 import { ShareAppsRow } from '../ShareApps';
 import { useBackButton } from '../../hooks/useBackButton';
+import { useContentProtection } from '../security/ContentShield';
+import { useProtectedUser } from '../../services/advancedSecurity';
 const NO_COMMENTS: StoryComment[] = [];
 
 /* ------------------------------------------------------------------ types */
@@ -148,6 +150,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
   });
 
   const group = list[pos.g];
+  // Screenshot Block: this person's stories are protected while they are on screen.
+  useContentProtection(useProtectedUser(group?.authorId));
   const slides = useMemo(() => slidesOf(group), [group]);
   const slide = slides[Math.min(pos.s, Math.max(0, slides.length - 1))];
   const story = slide?.story;

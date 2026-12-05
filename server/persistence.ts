@@ -66,6 +66,10 @@ export interface DirectMessageRecord {
   autoReply?: boolean;
   /** Disappearing messages: the message is deleted for both people at this time. */
   expiresAt?: number;
+  /** View once (Advanced Security): a photo or voice note the receiver can open one time. */
+  viewOnce?: 'photo' | 'voice';
+  /** When the receiver opened it (then the photo / voice note is removed). */
+  viewedAt?: number;
 }
 
 export interface DirectMessageUpdate {

@@ -1,3 +1,4 @@
+import { useContentProtection } from './security/ContentShield';
 import { PaymentNumberLine } from './payments/PaymentSettings';
 import { useSocket } from '../context/SocketContext';
 import { DefaultAvatar, UserAvatar } from './UserAvatar';
@@ -145,6 +146,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   }, [userId]);
 
   const isOwnProfile = currentUser?.id === userId;
+  // Screenshot Block: this person's profile (photo, posts) is protected on my screen.
+  useContentProtection(Boolean(profileData?.user?.contentProtected) && !isOwnProfile);
   const isFriend = currentUser?.friends.includes(userId);
   const hasSentRequest = currentUser?.friendRequestsSent.includes(userId);
   const hasReceivedRequest = currentUser?.friendRequestsReceived.includes(userId);

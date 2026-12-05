@@ -12,6 +12,8 @@ import { SocketProvider, useSocket } from './context/SocketContext';
 import { ChatSettingsSync } from './components/chat/ChatSettingsSync';
 import { TwoStepGate } from './components/security/TwoStepGate';
 import { AppLockGate } from './components/security/AppLockGate';
+import { ContentShield } from './components/security/ContentShield';
+import { PinRequestHost } from './components/security/PinRequestHost';
 import { User, LiveStream } from './types';
 import { api, invalidateApiReadCache } from './services/api';
 import { Navbar } from './components/Navbar';
@@ -757,6 +759,8 @@ export default function App() {
         <ChatSettingsSync />
         <TwoStepGate />
         <AppLockGate />
+        <PinRequestHost />
+        <ContentShield />
         <MainApp />
       </SocketProvider>
     </AuthProvider>

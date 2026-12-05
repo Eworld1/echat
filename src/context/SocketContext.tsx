@@ -1,3 +1,4 @@
+import { saveAdvanced } from '../services/advancedSecurity';
 import { wsUrl } from '../services/apiBase';
 import { api, SESSION_REVOKED_EVENT, deviceId, type DirectMessage } from '../services/api';
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
@@ -809,6 +810,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           case 'session_revoked':
             // This phone / browser was logged out from Settings > Security on another device.
             if (data.deviceId === deviceId()) window.dispatchEvent(new Event(SESSION_REVOKED_EVENT));
+            break;
+
+          case 'advanced_security':
+            // Advanced Security changed on another phone / tab.
+            if (data.advanced && typeof data.advanced === 'object') { try { saveAdvanced(localStorage.getItem('echat_user_id') || '', data.advanced); } catch { /* ignore */ } }
             break;
 
           case 'chat_settings':

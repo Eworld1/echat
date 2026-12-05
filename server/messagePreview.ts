@@ -9,12 +9,15 @@ export interface PreviewSource {
   mediaUrl?: string | null;
   attachments?: { mimeType?: string }[] | null;
   deletedForEveryone?: boolean | null;
+  viewOnce?: 'photo' | 'voice' | null;
+  viewedAt?: number | null;
 }
 
 const MAX_TEXT = 50;
 
 export function messagePreview(message: PreviewSource): string {
   if (message.deletedForEveryone) return '🚫 This message was deleted';
+  if (message.viewOnce) return message.viewedAt ? 'Opened' : message.viewOnce === 'voice' ? '🎤 Voice message (view once)' : '📷 Photo (view once)';
   const text = String(message.text || '').trim();
   const media = String(message.mediaType || '').toLowerCase();
   const mimes = (message.attachments || []).map(item => String(item?.mimeType || '').toLowerCase());

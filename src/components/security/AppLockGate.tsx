@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import { APP_LOCK_CHANGED_EVENT, hashPin, hasDeviceBiometric, readLockConfig, saveLockConfig, verifyBiometric, type AppLockConfig } from '../../services/appLock';
 import { EchatLogo } from '../EchatLogo';
+import { closeLockedChats, saveAdvanced } from '../../services/advancedSecurity';
 
 const PIN_LENGTH = 4;
 
@@ -31,6 +32,7 @@ export const AppLockGate: React.FC = () => {
     let alive = true;
     void api.getSecurity().then(view => {
       if (!alive) return;
+      saveAdvanced(uid, view.advanced); // Advanced Security follows the account too
       const fromServer = view.appLock || null;
       const before = JSON.stringify(readLockConfig(uid));
       if (JSON.stringify(fromServer) !== before) {
@@ -58,7 +60,7 @@ export const AppLockGate: React.FC = () => {
       if (document.visibilityState === 'hidden') { hiddenAt.current = Date.now(); return; }
       const current = readLockConfig(uid);
       if (!current || !hiddenAt.current || current.autoLockSeconds < 0) return;
-      if (Date.now() - hiddenAt.current >= current.autoLockSeconds * 1000) setLocked(true);
+      if (Date.now() - hiddenAt.current >= current.autoLockSeconds * 1000) { setLocked(true); closeLockedChats(); }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);

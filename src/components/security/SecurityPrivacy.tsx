@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   Bell, ChevronDown, ChevronLeft, ChevronRight, CircleUserRound, Copy, Fingerprint, Flag, Grip, Image as ImageIcon, KeyRound,
-  Laptop, Loader2, Lock, LogOut, Mail, MessageCircleMore, Phone, Smartphone, SquarePlay, User as UserIcon
+  Laptop, Loader2, Lock, LogOut, ShieldCheck, Mail, MessageCircleMore, Phone, Smartphone, SquarePlay, User as UserIcon
 } from 'lucide-react';
 import { api, type PrivacyChoice, type SecurityView } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -10,6 +10,8 @@ import { useBackButton } from '../../hooks/useBackButton';
 import { changePassword, confirmIdentity, identityError, passwordProblem, signInMethod } from './identity';
 import { biometricAvailable, forgetBiometric, hashPin, hasDeviceBiometric, newSalt, registerBiometric, saveLockConfig, validPin } from '../../services/appLock';
 import { avatarSrc } from '../UserAvatar';
+import { AdvancedSecurity } from './AdvancedSecurity';
+import { saveAdvanced } from '../../services/advancedSecurity';
 
 /**
  * Settings > Security & Privacy (built to the owner's design): white page, four white cards, blue circle
@@ -19,7 +21,7 @@ import { avatarSrc } from '../UserAvatar';
  */
 
 const BLUE = '#1877F2';
-type Screen = 'main' | 'twostep' | 'sessions' | 'password' | 'blocked' | 'report' | 'pin';
+type Screen = 'main' | 'twostep' | 'sessions' | 'password' | 'blocked' | 'report' | 'pin' | 'advanced';
 
 const timeAgo = (at: number) => {
   const minutes = Math.max(0, Math.round((Date.now() - at) / 60000));
@@ -135,7 +137,7 @@ export const SecurityPrivacy: React.FC<{ onBack: () => void }> = ({ onBack }) =>
   useEffect(() => { void biometricAvailable().then(setFingerReady); }, []);
 
   const load = useCallback(async () => {
-    try { const next = await api.getSecurity(); setView(next); setLoadError(''); if (user) saveLockConfig(user.id, next.appLock); }
+    try { const next = await api.getSecurity(); setView(next); setLoadError(''); if (user) { saveLockConfig(user.id, next.appLock); saveAdvanced(user.id, next.advanced); } }
     catch (err) { setLoadError(err instanceof Error ? err.message : 'Could not load Security & Privacy.'); }
   }, [user]);
   useEffect(() => { void load(); }, [load]);
@@ -152,7 +154,7 @@ export const SecurityPrivacy: React.FC<{ onBack: () => void }> = ({ onBack }) =>
       else setError(err instanceof Error ? err.message : 'Could not save. Try again.');
     } finally { setBusy(''); }
   };
-  const applyView = (next: SecurityView) => { setView(next); if (user) saveLockConfig(user.id, next.appLock); };
+  const applyView = (next: SecurityView) => { setView(next); if (user) { saveLockConfig(user.id, next.appLock); saveAdvanced(user.id, next.advanced); } };
 
   if (!view) {
     return <div className="min-h-[60vh] bg-white px-4 dark:bg-[#18191A]"><Header title="Security & Privacy" onBack={onBack} /><p className="py-10 text-center text-sm text-[#65676B]">{loadError ? <>{loadError} <button type="button" onClick={() => void load()} className="font-semibold underline" style={{ color: BLUE }}>Try again</button></> : <span className="inline-flex items-center gap-2"><Loader2 size={16} className="animate-spin" />Loading…</span>}</p></div>;
@@ -215,13 +217,19 @@ export const SecurityPrivacy: React.FC<{ onBack: () => void }> = ({ onBack }) =>
         <Row icon={<Grip size={22} />} title="PIN" hint="Required when fingerprint is unavailable" testId="row-pin" onClick={() => go('pin')} />
       </Card>
 
+      <SectionTitle>More Security</SectionTitle>
+      <Card>
+        <Row icon={<ShieldCheck size={22} />} title="Advanced Security" hint="Disappearing messages, view once, locked chats" testId="row-advanced" onClick={() => go('advanced')} />
+      </Card>
+
       {confirmFor && <ConfirmIdentity onCancel={() => setConfirmFor(null)} onDone={() => { const action = confirmFor; setConfirmFor(null); void run('confirmed', action); }} />}
       {pinFor && lock && <PinPrompt salt={lock.pinSalt} onCancel={() => setPinFor(null)} onDone={hash => { const action = pinFor; setPinFor(null); void run('pin-action', () => action(hash)); }} />}
     </div>
   );
 
   const back = () => go('main');
-  const titles: Record<Exclude<Screen, 'main'>, string> = { twostep: 'Two-Factor Authentication', sessions: 'Active Sessions', password: 'Change Password', blocked: 'Blocked Users', report: 'Report', pin: 'PIN' };
+  if (screen === 'advanced') return <div className="bg-white px-4 dark:bg-[#18191A]"><AdvancedSecurity view={view} onView={applyView} onBack={back} onCreatePin={() => go('pin')} /></div>;
+  const titles: Record<Exclude<Screen, 'main' | 'advanced'>, string> = { twostep: 'Two-Factor Authentication', sessions: 'Active Sessions', password: 'Change Password', blocked: 'Blocked Users', report: 'Report', pin: 'PIN' };
   return (
     <div className="bg-white px-4 pb-24 dark:bg-[#18191A]" data-testid={`security-${screen}`}>
       <Header title={titles[screen]} onBack={back} />

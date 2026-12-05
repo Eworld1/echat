@@ -39,6 +39,33 @@ export interface AccountSecurity {
   appLock?: { pinSalt: string; pinHash: string; fingerprint: boolean; autoLockSeconds: number; updatedAt: number };
   /** "Report a problem or a person" sent from Security & Privacy (also sent to the admins' bell). */
   reports?: { id: string; at: number; type: string; subject: string; details: string }[];
+  /** Settings > Security & Privacy > Advanced Security. */
+  advanced?: AdvancedSecurity;
+  /** Wrong passwords reported from devices that are not logged in to this account (Suspicious Login Lockdown). */
+  failedLogins?: Record<string, { count: number; first: number; name: string }>;
+  /** 3 wrong passwords from a new device: for 24 hours every NEW device must enter a code emailed to the owner. */
+  lockdown?: { at: number; device: string };
+}
+
+export interface AdvancedSecurity {
+  /** Seconds new messages live in chats where no timer was chosen (0 = off). */
+  defaultTimer?: number;
+  screenshotBlock?: boolean;
+  /** Photos and voice notes this person sends in chats can be opened once, then they are removed. */
+  viewOnce?: boolean;
+  loginLockdown?: boolean;
+  /** Ask for the App Lock PIN before Go Live and before sending money. */
+  pinForMoney?: boolean;
+  /** Chats hidden from the chat list; opened with the PIN / fingerprint. */
+  lockedChats?: string[];
+}
+
+export const LOCKDOWN_MS = 24 * 3600_000;
+export const lockdownActive = (security: AccountSecurity | undefined, now = Date.now()) => Boolean(security?.lockdown && now - security.lockdown.at < LOCKDOWN_MS);
+
+/** The same PBKDF2 the phone uses for the App Lock PIN (appLock.ts): 150 000 rounds of SHA-256, 32 bytes. */
+export function pinHashOf(pin: string, saltHex: string): Promise<string> {
+  return new Promise(resolve => crypto.pbkdf2(pin, Buffer.from(saltHex, 'hex'), 150_000, 32, 'sha256', (error, key) => resolve(error ? '' : key.toString('hex'))));
 }
 
 const KEY_SOURCE = process.env.ACCOUNT_SECURITY_KEY || process.env.FIREBASE_SERVICE_ACCOUNT_JSON || 'dev-only-key';

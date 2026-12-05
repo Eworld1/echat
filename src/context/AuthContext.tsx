@@ -522,7 +522,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let cred;
       try { cred = await signInWithEmailAndPassword(auth, cleanEmail, password); }
       catch (error) {
-        if (['auth/invalid-credential', 'auth/wrong-password', 'auth/invalid-login-credentials'].includes(String((error as { code?: string })?.code || ''))) recordLoginFailure(cleanEmail);
+        if (['auth/invalid-credential', 'auth/wrong-password', 'auth/invalid-login-credentials'].includes(String((error as { code?: string })?.code || ''))) { recordLoginFailure(cleanEmail); void api.reportLoginFailure(cleanEmail); }
         throw error;
       }
       clearLoginFailures(cleanEmail);

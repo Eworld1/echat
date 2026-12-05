@@ -56,3 +56,19 @@ html.dark .echat-classic { color:#e2e8f0; }
 html, body, button, input, textarea, select, code, kbd, pre, samp { font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; }
 /* Numbers that tick (timers, counters) keep their width without a mono font. */
 .font-mono { font-variant-numeric: tabular-nums; }
+
+/* Screenshot Block (Settings > Security & Privacy > Advanced Security): photos and chats can't be
+   long-pressed, selected or dragged out to save them. */
+html.ec-protect img,
+html.ec-protect video {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+html.ec-protect .ec-bubble,
+html.ec-protect [data-protect] {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
