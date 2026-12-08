@@ -12,6 +12,7 @@ import { SocketProvider, useSocket } from './context/SocketContext';
 import { ChatSettingsSync } from './components/chat/ChatSettingsSync';
 import { TwoStepGate } from './components/security/TwoStepGate';
 import { AppLockGate } from './components/security/AppLockGate';
+import { EmailReminder } from './components/email/EmailReminder';
 import { ContentShield } from './components/security/ContentShield';
 import { PinRequestHost } from './components/security/PinRequestHost';
 import { User, LiveStream } from './types';
@@ -761,6 +762,7 @@ export default function App() {
         <AppLockGate />
         <PinRequestHost />
         <ContentShield />
+        <EmailReminder />
         <MainApp />
       </SocketProvider>
     </AuthProvider>

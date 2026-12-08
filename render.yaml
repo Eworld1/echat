@@ -19,6 +19,10 @@ services:
         sync: false          # password you will use to register the admin account first
       - key: MONGO_URI
         sync: false          # MongoDB Atlas connection string (keeps data across restarts)
+      - key: BREVO_API_KEY
+        sync: false          # email codes and security alerts (brevo.com). RESEND_API_KEY works instead.
+      - key: EMAIL_FROM
+        sync: false          # sender verified at the provider, e.g. eChat <noreply@yourdomain>
     disk:
       name: echat-data
       mountPath: /opt/render/project/src/data

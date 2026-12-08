@@ -41,6 +41,8 @@ export interface AccountSecurity {
   reports?: { id: string; at: number; type: string; subject: string; details: string }[];
   /** Settings > Security & Privacy > Advanced Security. */
   advanced?: AdvancedSecurity;
+  /** The calendar day (UTC, which is Sierra Leone time) the "Verify your email" reminder was last shown. */
+  emailReminderDay?: string;
   /** Wrong passwords reported from devices that are not logged in to this account (Suspicious Login Lockdown). */
   failedLogins?: Record<string, { count: number; first: number; name: string }>;
   /** 3 wrong passwords from a new device: for 24 hours every NEW device must enter a code emailed to the owner. */

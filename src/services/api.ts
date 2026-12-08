@@ -111,6 +111,7 @@ import type { ChatSettingsData } from './chatSettings';
 import { readAdvanced, requestPin, type AdvancedView } from './advancedSecurity';
 export interface SecuritySession { id: string; name: string; country: string; network: string; lastSeen: number; createdAt: number; current: boolean }
 export interface SecurityEvent { at: number; kind: 'login' | 'password-changed' | '2fa-on' | '2fa-off' | 'logout-device' | 'logout-others'; name: string; country: string; network: string; current: boolean }
+export interface AccountEmailView { email: string; status: 'verified' | 'unverified' | 'none'; google: boolean; pending: string; canChange: boolean; sendingAvailable: boolean; twoStep: boolean }
 export type PrivacyChoice = 'public' | 'friends' | 'only_me';
 export interface SecurityView { email: string; emailWorks: boolean; loginAlerts: boolean; twoFactor: { authenticator: boolean; email: boolean; recoveryCodesLeft: number }; sessions: SecuritySession[]; history: SecurityEvent[]; recoveryCodes?: string[] | null; privacy: Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls', PrivacyChoice>; blockedCount: number; appLock: { pinSalt: string; pinHash: string; fingerprint: boolean; autoLockSeconds: number } | null; reports: { id: string; at: number; type: string; subject: string }[]; advanced: AdvancedView }
 export interface PostShareItem { postId: string; createdAt: number; text: string; user: User; /** Page / Group shares: where it was shared to. */ where?: string }
@@ -655,6 +656,20 @@ export const api = {
     return readResponse<T>(res, 'Could not save. Please try again.');
   },
   getSecurity() { return this.securityCall('', 'GET'); },
+  /** The account's email and its verification status (the server's answer, from Firebase). */
+  getAccountEmail(): Promise<AccountEmailView> { return api.securityCall<AccountEmailView>('/email', 'GET'); },
+  async sendEmailCode(email: string, twoFactorCode = ''): Promise<{ sent: boolean; email: string; resendAfterSeconds: number }> {
+    try { return await api.securityCall<{ sent: boolean; email: string; resendAfterSeconds: number }>('/email/send', 'POST', { email, ...(twoFactorCode ? { twoFactorCode } : {}) }); }
+    catch (error) {
+      // The server hides its own text on 5xx answers: say what really happened from the code.
+      const code = (error as { code?: string }).code;
+      if (code === 'email-failed') throw Object.assign(new Error('We couldn\'t send the email right now. Please try again in a minute.'), { code });
+      if (code === 'not-configured') throw Object.assign(new Error('eChat can\'t send email codes yet. Please try again later.'), { code });
+      throw error;
+    }
+  },
+  confirmEmailCode(code: string): Promise<AccountEmailView & { keepSignedInToken: string }> { return api.securityCall<AccountEmailView & { keepSignedInToken: string }>('/email/confirm', 'POST', { code }); },
+  claimEmailReminder(): Promise<{ show: boolean }> { return api.securityCall<{ show: boolean }>('/email/reminder', 'POST'); },
   /** Advanced Security: one setting at a time (some need the PIN). */
   advancedSetting(setting: string, value: unknown, pin?: string) { return this.securityCall('/advanced', 'PATCH', { setting, value, ...(pin ? { pin } : {}) }); },
   /** View once: get the photo / voice note one time (then the server removes it). */

@@ -20,7 +20,7 @@ import type { DirectMessageRecord } from './server/persistence.js';
 import type { Comment, Group, GroupPost, Message, Page, PagePost, User } from './server/types.js';
 import { isValidPushToken, pushReady, removePushToken, savePushToken, sendPush, type PushPayload } from './server/push.js';
 import { emailConfigured, sendPlainEmail } from './server/verification.js';
-import { RESPONSE_TIMING, VerificationError, completeReset, completeSignup, completeVerify, normalizeEmail, sendResetCode, sendSignupCode, sendVerifyCode, verificationStatus } from './server/verification.js';
+import { RESPONSE_TIMING, VerificationError, accountEmail, completeReset, completeSignup, confirmAccountEmail, keepSignedInToken, normalizeEmail, pendingAccountEmail, sendAccountEmailCode, sendResetCode, sendSignupCode, verificationStatus } from './server/verification.js';
 import { startLiveNotifier } from './server/liveNotifier.js';
 import { migrateEmbeddedProfilesOnce, publicProfile, refreshEmbeddedProfile } from './server/profileSync.js';
 import { resolveLiveCreatedAt } from './serverless/live-age.js';
@@ -1087,8 +1087,6 @@ app.post('/api/verify/signup/confirm', verifyRoute(async req => {
   const { uid } = await completeSignup(email, req.body?.code, req.body?.password, req.body?.name, legacyUid);
   return { uid };
 }));
-app.post('/api/verify/email/send', verifyRoute(async req => { await sendVerifyCode(await verifiedTokenUid(req)); }));
-app.post('/api/verify/email/confirm', verifyRoute(async req => { await completeVerify(await verifiedTokenUid(req), req.body?.code); }));
 app.post('/api/verify/reset/send', verifyRoute(async req => {
   await sendResetCode(req.body?.email, email => Boolean(db.getUserByEmail(email)));
   return { message: 'If this account exists, we sent a code.' };
@@ -3106,6 +3104,105 @@ app.post('/api/security/lockdown/end', async (req: Request, res: Response) => {
   const user = await securityUser(req, res); if (!user) return;
   saveSecurity(user.id, { ...(user.security || {}), lockdown: undefined });
   res.json(securityView(db.getUserById(user.id)!, req));
+});
+
+// ----- The account's email: status, add / verify / change, daily reminder -----
+// Under /api/security so the login checks run first (logged-out devices and the 2-step screen are refused).
+const maskEmail = (email: string) => email.replace(/^(.)[^@]*(@.*)$/, '$1***$2');
+function emailAudit(user: User, action: string, email = '', extra = '') {
+  db.addAuditLog({ actorId: user.id, actorName: user.name, action: `email.${action}`, targetType: 'user', targetId: user.id, details: [email && maskEmail(email), extra].filter(Boolean).join(' · ') });
+}
+const authUidOf = async (req: Request, user: User) => await firebaseUidOf(req) || user.firebaseUid || user.id;
+/** The developer / owner address is tied to admin rights: it is never added or removed from here. */
+const isOwnerAddress = (email: string) => Boolean(email) && (email === ADMIN_EMAIL || email === SUPER_ADMIN_EMAIL);
+async function emailView(user: User, uid: string) {
+  const state = await accountEmail(uid);
+  return {
+    ...state,
+    pending: await pendingAccountEmail(uid).catch(() => ''),
+    canChange: !state.google && !isOwnerAddress(state.email),
+    sendingAvailable: verificationStatus().ready,
+    twoStep: twoFactorOn(user.security)
+  };
+}
+const emailFail = (res: Response, error: unknown, user: User) => {
+  if (error instanceof VerificationError) {
+    if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
+    return res.status(error.status).json({ error: error.message, code: error.code, ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}) });
+  }
+  console.error('[verification] account email failed for', user.id, error instanceof Error ? error.message : error);
+  return res.status(503).json({ error: 'Email verification is not available right now. Please try again.', code: 'unavailable-now' });
+};
+
+app.get('/api/security/email', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  try { res.setHeader('Cache-Control', 'no-store'); res.json(await emailView(user, await authUidOf(req, user))); }
+  catch (error) { emailFail(res, error, user); }
+});
+
+app.post('/api/security/email/send', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  const email = normalizeEmail(req.body?.email);
+  try {
+    const uid = await authUidOf(req, user);
+    const current = await accountEmail(uid);
+    if (email !== current.email) {
+      if (current.google) return res.status(403).json({ error: 'This account signs in with Google, so its email is managed by Google.', code: 'google-managed' });
+      if (isOwnerAddress(email) || isOwnerAddress(current.email)) return res.status(403).json({ error: 'This email can\'t be changed here.', code: 'protected-email' });
+      // A new address can take over the account's login: confirm it is really this person.
+      if (!await hasRecentLogin(req, user)) return res.status(403).json({ error: 'Please confirm it\'s you to change your email.', code: 'reauth-required' });
+      if (twoFactorOn(user.security)) {
+        const checked = verifySecondFactor(user.id, user.security!, String(req.body?.twoFactorCode || ''));
+        if (!checked) return res.status(403).json({ error: req.body?.twoFactorCode ? 'That two-factor code is not right.' : 'Enter your two-factor code to change your email.', code: 'two-factor-needed' });
+        saveSecurity(user.id, checked);
+      }
+    }
+    emailAudit(user, 'verification_requested', email);
+    await sendAccountEmailCode(uid, email, req.ip || '', address => Boolean(db.getUserByEmail(address) && db.getUserByEmail(address)!.id !== user.id));
+    emailAudit(user, 'code_sent', email);
+    res.json({ sent: true, email, ...RESPONSE_TIMING });
+  } catch (error) {
+    if (error instanceof VerificationError && error.status === 429) emailAudit(user, 'too_many_attempts', email, error.code);
+    else if (error instanceof VerificationError && error.code === 'email-failed') emailAudit(user, 'send_failed', email);
+    emailFail(res, error, user);
+  }
+});
+
+app.post('/api/security/email/confirm', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  try {
+    const uid = await authUidOf(req, user);
+    const result = await confirmAccountEmail(uid, req.body?.code);
+    db.updateUser(user.id, { email: result.email, ...(user.id !== uid && !user.firebaseUid ? { firebaseUid: uid } : {}) });
+    emailAudit(user, 'verified', result.email);
+    if (result.changed && result.previous) {
+      emailAudit(user, 'changed', result.email, `was ${maskEmail(result.previous)}`);
+      // Tell the old inbox: if this wasn't them, they need to know now.
+      if (result.previousVerified) void sendPlainEmail(result.previous, 'Your eChat email was changed',
+        `The email on your eChat account was changed to ${maskEmail(result.email)}.\n\nIf this wasn't you, contact the eChat team at once.\n\nFrom Eworld (LEK GOD)`,
+        `<p>The email on your eChat account was changed to <b>${maskEmail(result.email)}</b>.</p><p>If this wasn't you, contact the eChat team at once.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>`).catch(() => {});
+      const note = db.addNotification({ userId: user.id, actorId: user.id, type: 'announcement', message: `Your eChat email is now ${maskEmail(result.email)}. Not you? Change your password and contact eChat.`, link: '/settings?tab=profile', read: false });
+      socketManager.sendToUser(user.id, { type: 'new_notification', notification: populateNotification(note) });
+    }
+    res.json({ ...await emailView(db.getUserById(user.id)!, uid), keepSignedInToken: result.changed ? await keepSignedInToken(uid) : '' });
+  } catch (error) {
+    if (error instanceof VerificationError) emailAudit(user, error.code === 'locked' ? 'too_many_attempts' : 'verification_failed', '', error.code);
+    emailFail(res, error, user);
+  }
+});
+
+// "Verify your email" reminder: answers yes at most once per calendar day (UTC = Sierra Leone time), saved
+// on the account, so logging out and in again, another phone or a server restart don't bring it back.
+app.post('/api/security/email/reminder', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  try {
+    const state = await accountEmail(await authUidOf(req, user));
+    const today = new Date().toISOString().slice(0, 10);
+    const fresh = db.getUserById(user.id)!;
+    if (state.status === 'verified' || fresh.security?.emailReminderDay === today) return res.json({ show: false, status: state.status });
+    saveSecurity(user.id, { ...(fresh.security || {}), emailReminderDay: today });
+    res.json({ show: true, status: state.status, email: state.email });
+  } catch (error) { emailFail(res, error, user); }
 });
 
 // Log out one device ('current' = this one), or every other device.

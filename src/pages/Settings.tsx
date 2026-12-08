@@ -1,3 +1,5 @@
+import { EmailCard } from '../components/email/EmailCard';
+import { Mail } from 'lucide-react';
 import { PaymentSettings } from '../components/payments/PaymentSettings';
 import { usePreferences } from '../context/PreferencesContext';
 import { LANGUAGES, type LanguageName } from '../i18n/translations';
@@ -44,7 +46,7 @@ interface SettingsProps {
 
 export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
   const { user, updateUser, updateCurrentUser, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState<'security' | 'privacy' | 'settings' | 'profile' | 'payments'>(() => (typeof window !== 'undefined' && window.location.hash === '#data-storage' ? 'settings' : typeof window !== 'undefined' && window.location.hash === '#payment-settings' ? 'payments' : typeof window !== 'undefined' && (window.location.hash === '#security' || new URLSearchParams(window.location.search).get('tab') === 'security') ? 'security' : 'privacy'));
+  const [activeTab, setActiveTab] = useState<'security' | 'privacy' | 'settings' | 'profile' | 'payments'>(() => (typeof window !== 'undefined' && window.location.hash === '#data-storage' ? 'settings' : typeof window !== 'undefined' && window.location.hash === '#payment-settings' ? 'payments' : typeof window !== 'undefined' && (window.location.hash === '#security' || new URLSearchParams(window.location.search).get('tab') === 'security') ? 'security' : typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'profile' ? 'profile' : 'privacy'));
 
   // Tab 1: Privacy State
   const [postVisibility, setPostVisibility] = useState<'public' | 'friends' | 'only_me'>('public');
@@ -74,7 +76,6 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
   // Tab 3: Profile State
   const [name, setName] = useState(user?.name || '');
-  const [email, setEmail] = useState(user?.email || '');
   const [bio, setBio] = useState(user?.bio || '');
   const [location, setLocation] = useState(user?.location || '');
   const [work, setWork] = useState(user?.work || '');
@@ -112,7 +113,6 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
   useEffect(() => {
     if (!user) return;
     setName(user.name || '');
-    setEmail(user.email || '');
     setBio(user.bio || '');
     setLocation(user.location || '');
     setWork(user.work || '');
@@ -292,6 +292,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           ['privacy', <Shield size={19} />, 'Privacy', undefined],
           ['settings', <SettingsIcon size={19} />, 'Preferences', undefined],
           ['profile', <UserIcon size={19} />, 'Edit profile', undefined],
+          ['profile', <Mail size={19} />, 'Account email', 'account-email'],
           ['payments', <Smartphone size={19} />, 'Payment Settings', undefined],
           ['settings', <MessageSquare size={19} />, 'Chats', 'chat-settings'],
           ['settings', <HardDrive size={19} />, 'Data & storage', 'data-storage'],
@@ -733,18 +734,8 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
               />
             </div>
 
-            {/* Email (Readonly) */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Account Email
-              </label>
-              <input
-                type="email"
-                disabled
-                value={email}
-                className="w-full text-sm p-3 bg-slate-100 text-slate-500 rounded-md border border-[#DADDE1] cursor-not-allowed"
-              />
-            </div>
+            {/* Email: status from the server, add / verify / change */}
+            <EmailCard />
 
             {/* Bio */}
             <div>

@@ -1448,7 +1448,11 @@ class Database {
     if (!this.data.auditLogs) this.data.auditLogs = [];
     const log: AuditLog = { id: 'log_' + crypto.randomBytes(6).toString('hex'), createdAt: Date.now(), ...entry };
     this.data.auditLogs.unshift(log);
-    if (this.data.auditLogs.length > 2000) this.data.auditLogs.length = 2000; // keep the newest 2000
+    // Keep the newest 2000 admin actions and, separately, the newest 3000 email security events,
+    // so one kind can never push the other out.
+    const isEmail = (item: AuditLog) => item.action.startsWith('email.');
+    let emails = 0, others = 0;
+    this.data.auditLogs = this.data.auditLogs.filter(item => (isEmail(item) ? ++emails <= 3000 : ++others <= 2000));
     this.save();
     return log;
   }

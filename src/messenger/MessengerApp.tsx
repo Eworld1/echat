@@ -6,6 +6,7 @@ import { SocketProvider } from '../context/SocketContext';
 import { ChatSettingsSync } from '../components/chat/ChatSettingsSync';
 import { TwoStepGate } from '../components/security/TwoStepGate';
 import { AppLockGate } from '../components/security/AppLockGate';
+import { EmailReminder } from '../components/email/EmailReminder';
 import { ContentShield } from '../components/security/ContentShield';
 import { PinRequestHost } from '../components/security/PinRequestHost';
 import { CallScreen } from '../components/CallScreen';
@@ -277,6 +278,7 @@ export const MessengerRoot: React.FC = () => (
       <AppLockGate />
         <PinRequestHost />
         <ContentShield />
+        <EmailReminder />
       <MessengerApp />
     </SocketProvider>
   </AuthProvider>

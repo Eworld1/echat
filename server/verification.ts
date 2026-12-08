@@ -8,7 +8,8 @@ import { firestore, getFirebaseAdminAuth } from './firebase-admin.js';
  * - Codes are random (crypto.randomInt), never logged, never returned to the browser.
  * - Firestore keeps only an HMAC-SHA-256 hash: verificationCodes/{sha256(purpose:email)}
  *   { purpose, codeHash, expiresAt, attempts, used, createdAt, sentAt }.
- * - 10 minute expiry, 5 wrong attempts max, 60 s between sends, 3 sends per hour per email.
+ * - 10 minute expiry, 60 s between sends, 3 sends per hour per email. Wrong tries per code: 5 for sign-up /
+ *   password reset, 3 for adding or verifying the email of a signed-in account.
  * - Codes are emailed through Brevo or Resend (plain HTTPS: works on Render's free plan, no billing card).
  *
  * Firestore rules deny all browser access to verificationCodes / verificationSends; only this
@@ -21,6 +22,10 @@ const CODE_TTL_MS = 10 * 60 * 1000;
 const RESEND_AFTER_MS = 60 * 1000;
 const MAX_SENDS_PER_HOUR = 3;
 const MAX_ATTEMPTS = 5;
+const ACCOUNT_MAX_ATTEMPTS = 3;
+const ACCOUNT_SENDS_PER_HOUR = 5;
+// Phone networks put many people behind one address, so this is generous (EMAIL_CODES_PER_NETWORK_PER_HOUR).
+const ipSendsPerHour = () => Number(process.env.EMAIL_CODES_PER_NETWORK_PER_HOUR) || 30;
 
 export class VerificationError extends Error {
   constructor(message: string, public status = 400, public code = 'invalid', public retryAfter?: number) { super(message); }
@@ -106,9 +111,9 @@ const codeDocId = (purpose: CodePurpose, email: string) => sha256(`${purpose}:${
 const hashCode = (docId: string, code: string) => crypto.createHmac('sha256', codeSecret()).update(`${docId}:${code}`).digest('hex');
 
 /** 3 per hour per email (all purposes together) and 60 s between sends. Throws when over the limit. */
-async function reserveSend(db: NonNullable<typeof firestore>, email: string): Promise<void> {
+async function reserveSend(db: NonNullable<typeof firestore>, email: string, perHour = MAX_SENDS_PER_HOUR): Promise<number> {
   const ref = db.collection('verificationSends').doc(sha256(`sends:${email}`));
-  await db.runTransaction(async tx => {
+  return db.runTransaction(async tx => {
     const snap = await tx.get(ref);
     const now = Date.now();
     const recent = ((snap.exists ? snap.get('times') : []) as number[] || []).filter(time => typeof time === 'number' && now - time < 60 * 60 * 1000);
@@ -117,12 +122,21 @@ async function reserveSend(db: NonNullable<typeof firestore>, email: string): Pr
       const wait = Math.ceil((RESEND_AFTER_MS - (now - last)) / 1000);
       throw new VerificationError(`Please wait ${wait} seconds before asking for a new code.`, 429, 'resend-too-soon', wait);
     }
-    if (recent.length >= MAX_SENDS_PER_HOUR) {
+    if (recent.length >= perHour) {
       const wait = Math.ceil((Math.min(...recent) + 60 * 60 * 1000 - now) / 1000);
       throw new VerificationError('Too many codes requested. Please try again in an hour.', 429, 'too-many-codes', wait);
     }
     tx.set(ref, { times: [...recent, now], expiresAt: now + 60 * 60 * 1000 });
+    return now;
   });
+}
+/** The email could not be sent: that try does not count against the limits. */
+async function releaseSend(db: NonNullable<typeof firestore>, key: string, time: number): Promise<void> {
+  const ref = db.collection('verificationSends').doc(sha256(`sends:${key}`));
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (snap.exists) tx.set(ref, { times: ((snap.get('times') as number[]) || []).filter(item => item !== time), expiresAt: Date.now() + 60 * 60 * 1000 });
+  }).catch(() => {});
 }
 
 async function storeCode(db: NonNullable<typeof firestore>, purpose: CodePurpose, email: string): Promise<string> {
@@ -133,34 +147,41 @@ async function storeCode(db: NonNullable<typeof firestore>, purpose: CodePurpose
   return code;
 }
 
-/** Checks a code. Wrong codes count as attempts; the 5th wrong one burns the code. Success deletes it. */
-async function consumeCode(purpose: CodePurpose, email: string, code: unknown): Promise<void> {
+/**
+ * Checks a code inside one database transaction (two tries at the same moment can't both win or skip the
+ * count). Wrong codes count as attempts; the last allowed wrong one burns the code. Success deletes it.
+ */
+async function consumeDoc(id: string, code: unknown, maxAttempts: number): Promise<Record<string, unknown>> {
   const { db } = requireReady();
   const clean = typeof code === 'string' ? code.replace(/\D/g, '') : '';
   if (clean.length !== 6) throw new VerificationError('Enter the 6-digit code.');
-  const id = codeDocId(purpose, email);
   const ref = db.collection('verificationCodes').doc(id);
+  let saved: Record<string, unknown> = {};
   const result = await db.runTransaction(async tx => {
     const snap = await tx.get(ref);
     if (!snap.exists) return 'missing';
     const data = snap.data() as { codeHash: string; expiresAt: number; attempts: number; used: boolean };
     if (data.used || data.expiresAt < Date.now()) { tx.delete(ref); return 'expired'; }
-    if (data.attempts >= MAX_ATTEMPTS) { tx.delete(ref); return 'locked'; }
+    if (data.attempts >= maxAttempts) { tx.delete(ref); return 'locked'; }
     const expected = Buffer.from(data.codeHash, 'hex');
     const given = Buffer.from(hashCode(id, clean), 'hex');
     if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) {
       const attempts = data.attempts + 1;
-      if (attempts >= MAX_ATTEMPTS) tx.delete(ref); else tx.update(ref, { attempts });
-      return attempts >= MAX_ATTEMPTS ? 'locked' : `wrong:${MAX_ATTEMPTS - attempts}`;
+      if (attempts >= maxAttempts) tx.delete(ref); else tx.update(ref, { attempts });
+      return attempts >= maxAttempts ? 'locked' : `wrong:${maxAttempts - attempts}`;
     }
+    saved = snap.data() || {};
     tx.update(ref, { used: true, usedAt: Date.now() });
     return 'ok';
   });
-  if (result === 'ok') { await ref.delete().catch(() => {}); return; }
+  if (result === 'ok') { await ref.delete().catch(() => {}); return saved; }
   if (result === 'missing' || result === 'expired') throw new VerificationError('This code has expired. Tap "Resend code" to get a new one.', 400, 'expired');
   if (result === 'locked') throw new VerificationError('Too many wrong tries. Tap "Resend code" to get a new code.', 400, 'locked');
   const left = Number(result.split(':')[1]);
   throw new VerificationError(`That code isn't right. ${left} ${left === 1 ? 'try' : 'tries'} left.`, 400, 'wrong-code');
+}
+async function consumeCode(purpose: CodePurpose, email: string, code: unknown): Promise<void> {
+  await consumeDoc(codeDocId(purpose, email), code, MAX_ATTEMPTS);
 }
 
 // ---------- email ----------
@@ -267,27 +288,106 @@ export async function completeSignup(rawEmail: unknown, code: unknown, password:
   }
 }
 
-/** Signed-in person with an unverified email (older accounts): send a code to that email. */
-export async function sendVerifyCode(uid: string): Promise<string> {
-  const { auth } = requireReady();
+// ---------- the email of a signed-in account (add, verify, change) ----------
+
+export interface AccountEmail {
+  email: string;
+  status: 'verified' | 'unverified' | 'none';
+  /** Signs in with Google: that address belongs to Google and is not changed here. */
+  google: boolean;
+}
+const isPlaceholder = (email: string) => /@echat\.local$/i.test(email);
+
+/** The truth about an account's email: Firebase's own record (never anything the app says). */
+export async function accountEmail(uid: string): Promise<AccountEmail> {
+  const auth = getFirebaseAdminAuth();
+  if (!auth) throw new VerificationError('Verification is not set up on the server yet (Firebase Admin key missing).', 503, 'not-configured');
   const record = await auth.getUser(uid);
   const email = normalizeEmail(record.email);
-  if (!email) throw new VerificationError('This account has no email address.');
-  if (record.emailVerified) throw new VerificationError('Your email is already verified.', 409, 'already-verified');
-  await issueCode('verify', email);
-  return email;
+  const google = record.providerData.some(item => item.providerId === 'google.com');
+  if (!email || isPlaceholder(email)) return { email: '', status: 'none', google };
+  return { email, status: record.emailVerified ? 'verified' : 'unverified', google };
 }
 
-export async function completeVerify(uid: string, code: unknown): Promise<void> {
-  const { auth, db } = requireReady();
-  const record = await auth.getUser(uid);
-  const email = normalizeEmail(record.email);
-  if (!email) throw new VerificationError('This account has no email address.');
-  if (!record.emailVerified) {
-    await consumeCode('verify', email, code);
-    await auth.updateUser(uid, { emailVerified: true });
+const ipSends = new Map<string, number[]>();
+function reserveIp(ip: string) {
+  const now = Date.now();
+  const recent = (ipSends.get(ip) || []).filter(time => now - time < 60 * 60 * 1000);
+  if (recent.length >= ipSendsPerHour()) throw new VerificationError('Too many codes requested from this network. Please try again later.', 429, 'too-many-codes', 3600);
+  if (ipSends.size > 5000) ipSends.clear();
+  ipSends.set(ip, [...recent, now]);
+}
+const accountDocId = (uid: string) => sha256(`account-email:${uid}`);
+
+/**
+ * Send a code to the address a signed-in person wants to verify (their own, or a new one). One waiting
+ * code per account: asking again cancels the one before. If the address already belongs to another
+ * account, the answer looks exactly the same (nobody can test who is on eChat); the owner of that inbox
+ * is told instead and no code is sent that could work.
+ */
+export async function sendAccountEmailCode(uid: string, rawEmail: unknown, ip: string, takenElsewhere: (email: string) => boolean): Promise<{ email: string }> {
+  const { db } = requireReady();
+  const email = normalizeEmail(rawEmail);
+  await checkEmailForSignup(email);
+  const current = await accountEmail(uid);
+  if (current.email === email && current.status === 'verified') throw new VerificationError('This email is already verified.', 409, 'already-verified');
+  const accountKey = `account:${uid}`;
+  const accountTime = await reserveSend(db, accountKey, ACCOUNT_SENDS_PER_HOUR);
+  let emailTime = 0;
+  const id = accountDocId(uid);
+  const ref = db.collection('verificationCodes').doc(id);
+  try {
+    emailTime = await reserveSend(db, email);
+    reserveIp(ip);
+    const owner = await findAuthUser(email);
+    const taken = Boolean(owner && owner.uid !== uid) || takenElsewhere(email);
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+    const now = Date.now();
+    await ref.set({ purpose: 'verify', email, codeHash: hashCode(id, code), expiresAt: now + CODE_TTL_MS, attempts: 0, used: false, createdAt: now });
+    if (taken) {
+      await sendPlainEmail(email, 'Someone tried to add your email on eChat',
+        `Someone tried to add this email address to another eChat account. Nothing changed.\n\nIf it was you, log in to the account that already uses this email.\n\nFrom Eworld (LEK GOD)`,
+        '<p>Someone tried to add this email address to another eChat account. Nothing changed.</p><p>If it was you, log in to the account that already uses this email.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>');
+    } else await sendCodeEmail(email, code, 'verify');
+  } catch (error) {
+    await ref.delete().catch(() => {});
+    await releaseSend(db, accountKey, accountTime);
+    if (emailTime) await releaseSend(db, email, emailTime);
+    if (error instanceof VerificationError) throw error;
+    console.error('[verification] could not send the account email code:', error instanceof Error ? error.message : error);
+    throw new VerificationError('We couldn\'t send the email right now. Please try again in a minute.', 502, 'email-failed');
   }
-  await db.collection('users').doc(uid).set({ emailVerified: true, emailVerifiedAt: Date.now() }, { merge: true });
+  return { email };
+}
+
+/** The address waiting for its code ('' when there is none). */
+export async function pendingAccountEmail(uid: string): Promise<string> {
+  if (!firestore) return '';
+  const snap = await firestore.collection('verificationCodes').doc(accountDocId(uid)).get();
+  return snap.exists && Number(snap.get('expiresAt')) > Date.now() ? String(snap.get('email') || '') : '';
+}
+
+/** Right code: the address becomes the account's email, marked verified. Nothing changes before this. */
+export async function confirmAccountEmail(uid: string, code: unknown): Promise<{ email: string; previous: string; previousVerified: boolean; changed: boolean }> {
+  const { auth, db } = requireReady();
+  const before = await accountEmail(uid);
+  const data = await consumeDoc(accountDocId(uid), code, ACCOUNT_MAX_ATTEMPTS);
+  const email = normalizeEmail(data.email);
+  const changed = email !== before.email;
+  try {
+    await auth.updateUser(uid, changed ? { email, emailVerified: true } : { emailVerified: true });
+  } catch (error) {
+    console.error('[verification] could not save the verified email:', (error as { code?: string }).code || (error as Error).message);
+    throw new VerificationError('We couldn\'t save this email. Please ask for a new code and try again.', 409, 'save-failed');
+  }
+  await db.collection('users').doc(uid).set({ email, emailVerified: true, emailVerifiedAt: Date.now() }, { merge: true })
+    .catch(error => console.warn('[verification] profile copy not updated:', (error as Error).message));
+  return { email, previous: before.email, previousVerified: before.status === 'verified', changed };
+}
+
+/** A token that keeps THIS device signed in after the email changed (Firebase ends older logins then). */
+export async function keepSignedInToken(uid: string): Promise<string> {
+  return getFirebaseAdminAuth()?.createCustomToken(uid).catch(() => '') || '';
 }
 
 /**
