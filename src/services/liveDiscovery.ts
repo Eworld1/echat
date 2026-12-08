@@ -1,3 +1,4 @@
+import { RECONNECTED_EVENT } from './connection';
 import {
   collection,
   deleteDoc,
@@ -501,7 +502,8 @@ export function listenLiveComments(streamId: string, onComments: (comments: Live
   if (room.items.size) emitChat(streamId); else onComments([]);
   if (!room.timer) {
     void pollChat(streamId, onError);
-    room.timer = window.setInterval(() => void pollChat(streamId, onError), 2000);
+    // New comments arrive over the socket; this re-read is the backup (answered from the server's memory).
+    room.timer = window.setInterval(() => { if (document.visibilityState !== 'hidden') void pollChat(streamId, onError); }, 3000);
   }
   return () => {
     room.listeners.delete(onComments);
@@ -509,21 +511,51 @@ export function listenLiveComments(streamId: string, onComments: (comments: Live
   };
 }
 
+/** Sends still in progress, and ids of sends that failed (pressing Send again re-uses the id: no duplicates). */
+const sendingComments = new Map<string, Promise<LiveComment>>();
+const failedComments = new Map<string, { clientId: string; at: number }>();
+const newClientId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
+
 /** Send a comment: shows at once for me, saved by the server, then everyone sees it. Throws if not saved. */
-export async function addLiveComment(streamId: string, comment: Omit<LiveComment, 'id'>): Promise<LiveComment> {
-  const tempId = `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  addLiveCommentLocally(streamId, { ...comment, id: tempId, pending: true });
-  try {
-    const saved = await api.postLiveComment(streamId, { text: comment.text, ...(comment.kind === 'question' ? { kind: 'question' as const } : {}), ...(comment.replyTo ? { replyTo: comment.replyTo } : {}) });
-    const room = chatRoom(streamId);
-    room.items.delete(tempId);
-    addLiveCommentLocally(streamId, saved);
-    return saved;
-  } catch (error) {
-    chatRoom(streamId).items.delete(tempId);
-    emitChat(streamId);
-    throw error;
-  }
+export function addLiveComment(streamId: string, comment: Omit<LiveComment, 'id'>): Promise<LiveComment> {
+  const key = [streamId, comment.userId, comment.kind || '', comment.replyTo?.id || '', comment.text].join('\u0001');
+  const running = sendingComments.get(key);
+  if (running) return running; // double tap / Enter twice: one comment
+  const earlier = failedComments.get(key);
+  const clientId = earlier && Date.now() - earlier.at < 2 * 60_000 ? earlier.clientId : newClientId();
+  const tempId = `tmp_${clientId}`;
+  const work = (async () => {
+    addLiveCommentLocally(streamId, { ...comment, id: tempId, pending: true });
+    const body = { text: comment.text, clientId, ...(comment.kind === 'question' ? { kind: 'question' as const } : {}), ...(comment.replyTo ? { replyTo: comment.replyTo } : {}) };
+    try {
+      let saved: LiveComment;
+      try { saved = await api.postLiveComment(streamId, body); }
+      catch (error) {
+        if (!(error as { retry?: boolean }).retry) throw error;
+        await new Promise(resolve => window.setTimeout(resolve, 1500));
+        saved = await api.postLiveComment(streamId, body);
+      }
+      failedComments.delete(key);
+      chatRoom(streamId).items.delete(tempId);
+      addLiveCommentLocally(streamId, saved);
+      return saved;
+    } catch (error) {
+      failedComments.set(key, { clientId, at: Date.now() });
+      chatRoom(streamId).items.delete(tempId);
+      emitChat(streamId);
+      throw error;
+    }
+  })().finally(() => sendingComments.delete(key));
+  sendingComments.set(key, work);
+  return work;
+}
+
+// Back online / back in the app / socket reconnected: read the chat again at once, so nothing is missed.
+if (typeof window !== 'undefined') {
+  const catchUp = () => { if (document.visibilityState !== 'hidden') for (const [streamId, room] of chatRooms) if (room.listeners.size) void pollChat(streamId); };
+  window.addEventListener('online', catchUp);
+  window.addEventListener(RECONNECTED_EVENT, catchUp);
+  document.addEventListener('visibilitychange', catchUp);
 }
 
 export async function deleteLiveComment(streamId: string, commentId: string): Promise<void> {

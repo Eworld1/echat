@@ -500,10 +500,10 @@ export async function verifyLiveUid(req: ApiRequest): Promise<string> {
   }
 }
 
-export function sendJson(res: ApiResponse, status: number, data: unknown): void {
+export function sendJson(res: ApiResponse, status: number, data: unknown, cacheControl = 'no-store'): void {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Cache-Control', cacheControl);
   res.end(JSON.stringify(data));
 }
 

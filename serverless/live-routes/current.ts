@@ -40,7 +40,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           : { status: 'missing', endedAt: null, stale: false, current: null };
       }
     }
-    return sendJson(res, 200, { live: match ? hostLiveToStream(match.hostId, match.data) : (state.current as unknown) || null, ...(all ? { lives: all } : {}), ...(id ? { state: { status: state.status, endedAt: state.endedAt, stale: state.stale, hostId: state.hostId } } : {}) });
+    return sendJson(res, 200, { live: match ? hostLiveToStream(match.hostId, match.data) : (state.current as unknown) || null, ...(all ? { lives: all } : {}), ...(id ? { state: { status: state.status, endedAt: state.endedAt, stale: state.stale, hostId: state.hostId } } : {}) },
+      // The "who is live?" list is the same for everyone and every open app asks every 10 s: let Vercel's
+      // network answer from one copy for 10 s, so the database is read once, not once per phone.
+      id ? 'no-store' : 'public, max-age=0, s-maxage=10');
   } catch (error) {
     return handleError(res, error, 'current');
   }

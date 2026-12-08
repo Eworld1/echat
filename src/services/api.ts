@@ -311,6 +311,23 @@ async function withMoneyPin(send: (pinHeader: Record<string, string>) => Promise
   return send(pin ? { 'x-app-pin': pin } : {});
 }
 
+/** What to tell someone whose live comment did not go through. Never the server's internal error text. */
+export function liveCommentError(status: number, body?: { error?: string; code?: string; retryAfter?: number } | null): Error & { status: number; code: string; retry: boolean } {
+  const code = body?.code || '';
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  let message: string;
+  if (status === 0) message = offline ? 'No internet connection. Your comment was not sent.' : 'Could not connect. Your comment was not sent.';
+  else if (code === 'session-revoked' || code === '2fa-required') message = body?.error || 'Please log in again to comment.';
+  else if (status === 401) message = 'Your login expired. Please log in again to comment.';
+  else if (code === 'chat-unavailable') message = 'Live chat is temporarily unavailable. Please try again shortly.';
+  else if (code === 'save-failed') message = 'Your comment was not saved. Please try again.';
+  else if (status >= 500 || !body?.error) message = 'eChat could not send your comment. Please try again.';
+  else message = body.error; // the eChat server's own plain reason: too fast, blocked, live ended, empty…
+  // Worth one automatic retry: the connection dropped, or a short server hiccup.
+  const retry = status === 0 ? !offline : status === 502 || status === 504 || code === 'save-failed';
+  return Object.assign(new Error(message), { status, code: code === 'unavailable' ? 'chat-unavailable' : code, retry });
+}
+
 function getHeaders(customHeaders: Record<string, string> = {}) {
   const storage = typeof window !== 'undefined' ? window.localStorage : null;
   const currentUserId = storage?.getItem('echat_user_id') || '';
@@ -1435,9 +1452,26 @@ export const api = {
     const data = await readResponse<{ comments: LiveComment[] }>(res, 'Could not load comments. Please try again.');
     return Array.isArray(data.comments) ? data.comments : [];
   },
-  async postLiveComment(streamId: string, comment: { text: string; kind?: 'question'; replyTo?: LiveComment['replyTo'] }): Promise<LiveComment> {
-    const res = await fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/comments`), { method: 'POST', headers: getHeaders(), body: JSON.stringify(comment) });
-    return (await readResponse<{ comment: LiveComment }>(res, 'Could not send your comment. Please try again.')).comment;
+  /**
+   * Send a live comment. `clientId` names this send, so a retry can never create a second comment.
+   * Every failure comes back with its own plain message and a code (see liveCommentError).
+   */
+  async postLiveComment(streamId: string, comment: { text: string; clientId: string; kind?: 'question'; replyTo?: LiveComment['replyTo'] }): Promise<LiveComment> {
+    const send = async (freshLogin = false) => {
+      const token = freshLogin ? await auth.currentUser?.getIdToken(true).catch(() => '') : '';
+      return fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/comments`), { method: 'POST', headers: getHeaders(token ? { 'x-firebase-id-token': token } : {}), body: JSON.stringify(comment) });
+    };
+    let res: Response;
+    try {
+      res = await send();
+      // An expired login: renew it once and send again before bothering the person.
+      if (res.status === 401 && auth.currentUser) res = await send(true);
+    } catch {
+      throw liveCommentError(0);
+    }
+    const body = await res.json().catch(() => null) as { comment?: LiveComment; error?: string; code?: string; retryAfter?: number } | null;
+    if (res.ok && body?.comment) return body.comment;
+    throw liveCommentError(res.status, body);
   },
   async deleteLiveComment(streamId: string, commentId: string): Promise<void> {
     const res = await fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/comments/${encodeURIComponent(commentId)}`), { method: 'DELETE', headers: getHeaders() });

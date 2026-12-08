@@ -27,6 +27,7 @@ import { resolveLiveCreatedAt } from './serverless/live-age.js';
 import { blockSensitivePaths, fileMatchesType, hideServerErrors, isDangerousFile, originCheck, rateLimit, securityHeaders, validateForms } from './server/security.js';
 import { hasHashtag, resolveMentions } from './server/mentions.js';
 import { createAutoAssistant, type AutoReply } from './server/autoAssistant.js';
+import { LiveChatError, createLiveChat, describe, limitsFromEnv } from './server/liveChat.js';
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, disappearingSeconds, isChatMuted } from './server/chatSettings.js';
 import { LOCKDOWN_MS, addHistory, checkEnrolmentEmailCode, lockdownActive, pinHashOf, type AdvancedSecurity, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
@@ -4833,11 +4834,15 @@ app.get('/api/market/payments', async (req: Request, res: Response) => {
 
 // ----------------- LIVE CHAT -----------------
 // Live comments live in Firestore liveStreams/{streamId}/comments, but only this server writes them
-// (Admin SDK). Browser writes failed for everyone: the rules needed extra lookups and the login id to
-// match the app id. The server checks the login, saves, and sends the comment to every screen at once
-// over the socket; the app also re-reads every 2 s as a backup.
-const liveCommentLast = new Map<string, number>();
+// (Admin SDK). The server checks the login, saves, and sends the comment to every screen at once over the
+// socket. Reads come from one listener per live (server/liveChat.ts), never from a query per phone.
 const liveText = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
+const liveChat = createLiveChat({
+  firestore,
+  limits: limitsFromEnv(),
+  isBlockedBetween: (a, b) => db.isBlockedBetween(a, b),
+  broadcast: message => socketManager.broadcast(message)
+});
 async function firebaseUidOf(req: Request): Promise<string> {
   const token = String(req.get('x-firebase-id-token') || '');
   if (!token) return '';
@@ -4856,74 +4861,33 @@ const liveCanModerate = (ids: string[], data: FirebaseFirestore.DocumentData, au
   return ids.includes(String(data.hostId || '')) || ids.some(id => cohosts.includes(id)) || isDeveloperUser(authUser) || authUser.role === 'admin' || authUser.role === 'super_admin';
 };
 
+/** One answer shape for every chat failure: a plain message, a code the app acts on, and an id to find it in the log. */
+function liveChatFail(req: Request, res: Response, error: unknown, userId: string, fallback: string) {
+  const requestId = crypto.randomUUID().slice(0, 8);
+  const known = error instanceof LiveChatError ? error : null;
+  const cause = describe(known ? known.cause || known : error);
+  const status = known?.status || 500;
+  console.warn('[LiveChat]', JSON.stringify({ requestId, method: req.method, streamId: String(req.params.streamId).slice(0, 64), userId: userId || null, status, code: known?.code || 'server-error', ...(status >= 500 ? cause : {}) }));
+  if (known?.retryAfter) res.setHeader('Retry-After', String(known.retryAfter));
+  res.status(status).json({ error: known?.message || fallback, code: known?.code || 'server-error', requestId, ...(known?.retryAfter ? { retryAfter: known.retryAfter } : {}) });
+}
+const isLiveAdmin = (user: User) => isDeveloperUser(user) || user.role === 'admin' || user.role === 'super_admin';
+
 app.get('/api/live/:streamId/comments', async (req: Request, res: Response) => {
   try {
-    const live = await loadLiveStream(String(req.params.streamId));
-    if (!live) return res.status(404).json({ error: 'This live was not found.' });
-    const snap = await live.ref.collection('comments').orderBy('createdAt', 'desc').limit(200).get();
+    const comments = await liveChat.list(String(req.params.streamId));
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ comments: snap.docs.map(item => ({ ...item.data(), id: item.id })).reverse() });
-  } catch (error) {
-    console.warn('[Live chat] load failed', (error as Error)?.message);
-    res.status(500).json({ error: 'Could not load comments. Please try again.' });
-  }
+    res.json({ comments });
+  } catch (error) { liveChatFail(req, res, error, '', 'Could not load comments. Please try again.'); }
 });
 
 app.post('/api/live/:streamId/comments', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
-  if (!authUser) return res.status(401).json({ error: 'Please log in to comment.' });
-  if (!firestore) return res.status(503).json({ error: 'Comments are not available right now. Please try again.' });
+  if (!authUser) return res.status(401).json({ error: 'Please log in to comment.', code: 'login-required' });
   try {
-    const streamId = String(req.params.streamId);
-    const live = await loadLiveStream(streamId);
-    if (!live) return res.status(404).json({ error: 'This live was not found.' });
-    if (live.data.isActive !== true) return res.status(410).json({ error: 'This live has ended.' });
-    const body = (req.body || {}) as Record<string, unknown>;
-    const text = liveText(body.text, 500);
-    if (!text) return res.status(400).json({ error: 'Write a comment first.' });
-    const kind = liveText(body.kind, 20);
-    if (kind && kind !== 'question') return res.status(400).json({ error: 'Use the buttons to send Super Chats and gifts.' });
-    const hostId = String(live.data.hostId || '');
-    const ids = await liveIdsOf(req, authUser);
-    const isHost = ids.includes(hostId);
-    const moderator = liveCanModerate(ids, live.data, authUser);
-    if (!moderator) {
-      const pairs = ids.flatMap(id => [`${hostId}_${id}`, `${id}_${hostId}`]);
-      const [blocks, timeouts] = await Promise.all([
-        firestore.getAll(...pairs.map(id => firestore!.collection('blocks').doc(id))),
-        firestore.getAll(...ids.map(id => firestore!.collection('liveTimeouts').doc(`${streamId}_${id}`)))
-      ]);
-      if (blocks.some(item => item.exists) || db.isBlockedBetween(hostId, authUser.id)) return res.status(403).json({ error: 'You cannot comment on this live.' });
-      const timeout = timeouts.find(item => item.exists && Number(item.get('expiresAt')) > Date.now());
-      if (timeout) return res.status(403).json({ error: `You can comment again in ${Math.max(1, Math.ceil((Number(timeout.get('expiresAt')) - Date.now()) / 60000))} min.` });
-      const slow = Number(live.data.room?.slowMode || 0);
-      const last = liveCommentLast.get(`${streamId}:${authUser.id}`) || 0;
-      if (slow > 0 && Date.now() - last < slow * 1000) return res.status(429).json({ error: `Slow mode: wait ${Math.ceil((slow * 1000 - (Date.now() - last)) / 1000)}s` });
-    }
-    const last = liveCommentLast.get(`${streamId}:${authUser.id}`) || 0;
-    if (Date.now() - last < 600) return res.status(429).json({ error: 'You are sending too fast. Wait a moment.' });
-    liveCommentLast.set(`${streamId}:${authUser.id}`, Date.now());
-    if (liveCommentLast.size > 20000) liveCommentLast.clear();
-    const reply = body.replyTo && typeof body.replyTo === 'object' ? body.replyTo as Record<string, unknown> : null;
-    const replyTo = reply && liveText(reply.id, 128) ? { id: liveText(reply.id, 128), userName: liveText(reply.userName, 80), text: liveText(reply.text, 80) } : null;
-    const comment = {
-      userId: authUser.id,
-      userName: authUser.name,
-      userAvatar: authUser.avatar || '',
-      text,
-      createdAt: Date.now(),
-      ...(kind ? { kind } : {}),
-      ...(isHost ? { isHost: true } : {}),
-      ...(replyTo ? { replyTo } : {})
-    };
-    const ref = await live.ref.collection('comments').add(comment);
-    const saved = { ...comment, id: ref.id };
-    socketManager.broadcast({ type: 'live_comment', streamId, comment: saved });
-    res.json({ comment: saved });
-  } catch (error) {
-    console.warn('[Live chat] send failed', (error as Error)?.message);
-    res.status(500).json({ error: 'Could not send your comment. Please try again.' });
-  }
+    const comment = await liveChat.post(String(req.params.streamId), { ids: await liveIdsOf(req, authUser), name: authUser.name, avatar: authUser.avatar || '', isAdmin: isLiveAdmin(authUser) }, (req.body || {}) as Record<string, unknown>);
+    res.json({ comment });
+  } catch (error) { liveChatFail(req, res, error, authUser.id, 'Could not send your comment. Please try again.'); }
 });
 
 /** Delete / hide a comment: the person who wrote it, the host, a co-host or an admin. */
@@ -4941,6 +4905,7 @@ app.delete('/api/live/:streamId/comments/:commentId', async (req: Request, res: 
     const ids = await liveIdsOf(req, authUser);
     if (!ids.includes(String(snap.get('userId') || '')) && !liveCanModerate(ids, live.data, authUser)) return res.status(403).json({ error: 'You can only delete your own comments.' });
     await ref.delete();
+    liveChat.forget(streamId, [commentId]);
     if (live.data.room?.pinned?.id === commentId) await live.ref.update({ 'room.pinned': null }).catch(() => {});
     socketManager.broadcast({ type: 'live_comment_deleted', streamId, commentId });
     res.json({ success: true });
@@ -4967,6 +4932,8 @@ app.post('/api/live/:streamId/block', async (req: Request, res: Response) => {
     const theirs = await live.ref.collection('comments').where('userId', '==', target).limit(200).get();
     await Promise.all(theirs.docs.map(item => item.ref.delete()));
     theirs.docs.forEach(item => socketManager.broadcast({ type: 'live_comment_deleted', streamId, commentId: item.id }));
+    liveChat.forget(streamId, theirs.docs.map(item => item.id));
+    liveChat.recheck(streamId);
     res.json({ success: true, removed: theirs.size });
   } catch (error) {
     console.warn('[Live chat] block failed', (error as Error)?.message);

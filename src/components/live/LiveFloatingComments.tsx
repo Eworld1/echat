@@ -29,6 +29,13 @@ export const LiveFloatingComments: React.FC<{ comments: LiveComment[]; hostId?: 
       arrived.push({ comment, at: Date.now() });
     }
     if (arrived.length) { setShown(list => [...list, ...arrived].slice(-12)); setNow(Date.now()); }
+    // A comment that was refused (too fast, offline…) disappears from the list: take it off the video too.
+    setShown(list => {
+      const failed = list.filter(({ comment }) => comment.pending && !comments.some(c => c.id === comment.id || (c.userId === comment.userId && c.text === comment.text)));
+      if (!failed.length) return list;
+      for (const { comment } of failed) seen.current.delete(`pending:${comment.userId}:${comment.text}`);
+      return list.filter(item => !failed.includes(item));
+    });
   }, [comments]);
 
   useEffect(() => {
