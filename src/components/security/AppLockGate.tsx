@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import { APP_LOCK_CHANGED_EVENT, hashPin, hasDeviceBiometric, readLockConfig, saveLockConfig, verifyBiometric, type AppLockConfig } from '../../services/appLock';
 import { EchatLogo } from '../EchatLogo';
+import { RECONNECTED_EVENT } from '../../services/connection';
 import { closeLockedChats, saveAdvanced } from '../../services/advancedSecurity';
 
 const PIN_LENGTH = 4;
@@ -15,19 +16,29 @@ const PIN_LENGTH = 4;
 export const AppLockGate: React.FC = () => {
   const { user, logout } = useAuth();
   const uid = user?.id || '';
+  // App Lock is on when Fingerprint is on (Security & Privacy > App Lock). The PIN is the backup when the
+  // finger can't be used, and the only way on a phone / computer without a fingerprint reader.
+  const lockOn = (value: AppLockConfig | null) => Boolean(value?.pinHash && value.fingerprint);
   const [config, setConfig] = useState<AppLockConfig | null>(() => readLockConfig(uid));
-  const [locked, setLocked] = useState(() => Boolean(readLockConfig(uid)));
+  const [locked, setLocked] = useState(() => lockOn(readLockConfig(uid)));
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [waitUntil, setWaitUntil] = useState(0);
   const wrong = useRef(0);
   const hiddenAt = useRef(0);
 
+  // Load again when the app reconnects / a new device finishes its 2-step code (the first load was refused).
+  const [syncTick, setSyncTick] = useState(0);
+  useEffect(() => {
+    const again = () => setSyncTick(tick => tick + 1);
+    window.addEventListener(RECONNECTED_EVENT, again);
+    return () => window.removeEventListener(RECONNECTED_EVENT, again);
+  }, []);
   // The lock follows the account: load it after sign-in (the copy on this phone works offline meanwhile).
   useEffect(() => {
     const local = readLockConfig(uid);
     setConfig(local);
-    setLocked(Boolean(local));
+    setLocked(lockOn(local));
     if (!uid) return;
     let alive = true;
     void api.getSecurity().then(view => {
@@ -37,17 +48,33 @@ export const AppLockGate: React.FC = () => {
       const before = JSON.stringify(readLockConfig(uid));
       if (JSON.stringify(fromServer) !== before) {
         saveLockConfig(uid, fromServer);
-        if (fromServer && !local) setLocked(true); // lock set on another phone: lock here too
+        if (lockOn(fromServer) && !lockOn(local)) setLocked(true); // turned on on another phone: lock here too
       }
     }).catch(() => { /* offline / 2-step screen: the copy on this phone stays */ });
     return () => { alive = false; };
   }, [uid]);
+  // Re-sync without locking again (a reconnect must not lock the app); lock only if it was just turned on.
+  useEffect(() => {
+    if (!uid || !syncTick) return;
+    let alive = true;
+    void api.getSecurity().then(view => {
+      if (!alive) return;
+      saveAdvanced(uid, view.advanced);
+      const before = readLockConfig(uid);
+      const fromServer = view.appLock || null;
+      if (JSON.stringify(fromServer) !== JSON.stringify(before)) {
+        saveLockConfig(uid, fromServer);
+        if (lockOn(fromServer) && !lockOn(before)) setLocked(true);
+      }
+    }).catch(() => { /* offline: keep the copy on this phone */ });
+    return () => { alive = false; };
+  }, [uid, syncTick]);
 
   useEffect(() => {
     const changed = () => {
       const next = readLockConfig(uid);
       setConfig(next);
-      if (!next) setLocked(false);
+      if (!lockOn(next)) setLocked(false);
     };
     // (Saving a new PIN in Settings does not lock this phone: it locks when eChat is opened / comes back.)
     window.addEventListener(APP_LOCK_CHANGED_EVENT, changed);
@@ -59,7 +86,7 @@ export const AppLockGate: React.FC = () => {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') { hiddenAt.current = Date.now(); return; }
       const current = readLockConfig(uid);
-      if (!current || !hiddenAt.current || current.autoLockSeconds < 0) return;
+      if (!lockOn(current) || !current || !hiddenAt.current || current.autoLockSeconds < 0) return;
       if (Date.now() - hiddenAt.current >= current.autoLockSeconds * 1000) { setLocked(true); closeLockedChats(); }
     };
     document.addEventListener('visibilitychange', onVisibility);
@@ -88,7 +115,7 @@ export const AppLockGate: React.FC = () => {
     if (next.length === PIN_LENGTH) void check(next);
   };
 
-  if (!user || !config || !locked) return null;
+  if (!user || !config || !locked || !lockOn(config)) return null;
   const canFinger = config.fingerprint && hasDeviceBiometric(uid);
 
   return (

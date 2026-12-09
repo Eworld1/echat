@@ -824,7 +824,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const partnerKey = selectedUserId || '';
   const chatWallpaper = wallpaperFor(chatSettings, partnerKey);
   const chatMuted = Boolean(partnerKey) && isChatMuted(chatSettings, partnerKey);
-  const disappearSeconds = Number(chatSettings.disappearing?.[partnerKey] || 0);
+  // This chat's own timer, else the default timer from Advanced Security (what the server applies to my messages).
+  const disappearSeconds = chatSettings.disappearing?.[partnerKey] !== undefined ? Number(chatSettings.disappearing[partnerKey] || 0) : Number(advancedSecurity?.defaultTimer || 0);
   const chatFont = chatSettings.fontSize || 'medium';
   const iBlocked = Boolean(partnerKey && currentUser?.blockedUsers?.includes(partnerKey));
   // Search in chat: every message in this chat whose words match, newest last (like WhatsApp's up / down).

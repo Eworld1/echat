@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ApiRequest, ApiResponse } from '../live.js';
-import { applyLiveCors, canStartLive, createRoomToken, endOtherLivesOfHost, firestore, handleError, handleLiveOptions, liveKitUrl, lives, publishHostLive, readLiveSetup, requireLiveKit, sendJson, verifyLiveUser, LIVE_CATEGORY_VALUES, LIVE_LOCATION_VALUES } from '../live.js';
+import { applyLiveCors, livePinProblem, canStartLive, createRoomToken, endOtherLivesOfHost, firestore, handleError, handleLiveOptions, liveKitUrl, lives, publishHostLive, readLiveSetup, requireLiveKit, sendJson, verifyLiveUser, LIVE_CATEGORY_VALUES, LIVE_LOCATION_VALUES } from '../live.js';
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   console.info('[Vercel Live API] invocation', { route: '/api/live/start', method: req.method, origin: req.headers.origin || null });
@@ -13,6 +13,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       if (user.isBlocked || user.liveAccess === 'blocked') return sendJson(res, 403, { error: 'Your Go Live access is blocked.', code: 'live-access-denied' });
       return sendJson(res, 403, { error: 'Ask an admin for Go Live access first.', code: 'live-access-denied' });
     }
+    // PIN for Live & Payments: wrong / missing PIN = no Live.
+    const pinProblem = await livePinProblem(req, user.uid);
+    if (pinProblem) return sendJson(res, pinProblem.status, pinProblem.body);
     const liveKit = requireLiveKit();
 
     const id = `live_${randomUUID()}`;

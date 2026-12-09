@@ -37,7 +37,11 @@ export interface DatabaseSchema {
   placeTrash: PlaceTrashItem[];
   /** Reports about Pages / Groups (or their members) for the Echat admin. */
   placeReports: PlaceReport[];
+  /** One row per account setting (Security & Privacy, Advanced Security): the settings table. */
+  user_settings: UserSettingRow[];
 }
+
+export interface UserSettingRow { id: string; user_id: string; setting_name: string; setting_value: string; updated_at: number }
 
 /** Passwords are stored with bcrypt (cost 10, own random salt per password). Never plain text. */
 export function hashPassword(password: string): string {
@@ -155,6 +159,7 @@ class Database {
               verificationRequests: Array.isArray(parsed.verificationRequests) ? parsed.verificationRequests : [],
               placeTrash: Array.isArray(parsed.placeTrash) ? parsed.placeTrash : [],
               placeReports: Array.isArray(parsed.placeReports) ? parsed.placeReports : [],
+      user_settings: Array.isArray(parsed.user_settings) ? parsed.user_settings : [],
               directMessages: Array.isArray(parsed.directMessages) ? parsed.directMessages : [],
               pages: (Array.isArray(parsed.pages) && parsed.pages.length > 0) ? parsed.pages : SEED_PAGES,
               groups: (Array.isArray(parsed.groups) && parsed.groups.length > 0) ? parsed.groups : SEED_GROUPS,
@@ -189,6 +194,7 @@ class Database {
       verificationRequests: [],
       placeTrash: [],
       placeReports: [],
+      user_settings: [],
       directMessages: [],
       pages: SEED_PAGES,
       groups: SEED_GROUPS,
@@ -406,6 +412,7 @@ class Database {
       verificationRequests: Array.isArray(parsed.verificationRequests) ? parsed.verificationRequests : [],
       placeTrash: Array.isArray(parsed.placeTrash) ? parsed.placeTrash : [],
       placeReports: Array.isArray(parsed.placeReports) ? parsed.placeReports : [],
+      user_settings: Array.isArray(parsed.user_settings) ? parsed.user_settings : [],
       directMessages: Array.isArray(parsed.directMessages) ? parsed.directMessages : [],
       pages: Array.isArray(parsed.pages) && parsed.pages.length > 0 ? parsed.pages : SEED_PAGES,
       groups: Array.isArray(parsed.groups) && parsed.groups.length > 0 ? parsed.groups : SEED_GROUPS,
@@ -883,6 +890,21 @@ class Database {
     return true;
   }
 
+  /** user_settings: save one setting (only when the value really changed; updated_at = when it changed). */
+  setUserSetting(userId: string, name: string, value: string): boolean {
+    if (!this.data.user_settings) this.data.user_settings = [];
+    const id = `${userId}:${name}`;
+    const row = this.data.user_settings.find(item => item.id === id);
+    if (row && row.setting_value === value) return false;
+    if (row) { row.setting_value = value; row.updated_at = Date.now(); }
+    else this.data.user_settings.push({ id, user_id: userId, setting_name: name, setting_value: value, updated_at: Date.now() });
+    this.save();
+    return true;
+  }
+  getUserSettings(userId: string): UserSettingRow[] {
+    return (this.data.user_settings || []).filter(item => item.user_id === userId);
+  }
+
   isBlockedBetween(a: string, b: string): boolean {
     const ua = this.getUserById(a);
     const ub = this.getUserById(b);
@@ -894,6 +916,14 @@ class Database {
     if (viewerId && post.authorId === viewerId) return true;
     if (viewerId && this.isBlockedBetween(post.authorId, viewerId)) return false;
     if (post.privacy === 'only_me') return false;
+    // Security & Privacy > Posts / Reels: the person's choice is a ceiling for all their own posts / reels
+    // (Page posts follow the Page). Only Me = nobody else sees them; Friends = only friends.
+    if (!post.pageId) {
+      const author = this.getUserById(post.authorId);
+      const ceiling = post.isReel || post.type === 'reel' ? author?.privacySettings?.reelsAudience : author?.privacySettings?.postVisibility;
+      if (ceiling === 'only_me') return false;
+      if (ceiling === 'friends' && !(viewerId && author?.friends?.includes(viewerId))) return false;
+    }
     if (post.privacy === 'friends') {
       return Boolean(viewerId && this.getUserById(post.authorId)?.friends?.includes(viewerId));
     }

@@ -212,8 +212,8 @@ export const SecurityPrivacy: React.FC<{ onBack: () => void }> = ({ onBack }) =>
 
       <SectionTitle>App Lock</SectionTitle>
       <Card>
-        <Row icon={<Fingerprint size={24} />} title="Fingerprint" hint="Use fingerprint to lock app" testId="row-fingerprint"
-          right={<Toggle on={Boolean(lock?.fingerprint) && hasDeviceBiometric(user?.id || '')} label="Fingerprint" onClick={toggleFingerprint} />} />
+        <Row icon={<Fingerprint size={24} />} title="Fingerprint" hint={lock?.fingerprint && !hasDeviceBiometric(user?.id || '') ? 'On · this device asks for your PIN' : 'Use fingerprint to lock app'} testId="row-fingerprint"
+          right={<Toggle on={Boolean(lock?.fingerprint)} label="Fingerprint" onClick={toggleFingerprint} />} />
         <Row icon={<Grip size={22} />} title="PIN" hint="Required when fingerprint is unavailable" testId="row-pin" onClick={() => go('pin')} />
       </Card>
 
@@ -355,7 +355,7 @@ const PasswordScreen: React.FC<{ twoStepOn: boolean; busy: string; run: Run; onV
   const [newPassword, setNewPassword] = useState('');
   const [newPassword2, setNewPassword2] = useState('');
   const [code, setCode] = useState('');
-  const [logoutOthers, setLogoutOthers] = useState(true);
+  const logoutOthers = true; // a new password always logs every other device out
   const [error, setError] = useState('');
   if (method !== 'password') return <p className="pt-5 text-[15px] text-[#3A3B3C] dark:text-slate-300">{method === 'google' ? 'Your account uses Google to log in, so there is no eChat password to change. Change your Google password in your Google account.' : 'Your account logs in with a code sent to your phone, so there is no password to change.'}</p>;
   return (
@@ -371,14 +371,14 @@ const PasswordScreen: React.FC<{ twoStepOn: boolean; busy: string; run: Run; onV
         try { await changePassword(oldPassword, newPassword); }
         catch (err) { throw new Error(identityError(err)); }
         onView(await api.securityCall('/password-changed', 'POST', { logoutOthers }));
-        onDone(logoutOthers ? 'Password changed. Your other devices were logged out.' : 'Password changed.');
+        onDone('Password changed. Your other devices were logged out.');
       });
     }}>
       <input type="password" value={oldPassword} onChange={event => setOldPassword(event.target.value)} autoComplete="current-password" aria-label="Current password" placeholder="Current password" className={field} />
       <input type="password" value={newPassword} onChange={event => setNewPassword(event.target.value)} autoComplete="new-password" aria-label="New password" placeholder="New password" className={field} />
       <input type="password" value={newPassword2} onChange={event => setNewPassword2(event.target.value)} autoComplete="new-password" aria-label="Type the new password again" placeholder="Type the new password again" className={field} />
       {twoStepOn && <input value={code} onChange={event => setCode(event.target.value.slice(0, 20))} autoComplete="one-time-code" aria-label="Two-factor code" placeholder="Two-factor code (app, email or recovery code)" className={field} />}
-      <label className="flex items-center gap-2 py-1 text-[15px]"><input type="checkbox" checked={logoutOthers} onChange={event => setLogoutOthers(event.target.checked)} className="h-5 w-5" style={{ accentColor: BLUE }} />Log out of all other devices</label>
+      <p className="py-1 text-[14px] text-[#65676B]">All your other devices will be logged out.</p>
       <Problem text={error} />
       <BlueButton type="submit" className="w-full" disabled={busy === 'password' || !oldPassword || !newPassword || !newPassword2 || (twoStepOn && !code.trim())}>{busy === 'password' && <Loader2 size={16} className="animate-spin" />}Change Password</BlueButton>
     </form>
@@ -447,7 +447,7 @@ const PinScreen: React.FC<{ view: SecurityView; busy: string; run: Run; onView: 
   const currentHash = async () => (lock ? hashPin(current, lock.pinSalt) : undefined);
   return (
     <div className="pt-5" data-testid="pin-screen">
-      <p className="text-[15px] text-[#3A3B3C] dark:text-slate-300">{lock ? 'App Lock is on. eChat asks for your PIN (or fingerprint) when it opens.' : 'Create a 4-digit PIN. eChat will ask for it when it opens, and when fingerprint is not available.'}</p>
+      <p className="text-[15px] text-[#3A3B3C] dark:text-slate-300">{lock ? (lock.fingerprint ? 'App Lock is on: eChat asks for your fingerprint every time it opens. This PIN works when the fingerprint can\'t be used.' : 'Your PIN is set. Turn on Fingerprint to lock eChat every time it opens. The PIN also protects Locked Chats and Live & Payments.') : 'Create a 4-digit PIN. It is the backup for Fingerprint, and it protects Locked Chats and Live & Payments.'}</p>
       <form className="mt-4 space-y-3" onSubmit={event => {
         event.preventDefault();
         if (!validPin(pin)) { setError('Your PIN must be 4 digits.'); return; }
@@ -457,14 +457,14 @@ const PinScreen: React.FC<{ view: SecurityView; busy: string; run: Run; onView: 
           const salt = newSalt();
           onView(await api.securityCall('/app-lock', 'PATCH', { currentHash: await currentHash(), pinSalt: salt, pinHash: await hashPin(pin, salt), autoLockSeconds: lockAfter }));
           setCurrent(''); setPin(''); setPin2('');
-          onNotice(lock ? 'PIN changed.' : 'App Lock is on. eChat will ask for your PIN when it opens.');
+          onNotice(lock ? 'PIN changed.' : 'PIN saved. Turn on Fingerprint to lock eChat every time it opens.');
         });
       }}>
         {lock && <input type="password" inputMode="numeric" value={current} onChange={event => setCurrent(digits(event.target.value))} aria-label="Current PIN" placeholder="Current PIN" className={`${field} tracking-[0.5em]`} />}
         <input type="password" inputMode="numeric" value={pin} onChange={event => setPin(digits(event.target.value))} aria-label={lock ? 'New PIN' : 'PIN'} placeholder={lock ? 'New 4-digit PIN' : '4-digit PIN'} className={`${field} tracking-[0.5em]`} />
         <input type="password" inputMode="numeric" value={pin2} onChange={event => setPin2(digits(event.target.value))} aria-label="Type the PIN again" placeholder="Type the PIN again" className={`${field} tracking-[0.5em]`} />
         {error && <Problem text={error} />}
-        <BlueButton type="submit" className="w-full" disabled={busy === 'pin' || pin.length !== 4 || pin2.length !== 4 || (Boolean(lock) && current.length !== 4)}>{busy === 'pin' && <Loader2 size={16} className="animate-spin" />}{lock ? 'Change PIN' : 'Turn on App Lock'}</BlueButton>
+        <BlueButton type="submit" className="w-full" disabled={busy === 'pin' || pin.length !== 4 || pin2.length !== 4 || (Boolean(lock) && current.length !== 4)}>{busy === 'pin' && <Loader2 size={16} className="animate-spin" />}{lock ? 'Change PIN' : 'Save PIN'}</BlueButton>
       </form>
       {lock && <>
         <SectionTitle>Lock after</SectionTitle>
@@ -477,8 +477,8 @@ const PinScreen: React.FC<{ view: SecurityView; busy: string; run: Run; onView: 
           ))}
         </Card>
         <p className="mt-2 px-1 text-xs text-[#65676B]">Type your current PIN above to change this.</p>
-        <button type="button" disabled={busy !== '' || current.length !== 4} onClick={() => void run('lock-off', async () => { onView(await api.securityCall('/app-lock', 'PATCH', { currentHash: await currentHash(), off: true })); setCurrent(''); onNotice('App Lock is off.'); })}
-          className="mt-5 flex h-12 w-full items-center justify-center rounded-xl border border-[#E4E6EB] text-[16px] font-semibold text-[#C62828] hover:bg-[#FDECEA] disabled:opacity-60 dark:border-white/10">Turn off App Lock</button>
+        <button type="button" disabled={busy !== '' || current.length !== 4} onClick={() => void run('lock-off', async () => { onView(await api.securityCall('/app-lock', 'PATCH', { currentHash: await currentHash(), off: true })); setCurrent(''); onNotice('PIN removed. App Lock, Locked Chats and PIN for Live & Payments are off.'); })}
+          className="mt-5 flex h-12 w-full items-center justify-center rounded-xl border border-[#E4E6EB] text-[16px] font-semibold text-[#C62828] hover:bg-[#FDECEA] disabled:opacity-60 dark:border-white/10">Remove PIN</button>
       </>}
     </div>
   );

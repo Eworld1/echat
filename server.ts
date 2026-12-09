@@ -28,7 +28,7 @@ import { blockSensitivePaths, fileMatchesType, hideServerErrors, isDangerousFile
 import { hasHashtag, resolveMentions } from './server/mentions.js';
 import { createAutoAssistant, type AutoReply } from './server/autoAssistant.js';
 import { LiveChatError, createLiveChat, describe, limitsFromEnv } from './server/liveChat.js';
-import { DISAPPEARING_CHOICES, applyChatSettingsChange, disappearingSeconds, isChatMuted } from './server/chatSettings.js';
+import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './server/chatSettings.js';
 import { LOCKDOWN_MS, addHistory, checkEnrolmentEmailCode, lockdownActive, pinHashOf, type AdvancedSecurity, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
 
@@ -1149,6 +1149,8 @@ app.get('/api/users-public', (req: Request, res: Response) => {
  * friends on their profile. The person themself and eChat admins always can.
  */
 function canSeeProfile(owner: User, viewer: User | null): boolean {
+  // Blocked (either way): the profile can't be seen at all (eChat admins still can).
+  if (viewer && viewer.id !== owner.id && !isAdminUser(viewer) && db.isBlockedBetween(owner.id, viewer.id)) return false;
   const setting = owner.privacySettings?.profileVisibility || 'public';
   if (setting === 'public') return true;
   if (!viewer) return false;
@@ -1162,6 +1164,7 @@ app.get('/api/users/:id', (req: Request, res: Response) => {
 
   // Get user's posts (only those the person looking at this profile is allowed to see)
   const viewer = getAuthUser(req);
+  if (viewer && viewer.id !== user.id && !isAdminUser(viewer) && db.isBlockedBetween(user.id, viewer.id)) return res.status(404).json({ error: 'This profile isn\'t available.', code: 'blocked' });
   const open = canSeeProfile(user, viewer);
   const posts = open ? db.getUserPosts(user.id, viewer?.id).map(p => populatePost(p)) : [];
   const reels = open ? db.getUserReels(user.id, viewer?.id).map(p => populatePost(p)) : [];
@@ -1751,6 +1754,7 @@ app.post('/api/posts', (req: Request, res: Response) => {
 app.post('/api/posts/:id/react', (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+  { const target = db.getPostById(req.params.id); if (target && !db.canViewPost(target, authUser.id)) return res.status(403).json({ error: 'You can\'t react to this post.', code: 'not-allowed' }); } // blocked or hidden
 
   const { type } = req.body;
   const REACTIONS = ['like', 'love', 'haha', 'wow', 'sad', 'angry'];
@@ -1789,6 +1793,8 @@ app.post('/api/posts/:id/comments/:commentId/like', (req: Request, res: Response
 app.post('/api/posts/:id/comment', (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+  // A blocked person (either way), or someone who can't see the post, can't comment on it.
+  { const target = db.getPostById(req.params.id); if (target && !db.canViewPost(target, authUser.id)) return res.status(403).json({ error: 'You can\'t comment on this post.', code: 'not-allowed' }); }
 
   const text = typeof req.body.content === 'string' ? req.body.content.trim() : '';
   const audioUrl = typeof req.body.audioUrl === 'string' && /^https:\/\//i.test(req.body.audioUrl) ? req.body.audioUrl : '';
@@ -2508,12 +2514,10 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     }
   }
   // Disappearing messages on in this chat: the message is deleted for both after that time.
-  // No timer chosen for this chat yet + a default timer (Advanced Security): the chat gets it, for both people.
-  let lifetime = disappearingSeconds(authUser.chatSettings, receiverId);
-  const defaultTimer = Number(authUser.security?.advanced?.defaultTimer || 0);
-  if (defaultTimer > 0 && !(receiverId in (authUser.chatSettings?.disappearing || {}))) {
-    lifetime = setChatTimer(authUser, db.getUserById(receiverId)!, defaultTimer);
-  }
+  // A timer chosen for this chat (even "Off") wins. No choice for this chat: the default timer (Advanced
+  // Security) applies to what this person sends, and stops the moment the default is turned Off.
+  const chosen = authUser.chatSettings?.disappearing?.[receiverId];
+  const lifetime = chosen !== undefined ? Number(chosen) || 0 : Number(authUser.security?.advanced?.defaultTimer || 0);
   // View once (Advanced Security): photos and voice notes from this person can be opened once.
   const isVoice = text.startsWith('[VOICE]') || mediaType === 'audio';
   const isPhoto = text.startsWith('[IMAGE]') || mediaType === 'image' || (attachments.length > 0 && attachments.every(item => item.mimeType.startsWith('image/')));
@@ -2679,6 +2683,7 @@ app.post('/api/users/:id/block', (req: Request, res: Response) => {
   const current = authUser.blockedUsers || [];
   const blockedUsers = req.body.blocked ? Array.from(new Set([...current, targetId])).slice(0, 500) : current.filter(id => id !== targetId);
   db.updateUser(authUser.id, { blockedUsers });
+  recordSettings(authUser.id);
   res.json({ blockedUsers });
 });
 
@@ -2688,7 +2693,70 @@ const TWO_STEP_ALLOWED = /^\/api\/security\/(2fa\/(challenge|email-code)|session
 const realEmail = (email?: string) => Boolean(email && /@/.test(email) && !/@echat\.local$/i.test(email));
 const countryName = (code: string) => { try { return code ? new Intl.DisplayNames(['en'], { type: 'region' }).of(code) || code : ''; } catch { return code; } };
 
-function saveSecurity(userId: string, security: AccountSecurity) { db.updateUser(userId, { security }); }
+function saveSecurity(userId: string, security: AccountSecurity) { db.updateUser(userId, { security }); recordSettings(userId); }
+
+/**
+ * The user_settings table (user_id, setting_name, setting_value, updated_at): every Security & Privacy /
+ * Advanced Security setting is written here the moment it changes, and the settings page loads its values
+ * from here. (Secrets never go in it: for the PIN only "set" / "not_set".)
+ */
+function recordSettings(userId: string) {
+  const user = db.getUserById(userId);
+  if (!user) return;
+  const security = user.security || {};
+  const advanced = security.advanced || {};
+  const p = user.privacySettings || {};
+  const plain = (value: string | undefined) => value === 'friends' || value === 'only_me' ? value : 'public';
+  const who = (value: string | undefined) => value === 'friends' ? 'friends' : value === 'nobody' ? 'only_me' : 'public';
+  const onOff = (value: unknown) => value ? 'on' : 'off';
+  const rows: [string, string][] = [
+    ['two_factor', [security.totpEnabled && 'authenticator', security.emailCodes && 'email'].filter(Boolean).join('+') || 'off'],
+    ['login_alerts', onOff(security.loginAlerts !== false)],
+    ['privacy_profile', plain(p.profileVisibility)], ['privacy_posts', plain(p.postVisibility)], ['privacy_reels', plain(p.reelsAudience)],
+    ['privacy_messages', who(p.whoCanMessage)], ['privacy_calls', who(p.whoCanCallMe)],
+    ['blocked_users', JSON.stringify(user.blockedUsers || [])],
+    ['app_lock_pin', security.appLock ? 'set' : 'not_set'],
+    ['app_lock_fingerprint', onOff(security.appLock?.fingerprint)],
+    ['app_lock_after_seconds', String(security.appLock?.autoLockSeconds ?? 60)],
+    ['disappearing_default_seconds', String(Number(advanced.defaultTimer || 0))],
+    ['screenshot_block', onOff(advanced.screenshotBlock)], ['view_once', onOff(advanced.viewOnce)],
+    ['login_lockdown', onOff(advanced.loginLockdown)], ['pin_for_live_payments', onOff(advanced.pinForMoney && security.appLock)],
+    ['locked_chats', JSON.stringify(advanced.lockedChats || [])]
+  ];
+  for (const [name, value] of rows) db.setUserSetting(userId, name, value);
+}
+/**
+ * Reels = Friends / Only Me is a ceiling for every reel of this person (Reels live in Firestore, where the
+ * rules show a reel only to its allowedViewers unless it is public). Each reel keeps its own choice
+ * (chosenAudience / chosenViewers), so going back to Public restores it.
+ */
+async function applyReelsCeiling(user: User) {
+  if (!firestore) return;
+  const uid = (user as User & { firebaseUid?: string }).firebaseUid || user.id;
+  const ceiling = user.privacySettings?.reelsAudience === 'only_me' ? 2 : user.privacySettings?.reelsAudience === 'friends' ? 1 : 0;
+  const rank: Record<string, number> = { public: 0, friends: 1, only_me: 2 };
+  const names = ['public', 'friends', 'only_me'];
+  const reels = await firestore.collection('reels').where('creatorId', '==', uid).get();
+  const friends = [uid, ...user.friends.filter(id => !(user.blockedUsers || []).includes(id))];
+  let batch = firestore.batch(); let pending = 0;
+  for (const reel of reels.docs) {
+    const data = reel.data();
+    const chosen = typeof data.chosenAudience === 'string' ? data.chosenAudience : String(data.audience || 'public');
+    const chosenViewers: string[] = Array.isArray(data.chosenViewers) ? data.chosenViewers : Array.isArray(data.allowedViewers) ? data.allowedViewers : [uid];
+    const effective = names[Math.max(rank[chosen] ?? 0, ceiling)];
+    const viewers = effective === 'only_me' ? [uid] : effective === 'friends' && chosen !== 'friends' ? friends : chosenViewers;
+    if (data.audience === effective && JSON.stringify(data.allowedViewers || []) === JSON.stringify(viewers) && data.chosenAudience) continue;
+    batch.update(reel.ref, { audience: effective, allowedViewers: viewers, chosenAudience: chosen, chosenViewers });
+    if (++pending >= 400) { await batch.commit(); batch = firestore.batch(); pending = 0; }
+  }
+  if (pending) await batch.commit();
+}
+
+/** The saved values, read back from the user_settings table. */
+function settingsTable(userId: string): Record<string, string> {
+  recordSettings(userId);
+  return Object.fromEntries(db.getUserSettings(userId).map(row => [row.setting_name, row.setting_value]));
+}
 
 /** Login alert: bell notification + email (when on). Never includes secrets. */
 function sendLoginAlert(user: User, session: SessionRecord, what: string, alwaysEmail = false) {
@@ -2737,7 +2805,8 @@ function securityGate(req: Request, userId: string, tokenAuthTime: number, path:
     // Keep the list small: drop devices logged out or unused for 90 days.
     for (const [id, item] of Object.entries(next.sessions || {})) if (id !== deviceId && now - item.lastSeen > 90 * 86400_000) delete next.sessions![id];
     saveSecurity(user.id, next);
-    if (newLogin && hadOthers) sendLoginAlert({ ...user, security: next }, session, 'New login');
+    // Login Alerts OFF: no alert for a new login (no bell, no email).
+    if (newLogin && hadOthers && next.loginAlerts !== false) sendLoginAlert({ ...user, security: next }, session, 'New login');
   }
   if (twoFactorOn(security) && !session.twoFactorOkAt && !TWO_STEP_ALLOWED.test(path)) return needsCode;
   // Suspicious Login Lockdown: a device that logged in after the lockdown started needs the emailed code.
@@ -2751,20 +2820,22 @@ const currentDevice = (req: Request) => validDeviceId(req.get('x-device-id'));
 const securityView = (user: User, req: Request) => {
   const security = user.security || {};
   const device = currentDevice(req);
+  const saved = settingsTable(user.id); // the user_settings table
+  const asChoice = (value: string | undefined) => (value === 'friends' || value === 'only_me' ? value : 'public') as PrivacyChoice;
   return {
     email: realEmail(user.email) ? user.email : '',
     emailWorks: emailConfigured(),
-    loginAlerts: security.loginAlerts !== false,
+    loginAlerts: saved.login_alerts !== 'off',
     twoFactor: { authenticator: Boolean(security.totpEnabled), email: Boolean(security.emailCodes), recoveryCodesLeft: (security.recoveryCodes || []).length },
     sessions: Object.values(security.sessions || {}).filter(item => !item.revokedAt).sort((a, b) => b.lastSeen - a.lastSeen)
       .map(item => ({ id: item.id === device ? 'current' : item.id, name: item.name, country: countryName(item.country), network: maskIp(item.ip), lastSeen: item.lastSeen, createdAt: item.createdAt, current: item.id === device })),
     history: (security.history || []).map(item => ({ at: item.at, kind: item.kind, name: item.name, country: countryName(item.country), network: maskIp(item.ip), current: item.deviceId === device })),
-    privacy: privacyView(user),
-    blockedCount: (user.blockedUsers || []).length,
+    privacy: { profile: asChoice(saved.privacy_profile), posts: asChoice(saved.privacy_posts), reels: asChoice(saved.privacy_reels), messages: asChoice(saved.privacy_messages), calls: asChoice(saved.privacy_calls) },
+    blockedCount: (JSON.parse(saved.blocked_users || '[]') as string[]).length,
     // The owner's own App Lock (salt + PIN hash made on the phone): needed to unlock offline.
     appLock: security.appLock ? { pinSalt: security.appLock.pinSalt, pinHash: security.appLock.pinHash, fingerprint: security.appLock.fingerprint, autoLockSeconds: security.appLock.autoLockSeconds } : null,
     reports: (security.reports || []).slice(0, 20).map(item => ({ id: item.id, at: item.at, type: item.type, subject: item.subject })),
-    advanced: advancedView(user)
+    advanced: { ...advancedView(user), defaultTimer: Number(saved.disappearing_default_seconds || 0), screenshotBlock: saved.screenshot_block === 'on', viewOnce: saved.view_once === 'on', loginLockdown: saved.login_lockdown === 'on', pinForMoney: saved.pin_for_live_payments === 'on' }
   };
 };
 /** Settings > Security & Privacy > Advanced Security, as the app shows it. */
@@ -2813,6 +2884,13 @@ const passDevice = (security: AccountSecurity, req: Request): AccountSecurity =>
   if (device && sessions[device]) sessions[device] = { ...sessions[device], twoFactorOkAt: Date.now() };
   return { ...security, sessions };
 };
+
+// Proof: this account's rows in the user_settings table.
+app.get('/api/security/settings-table', async (req: Request, res: Response) => {
+  const user = await securityUser(req, res); if (!user) return;
+  recordSettings(user.id);
+  res.json({ table: 'user_settings', rows: db.getUserSettings(user.id).map(({ user_id, setting_name, setting_value, updated_at }) => ({ user_id, setting_name, setting_value, updated_at })) });
+});
 
 app.get('/api/security', async (req: Request, res: Response) => {
   const user = await securityUser(req, res); if (!user) return;
@@ -2945,6 +3023,8 @@ app.patch('/api/security/privacy', async (req: Request, res: Response) => {
   if (!change) return res.status(400).json({ error: 'Unknown setting.' });
   const updated = db.updateUser(user.id, { privacySettings: { ...(user.privacySettings || {}), [change[0]]: change[1] } });
   if (!updated) return res.status(503).json({ error: 'Could not save. Please try again.' });
+  recordSettings(user.id);
+  if (setting === 'reels') void applyReelsCeiling(updated).catch(error => console.warn('[Privacy] Could not update reels:', error));
   res.json({ privacy: privacyView(updated), privacySettings: updated.privacySettings });
 });
 
@@ -2985,6 +3065,7 @@ app.patch('/api/security/app-lock', async (req: Request, res: Response) => {
   if (body.off === true) {
     // PIN for Live & Payments and Locked Chats use this PIN: they turn off with it.
     saveSecurity(user.id, { ...security, appLock: undefined, advanced: { ...(security.advanced || {}), pinForMoney: false, lockedChats: [] } });
+    syncLivePin(user.id);
     return res.json(securityView(db.getUserById(user.id)!, req));
   }
   const pinSalt = hex(body.pinSalt, 32) || current?.pinSalt || '';
@@ -2994,8 +3075,20 @@ app.patch('/api/security/app-lock', async (req: Request, res: Response) => {
   const autoLockSeconds = [-1, 60, 300].includes(Number(body.autoLockSeconds)) ? Number(body.autoLockSeconds) : (current?.autoLockSeconds ?? 60);
   const fingerprint = typeof body.fingerprint === 'boolean' ? body.fingerprint : Boolean(current?.fingerprint);
   saveSecurity(user.id, { ...security, appLock: { pinSalt, pinHash, fingerprint, autoLockSeconds, updatedAt: Date.now() } });
+  syncLivePin(user.id);
   res.json(securityView(db.getUserById(user.id)!, req));
 });
+
+/** Private copy of the PIN check for Go Live on Vercel (Firestore appLocks/{uid}, closed to every phone). */
+function syncLivePin(userId: string) {
+  const user = db.getUserById(userId);
+  if (!user || !firestore) return;
+  const uid = (user as User & { firebaseUid?: string }).firebaseUid || user.id;
+  const lock = user.security?.appLock;
+  const ref = firestore.collection('appLocks').doc(uid);
+  void (lock ? ref.set({ pinSalt: lock.pinSalt, pinHash: lock.pinHash, pinForLive: Boolean(user.security?.advanced?.pinForMoney), updatedAt: Date.now() }, { merge: true }) : ref.delete())
+    .catch(error => console.warn('[Security] Could not save the Go Live PIN check:', error instanceof Error ? error.message : error));
+}
 
 // ----- Advanced Security -----
 const pinTries = new Map<string, number[]>();
@@ -3048,6 +3141,7 @@ app.patch('/api/security/advanced', async (req: Request, res: Response) => {
     advanced.lockedChats = setting === 'lockChat' ? Array.from(new Set([...current, partnerId])).slice(0, 200) : current.filter(id => id !== partnerId);
   } else return res.status(400).json({ error: 'Unknown setting.' });
   saveSecurity(user.id, { ...security, advanced });
+  if (setting === 'pinForMoney') syncLivePin(user.id);
   const fresh = db.getUserById(user.id)!;
   socketManager.sendToUser(user.id, { type: 'advanced_security', advanced: advancedView(fresh) }); // other phones / tabs
   res.json(securityView(fresh, req));
@@ -3235,7 +3329,7 @@ app.post('/api/security/password-changed', async (req: Request, res: Response) =
   let security = addHistory(user.security || {}, historyEvent(req, 'password-changed'));
   saveSecurity(user.id, security);
   const device = currentDevice(req);
-  if (req.body?.logoutOthers === true) {
+  { // a new password always logs every other device out
     const others = Object.values(security.sessions || {}).filter(item => item.id !== device && !item.revokedAt).map(item => item.id);
     revokeDevices(db.getUserById(user.id)!, others, req, 'logout-others');
     security = db.getUserById(user.id)!.security || security;

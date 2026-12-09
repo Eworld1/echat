@@ -63,8 +63,8 @@ export const ContentShield: React.FC = () => {
       window.setTimeout(() => { setNotice(''); uncover(); }, 2500);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'PrintScreen' || event.code === 'PrintScreen') { event.preventDefault(); flash('Screenshots are blocked in eChat'); }
-      else if (event.metaKey && event.shiftKey && ['3', '4', '5', 's', 'S'].includes(event.key)) flash('Screenshots are blocked in eChat');
+      if (event.key === 'PrintScreen' || event.code === 'PrintScreen') { event.preventDefault(); flash('Screenshot blocked'); }
+      else if (event.metaKey && event.shiftKey && ['3', '4', '5', 's', 'S'].includes(event.key)) flash('Screenshot blocked');
     };
     const noSave = (event: Event) => {
       const target = event.target as HTMLElement | null;
@@ -91,10 +91,10 @@ export const ContentShield: React.FC = () => {
 
   if (!on || !covered) return null;
   return (
-    <div data-testid="screenshot-shield" aria-hidden={!notice} className="fixed inset-0 z-[9800] flex flex-col items-center justify-center bg-white text-[#1A1A1A] dark:bg-[#18191A] dark:text-white">
-      <span className="grid h-16 w-16 place-items-center rounded-full bg-[#E7F0FD]" style={{ color: '#1877F2' }}><EyeOff size={30} /></span>
-      <p className="mt-3 text-[16px] font-semibold">{notice || 'eChat is hidden'}</p>
-      {!notice && <p className="mt-1 text-sm text-[#65676B]">Screenshot Block is on. Tap to come back.</p>}
+    <div data-testid="screenshot-shield" aria-hidden={!notice} className="fixed inset-0 z-[9800] flex flex-col items-center justify-center bg-black text-white" style={{ backgroundColor: '#000' }}>
+      <EyeOff size={34} className="text-white/80" />
+      <p className="mt-3 text-[17px] font-semibold">{notice || 'Screenshot blocked'}</p>
+      {!notice && <p className="mt-1 text-sm text-white/60">Screenshot Block is on. Tap to come back.</p>}
     </div>
   );
 };

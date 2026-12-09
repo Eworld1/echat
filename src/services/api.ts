@@ -1352,16 +1352,9 @@ export const api = {
   },
 
   async startLive(title?: string, taggedPageIds: string[] = [], options: { category?: string; location?: string } & Partial<LiveSetupPayload> = {}): Promise<{ success: boolean; live: LiveStream; liveKitUrl?: string; liveKitToken?: string }> {
-    // PIN for Live & Payments: the eChat server checks the PIN before the live starts.
-    if (readAdvanced()?.pinForMoney) {
-      const checked = await withMoneyPin(async pin => fetch(`${LEGACY_API_URL}/api/security/pin/check`, { method: 'POST', headers: await privateHeaders(pin), body: JSON.stringify({ pin: pin['x-app-pin'] || '' }) }), 'Enter your PIN to Go Live');
-      await readResponse(checked, 'Your PIN is needed to Go Live.');
-    }
-    const res = await fetch(apiUrl('/api/live/start'), {
-      method: 'POST',
-      headers: await getVercelLiveHeaders(),
-      body: JSON.stringify({ title, taggedPageIds, ...options })
-    });
+    // PIN for Live & Payments: the Go Live server checks the PIN (wrong / no PIN = no Live).
+    const body = JSON.stringify({ title, taggedPageIds, ...options });
+    const res = await withMoneyPin(async pin => fetch(apiUrl('/api/live/start'), { method: 'POST', headers: { ...await getVercelLiveHeaders(), ...pin }, body }), 'Enter your PIN to Go Live');
     const result = await readResponse<{ success: boolean; live: LiveStream; liveKitUrl?: string; liveKitToken?: string }>(res, 'Failed to start live stream');
     invalidateApiReadCache('live:current');
     return result;

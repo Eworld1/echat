@@ -23,7 +23,7 @@ export function applyLiveCors(req: ApiRequest, res: ApiResponse): void {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-firebase-id-token, x-live-auth-token, x-user-id, x-developer-key, x-page-id');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-firebase-id-token, x-live-auth-token, x-user-id, x-developer-key, x-page-id, x-app-pin');
   res.setHeader('Access-Control-Max-Age', '86400');
 }
 
@@ -689,3 +689,27 @@ export async function handleError(res: ApiResponse, error: unknown, label: strin
 }
 
 export { firestore, lives, liveKitUrl };
+
+/**
+ * PIN for Live & Payments (Advanced Security): the eChat server keeps a private copy of the PIN check
+ * (salt + PBKDF2 hash, never the PIN) in Firestore appLocks/{uid}, a collection no phone can read.
+ * When it is on, Go Live starts only with the right PIN (x-app-pin). 5 wrong PINs = wait 15 minutes.
+ */
+export async function livePinProblem(req: ApiRequest, uid: string): Promise<{ status: number; body: Record<string, unknown> } | null> {
+  const ref = firestore.collection('appLocks').doc(uid);
+  const snap = await ref.get();
+  const lock = snap.exists ? snap.data() || {} : {};
+  if (!lock.pinForLive || typeof lock.pinSalt !== 'string' || typeof lock.pinHash !== 'string') return null;
+  const recent = (Array.isArray(lock.wrongAt) ? lock.wrongAt as number[] : []).filter(at => Date.now() - at < 15 * 60_000);
+  if (recent.length >= 5) return { status: 429, body: { error: 'Too many wrong PINs. Wait 15 minutes and try again.', code: 'pin-required' } };
+  const pin = getHeader(req, 'x-app-pin');
+  if (!/^\d{4}$/.test(pin)) return { status: 403, body: { error: 'Enter your eChat PIN to Go Live.', code: 'pin-required' } };
+  const { pbkdf2 } = await import('node:crypto');
+  const hash = await new Promise<string>(resolve => pbkdf2(pin, Buffer.from(lock.pinSalt as string, 'hex'), 150_000, 32, 'sha256', (error, key) => resolve(error ? '' : key.toString('hex'))));
+  if (!hash || hash !== lock.pinHash) {
+    await ref.set({ wrongAt: [...recent, Date.now()] }, { merge: true }).catch(() => {});
+    return { status: 403, body: { error: 'That PIN is not right. No Live without the right PIN.', code: 'pin-required', wrong: true } };
+  }
+  if (recent.length) await ref.set({ wrongAt: [] }, { merge: true }).catch(() => {});
+  return null;
+}

@@ -582,6 +582,11 @@ export class SocketManager {
       case 'call_offer': {
         const { callerId, targetUserId, receiverId, offer, callType } = payload;
         const toUser = targetUserId || receiverId;
+        // The same privacy check as starting a call (Calls: Public / Friends / Only Me, and blocking).
+        if (toUser && callerId && !this.canCall(String(callerId), String(toUser))) {
+          ws.send(JSON.stringify({ type: 'call:rejected', rawType: 'call_rejected', receiverId: toUser, reason: 'not_allowed' }));
+          break;
+        }
         if (toUser) {
           this.sendToUser(toUser, {
             type: 'call:offer',
