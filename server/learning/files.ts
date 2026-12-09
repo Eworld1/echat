@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { Readable } from 'node:stream';
 import { AwsClient } from 'aws4fetch';
 
 /**
@@ -9,7 +11,7 @@ import { AwsClient } from 'aws4fetch';
  * - People never get a permanent link: after the permission check the server hands out a signed link that
  *   works for a few minutes.
  */
-export type FileStorageStatus = 'ok' | 'not-configured' | 'account-id-invalid' | 'bucket-name-invalid' | 'auth-failed' | 'bucket-missing' | 'unreachable' | 'error' | 'checking';
+export type FileStorageStatus = 'ok' | 'not-configured' | 'account-id-invalid' | 'bucket-name-invalid' | 'auth-failed' | 'bucket-missing' | 'signed-links-failed' | 'unreachable' | 'error' | 'checking';
 
 export interface R2Config { accountId: string; accessKeyId: string; secretAccessKey: string; bucket: string }
 
@@ -48,6 +50,16 @@ export function createR2(config: R2Config, endpointOverride?: string) {
       const res = await send('PUT', key, { body: new Uint8Array(body), headers: { 'content-type': contentType, 'content-length': String(body.byteLength) } });
       if (!res.ok) { const text = await res.text().catch(() => ''); throw new FileStorageError(statusOf(res.status, text), `file storage refused the upload (${res.status})`); }
     },
+    /** Upload a file from disk without loading it into memory (big videos). */
+    async putFile(key: string, filePath: string, size: number, contentType: string) {
+      const body = Readable.toWeb(fs.createReadStream(filePath)) as unknown as ReadableStream;
+      let res: Response;
+      try {
+        // A streamed body can't be hashed in advance: R2 accepts UNSIGNED-PAYLOAD for signed requests over HTTPS.
+        res = await client.fetch(urlFor(key), { method: 'PUT', body, headers: { 'content-type': contentType, 'content-length': String(size), 'x-amz-content-sha256': 'UNSIGNED-PAYLOAD' }, duplex: 'half', signal: AbortSignal.timeout(15 * 60_000) } as RequestInit);
+      } catch (error) { throw new FileStorageError('unreachable', `file storage unreachable: ${(error as Error).name}`); }
+      if (!res.ok) { const text = await res.text().catch(() => ''); throw new FileStorageError(statusOf(res.status, text), `file storage refused the upload (${res.status})`); }
+    },
     async get(key: string): Promise<Buffer | null> {
       const res = await send('GET', key);
       if (res.status === 404) { const text = await res.text().catch(() => ''); if (/NoSuchBucket/i.test(text)) throw new FileStorageError('bucket-missing', 'bucket missing'); return null; }
@@ -73,26 +85,36 @@ export function createR2(config: R2Config, endpointOverride?: string) {
 export type R2 = ReturnType<typeof createR2>;
 
 /**
- * Check the connection for real: write, read back and delete a tiny test file.
- * Answers one word (FileStorageStatus); never includes keys or values.
+ * Check the connection for real, the same way Learning uses it: stream a small test file up (as uploads
+ * do), fetch it back through a short-lived signed link with no keys attached (as browsers do), compare the
+ * bytes, delete it. Answers one word (FileStorageStatus); never includes keys or values.
  */
 export async function checkR2(r2: R2): Promise<FileStorageStatus> {
   const key = `_healthcheck/${crypto.randomUUID()}.txt`;
   const body = Buffer.from(`eChat Learning storage check ${new Date().toISOString()}`);
+  const tmp = `${process.env.TMPDIR || '/tmp'}/learning-check-${crypto.randomUUID()}.txt`;
   try {
-    await r2.put(key, body, 'text/plain');
-    const back = await r2.get(key);
+    fs.writeFileSync(tmp, body);
+    await r2.putFile(key, tmp, body.length, 'text/plain');
+    const url = await r2.signedUrl(key, { seconds: 60, filename: 'check.txt' });
+    let res: Response;
+    try { res = await fetch(url, { signal: AbortSignal.timeout(30_000) }); }
+    catch { await r2.remove(key).catch(() => {}); return 'unreachable'; }
+    const back = res.ok ? Buffer.from(await res.arrayBuffer()) : null;
     await r2.remove(key);
+    if (!res.ok) return res.status === 403 ? 'signed-links-failed' : 'error';
     return back && back.equals(body) ? 'ok' : 'error';
   } catch (error) {
     return error instanceof FileStorageError ? error.status : 'error';
-  }
+  } finally { fs.rm(tmp, { force: true }, () => {}); }
 }
 
 /** The server's view of Learning file storage: checked at start and every 15 minutes. */
 export function createFileStorage(env: Record<string, string | undefined> = process.env, endpointOverride?: string) {
   const read = readR2Config(env);
-  const r2 = read.config ? createR2(read.config, endpointOverride) : null;
+  // R2_ENDPOINT: optional custom address (e.g. an EU-jurisdiction bucket: https://<account>.eu.r2.cloudflarestorage.com/<bucket>).
+  const endpoint = endpointOverride || (env.R2_ENDPOINT ? String(env.R2_ENDPOINT).replace(/\/+$/, '') : undefined);
+  const r2 = read.config ? createR2(read.config, endpoint) : null;
   let status: FileStorageStatus = read.status;
   let checkedAt = 0;
   const recheck = async () => {

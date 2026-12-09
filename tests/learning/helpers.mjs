@@ -8,12 +8,12 @@ import { RUN } from '../harness/stack.mjs';
 
 fs.mkdirSync(RUN, { recursive: true });
 const bundle = path.join(RUN, `learning-module-${process.pid}.mjs`);
-await build({ stdin: { contents: "export * from './server/learning/routes.ts'; export * from './server/learning/permissions.ts'; export * from './server/learning/flags.ts'; export * from './server/learning/store.ts'; export * from './server/learning/courses.ts'; export * from './server/learning/files.ts';", resolveDir: path.resolve(RUN, '../..'), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: bundle, logLevel: 'warning' });
+await build({ stdin: { contents: "export * from './server/learning/routes.ts'; export * from './server/learning/permissions.ts'; export * from './server/learning/flags.ts'; export * from './server/learning/store.ts'; export * from './server/learning/courses.ts'; export * from './server/learning/files.ts'; export * from './server/learning/materials.ts';", resolveDir: path.resolve(RUN, '../..'), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: bundle, logLevel: 'warning' });
 export const L = await import(bundle);
 process.on('exit', () => { try { fs.unlinkSync(bundle); } catch { /* ignore */ } });
 
 /** A test server with Learning on; people are chosen with the x-test-user header. */
-export async function learningServer({ users, storage, mode = 'on' } = {}) {
+export async function learningServer({ users, storage, mode = 'on', files = { r2: null, status: () => 'not-configured' } } = {}) {
   process.env.LEARNING_ENABLED = mode;
   const tmp = storage ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'learning-test-'));
   const info = storage || { mode: 'local-file', dataDir: tmp };
@@ -24,7 +24,8 @@ export async function learningServer({ users, storage, mode = 'on' } = {}) {
     isPlatformAdmin: user => Boolean(user.admin),
     storage: () => info,
     lookupUser: id => users[id] || null,
-    inviteSecret: 'test-secret'
+    inviteSecret: 'test-secret',
+    files
   });
   const server = await new Promise(resolve => { const s = app.listen(0, () => resolve(s)); });
   const base = `http://127.0.0.1:${server.address().port}/api/learning`;
@@ -32,5 +33,10 @@ export async function learningServer({ users, storage, mode = 'on' } = {}) {
     const res = await fetch(base + pathname, { method, headers: { 'content-type': 'application/json', ...(who ? { 'x-test-user': who } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     return { status: res.status, json: await res.json().catch(() => null) };
   };
-  return { req, info, close: () => { server.close(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } };
+  /** Upload raw bytes the way the app does (file in the body, details in the address). */
+  const upload = async (who, courseId, bytes, query, contentType = 'application/octet-stream') => {
+    const res = await fetch(`${base}/courses/${courseId}/materials?${new URLSearchParams(query)}`, { method: 'POST', headers: { 'content-type': contentType, ...(who ? { 'x-test-user': who } : {}) }, body: bytes });
+    return { status: res.status, json: await res.json().catch(() => null) };
+  };
+  return { req, upload, info, close: () => { server.close(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } };
 }

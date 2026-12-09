@@ -1,5 +1,5 @@
 import { apiUrl } from '../services/apiBase';
-import { privateHeaders, readResponse } from '../services/api';
+import { deviceId, privateHeaders, readResponse } from '../services/api';
 
 /** eChat Learning API. Every call carries the eChat login; the server decides what each person may do. */
 export interface LearningProfileView { userId: string; name: string; avatar: string; headline: string; bio: string; saved: boolean; updatedAt: number | null }
@@ -16,6 +16,10 @@ export interface CourseView {
   team?: (PersonView & { role: CourseRole })[]; inviteCode: string | null; moderationReason: string;
   can: { edit: boolean; publish: boolean; delete: boolean; manageMembers: boolean; invite: boolean; viewMembers: boolean; moderate: boolean; enroll: boolean; leave: boolean };
 }
+export type MaterialKind = 'pdf' | 'document' | 'presentation' | 'spreadsheet' | 'video' | 'audio' | 'image' | 'text';
+export interface MaterialView { id: string; courseId: string; lessonId: string | null; title: string; kind: MaterialKind; fileName: string; size: number; downloadable: boolean; createdAt: number; bookmarked: boolean; canDownload: boolean; courseTitle?: string }
+export interface LessonView { id: string; order: number; title: string; body: string; status: 'draft' | 'published'; publishedAt: number | null; createdAt: number; updatedAt: number; materials: MaterialView[] }
+export interface LessonsView { lessons: LessonView[]; courseFiles: MaterialView[]; canManage: boolean; filesAvailable: boolean; limits: { fileMb: number; videoMb: number; extensions: string[] } }
 export interface CourseInput { title?: string; summary?: string; description?: string; category?: string; level?: string; listed?: boolean; enrollment?: 'open' | 'code' }
 
 export interface LearningDashboardView {
@@ -24,7 +28,8 @@ export interface LearningDashboardView {
   enrolledCourses: CourseView[];
   upcomingClasses: unknown[];
   pendingAssignments: unknown[];
-  recentMaterials: unknown[];
+  recentMaterials: MaterialView[];
+  savedMaterials: MaterialView[];
   notifications: LearningNotificationView[];
   unreadNotifications: number;
   progress: { coursesCompleted: number; coursesInProgress: number; averageGrade: number | null; attendanceRate: number | null };
@@ -55,5 +60,35 @@ export const learningApi = {
   setRole: (id: string, userId: string, role: CourseRole) => request<{ member: PersonView & { role: CourseRole } }>(`/courses/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, { method: 'PATCH', body: JSON.stringify({ role }) }, 'Could not change the role.'),
   removeMember: (id: string, userId: string) => request<{ removed: boolean }>(`/courses/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' }, 'Could not remove this person.'),
   moderate: (id: string, action: 'suspend' | 'restore' | 'remove', reason: string) => request<{ course: CourseView | null }>(`/courses/${encodeURIComponent(id)}/moderate`, { method: 'POST', body: JSON.stringify({ action, reason }) }, 'Could not update the course.'),
+  lessons: (courseId: string) => request<LessonsView>(`/courses/${encodeURIComponent(courseId)}/lessons`, {}, 'Could not load the lessons.'),
+  createLesson: (courseId: string, input: { title: string; body?: string }) => request<{ lesson: LessonView }>(`/courses/${encodeURIComponent(courseId)}/lessons`, { method: 'POST', body: JSON.stringify(input) }, 'Could not add the lesson.'),
+  updateLesson: (courseId: string, lessonId: string, input: { title?: string; body?: string; status?: 'draft' | 'published'; order?: number }) => request<{ lesson: LessonView }>(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}`, { method: 'PATCH', body: JSON.stringify(input) }, 'Could not save the lesson.'),
+  deleteLesson: (courseId: string, lessonId: string) => request<{ deleted: boolean }>(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}`, { method: 'DELETE' }, 'Could not delete the lesson.'),
+  updateMaterial: (courseId: string, materialId: string, input: { title?: string; downloadable?: boolean; lessonId?: string | null }) => request<{ material: MaterialView }>(`/courses/${encodeURIComponent(courseId)}/materials/${encodeURIComponent(materialId)}`, { method: 'PATCH', body: JSON.stringify(input) }, 'Could not save the file.'),
+  deleteMaterial: (courseId: string, materialId: string) => request<{ deleted: boolean }>(`/courses/${encodeURIComponent(courseId)}/materials/${encodeURIComponent(materialId)}`, { method: 'DELETE' }, 'Could not delete the file.'),
+  materialLink: (courseId: string, materialId: string, mode: 'view' | 'download') => request<{ url: string }>(`/courses/${encodeURIComponent(courseId)}/materials/${encodeURIComponent(materialId)}/link?mode=${mode}`, {}, 'Could not open the file.'),
+  searchMaterials: (courseId: string, q: string) => request<{ materials: MaterialView[] }>(`/courses/${encodeURIComponent(courseId)}/materials?q=${encodeURIComponent(q)}`, {}, 'Could not search the files.'),
+  bookmark: (courseId: string, materialId: string, saved: boolean) => request<{ bookmarked: boolean }>(`/courses/${encodeURIComponent(courseId)}/materials/${encodeURIComponent(materialId)}/bookmark`, { method: 'POST', body: JSON.stringify({ saved }) }, 'Could not save the bookmark.'),
+  /** Upload a lesson file with progress (0-100). Resolves with the saved file; the server checks its real type. */
+  async uploadMaterial(courseId: string, file: File, options: { title: string; lessonId: string | null; downloadable: boolean; onProgress?: (percent: number) => void; signal?: AbortSignal }): Promise<MaterialView> {
+    const headers = await privateHeaders({ 'Content-Type': file.type || 'application/octet-stream', 'x-device-id': deviceId() });
+    const query = new URLSearchParams({ fileName: file.name, title: options.title, downloadable: String(options.downloadable), ...(options.lessonId ? { lessonId: options.lessonId } : {}) });
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', apiUrl(`/api/learning/courses/${encodeURIComponent(courseId)}/materials?${query}`));
+      for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+      xhr.upload.onprogress = event => { if (event.lengthComputable) options.onProgress?.(Math.min(99, Math.round((event.loaded / event.total) * 100))); };
+      xhr.onload = () => {
+        let body: { material?: MaterialView; error?: string } | null = null;
+        try { body = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+        if (xhr.status >= 200 && xhr.status < 300 && body?.material) { options.onProgress?.(100); resolve(body.material); }
+        else reject(new Error(body?.error || (xhr.status === 413 ? 'This file is too big.' : 'The file could not be uploaded. Please try again.')));
+      };
+      xhr.onerror = () => reject(new Error(navigator.onLine === false ? 'No internet connection. The file was not uploaded.' : 'The upload was interrupted. Please try again.'));
+      xhr.onabort = () => reject(Object.assign(new Error('Upload cancelled.'), { code: 'cancelled' }));
+      options.signal?.addEventListener('abort', () => xhr.abort());
+      xhr.send(file);
+    });
+  },
   markNotificationsRead: (ids?: string[]) => request<{ changed: number }>('/notifications/read', { method: 'POST', body: JSON.stringify(ids ? { ids } : {}) })
 };

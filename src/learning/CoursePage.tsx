@@ -3,6 +3,7 @@ import { BookOpen, Copy, KeyRound, Loader2, ShieldAlert, Trash2, UserMinus, User
 import { UserAvatar } from '../components/UserAvatar';
 import { friendlyError } from '../services/friendlyError';
 import { CourseForm } from './CourseForm';
+import { LessonsPanel } from './LessonsPanel';
 import { LEVELS, ROLE_LABEL, learningApi, type CourseRole, type CourseView, type PersonView } from './learningApi';
 import { goLearning } from './nav';
 import { ErrorBox, GREEN, Notice, PageHeader, Spinner, StatusBadge, card, dangerButton, primaryButton, secondaryButton } from './ui';
@@ -106,6 +107,8 @@ export const CoursePage: React.FC<{ courseId: string }> = ({ courseId }) => {
           )}
         </section>
       )}
+
+      {course.myRole && <LessonsPanel courseId={course.id} />}
 
       {course.team && course.team.length > 0 && (
         <section className={`${card} p-4 sm:p-5`} aria-label="Teaching team" data-testid="course-team">

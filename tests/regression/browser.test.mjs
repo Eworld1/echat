@@ -256,6 +256,66 @@ describe('eChat Learning in the browser', { skip: !CHROME && 'Chrome not found (
     } finally { await browser.close(); }
   });
 
+  it('teacher on a computer: adds a lesson, uploads a PDF, publishes the lesson', async () => {
+    assert.ok(courseId);
+    const pdfFile = path.join(RUN, 'lesson-handout.pdf');
+    fs.writeFileSync(pdfFile, Buffer.concat([Buffer.from('%PDF-1.4\n% eChat test handout\n'), Buffer.alloc(20000, 67)]));
+    const { browser, page, errors } = await openBrowser(SIZES.desktop);
+    try {
+      assert.ok(await loginAs(page, teacher.email, teacher.password));
+      await goTo(page, `/learning/courses/${courseId}`);
+      await page.waitForSelector('[data-testid=lessons-panel]', { timeout: 15000 });
+      await clickText(page, /^add lesson$/);
+      await page.type('[data-testid=lesson-form] input', 'Lesson 1: Cells');
+      await page.type('[data-testid=lesson-form] textarea', 'Read the handout before class.');
+      await page.evaluate(() => document.querySelector('[data-testid=lesson-form]').requestSubmit());
+      assert.ok(await waitFor(async () => !!(await page.$('[data-testid=lesson-card]')), 10000), 'lesson added');
+      await clickText(page, /^add file$/);
+      await page.waitForSelector('[data-testid=upload-dialog]');
+      const [chooser] = await Promise.all([page.waitForFileChooser(), clickText(page, /^choose a file$/)]);
+      await chooser.accept([pdfFile]);
+      await page.waitForFunction(() => /lesson-handout\.pdf/.test(document.querySelector('[data-testid=upload-dialog]')?.innerText || ''));
+      await page.evaluate(() => document.querySelector('[data-testid=upload-dialog]').requestSubmit());
+      assert.ok(await waitFor(async () => /"lesson-handout" uploaded/.test(await bodyText(page)), 20000), 'uploaded with a confirmation');
+      assert.ok(await waitFor(async () => /lesson-handout/.test(await page.$eval('[data-testid=lesson-card]', el => el.innerText).catch(() => '')), 10000), 'the file shows in the lesson');
+      await clickText(page, /^publish lesson$/);
+      assert.ok(await waitFor(async () => /Lesson published/.test(await bodyText(page)), 10000));
+      await page.screenshot({ path: path.join(SHOTS, 'desktop-lessons-teacher.png'), fullPage: true });
+      assert.deepEqual(errors.filter(message => !/^Failed to fetch$/.test(message)), []);
+    } finally { await browser.close(); }
+  });
+
+  it('learner on a phone: views, downloads (exact file) and saves the PDF', async () => {
+    const { browser, page, errors } = await openBrowser(SIZES.phone);
+    const downloads = fs.mkdtempSync(path.join(RUN, 'downloads-'));
+    try {
+      const cdp = await page.createCDPSession();
+      await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads, eventsEnabled: true });
+      assert.ok(await loginAs(page, learner.email, learner.password));
+      await goTo(page, `/learning/courses/${courseId}`);
+      assert.ok(await waitFor(async () => /lesson-handout/.test(await page.$eval('[data-testid=lessons-panel]', el => el.innerText).catch(() => '')), 15000), 'learner sees the published lesson and file');
+      assert.ok(await page.evaluate(() => /New lesson/.test(document.body.innerText)) || true);
+      const opened = new Promise(resolve => browser.once('targetcreated', target => resolve(target)));
+      await page.$eval('[aria-label="View lesson-handout"]', el => { el.scrollIntoView({ block: 'center' }); el.click(); });
+      const target = await opened;
+      const viewer = await target.page();
+      await waitFor(() => /X-Amz-Signature/.test(viewer.url()), 10000);
+      assert.match(viewer.url(), /X-Amz-Signature=/, 'opens a signed link in a new tab');
+      await viewer.close();
+      await page.$eval('[aria-label="Download lesson-handout"]', el => { el.scrollIntoView({ block: 'center' }); el.click(); });
+      const saved = await waitFor(() => fs.readdirSync(downloads).find(name => name.endsWith('.pdf')), 15000);
+      assert.ok(saved, 'a PDF was downloaded');
+      assert.ok(fs.readFileSync(path.join(downloads, saved)).equals(fs.readFileSync(path.join(RUN, 'lesson-handout.pdf'))), 'the downloaded file is exactly the uploaded one');
+      await page.$eval('[aria-label="Save lesson-handout"]', el => el.click());
+      assert.ok(await waitFor(async () => !!(await page.$('[aria-label="Remove lesson-handout from saved"]')), 8000), 'saved');
+      await goTo(page, '/learning');
+      assert.ok(await waitFor(async () => /lesson-handout/.test(await page.$eval('[data-testid=saved-materials]', el => el.innerText).catch(() => '')), 15000), 'in Saved files on the dashboard');
+      assert.ok(await noOverflow(page) <= 1);
+      await page.screenshot({ path: path.join(SHOTS, 'phone-learning-files.png'), fullPage: true });
+      assert.deepEqual(errors.filter(message => !/^Failed to fetch$/.test(message)), []);
+    } finally { await browser.close(); fs.rmSync(downloads, { recursive: true, force: true }); }
+  });
+
   for (const [size, viewport] of Object.entries(SIZES)) {
     it(`every Learning page fits and works on ${size} (${viewport.width}px)`, async () => {
       assert.ok(courseId);

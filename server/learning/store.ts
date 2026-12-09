@@ -25,6 +25,8 @@ export interface LearnCollection<T extends LearnDoc> {
   insert(doc: T): Promise<T>;
   update(id: string, changes: Partial<Omit<T, 'id' | 'createdAt'>>): Promise<T | null>;
   updateMany(filter: Filter, changes: Partial<Omit<T, 'id' | 'createdAt'>>): Promise<number>;
+  /** Delete one record for good (bookmarks); true when something was deleted. */
+  remove(id: string): Promise<boolean>;
 }
 
 export class LearningStorageError extends Error {}
@@ -37,6 +39,9 @@ export const LEARNING_COLLECTIONS: Record<string, { key: Record<string, 1 | -1>;
   profiles: [],
   courses: [{ key: { status: 1, listed: 1, publishedAt: -1 } }, { key: { status: 1, category: 1, publishedAt: -1 } }, { key: { ownerId: 1 } }, { key: { inviteCodeHash: 1 } }],
   course_members: [{ key: { userId: 1, status: 1 } }, { key: { courseId: 1, status: 1, role: 1 } }],
+  lessons: [{ key: { courseId: 1, order: 1 } }],
+  materials: [{ key: { courseId: 1, status: 1, createdAt: -1 } }, { key: { lessonId: 1 } }],
+  bookmarks: [{ key: { userId: 1, createdAt: -1 } }, { key: { userId: 1, courseId: 1 } }],
   audit: [{ key: { at: -1 } }, { key: { actorId: 1, at: -1 } }, { key: { courseId: 1, at: -1 } }],
   notifications: [{ key: { userId: 1, createdAt: -1 } }, { key: { userId: 1, read: 1 } }]
 };
@@ -76,6 +81,7 @@ class MongoCollection<T extends LearnDoc> implements LearnCollection<T> {
   async updateMany(filter: Filter, changes: Partial<Omit<T, 'id' | 'createdAt'>>) {
     return (await (await this.col()).updateMany(filter, { $set: { ...changes, updatedAt: Date.now() } })).modifiedCount;
   }
+  async remove(id: string) { return (await (await this.col()).deleteOne({ _id: id as never })).deletedCount > 0; }
 }
 
 class FileCollection<T extends LearnDoc> implements LearnCollection<T> {
@@ -119,6 +125,7 @@ class FileCollection<T extends LearnDoc> implements LearnCollection<T> {
     if (changed) this.save();
     return changed;
   }
+  async remove(id: string) { const had = this.items.delete(id); if (had) this.save(); return had; }
 }
 
 const unavailable = new Proxy({}, { get: () => () => Promise.reject(new LearningStorageError('Learning storage is unavailable')) }) as LearnCollection<LearnDoc>;

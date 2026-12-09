@@ -1,7 +1,7 @@
 // eChat Learning through the real eChat server and login (the test copy runs it switched on).
 import { describe, it, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, newAccount, platformAdmin, tokenFor } from '../harness/client.mjs';
+import { call, newAccount, platformAdmin, stack, tokenFor } from '../harness/client.mjs';
 
 describe('eChat Learning (through the real server)', () => {
   let admin, teacher, learner, outsider;
@@ -51,6 +51,27 @@ describe('eChat Learning (through the real server)', () => {
     const audit = (await call(admin, 'GET', '/api/learning/admin/audit')).json.entries;
     assert.ok(audit.some(entry => entry.action === 'course.moderate.suspend' && entry.courseId === id && entry.actorId === admin.uid));
     assert.equal((await call(teacher, 'GET', '/api/learning/admin/audit')).status, 403);
+  });
+
+  it('lesson files through the real server: R2 check, upload, signed link, the exact file back', async () => {
+    const health = await (await fetch(`${stack.apiUrl}/api/health`)).json();
+    assert.equal(health.learningFiles, 'ok', 'the server\'s own storage check passed');
+    const id = (await call(teacher, 'POST', '/api/learning/courses', { title: 'Files Through The Server' })).json.course.id;
+    await call(teacher, 'POST', `/api/learning/courses/${id}/publish`);
+    await call(learner, 'POST', `/api/learning/courses/${id}/enroll`);
+    const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(30000, 66)]);
+    const send = (who, bytes, name) => fetch(`${stack.apiUrl}/api/learning/courses/${id}/materials?fileName=${encodeURIComponent(name)}&title=Handout`, { method: 'POST', headers: { 'content-type': 'application/pdf', 'x-user-id': who.uid, 'x-firebase-id-token': tokenFor(who), 'x-device-id': `test-${who.uid.slice(0, 12)}` }, body: bytes });
+    const uploaded = await send(teacher, pdf, 'handout.pdf');
+    assert.equal(uploaded.status, 201);
+    const material = (await uploaded.json()).material;
+    assert.equal((await send(learner, pdf, 'mine.pdf')).status, 403, 'learners can\'t upload');
+    assert.equal((await send(outsider, pdf, 'mine.pdf')).status, 404);
+    const link = await call(learner, 'GET', `/api/learning/courses/${id}/materials/${material.id}/link?mode=download`);
+    assert.equal(link.status, 200);
+    assert.equal(link.json.url.includes('test-secret-access-key'), false, 'no secret in the link');
+    const file = await fetch(link.json.url);
+    assert.ok(Buffer.from(await file.arrayBuffer()).equals(pdf), 'the learner downloads the exact file');
+    assert.equal((await call(outsider, 'GET', `/api/learning/courses/${id}/materials/${material.id}/link?mode=view`)).status, 404);
   });
 
   it('Learning data lives in its own collections, not in eChat\'s user records', async () => {

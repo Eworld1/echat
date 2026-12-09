@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Bell, BookOpen, CalendarClock, CheckCircle2, ClipboardList, FileText, GraduationCap, KeyRound, Loader2, Pencil, Plus, RefreshCw, Search, TrendingUp } from 'lucide-react';
 import { goLearning } from './nav';
 import { CourseCard } from './ui';
+import { MaterialRow } from './LessonsPanel';
 import { useBackButton } from '../hooks/useBackButton';
 import { UserAvatar } from '../components/UserAvatar';
 import { friendlyError } from '../services/friendlyError';
@@ -153,7 +154,13 @@ export const LearningDashboard: React.FC = () => {
                 {view.pendingAssignments.length ? null : <Empty>Nothing due. You're all caught up.</Empty>}
               </SectionCard>
               <SectionCard testId="learning-materials" icon={<FileText size={18} />} title="Recent materials">
-                {view.recentMaterials.length ? null : <Empty>New lesson files will show here.</Empty>}
+                {view.recentMaterials.length ? (
+                  <ul className="divide-y divide-[#E4E6EB]">{view.recentMaterials.map(material => <MaterialRow key={material.id} material={material} canManage={false} onChanged={() => void load()} onMessage={() => {}} />)}</ul>
+                ) : <Empty>New lesson files will show here.</Empty>}
+                {view.savedMaterials.length > 0 && <>
+                  <h3 className="mb-1 mt-4 text-[14px] font-bold text-[#65676B]" id="saved-files">Saved files</h3>
+                  <ul className="divide-y divide-[#E4E6EB]" aria-labelledby="saved-files" data-testid="saved-materials">{view.savedMaterials.map(material => <MaterialRow key={`saved-${material.id}`} material={material} canManage={false} onChanged={() => void load()} onMessage={() => {}} />)}</ul>
+                </>}
               </SectionCard>
             </div>
             <div className="space-y-3 sm:space-y-4">

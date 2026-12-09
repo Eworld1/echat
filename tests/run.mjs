@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, startStack } from './harness/stack.mjs';
+import { startFakeR2 } from './harness/fakeR2.mjs';
 
 const web = process.argv.includes('--web');
 // One run at a time: two runs would share tests/.run and the emulators and spoil each other's results.
@@ -21,7 +22,9 @@ process.on('exit', () => { try { if (fs.readFileSync(lock, 'utf8') === String(pr
 // The test copy runs eChat Learning switched on (off / admins-only are covered by tests/learning), with a
 // test platform admin for moderation.
 const TEST_ADMIN = { email: 'learning.admin@gmail.com', password: 'Test-Admin-Only-2026' };
-const stack = await startStack({ web, env: { LEARNING_ENABLED: 'on', ADMIN_EMAIL: TEST_ADMIN.email, ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN.password } });
+// Lesson files go to a local stand-in for Cloudflare R2 (never the real bucket).
+const fakeR2 = await startFakeR2();
+const stack = await startStack({ web, env: { LEARNING_ENABLED: 'on', ADMIN_EMAIL: TEST_ADMIN.email, ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN.password, ...fakeR2.env } });
 const files = ['regression', 'learning'].flatMap(folder => fs.readdirSync(path.join(ROOT, 'tests', folder))
   .filter(name => name.endsWith('.test.mjs') && (web || !name.startsWith('browser')))
   .map(name => path.join('tests', folder, name)));
@@ -30,4 +33,5 @@ const code = await new Promise(resolve => {
   child.on('exit', resolve);
 });
 await stack.stop();
+await fakeR2.close();
 process.exit(code ?? 1);

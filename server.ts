@@ -2699,7 +2699,8 @@ registerLearningRoutes(app, {
   isPlatformAdmin: user => isAdminUser(user),
   storage: () => db.moduleStorage(),
   lookupUser: id => { const found = db.getUserById(id); return found ? { id: found.id, name: found.name, avatar: realAvatar(found.avatar) } : null; },
-  inviteSecret: process.env.LEARNING_SECRET || process.env.FIREBASE_SERVICE_ACCOUNT_JSON || 'dev-only-learning-secret'
+  inviteSecret: process.env.LEARNING_SECRET || process.env.FIREBASE_SERVICE_ACCOUNT_JSON || 'dev-only-learning-secret',
+  files: { r2: learningFiles.r2, status: () => learningFiles.status() }
 });
 
 // ----- Login security (Settings > Security & Privacy): sessions, login alerts, 2-step login -----

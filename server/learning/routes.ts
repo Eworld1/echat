@@ -4,6 +4,8 @@ import { learningMode, learningOpenFor } from './flags.js';
 import { can, type Actor } from './permissions.js';
 import { createStoreFactory, LearningStorageError, newId, type LearnDoc, type LearningStore, type StorageInfo } from './store.js';
 import { registerCourseRoutes, type CourseRouteKit } from './courses.js';
+import { registerMaterialRoutes } from './materials.js';
+import type { FileStorageStatus, R2 } from './files.js';
 
 /**
  * eChat Learning API (/api/learning/*). It sits behind eChat's own login check (the global /api
@@ -24,6 +26,8 @@ export interface LearningDeps {
   lookupUser: (userId: string) => EchatUser | null;
   /** Secret for scrambling course invite codes (stable across restarts). */
   inviteSecret: string;
+  /** Private file storage (Cloudflare R2); r2 is null when it isn't set up. */
+  files: { r2: R2 | null; status: () => FileStorageStatus };
 }
 
 const HEADLINE_MAX = 80;
@@ -66,6 +70,7 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
   const storeFor = createStoreFactory();
   const writeLimit = limiter(30, 60_000);
   let courseApi: ReturnType<typeof registerCourseRoutes> | null = null;
+  let materialApi: ReturnType<typeof registerMaterialRoutes> | null = null;
 
   type Ctx = LearningCtx;
   const ctxOf = (res: Response) => res.locals.learning as Ctx;
@@ -132,6 +137,7 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
 
   router.get('/dashboard', route(async (_req, res, ctx) => {
     const myCourses = courseApi ? await courseApi.listMyCourses(ctx) : [];
+    const files = materialApi ? await materialApi.recentFor(ctx, myCourses.map(course => course.id)) : { recent: [], saved: [] };
     const [profile, recent, unread] = await Promise.all([
       profiles(ctx).get(ctx.user.id),
       notifications(ctx).find({ userId: ctx.user.id }, { sort: { field: 'createdAt', direction: -1 }, limit: 10 }),
@@ -145,7 +151,8 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
       enrolledCourses: myCourses,
       upcomingClasses: [],
       pendingAssignments: [],
-      recentMaterials: [],
+      recentMaterials: files.recent,
+      savedMaterials: files.saved,
       notifications: recent.map(item => ({ id: item.id, kind: item.kind, title: item.title, body: item.body, link: item.link, read: item.read, createdAt: item.createdAt })),
       unreadNotifications: unread,
       progress: { coursesCompleted: 0, coursesInProgress: myCourses.filter(course => course.myRole === 'learner' && course.status === 'published').length, averageGrade: null, attendanceRate: null },
@@ -182,6 +189,7 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
   };
   const kit: CourseRouteKit = { route, writeAudit, notify, lookupUser: deps.lookupUser, inviteSecret: deps.inviteSecret };
   courseApi = registerCourseRoutes(router, kit);
+  materialApi = registerMaterialRoutes(router, { route, writeAudit, notify, files: deps.files });
 
   router.use((_req, res) => res.status(404).json({ error: 'Not found', code: 'not-found' }));
   app.use('/api/learning', router);
