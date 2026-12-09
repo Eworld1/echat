@@ -1,0 +1,96 @@
+// Existing eChat: posts, comments, reactions, stories, groups, private messages and notifications.
+import { describe, it, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { call, newAccount, openSocket, waitFor } from '../harness/client.mjs';
+
+describe('posts, comments and notifications', () => {
+  let author, reader;
+  before(async () => { author = await newAccount('Post Author'); reader = await newAccount('Post Reader'); });
+
+  it('a public post appears in the feed and opens on its own', async () => {
+    const created = await call(author, 'POST', '/api/posts', { content: 'Regression post', privacy: 'public' });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    const id = created.json.id || created.json.post?.id;
+    const feed = await call(reader, 'GET', '/api/posts');
+    assert.ok(feed.json.posts.some(post => post.id === id), 'in the feed');
+    assert.equal((await call(reader, 'GET', `/api/posts/${id}`)).status, 200);
+  });
+
+  it('comment + reaction reach the author as notifications', async () => {
+    const id = (await call(author, 'POST', '/api/posts', { content: 'Comment on me', privacy: 'public' })).json.id;
+    assert.equal((await call(reader, 'POST', `/api/posts/${id}/comment`, { content: 'Nice post' })).status, 200);
+    assert.equal((await call(reader, 'POST', `/api/posts/${id}/react`, { type: 'love' })).status, 200);
+    const post = (await call(author, 'GET', `/api/posts/${id}`)).json;
+    const full = post.post || post;
+    assert.ok(full.comments.some(comment => comment.content === 'Nice post'));
+    const notes = await waitFor(async () => { const list = (await call(author, 'GET', '/api/notifications')).json; return (Array.isArray(list) ? list : list.notifications || []).filter(item => item.actorId === reader.uid); });
+    assert.ok(notes.length >= 1, 'author got a notification');
+  });
+
+  it('a "only me" post stays private', async () => {
+    const id = (await call(author, 'POST', '/api/posts', { content: 'Secret', privacy: 'only_me' })).json.id;
+    assert.equal((await call(reader, 'GET', `/api/posts/${id}`)).status, 404);
+    assert.equal((await call(author, 'GET', `/api/posts/${id}`)).status, 200);
+  });
+});
+
+describe('stories', () => {
+  it('a text story is created and listed', async () => {
+    const person = await newAccount('Story Maker');
+    const created = await call(person, 'POST', '/api/stories', { type: 'text', text: 'Regression story', backgroundGradient: 'plain' });
+    assert.equal(created.status, 200);
+    const list = await call(person, 'GET', '/api/stories');
+    assert.ok((Array.isArray(list.json) ? list.json : list.json.stories || []).some(story => story.id === created.json.id));
+  });
+});
+
+describe('groups', () => {
+  it('create, join, post, approve and comment in a group', async () => {
+    const admin = await newAccount('Group Admin');
+    const member = await newAccount('Group Member');
+    const group = await call(admin, 'POST', '/api/groups', { name: `Regression Group ${Date.now()}`, privacy: 'public', description: 'tests' });
+    assert.ok([200, 201].includes(group.status), JSON.stringify(group.json));
+    const groupId = group.json.id || group.json.group?.id;
+    const joined = await call(member, 'POST', `/api/groups/${groupId}/join`, {});
+    assert.ok([200, 201].includes(joined.status), JSON.stringify(joined.json));
+    const post = await call(member, 'POST', `/api/groups/${groupId}/posts`, { content: 'Hello group' });
+    assert.ok([200, 201].includes(post.status), JSON.stringify(post.json));
+    const postId = post.json.id || post.json.post?.id;
+    assert.equal(post.json.status, 'pending', 'members\' posts wait for approval (default)');
+    const approved = await call(admin, 'POST', `/api/groups/${groupId}/posts/${postId}/approve`, {});
+    assert.ok([200, 201].includes(approved.status), JSON.stringify(approved.json));
+    const comment = await call(admin, 'POST', `/api/groups/${groupId}/posts/${postId}/comments`, { content: 'Welcome' });
+    assert.ok([200, 201].includes(comment.status), JSON.stringify(comment.json));
+  });
+});
+
+describe('private messages', () => {
+  it('send, live delivery, conversation list, read receipt', async () => {
+    const a = await newAccount('Chat A');
+    const b = await newAccount('Chat B');
+    const socket = await openSocket(b);
+    try {
+      const sent = await call(a, 'POST', `/api/dm/${b.uid}`, { text: 'Hello B' });
+      assert.equal(sent.status, 201, JSON.stringify(sent.json));
+      const live = await waitFor(() => socket.received.find(m => m.type === 'direct_message' && m.message?._id === sent.json._id));
+      assert.ok(live, 'arrived over the live socket');
+      const thread = await call(b, 'GET', `/api/dm/${a.uid}`);
+      assert.ok(thread.json.some(m => m._id === sent.json._id && m.text === 'Hello B'));
+      const list = await call(b, 'GET', '/api/dm/conversations');
+      assert.ok(list.json.conversations.some(c => c.user.id === a.uid && c.unreadCount === 1));
+      assert.equal((await call(b, 'POST', `/api/dm/${a.uid}/read`, {})).status, 200);
+      const after = await call(b, 'GET', '/api/dm/conversations');
+      assert.equal(after.json.conversations.find(c => c.user.id === a.uid).unreadCount, 0);
+    } finally { socket.close(); }
+  });
+
+  it('nobody else can read the chat', async () => {
+    const a = await newAccount('Private A');
+    const b = await newAccount('Private B');
+    const outsider = await newAccount('Outsider');
+    const sent = await call(a, 'POST', `/api/dm/${b.uid}`, { text: 'Only for B' });
+    const peek = await call(outsider, 'GET', `/api/dm/${a.uid}`);
+    assert.ok(!JSON.stringify(peek.json).includes(sent.json._id));
+    assert.equal((await call(null, 'GET', `/api/dm/${a.uid}`)).status, 401);
+  });
+});

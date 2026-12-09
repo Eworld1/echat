@@ -48,3 +48,6 @@ android/keystore.properties
 *.keystore
 *.aab
 *.apk
+
+# regression test run output (test keys, test database, logs)
+tests/.run/
