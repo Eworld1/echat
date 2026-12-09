@@ -8,7 +8,7 @@ import { RUN } from '../harness/stack.mjs';
 
 fs.mkdirSync(RUN, { recursive: true });
 const bundle = path.join(RUN, `learning-module-${process.pid}.mjs`);
-await build({ stdin: { contents: "export * from './server/learning/routes.ts'; export * from './server/learning/permissions.ts'; export * from './server/learning/flags.ts'; export * from './server/learning/store.ts'; export * from './server/learning/courses.ts';", resolveDir: path.resolve(RUN, '../..'), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: bundle, logLevel: 'warning' });
+await build({ stdin: { contents: "export * from './server/learning/routes.ts'; export * from './server/learning/permissions.ts'; export * from './server/learning/flags.ts'; export * from './server/learning/store.ts'; export * from './server/learning/courses.ts'; export * from './server/learning/files.ts';", resolveDir: path.resolve(RUN, '../..'), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: bundle, logLevel: 'warning' });
 export const L = await import(bundle);
 process.on('exit', () => { try { fs.unlinkSync(bundle); } catch { /* ignore */ } });
 

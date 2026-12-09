@@ -23,6 +23,7 @@
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^22.14.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "aws4fetch": "^1.0.20",
     "bcryptjs": "3.0.2",
     "canvas-confetti": "^1.9.4",
     "chess.js": "1.4.0",

@@ -28,6 +28,7 @@ import { blockSensitivePaths, fileMatchesType, hideServerErrors, isDangerousFile
 import { hasHashtag, resolveMentions } from './server/mentions.js';
 import { createAutoAssistant, type AutoReply } from './server/autoAssistant.js';
 import { registerLearningRoutes } from './server/learning/routes.js';
+import { createFileStorage } from './server/learning/files.js';
 import { LiveChatError, createLiveChat, describe, limitsFromEnv } from './server/liveChat.js';
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './server/chatSettings.js';
 import { LOCKDOWN_MS, addHistory, checkEnrolmentEmailCode, lockdownActive, pinHashOf, type AdvancedSecurity, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
@@ -255,6 +256,7 @@ app.get('/api/health', async (_req: Request, res: Response) => {
     uptime: process.uptime(),
     storage: db.persistenceStats ?? storage.state,
     turn: configuredTurnProvider(),
+    learningFiles: learningFiles.status(),
     cloudinary
   });
 });
@@ -2689,6 +2691,9 @@ app.post('/api/users/:id/block', (req: Request, res: Response) => {
 });
 
 // ----- eChat Learning (its own module and collections; off unless LEARNING_ENABLED is set) -----
+// Private lesson files on Cloudflare R2 (keys only in the server environment; checked at start).
+const learningFiles = createFileStorage();
+learningFiles.start();
 registerLearningRoutes(app, {
   getAuthUser: req => getAuthUser(req) || null,
   isPlatformAdmin: user => isAdminUser(user),
