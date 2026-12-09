@@ -14,7 +14,7 @@ import type { Db } from 'mongodb';
  */
 export interface LearnDoc { id: string; createdAt: number; updatedAt: number }
 export type Filter = Record<string, string | number | boolean | null>;
-export interface FindOptions { sort?: { field: string; direction: 1 | -1 }; limit?: number }
+export interface FindOptions { sort?: { field: string; direction: 1 | -1 }; limit?: number; /** Case-insensitive "contains" on one text field (search). */ contains?: { field: string; text: string } }
 
 export interface LearnCollection<T extends LearnDoc> {
   get(id: string): Promise<T | null>;
@@ -35,6 +35,8 @@ export const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replac
 /** Collections and their indexes (MongoDB). Every collection is also looked up by id. */
 export const LEARNING_COLLECTIONS: Record<string, { key: Record<string, 1 | -1>; unique?: boolean }[]> = {
   profiles: [],
+  courses: [{ key: { status: 1, listed: 1, publishedAt: -1 } }, { key: { status: 1, category: 1, publishedAt: -1 } }, { key: { ownerId: 1 } }, { key: { inviteCodeHash: 1 } }],
+  course_members: [{ key: { userId: 1, status: 1 } }, { key: { courseId: 1, status: 1, role: 1 } }],
   audit: [{ key: { at: -1 } }, { key: { actorId: 1, at: -1 } }, { key: { courseId: 1, at: -1 } }],
   notifications: [{ key: { userId: 1, createdAt: -1 } }, { key: { userId: 1, read: 1 } }]
 };
@@ -53,7 +55,9 @@ class MongoCollection<T extends LearnDoc> implements LearnCollection<T> {
   async get(id: string) { return this.out(await (await this.col()).findOne({ _id: id as never })); }
   async findOne(filter: Filter) { return this.out(await (await this.col()).findOne(filter)); }
   async find(filter: Filter, options: FindOptions = {}) {
-    let cursor = (await this.col()).find(filter);
+    const query: Record<string, unknown> = { ...filter };
+    if (options.contains?.text) query[options.contains.field] = { $regex: options.contains.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+    let cursor = (await this.col()).find(query);
     if (options.sort) cursor = cursor.sort({ [options.sort.field]: options.sort.direction });
     if (options.limit) cursor = cursor.limit(options.limit);
     return (await cursor.toArray()).map(doc => this.out(doc)!) as T[];
@@ -92,7 +96,8 @@ class FileCollection<T extends LearnDoc> implements LearnCollection<T> {
   async get(id: string) { return this.copy(this.items.get(id)); }
   async findOne(filter: Filter) { return this.copy([...this.items.values()].find(item => this.matches(item, filter))); }
   async find(filter: Filter, options: FindOptions = {}) {
-    let list = [...this.items.values()].filter(item => this.matches(item, filter));
+    const needle = options.contains?.text?.toLowerCase() || '';
+    let list = [...this.items.values()].filter(item => this.matches(item, filter) && (!needle || String((item as unknown as Record<string, unknown>)[options.contains!.field] || '').toLowerCase().includes(needle)));
     if (options.sort) { const { field, direction } = options.sort; list.sort((a, b) => { const x = (a as unknown as Record<string, number>)[field]; const y = (b as unknown as Record<string, number>)[field]; return (x > y ? 1 : x < y ? -1 : 0) * direction; }); }
     if (options.limit) list = list.slice(0, options.limit);
     return list.map(item => structuredClone(item));

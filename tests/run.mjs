@@ -18,9 +18,10 @@ try {
 } catch { /* no lock */ }
 fs.writeFileSync(lock, String(process.pid));
 process.on('exit', () => { try { if (fs.readFileSync(lock, 'utf8') === String(process.pid)) fs.unlinkSync(lock); } catch { /* ignore */ } });
-// The test copy runs eChat Learning in "admins only" mode, with a test platform admin (see learning tests).
+// The test copy runs eChat Learning switched on (off / admins-only are covered by tests/learning), with a
+// test platform admin for moderation.
 const TEST_ADMIN = { email: 'learning.admin@gmail.com', password: 'Test-Admin-Only-2026' };
-const stack = await startStack({ web, env: { LEARNING_ENABLED: 'admins', ADMIN_EMAIL: TEST_ADMIN.email, ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN.password } });
+const stack = await startStack({ web, env: { LEARNING_ENABLED: 'on', ADMIN_EMAIL: TEST_ADMIN.email, ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN.password } });
 const files = ['regression', 'learning'].flatMap(folder => fs.readdirSync(path.join(ROOT, 'tests', folder))
   .filter(name => name.endsWith('.test.mjs') && (web || !name.startsWith('browser')))
   .map(name => path.join('tests', folder, name)));

@@ -1,11 +1,17 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
+import { BrowseCourses } from './BrowseCourses';
+import { CourseForm } from './CourseForm';
+import { CoursePage } from './CoursePage';
+import { JoinCourse } from './JoinCourse';
 import { LearningDashboard } from './LearningDashboard';
+import { useLearningPath } from './nav';
 import { useLearningAccess } from './useLearningAccess';
 
 /** /learning: the dashboard when Learning is switched on for this person, otherwise a plain "not available". */
 export const LearningRoute: React.FC = () => {
   const enabled = useLearningAccess();
+  const { path, search } = useLearningPath();
   if (enabled === null) return <p className="py-16 text-center text-[#65676B]" aria-busy="true"><Loader2 size={22} className="mx-auto animate-spin" /></p>;
   if (!enabled) {
     return (
@@ -15,6 +21,11 @@ export const LearningRoute: React.FC = () => {
       </section>
     );
   }
+  if (path === '/learning/courses') return <BrowseCourses />;
+  if (path === '/learning/courses/new') return <CourseForm />;
+  if (path === '/learning/join') return <JoinCourse initialCode={search.get('code') || ''} />;
+  const course = path.match(/^\/learning\/courses\/(crs_[a-z0-9]+)$/);
+  if (course) return <CoursePage key={course[1]} courseId={course[1]} />;
   return <LearningDashboard />;
 };
 

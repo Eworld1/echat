@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, BookOpen, CalendarClock, CheckCircle2, ClipboardList, FileText, GraduationCap, Loader2, Pencil, RefreshCw, TrendingUp } from 'lucide-react';
+import { Bell, BookOpen, CalendarClock, CheckCircle2, ClipboardList, FileText, GraduationCap, KeyRound, Loader2, Pencil, Plus, RefreshCw, Search, TrendingUp } from 'lucide-react';
+import { goLearning } from './nav';
+import { CourseCard } from './ui';
 import { useBackButton } from '../hooks/useBackButton';
 import { UserAvatar } from '../components/UserAvatar';
 import { friendlyError } from '../services/friendlyError';
@@ -112,6 +114,11 @@ export const LearningDashboard: React.FC = () => {
         </div>
         <button type="button" onClick={() => void load()} disabled={loading} aria-label="Refresh" className="grid h-10 w-10 place-items-center rounded-full bg-white text-[#1A1A1A] ring-1 ring-[#DADDE1] hover:bg-[#F0F2F5] disabled:opacity-60"><RefreshCw size={18} className={loading ? 'animate-spin' : ''} /></button>
       </header>
+      <nav className="mb-4 flex flex-wrap gap-2" aria-label="Learning actions" data-testid="learning-actions">
+        <button type="button" onClick={() => goLearning('/learning/courses')} className="inline-flex h-10 items-center gap-2 rounded-md bg-white px-4 text-[14px] font-semibold text-[#1A1A1A] ring-1 ring-[#DADDE1] hover:bg-[#F0F2F5]"><Search size={16} />Browse courses</button>
+        <button type="button" onClick={() => goLearning('/learning/join')} className="inline-flex h-10 items-center gap-2 rounded-md bg-white px-4 text-[14px] font-semibold text-[#1A1A1A] ring-1 ring-[#DADDE1] hover:bg-[#F0F2F5]"><KeyRound size={16} />Join with a code</button>
+        {view?.canCreateCourse && <button type="button" onClick={() => goLearning('/learning/courses/new')} className="inline-flex h-10 items-center gap-2 rounded-md px-4 text-[14px] font-semibold text-white" style={{ backgroundColor: GREEN }}><Plus size={16} />Create course</button>}
+      </nav>
 
       {!view && loading && (
         <div aria-busy="true" aria-label="Loading" className="space-y-3" data-testid="learning-loading">
@@ -129,15 +136,15 @@ export const LearningDashboard: React.FC = () => {
       {view && (
         <div className="space-y-3 sm:space-y-4">
           <div className="grid grid-cols-2 gap-3 2xl:grid-cols-4" data-testid="learning-overview">
-            <Stat label="Enrolled courses" value={view.overview.enrolledCourses} icon={<BookOpen size={20} />} />
+            <Stat label="Your courses" value={view.overview.enrolledCourses} icon={<BookOpen size={20} />} />
             <Stat label="Upcoming classes" value={view.overview.upcomingClasses} icon={<CalendarClock size={20} />} />
             <Stat label="Assignments due" value={view.overview.pendingAssignments} icon={<ClipboardList size={20} />} />
             <Stat label="Completed courses" value={view.overview.completedCourses} icon={<CheckCircle2 size={20} />} />
           </div>
           <div className="grid gap-3 sm:gap-4 2xl:grid-cols-3">
-            <div className="order-2 space-y-3 sm:space-y-4 2xl:order-1 2xl:col-span-2">
+            <div className="space-y-3 sm:space-y-4 2xl:col-span-2">
               <SectionCard testId="learning-courses" icon={<BookOpen size={18} />} title="Your courses">
-                {view.enrolledCourses.length ? null : <Empty>You're not enrolled in any courses yet.</Empty>}
+                {view.enrolledCourses.length ? <div className="space-y-2.5">{view.enrolledCourses.map(course => <CourseCard key={course.id} course={course} />)}</div> : <Empty>You're not in any courses yet. Browse courses or join one with a code.</Empty>}
               </SectionCard>
               <SectionCard testId="learning-classes" icon={<CalendarClock size={18} />} title="Upcoming classes">
                 {view.upcomingClasses.length ? null : <Empty>No classes scheduled.</Empty>}
@@ -149,7 +156,7 @@ export const LearningDashboard: React.FC = () => {
                 {view.recentMaterials.length ? null : <Empty>New lesson files will show here.</Empty>}
               </SectionCard>
             </div>
-            <div className="order-1 space-y-3 sm:space-y-4 2xl:order-2">
+            <div className="space-y-3 sm:space-y-4">
               <ProfileCard view={view} onSaved={setView} />
               <SectionCard testId="learning-progress" icon={<TrendingUp size={18} />} title="Your progress">
                 <dl className="grid grid-cols-2 gap-2 text-[14px]">

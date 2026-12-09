@@ -5,14 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { build } from 'esbuild';
 import express from 'express';
-import { RUN } from '../harness/stack.mjs';
 
-fs.mkdirSync(RUN, { recursive: true });
-const bundle = path.join(RUN, 'learning-module.mjs');
-await build({ stdin: { contents: "export * from './server/learning/routes.ts'; export * from './server/learning/permissions.ts'; export * from './server/learning/flags.ts'; export * from './server/learning/store.ts';", resolveDir: path.resolve(RUN, '../..'), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: bundle, logLevel: 'warning' });
-const L = await import(bundle);
+import { L } from './helpers.mjs';
 
 describe('permissions', () => {
   const learner = { userId: 'u1', isPlatformAdmin: false };
@@ -65,7 +60,9 @@ async function routeSuite(label, storageFor) {
       L.registerLearningRoutes(app, {
         getAuthUser: req => users[req.get('x-test-user') || ''] || null,
         isPlatformAdmin: user => Boolean(user.admin),
-        storage: () => storage.info
+        storage: () => storage.info,
+        lookupUser: id => users[id] || null,
+        inviteSecret: 'test-secret'
       });
       await new Promise(resolve => { server = app.listen(0, resolve); });
       base = `http://127.0.0.1:${server.address().port}/api/learning`;
@@ -154,7 +151,7 @@ describe('storage down', () => {
     process.env.LEARNING_ENABLED = 'on';
     const app = express();
     app.use(express.json());
-    L.registerLearningRoutes(app, { getAuthUser: () => ({ id: 'x', name: 'X' }), isPlatformAdmin: () => false, storage: () => ({ mode: 'unavailable' }) });
+    L.registerLearningRoutes(app, { getAuthUser: () => ({ id: 'x', name: 'X' }), isPlatformAdmin: () => false, storage: () => ({ mode: 'unavailable' }), lookupUser: () => null, inviteSecret: 'x' });
     const server = await new Promise(resolve => { const s = app.listen(0, () => resolve(s)); });
     const res = await fetch(`http://127.0.0.1:${server.address().port}/api/learning/dashboard`);
     assert.equal(res.status, 503);

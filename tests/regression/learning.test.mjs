@@ -1,44 +1,61 @@
-// eChat Learning through the real eChat server and login (the test copy runs it in "admins only" mode).
+// eChat Learning through the real eChat server and login (the test copy runs it switched on).
 import { describe, it, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { call, newAccount, platformAdmin, tokenFor } from '../harness/client.mjs';
 
-describe('eChat Learning (admins only)', () => {
-  let admin, person;
-  before(async () => { admin = await platformAdmin(); person = await newAccount('Regular Person'); });
+describe('eChat Learning (through the real server)', () => {
+  let admin, teacher, learner, outsider;
+  before(async () => { admin = await platformAdmin(); teacher = await newAccount('Tia Teacher'); learner = await newAccount('Lee Learner'); outsider = await newAccount('Olu Outsider'); });
 
   it('the test admin really is a platform admin', async () => {
     assert.equal((await call(admin, 'GET', '/api/auth/me')).json.user.role, 'developer');
   });
 
-  it('hidden from regular people', async () => {
-    assert.equal((await call(person, 'GET', '/api/learning/status')).json.enabled, false);
-    const res = await call(person, 'GET', '/api/learning/dashboard');
-    assert.equal(res.status, 404);
-    assert.equal(res.json.code, 'learning-disabled');
+  it('open to signed-in people, not to visitors', async () => {
+    assert.deepEqual((await call(learner, 'GET', '/api/learning/status')).json, { enabled: true, signedIn: true });
     assert.equal((await call(null, 'GET', '/api/learning/status')).json.enabled, false);
-  });
-
-  it('open for the platform admin: dashboard and profile', async () => {
-    assert.equal((await call(admin, 'GET', '/api/learning/status')).json.enabled, true);
-    const dash = await call(admin, 'GET', '/api/learning/dashboard');
-    assert.equal(dash.status, 200);
-    assert.equal(dash.json.isPlatformAdmin, true);
-    const saved = await call(admin, 'PUT', '/api/learning/me', { headline: 'Teaching tests' });
-    assert.equal(saved.status, 200);
-    assert.equal((await call(admin, 'GET', '/api/learning/me')).json.profile.headline, 'Teaching tests');
+    assert.equal((await call(null, 'GET', '/api/learning/dashboard')).status, 401);
   });
 
   it('uses eChat\'s own login checks', async () => {
-    assert.equal((await call(admin, 'PUT', '/api/learning/me', { headline: 'x' }, { token: tokenFor(admin, { expired: true }) })).status, 401);
-    const forged = tokenFor(admin).replace(/\.[^.]+$/, '.AAAA');
-    assert.equal((await call(admin, 'PUT', '/api/learning/me', { headline: 'x' }, { token: forged })).status, 401);
-    // Pretending to be the admin with a regular person's login
-    assert.equal((await call({ ...person, id: admin.uid }, 'GET', '/api/learning/dashboard', undefined, { token: tokenFor(person) })).json?.isPlatformAdmin, undefined);
+    assert.equal((await call(teacher, 'POST', '/api/learning/courses', { title: 'Expired' }, { token: tokenFor(teacher, { expired: true }) })).status, 401);
+    const forged = tokenFor(teacher).replace(/\.[^.]+$/, '.AAAA');
+    assert.equal((await call(teacher, 'POST', '/api/learning/courses', { title: 'Forged' }, { token: forged })).status, 401);
+    // Someone else's id with my login: the server refuses it.
+    assert.equal((await call({ ...learner, id: teacher.uid }, 'POST', '/api/learning/courses', { title: 'Pretending' }, { token: tokenFor(learner) })).status, 401);
   });
 
-  it('Learning data lives in its own files, not in eChat\'s user records', async () => {
-    const me = await call(admin, 'GET', '/api/auth/me');
-    assert.equal(JSON.stringify(me.json).includes('Teaching tests'), false);
+  it('a course from creation to joining with the invite code', async () => {
+    const created = await call(teacher, 'POST', '/api/learning/courses', { title: 'Mathematics for Beginners', summary: 'Numbers made easy', category: 'Mathematics', enrollment: 'code' });
+    assert.equal(created.status, 201);
+    const id = created.json.course.id;
+    const code = created.json.course.inviteCode;
+    assert.equal((await call(learner, 'POST', '/api/learning/join', { code })).status, 404, 'drafts can\'t be joined');
+    assert.equal((await call(teacher, 'POST', `/api/learning/courses/${id}/publish`)).status, 200);
+    assert.equal((await call(learner, 'POST', `/api/learning/courses/${id}/enroll`)).json.code, 'code-required', 'invite-code courses need the code');
+    assert.equal((await call(learner, 'POST', '/api/learning/join', { code })).json.course.myRole, 'learner');
+    const dash = (await call(learner, 'GET', '/api/learning/dashboard')).json;
+    assert.ok(dash.enrolledCourses.some(course => course.id === id));
+    const list = (await call(teacher, 'GET', `/api/learning/courses/${id}/members`)).json.members;
+    assert.deepEqual(list.map(member => [member.name, member.role]).sort(), [['Lee Learner', 'learner'], ['Tia Teacher', 'course_admin']]);
+    assert.equal((await call(learner, 'GET', `/api/learning/courses/${id}/members`)).status, 403, 'learners don\'t get the class list');
+    assert.equal((await call(outsider, 'GET', `/api/learning/courses/${id}`)).status, 200, 'listed + published: others can read the description');
+    assert.equal((await call(outsider, 'GET', `/api/learning/courses/${id}`)).json.course.inviteCode, null);
+  });
+
+  it('eChat moderation through the real server, recorded in the audit log', async () => {
+    const id = (await call(teacher, 'POST', '/api/learning/courses', { title: 'Course To Moderate' })).json.course.id;
+    await call(teacher, 'POST', `/api/learning/courses/${id}/publish`);
+    assert.equal((await call(teacher, 'POST', `/api/learning/courses/${id}/moderate`, { action: 'suspend', reason: 'testing' })).status, 403);
+    assert.equal((await call(admin, 'POST', `/api/learning/courses/${id}/moderate`, { action: 'suspend', reason: 'Testing moderation' })).json.course.status, 'suspended');
+    const audit = (await call(admin, 'GET', '/api/learning/admin/audit')).json.entries;
+    assert.ok(audit.some(entry => entry.action === 'course.moderate.suspend' && entry.courseId === id && entry.actorId === admin.uid));
+    assert.equal((await call(teacher, 'GET', '/api/learning/admin/audit')).status, 403);
+  });
+
+  it('Learning data lives in its own collections, not in eChat\'s user records', async () => {
+    await call(learner, 'PUT', '/api/learning/me', { headline: 'Learning maths' });
+    const me = await call(learner, 'GET', '/api/auth/me');
+    assert.equal(JSON.stringify(me.json).includes('Learning maths'), false);
   });
 });

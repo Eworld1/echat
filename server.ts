@@ -2692,7 +2692,9 @@ app.post('/api/users/:id/block', (req: Request, res: Response) => {
 registerLearningRoutes(app, {
   getAuthUser: req => getAuthUser(req) || null,
   isPlatformAdmin: user => isAdminUser(user),
-  storage: () => db.moduleStorage()
+  storage: () => db.moduleStorage(),
+  lookupUser: id => { const found = db.getUserById(id); return found ? { id: found.id, name: found.name, avatar: realAvatar(found.avatar) } : null; },
+  inviteSecret: process.env.LEARNING_SECRET || process.env.FIREBASE_SERVICE_ACCOUNT_JSON || 'dev-only-learning-secret'
 });
 
 // ----- Login security (Settings > Security & Privacy): sessions, login alerts, 2-step login -----

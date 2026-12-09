@@ -15,6 +15,8 @@ export type LearningAction =
   | 'course.publish'
   | 'course.delete'
   | 'course.members.manage'
+  | 'course.invite'
+  | 'members.view_all'
   | 'course.moderate'
   | 'materials.view'
   | 'materials.manage'
@@ -32,9 +34,9 @@ export interface CourseContext { role: CourseRole | null; status?: 'draft' | 'pu
 
 const ROLE_ACTIONS: Record<CourseRole, LearningAction[]> = {
   learner: ['course.view', 'materials.view', 'class.join', 'submission.create', 'grades.view_own'],
-  teaching_assistant: ['course.view', 'materials.view', 'class.join', 'class.host', 'submissions.view_all', 'submissions.grade', 'reports.view_course'],
-  instructor: ['course.view', 'course.edit', 'materials.view', 'materials.manage', 'class.join', 'class.host', 'submissions.view_all', 'submissions.grade', 'reports.view_course'],
-  course_admin: ['course.view', 'course.edit', 'course.publish', 'course.delete', 'course.members.manage', 'materials.view', 'materials.manage', 'class.join', 'class.host', 'submissions.view_all', 'submissions.grade', 'reports.view_course']
+  teaching_assistant: ['course.view', 'members.view_all', 'materials.view', 'class.join', 'class.host', 'submissions.view_all', 'submissions.grade', 'reports.view_course'],
+  instructor: ['course.view', 'course.edit', 'course.invite', 'members.view_all', 'materials.view', 'materials.manage', 'class.join', 'class.host', 'submissions.view_all', 'submissions.grade', 'reports.view_course'],
+  course_admin: ['course.view', 'course.edit', 'course.publish', 'course.delete', 'course.members.manage', 'course.invite', 'members.view_all', 'materials.view', 'materials.manage', 'class.join', 'class.host', 'submissions.view_all', 'submissions.grade', 'reports.view_course']
 };
 
 /** Learning-wide actions that don't depend on a course. */

@@ -163,7 +163,7 @@ export function MainApp() {
         setCurrentView('feed');
         return;
       }
-      const route = path === '/admin/wallet' || path === '/admin/wallet/' ? 'adminWallet' : path.startsWith('/admin/') ? 'admin' : path.startsWith('/live/') ? 'feed' : path.startsWith('/marketplace/') ? 'marketplace' : path.startsWith('/events/') ? 'events' : path.startsWith('/games/') ? 'games' : path.startsWith('/hashtag/') ? 'hashtag' : classicRoutes[path];
+      const route = path === '/admin/wallet' || path === '/admin/wallet/' ? 'adminWallet' : path.startsWith('/admin/') ? 'admin' : path.startsWith('/live/') ? 'feed' : path.startsWith('/learning/') ? 'learning' : path.startsWith('/marketplace/') ? 'marketplace' : path.startsWith('/events/') ? 'events' : path.startsWith('/games/') ? 'games' : path.startsWith('/hashtag/') ? 'hashtag' : classicRoutes[path];
       if (route) {
         if (route === 'marketplace') setMarketRoute(path);
         if (route === 'hashtag') { try { setHashtagTag(decodeURIComponent(path.slice('/hashtag/'.length)).replace(/^#/, '').toLowerCase()); } catch { setHashtagTag(''); } }

@@ -3,6 +3,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { learningMode, learningOpenFor } from './flags.js';
 import { can, type Actor } from './permissions.js';
 import { createStoreFactory, LearningStorageError, newId, type LearnDoc, type LearningStore, type StorageInfo } from './store.js';
+import { registerCourseRoutes, type CourseRouteKit } from './courses.js';
 
 /**
  * eChat Learning API (/api/learning/*). It sits behind eChat's own login check (the global /api
@@ -13,11 +14,16 @@ export interface LearningProfile extends LearnDoc { userId: string; headline: st
 export interface LearningNotification extends LearnDoc { userId: string; kind: string; title: string; body: string; link: string; read: boolean }
 export interface LearningAudit extends LearnDoc { at: number; actorId: string; action: string; courseId: string | null; targetId: string | null; details: string }
 
-interface EchatUser { id: string; name: string; avatar?: string }
+export interface EchatUser { id: string; name: string; avatar?: string }
+export type LearningCtx = { user: EchatUser; actor: Actor; store: LearningStore; requestId: string };
 export interface LearningDeps {
   getAuthUser: (req: Request) => EchatUser | null;
   isPlatformAdmin: (user: EchatUser) => boolean;
   storage: () => StorageInfo;
+  /** Name and photo of an eChat account (for member lists); null when the account doesn't exist. */
+  lookupUser: (userId: string) => EchatUser | null;
+  /** Secret for scrambling course invite codes (stable across restarts). */
+  inviteSecret: string;
 }
 
 const HEADLINE_MAX = 80;
@@ -36,6 +42,10 @@ export function cleanText(value: unknown, max: number, multiline = false): strin
   return cleaned;
 }
 export class LearningInputError extends Error {}
+/** A refusal with its own status and code (403 not allowed, 404 not found, 409 conflict…). */
+export class LearningHttpError extends Error {
+  constructor(public status: number, public code: string, message: string) { super(message); }
+}
 
 /** Simple per-person limit for changes (in memory; resets when the server restarts). */
 function limiter(max: number, windowMs: number) {
@@ -55,8 +65,9 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
   const router = express.Router();
   const storeFor = createStoreFactory();
   const writeLimit = limiter(30, 60_000);
+  let courseApi: ReturnType<typeof registerCourseRoutes> | null = null;
 
-  type Ctx = { user: EchatUser; actor: Actor; store: LearningStore; requestId: string };
+  type Ctx = LearningCtx;
   const ctxOf = (res: Response) => res.locals.learning as Ctx;
 
   // Status: may this person see Learning? (The app hides the Learning menu item when not.)
@@ -90,6 +101,7 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
     try { await handler(req, res, ctx); }
     catch (error) {
       if (error instanceof LearningInputError) return res.status(400).json({ error: error.message, code: 'invalid-input' });
+      if (error instanceof LearningHttpError) return res.status(error.status).json({ error: error.message, code: error.code });
       const storage = error instanceof LearningStorageError;
       console.error('[Learning]', JSON.stringify({ requestId: ctx.requestId, method: req.method, path: req.path, userId: ctx.user.id, category: storage ? 'storage' : 'server-error', detail: String((error as Error)?.message || error).slice(0, 300) }));
       res.status(storage ? 503 : 500).json({ error: storage ? 'eChat Learning is temporarily unavailable. Please try again shortly.' : 'Something went wrong in eChat Learning. Please try again.', code: storage ? 'learning-storage-unavailable' : 'server-error', requestId: ctx.requestId });
@@ -119,6 +131,7 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
   }));
 
   router.get('/dashboard', route(async (_req, res, ctx) => {
+    const myCourses = courseApi ? await courseApi.listMyCourses(ctx) : [];
     const [profile, recent, unread] = await Promise.all([
       profiles(ctx).get(ctx.user.id),
       notifications(ctx).find({ userId: ctx.user.id }, { sort: { field: 'createdAt', direction: -1 }, limit: 10 }),
@@ -128,14 +141,14 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
     // Courses, classes, assignments and materials arrive in the next stages; until then they are really empty.
     res.json({
       profile: profileOut(ctx, profile),
-      overview: { enrolledCourses: 0, upcomingClasses: 0, pendingAssignments: 0, completedCourses: 0 },
-      enrolledCourses: [],
+      overview: { enrolledCourses: myCourses.length, upcomingClasses: 0, pendingAssignments: 0, completedCourses: 0 },
+      enrolledCourses: myCourses,
       upcomingClasses: [],
       pendingAssignments: [],
       recentMaterials: [],
       notifications: recent.map(item => ({ id: item.id, kind: item.kind, title: item.title, body: item.body, link: item.link, read: item.read, createdAt: item.createdAt })),
       unreadNotifications: unread,
-      progress: { coursesCompleted: 0, coursesInProgress: 0, averageGrade: null, attendanceRate: null },
+      progress: { coursesCompleted: 0, coursesInProgress: myCourses.filter(course => course.myRole === 'learner' && course.status === 'published').length, averageGrade: null, attendanceRate: null },
       canCreateCourse: can(ctx.actor, 'course.create'),
       isPlatformAdmin: ctx.actor.isPlatformAdmin
     });
@@ -158,6 +171,17 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
     if (!can(ctx.actor, 'audit.view')) return res.status(403).json({ error: 'Only eChat admins can see this.', code: 'forbidden' });
     res.json({ entries: await audit(ctx).find({}, { sort: { field: 'at', direction: -1 }, limit: 100 }) });
   }));
+
+  const writeAudit = async (ctx: Ctx, entry: { action: string; courseId?: string | null; targetId?: string | null; details?: string }) => {
+    const now = Date.now();
+    await audit(ctx).insert({ id: newId('aud'), at: now, createdAt: now, updatedAt: now, actorId: ctx.user.id, action: entry.action, courseId: entry.courseId ?? null, targetId: entry.targetId ?? null, details: (entry.details || '').slice(0, 300) });
+  };
+  const notify = async (ctx: Ctx, userId: string, note: { kind: string; title: string; body?: string; link?: string }) => {
+    const now = Date.now();
+    await notifications(ctx).insert({ id: newId('ntf'), userId, kind: note.kind, title: note.title.slice(0, 160), body: (note.body || '').slice(0, 300), link: note.link || '', read: false, createdAt: now, updatedAt: now });
+  };
+  const kit: CourseRouteKit = { route, writeAudit, notify, lookupUser: deps.lookupUser, inviteSecret: deps.inviteSecret };
+  courseApi = registerCourseRoutes(router, kit);
 
   router.use((_req, res) => res.status(404).json({ error: 'Not found', code: 'not-found' }));
   app.use('/api/learning', router);
