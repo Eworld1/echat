@@ -1,0 +1,171 @@
+import crypto from 'node:crypto';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { learningMode, learningOpenFor } from './flags.js';
+import { can, type Actor } from './permissions.js';
+import { createStoreFactory, LearningStorageError, newId, type LearnDoc, type LearningStore, type StorageInfo } from './store.js';
+
+/**
+ * eChat Learning API (/api/learning/*). It sits behind eChat's own login check (the global /api
+ * middleware in server.ts: Firebase token, logged-out devices, 2-step code), so it never handles logins
+ * itself. It only adds Learning data, in its own collections.
+ */
+export interface LearningProfile extends LearnDoc { userId: string; headline: string; bio: string }
+export interface LearningNotification extends LearnDoc { userId: string; kind: string; title: string; body: string; link: string; read: boolean }
+export interface LearningAudit extends LearnDoc { at: number; actorId: string; action: string; courseId: string | null; targetId: string | null; details: string }
+
+interface EchatUser { id: string; name: string; avatar?: string }
+export interface LearningDeps {
+  getAuthUser: (req: Request) => EchatUser | null;
+  isPlatformAdmin: (user: EchatUser) => boolean;
+  storage: () => StorageInfo;
+}
+
+const HEADLINE_MAX = 80;
+const BIO_MAX = 500;
+/** One line of plain text: control and text-direction characters removed, spaces tidied. */
+export function cleanText(value: unknown, max: number, multiline = false): string | null {
+  if (value === undefined) return null;
+  if (typeof value !== 'string') throw new LearningInputError('Text fields must be text.');
+  const cleaned = value.normalize('NFC')
+    // eslint-disable-next-line no-control-regex
+    .replace(multiline ? /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g : /[\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, ' ')
+    .replace(multiline ? /[ \t]+/g : /\s+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  if (cleaned.length > max) throw new LearningInputError(`Keep it under ${max} characters.`);
+  return cleaned;
+}
+export class LearningInputError extends Error {}
+
+/** Simple per-person limit for changes (in memory; resets when the server restarts). */
+function limiter(max: number, windowMs: number) {
+  const hits = new Map<string, number[]>();
+  return (key: string) => {
+    const now = Date.now();
+    const recent = (hits.get(key) || []).filter(at => now - at < windowMs);
+    if (recent.length >= max) return Math.ceil((windowMs - (now - recent[0])) / 1000);
+    recent.push(now);
+    hits.set(key, recent);
+    if (hits.size > 20000) hits.clear();
+    return 0;
+  };
+}
+
+export function registerLearningRoutes(app: Express, deps: LearningDeps) {
+  const router = express.Router();
+  const storeFor = createStoreFactory();
+  const writeLimit = limiter(30, 60_000);
+
+  type Ctx = { user: EchatUser; actor: Actor; store: LearningStore; requestId: string };
+  const ctxOf = (res: Response) => res.locals.learning as Ctx;
+
+  // Status: may this person see Learning? (The app hides the Learning menu item when not.)
+  router.get('/status', (req, res) => {
+    const user = deps.getAuthUser(req);
+    const enabled = learningOpenFor(learningMode(), user ? { isPlatformAdmin: deps.isPlatformAdmin(user) } : null);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ enabled, signedIn: Boolean(user) });
+  });
+
+  // Everything else: switched on for this person, signed in, storage working.
+  router.use((req: Request, res: Response, next: NextFunction) => {
+    const mode = learningMode();
+    if (mode === 'off') return res.status(404).json({ error: 'Not found', code: 'learning-disabled' });
+    const user = deps.getAuthUser(req);
+    if (!user) return res.status(401).json({ error: 'Please log in to use eChat Learning.', code: 'login-required' });
+    const isPlatformAdmin = deps.isPlatformAdmin(user);
+    if (!learningOpenFor(mode, { isPlatformAdmin })) return res.status(404).json({ error: 'Not found', code: 'learning-disabled' });
+    const store = storeFor(deps.storage());
+    if (store.mode === 'unavailable') return res.status(503).json({ error: 'eChat Learning is temporarily unavailable. Please try again shortly.', code: 'learning-storage-unavailable' });
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      const wait = writeLimit(user.id);
+      if (wait) { res.setHeader('Retry-After', String(wait)); return res.status(429).json({ error: `You're making changes too fast. Wait ${wait}s.`, code: 'rate-limited', retryAfter: wait }); }
+    }
+    res.locals.learning = { user, actor: { userId: user.id, isPlatformAdmin }, store, requestId: crypto.randomUUID().slice(0, 8) } satisfies Ctx;
+    next();
+  });
+
+  const route = (handler: (req: Request, res: Response, ctx: Ctx) => Promise<unknown>) => async (req: Request, res: Response) => {
+    const ctx = ctxOf(res);
+    try { await handler(req, res, ctx); }
+    catch (error) {
+      if (error instanceof LearningInputError) return res.status(400).json({ error: error.message, code: 'invalid-input' });
+      const storage = error instanceof LearningStorageError;
+      console.error('[Learning]', JSON.stringify({ requestId: ctx.requestId, method: req.method, path: req.path, userId: ctx.user.id, category: storage ? 'storage' : 'server-error', detail: String((error as Error)?.message || error).slice(0, 300) }));
+      res.status(storage ? 503 : 500).json({ error: storage ? 'eChat Learning is temporarily unavailable. Please try again shortly.' : 'Something went wrong in eChat Learning. Please try again.', code: storage ? 'learning-storage-unavailable' : 'server-error', requestId: ctx.requestId });
+    }
+  };
+  const profiles = (ctx: Ctx) => ctx.store.collection<LearningProfile>('profiles');
+  const notifications = (ctx: Ctx) => ctx.store.collection<LearningNotification>('notifications');
+  const audit = (ctx: Ctx) => ctx.store.collection<LearningAudit>('audit');
+  const profileOut = (ctx: Ctx, profile: LearningProfile | null) => ({ userId: ctx.user.id, name: ctx.user.name, avatar: ctx.user.avatar || '', headline: profile?.headline || '', bio: profile?.bio || '', saved: Boolean(profile), updatedAt: profile?.updatedAt || null });
+
+  router.get('/me', route(async (_req, res, ctx) => {
+    res.json({ profile: profileOut(ctx, await profiles(ctx).get(ctx.user.id)) });
+  }));
+
+  router.put('/me', route(async (req, res, ctx) => {
+    if (!can(ctx.actor, 'learning.use')) return res.status(403).json({ error: 'Not allowed.', code: 'forbidden' });
+    const body = (req.body || {}) as Record<string, unknown>;
+    const headline = cleanText(body.headline, HEADLINE_MAX);
+    const bio = cleanText(body.bio, BIO_MAX, true);
+    if (headline === null && bio === null) throw new LearningInputError('Nothing to save.');
+    const existing = await profiles(ctx).get(ctx.user.id);
+    const now = Date.now();
+    const saved = existing
+      ? await profiles(ctx).update(ctx.user.id, { ...(headline !== null ? { headline } : {}), ...(bio !== null ? { bio } : {}) })
+      : await profiles(ctx).insert({ id: ctx.user.id, userId: ctx.user.id, headline: headline || '', bio: bio || '', createdAt: now, updatedAt: now });
+    res.json({ profile: profileOut(ctx, saved) });
+  }));
+
+  router.get('/dashboard', route(async (_req, res, ctx) => {
+    const [profile, recent, unread] = await Promise.all([
+      profiles(ctx).get(ctx.user.id),
+      notifications(ctx).find({ userId: ctx.user.id }, { sort: { field: 'createdAt', direction: -1 }, limit: 10 }),
+      notifications(ctx).count({ userId: ctx.user.id, read: false })
+    ]);
+    res.setHeader('Cache-Control', 'no-store');
+    // Courses, classes, assignments and materials arrive in the next stages; until then they are really empty.
+    res.json({
+      profile: profileOut(ctx, profile),
+      overview: { enrolledCourses: 0, upcomingClasses: 0, pendingAssignments: 0, completedCourses: 0 },
+      enrolledCourses: [],
+      upcomingClasses: [],
+      pendingAssignments: [],
+      recentMaterials: [],
+      notifications: recent.map(item => ({ id: item.id, kind: item.kind, title: item.title, body: item.body, link: item.link, read: item.read, createdAt: item.createdAt })),
+      unreadNotifications: unread,
+      progress: { coursesCompleted: 0, coursesInProgress: 0, averageGrade: null, attendanceRate: null },
+      canCreateCourse: can(ctx.actor, 'course.create'),
+      isPlatformAdmin: ctx.actor.isPlatformAdmin
+    });
+  }));
+
+  router.post('/notifications/read', route(async (req, res, ctx) => {
+    const ids = Array.isArray(req.body?.ids) ? (req.body.ids as unknown[]).filter((id): id is string => typeof id === 'string').slice(0, 100) : null;
+    let changed = 0;
+    if (ids) {
+      for (const id of ids) {
+        const item = await notifications(ctx).get(id);
+        if (item && item.userId === ctx.user.id && !item.read) { await notifications(ctx).update(id, { read: true }); changed += 1; }
+      }
+    } else changed = await notifications(ctx).updateMany({ userId: ctx.user.id, read: false }, { read: true });
+    res.json({ changed });
+  }));
+
+  // Platform admins: the Learning audit log (moderation and course administration actions).
+  router.get('/admin/audit', route(async (_req, res, ctx) => {
+    if (!can(ctx.actor, 'audit.view')) return res.status(403).json({ error: 'Only eChat admins can see this.', code: 'forbidden' });
+    res.json({ entries: await audit(ctx).find({}, { sort: { field: 'at', direction: -1 }, limit: 100 }) });
+  }));
+
+  router.use((_req, res) => res.status(404).json({ error: 'Not found', code: 'not-found' }));
+  app.use('/api/learning', router);
+  return {
+    /** For later stages: write an audit entry (never the content of private work). */
+    audit: async (store: LearningStore, entry: Omit<LearningAudit, 'id' | 'createdAt' | 'updatedAt' | 'at'>) => {
+      const now = Date.now();
+      await store.collection<LearningAudit>('audit').insert({ id: newId('aud'), at: now, createdAt: now, updatedAt: now, ...entry });
+    }
+  };
+}

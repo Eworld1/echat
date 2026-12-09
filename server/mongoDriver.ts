@@ -74,6 +74,13 @@ export class MongoDriver implements PersistenceDriver {
     return { mime: String((doc as { mime?: string }).mime || 'application/octet-stream'), data: Buffer.from(new Uint8Array(bytes as any)) };
   }
 
+  /** The raw database, for modules that keep their own collections (eChat Learning: learn_*). */
+  database() {
+    const db = this.mongoose?.connection.db;
+    if (!db) throw new Error('MongoDB is not connected');
+    return db;
+  }
+
   private directMessages() {
     const db = this.mongoose?.connection.db;
     if (!db) throw new Error('MongoDB is not connected');

@@ -570,6 +570,20 @@ class Database {
    * truth: its data is loaded into memory, and existing local data is migrated up on the first run.
    * Without it the app keeps using the local JSON file, exactly as before.
    */
+  /**
+   * Storage for modules with their own collections (eChat Learning). 'mongodb' = the real database;
+   * 'local-file' = no MONGO_URI (development / tests); 'unavailable' = MongoDB is configured but down,
+   * so the module must refuse instead of saving somewhere that would be lost.
+   */
+  moduleStorage(): { mode: 'mongodb'; database: () => import('mongodb').Db } | { mode: 'local-file'; dataDir: string } | { mode: 'unavailable' } {
+    if (this.persistenceState === 'mongodb' && this.driver && 'database' in this.driver) {
+      const driver = this.driver as unknown as { database: () => import('mongodb').Db };
+      return { mode: 'mongodb', database: () => driver.database() };
+    }
+    if (this.persistenceState === 'local-file') return { mode: 'local-file', dataDir: POSSIBLE_DATA_DIRS[0] };
+    return { mode: 'unavailable' };
+  }
+
   get isReady(): boolean {
     return this.persistenceState !== 'initializing';
   }

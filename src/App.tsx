@@ -57,6 +57,7 @@ const MyTickets = lazyPage(() => import('./pages/MyTickets').then(module => ({ d
 const LiveDiscoveryFeed = lazyPage(() => import('./components/LiveDiscoveryFeed').then(module => ({ default: module.LiveDiscoveryFeed })));
 const AskEchatChat = lazyPage(() => import('./components/askechat/AskEchatChat').then(module => ({ default: module.AskEchatChat })));
 const LiveViewerModal = lazyPage(() => import('./components/LiveViewerModal').then(module => ({ default: module.LiveViewerModal })));
+const LearningRoute = lazyPage(() => import('./learning/LearningRoute').then(module => ({ default: module.LearningRoute })));
 const MessagesPage = lazyPage(() => import('./pages/MessagesPage').then(module => ({ default: module.MessagesPage })));
 const Pages = lazyPage(() => import('./pages/Pages').then(module => ({ default: module.Pages })));
 const ProfileView = lazyPage(() => import('./components/ProfileView').then(module => ({ default: module.ProfileView })));
@@ -81,7 +82,7 @@ const pageWidth = (view: string) => {
   return 'max-w-[1180px]';
 };
 
-const classicRoutes: Record<string, AppView> = { '/home':'feed','/feed':'feed','/reels':'reels','/friends':'friends','/messages':'messages','/profile':'profile','/admin':'admin','/live':'live','/go-live':'live','/pages':'pages','/groups':'groups','/jobs':'jobs','/events':'events','/my-tickets':'myTickets','/wallet':'wallet','/games':'games','/saved':'saved','/settings':'settings','/dashboard':'dashboard','/market':'marketplace','/marketplace':'marketplace','/orders':'orders','/my-orders':'orders','/search':'search','/notifications':'notifications','/verification':'verification' };
+const classicRoutes: Record<string, AppView> = { '/home':'feed','/feed':'feed','/reels':'reels','/friends':'friends','/messages':'messages','/profile':'profile','/admin':'admin','/live':'live','/go-live':'live','/pages':'pages','/groups':'groups','/jobs':'jobs','/events':'events','/my-tickets':'myTickets','/wallet':'wallet','/games':'games','/saved':'saved','/settings':'settings','/dashboard':'dashboard','/market':'marketplace','/marketplace':'marketplace','/orders':'orders','/my-orders':'orders','/search':'search','/notifications':'notifications','/verification':'verification','/learning':'learning' };
 
 export function MainApp() {
   const { user, isDeveloper, isLoading } = useAuth();
@@ -304,7 +305,7 @@ export function MainApp() {
     // "Go to this post" (notifications, search, links): the post's own screen, never the top of Home.
     if (targetPostId) { openPostRef.current(targetPostId); return; }
     if (view !== currentView) previousViewRef.current = currentView;
-    const routeByView:Record<AppView,string>={feed:'/home',live:'/live',reels:'/reels',friends:'/friends',messages:'/messages',admin:'/admin',profile:'/profile',pages:'/pages',groups:'/groups',jobs:'/jobs',events:'/events',wallet:'/wallet',games:'/games',adminWallet:'/admin/wallet',myTickets:'/my-tickets',settings:'/settings',saved:'/saved',dashboard:'/dashboard',marketplace:'/marketplace',orders:'/orders',search:'/search',notifications:'/notifications',verification:'/verification',hashtag:'/hashtag',post:'/post'};
+    const routeByView:Record<AppView,string>={feed:'/home',live:'/live',reels:'/reels',friends:'/friends',messages:'/messages',admin:'/admin',profile:'/profile',pages:'/pages',groups:'/groups',jobs:'/jobs',events:'/events',wallet:'/wallet',games:'/games',adminWallet:'/admin/wallet',myTickets:'/my-tickets',settings:'/settings',saved:'/saved',dashboard:'/dashboard',marketplace:'/marketplace',orders:'/orders',search:'/search',notifications:'/notifications',verification:'/verification',hashtag:'/hashtag',post:'/post',learning:'/learning'};
     const routePath=view==='marketplace' ? (targetRoute?.startsWith('/marketplace/') ? targetRoute : '/marketplace') : routeByView[view];
     if(view==='marketplace'){
       const stack=marketStackRef.current;
@@ -604,6 +605,8 @@ export function MainApp() {
           {currentView === 'groups' && <Groups key={linkParam('group') || 'groups'} initialGroupId={linkParam('group') || undefined} />}
 
           {currentView === 'jobs' && <Jobs />}
+
+          {currentView === 'learning' && <LearningRoute />}
 
           {currentView === 'events' && <Events />}
 

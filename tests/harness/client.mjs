@@ -49,10 +49,10 @@ let counter = 0;
  * A new eChat account made the way the app makes one: the Firebase account first (emulator), then the
  * eChat profile through /api/auth/register.
  */
-export async function newAccount(name = 'Test Person') {
+export async function newAccount(name = 'Test Person', { email: chosenEmail, password: chosenPassword } = {}) {
   counter += 1;
-  const email = `regression.${Date.now()}.${counter}@gmail.com`;
-  const password = 'Regress1on!';
+  const email = chosenEmail || `regression.${Date.now()}.${counter}@gmail.com`;
+  const password = chosenPassword || 'Regress1on!';
   const signUp = await authEmulator('accounts:signUp', { email, password, returnSecureToken: true });
   if (signUp.status !== 200) throw new Error(`emulator sign-up failed: ${JSON.stringify(signUp.json)}`);
   const account = { uid: signUp.json.localId, id: signUp.json.localId, email, password, name };
@@ -91,4 +91,26 @@ export async function waitFor(check, ms = 5000) {
   const until = Date.now() + ms;
   while (Date.now() < until) { const value = await check(); if (value) return value; await sleep(150); }
   return check();
+}
+
+/** The test copy's platform admin (tests/run.mjs registers it with the test bootstrap password). */
+export const TEST_ADMIN = { email: 'learning.admin@gmail.com', password: 'Test-Admin-Only-2026' };
+let adminAccount = null;
+export async function platformAdmin() {
+  if (adminAccount) return adminAccount;
+  const login = await authEmulator('accounts:signInWithPassword', { email: TEST_ADMIN.email, password: TEST_ADMIN.password, returnSecureToken: true });
+  if (login.status === 200) {
+    // The login service keeps accounts between runs, but each run has a fresh eChat database:
+    // register the admin on this run's server before anything else uses it.
+    const account = { uid: login.json.localId, id: login.json.localId, email: TEST_ADMIN.email, password: TEST_ADMIN.password, name: 'Learning Admin' };
+    const known = await call(account, 'GET', '/api/auth/me');
+    if (known.json?.user?.role !== 'developer') {
+      const registered = await call(account, 'POST', '/api/auth/register', { name: account.name, email: account.email, password: account.password, dob: '1990-01-01', id: account.uid, termsAccepted: true });
+      if (registered.status !== 200 || registered.json?.user?.role !== 'developer') throw new Error(`test admin not registered as admin: ${registered.status} ${JSON.stringify(registered.json)}`);
+    }
+    adminAccount = account;
+    return adminAccount;
+  }
+  adminAccount = await newAccount('Learning Admin', TEST_ADMIN);
+  return adminAccount;
 }

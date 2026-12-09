@@ -1,3 +1,5 @@
+import { GraduationCap } from 'lucide-react';
+import { useLearningAccess } from '../learning/useLearningAccess';
 import type { AppView } from './Navbar';
 import { UserAvatar } from './UserAvatar';
 import React, { useEffect, useState } from 'react';
@@ -27,6 +29,7 @@ let shortcutsCache: { id: string; name: string; avatar: string; kind: 'group' | 
 
 export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigate, onOpenMessenger, onGoLive, mobileDrawer = false, onClose }) => {
   const { user, activePage } = useAuth();
+  const learningOn = useLearningAccess() === true;
   const { t } = usePreferences();
   const [moreOpen, setMoreOpen] = useState(() => { try { return localStorage.getItem(MORE_KEY) === '1'; } catch { return false; } });
   // Red LIVE dot on "Live Streams" as soon as anyone is live (shared realtime listener, starts at login).
@@ -68,6 +71,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
     { id: 'groups', label: t('groups'), icon: <Users2 size={20} />, action: () => onNavigate('groups'), active: currentView === 'groups' },
     { id: 'reels', label: 'Watch', subtitle: 'Reels and videos', icon: <Film size={20} />, action: () => onNavigate('reels'), active: currentView === 'reels' },
     { id: 'marketplace', label: 'Marketplace', icon: <ShoppingBag size={20} />, action: () => onNavigate('marketplace'), active: currentView === 'marketplace' },
+    // eChat Learning: shown only when it is switched on for this person (LEARNING_ENABLED on the server).
+    ...(learningOn ? [{ id: 'learning', label: 'Learning', subtitle: 'Courses and classes', icon: <GraduationCap size={20} />, action: () => onNavigate('learning'), active: currentView === 'learning' }] : []),
     { id: 'events', label: t('events'), icon: <Calendar size={20} />, action: () => onNavigate('events'), active: currentView === 'events' },
     { id: 'live', label: 'Live Streams', icon: <Radio size={20} />, action: () => onNavigate('live'), active: currentView === 'live', liveDot: liveNow?.length || 0 },
     { id: 'messages', label: 'Messages', icon: <MessageCircle size={20} />, action: onOpenMessenger, active: currentView === 'messages' },
@@ -88,7 +93,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
 
   // Facebook-style rows: flat, the open page in light green with a green bar.
   const primaryButton = (item: NavItem) => (
-    <button key={item.id} type="button" onClick={item.action} aria-current={item.active ? 'page' : undefined}
+    <button key={item.id} type="button" onClick={item.action} aria-current={item.active ? 'page' : undefined} data-nav={item.id}
       className={`relative flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left text-[15px] transition-colors ${item.active
         ? 'bg-[#E7F1EC] font-semibold text-[#0B5C3F] dark:bg-white/10 dark:text-white'
         : 'font-medium text-[#1A1A1A] hover:bg-[#E4E6EB] dark:text-slate-200 dark:hover:bg-white/5'}`}>

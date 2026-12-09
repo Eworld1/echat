@@ -27,6 +27,7 @@ import { resolveLiveCreatedAt } from './serverless/live-age.js';
 import { blockSensitivePaths, fileMatchesType, hideServerErrors, isDangerousFile, originCheck, rateLimit, securityHeaders, validateForms } from './server/security.js';
 import { hasHashtag, resolveMentions } from './server/mentions.js';
 import { createAutoAssistant, type AutoReply } from './server/autoAssistant.js';
+import { registerLearningRoutes } from './server/learning/routes.js';
 import { LiveChatError, createLiveChat, describe, limitsFromEnv } from './server/liveChat.js';
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './server/chatSettings.js';
 import { LOCKDOWN_MS, addHistory, checkEnrolmentEmailCode, lockdownActive, pinHashOf, type AdvancedSecurity, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
@@ -2685,6 +2686,13 @@ app.post('/api/users/:id/block', (req: Request, res: Response) => {
   db.updateUser(authUser.id, { blockedUsers });
   recordSettings(authUser.id);
   res.json({ blockedUsers });
+});
+
+// ----- eChat Learning (its own module and collections; off unless LEARNING_ENABLED is set) -----
+registerLearningRoutes(app, {
+  getAuthUser: req => getAuthUser(req) || null,
+  isPlatformAdmin: user => isAdminUser(user),
+  storage: () => db.moduleStorage()
 });
 
 // ----- Login security (Settings > Security & Privacy): sessions, login alerts, 2-step login -----

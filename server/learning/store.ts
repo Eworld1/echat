@@ -1,0 +1,151 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Db } from 'mongodb';
+
+/**
+ * eChat Learning storage: its own collections, separate from the rest of eChat.
+ * - Production: MongoDB collections named learn_<name>, read and written directly (never loaded into the
+ *   server's memory with the rest of eChat), with indexes.
+ * - Development / tests without MONGO_URI: the same API on JSON files in data/learning/.
+ * - MongoDB configured but down: every call fails (LearningStorageError), so nothing is saved somewhere
+ *   it would be lost.
+ * Filters are simple "field equals value" objects, so both kinds behave the same.
+ */
+export interface LearnDoc { id: string; createdAt: number; updatedAt: number }
+export type Filter = Record<string, string | number | boolean | null>;
+export interface FindOptions { sort?: { field: string; direction: 1 | -1 }; limit?: number }
+
+export interface LearnCollection<T extends LearnDoc> {
+  get(id: string): Promise<T | null>;
+  findOne(filter: Filter): Promise<T | null>;
+  find(filter: Filter, options?: FindOptions): Promise<T[]>;
+  count(filter: Filter): Promise<number>;
+  /** Fails with LearningConflictError when the id already exists. */
+  insert(doc: T): Promise<T>;
+  update(id: string, changes: Partial<Omit<T, 'id' | 'createdAt'>>): Promise<T | null>;
+  updateMany(filter: Filter, changes: Partial<Omit<T, 'id' | 'createdAt'>>): Promise<number>;
+}
+
+export class LearningStorageError extends Error {}
+export class LearningConflictError extends Error {}
+
+export const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+
+/** Collections and their indexes (MongoDB). Every collection is also looked up by id. */
+export const LEARNING_COLLECTIONS: Record<string, { key: Record<string, 1 | -1>; unique?: boolean }[]> = {
+  profiles: [],
+  audit: [{ key: { at: -1 } }, { key: { actorId: 1, at: -1 } }, { key: { courseId: 1, at: -1 } }],
+  notifications: [{ key: { userId: 1, createdAt: -1 } }, { key: { userId: 1, read: 1 } }]
+};
+
+class MongoCollection<T extends LearnDoc> implements LearnCollection<T> {
+  constructor(private readonly db: () => Db, private readonly name: string, private readonly ready: () => Promise<void>) {}
+  private async col() {
+    await this.ready();
+    return this.db().collection(`learn_${this.name}`);
+  }
+  private out(doc: Record<string, unknown> | null): T | null {
+    if (!doc) return null;
+    const { _id, ...rest } = doc;
+    return { ...rest, id: String(_id) } as unknown as T;
+  }
+  async get(id: string) { return this.out(await (await this.col()).findOne({ _id: id as never })); }
+  async findOne(filter: Filter) { return this.out(await (await this.col()).findOne(filter)); }
+  async find(filter: Filter, options: FindOptions = {}) {
+    let cursor = (await this.col()).find(filter);
+    if (options.sort) cursor = cursor.sort({ [options.sort.field]: options.sort.direction });
+    if (options.limit) cursor = cursor.limit(options.limit);
+    return (await cursor.toArray()).map(doc => this.out(doc)!) as T[];
+  }
+  async count(filter: Filter) { return (await this.col()).countDocuments(filter); }
+  async insert(doc: T) {
+    const { id, ...rest } = doc;
+    try { await (await this.col()).insertOne({ _id: id as never, ...rest }); }
+    catch (error) { if ((error as { code?: number }).code === 11000) throw new LearningConflictError('already exists'); throw error; }
+    return doc;
+  }
+  async update(id: string, changes: Partial<Omit<T, 'id' | 'createdAt'>>) {
+    const result = await (await this.col()).findOneAndUpdate({ _id: id as never }, { $set: { ...changes, updatedAt: Date.now() } }, { returnDocument: 'after' });
+    return this.out(result as Record<string, unknown> | null);
+  }
+  async updateMany(filter: Filter, changes: Partial<Omit<T, 'id' | 'createdAt'>>) {
+    return (await (await this.col()).updateMany(filter, { $set: { ...changes, updatedAt: Date.now() } })).modifiedCount;
+  }
+}
+
+class FileCollection<T extends LearnDoc> implements LearnCollection<T> {
+  private items: Map<string, T>;
+  constructor(private readonly file: string) {
+    let list: T[] = [];
+    try { list = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* new */ }
+    this.items = new Map(list.map(item => [item.id, item]));
+  }
+  private save() {
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    const tmp = `${this.file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify([...this.items.values()]));
+    fs.renameSync(tmp, this.file);
+  }
+  private matches(item: T, filter: Filter) { return Object.entries(filter).every(([key, value]) => (item as unknown as Record<string, unknown>)[key] === value); }
+  private copy(item: T | undefined | null) { return item ? structuredClone(item) : null; }
+  async get(id: string) { return this.copy(this.items.get(id)); }
+  async findOne(filter: Filter) { return this.copy([...this.items.values()].find(item => this.matches(item, filter))); }
+  async find(filter: Filter, options: FindOptions = {}) {
+    let list = [...this.items.values()].filter(item => this.matches(item, filter));
+    if (options.sort) { const { field, direction } = options.sort; list.sort((a, b) => { const x = (a as unknown as Record<string, number>)[field]; const y = (b as unknown as Record<string, number>)[field]; return (x > y ? 1 : x < y ? -1 : 0) * direction; }); }
+    if (options.limit) list = list.slice(0, options.limit);
+    return list.map(item => structuredClone(item));
+  }
+  async count(filter: Filter) { return [...this.items.values()].filter(item => this.matches(item, filter)).length; }
+  async insert(doc: T) {
+    if (this.items.has(doc.id)) throw new LearningConflictError('already exists');
+    this.items.set(doc.id, structuredClone(doc)); this.save(); return doc;
+  }
+  async update(id: string, changes: Partial<Omit<T, 'id' | 'createdAt'>>) {
+    const item = this.items.get(id);
+    if (!item) return null;
+    const next = { ...item, ...changes, updatedAt: Date.now() } as T;
+    this.items.set(id, next); this.save(); return structuredClone(next);
+  }
+  async updateMany(filter: Filter, changes: Partial<Omit<T, 'id' | 'createdAt'>>) {
+    let changed = 0;
+    for (const [id, item] of this.items) if (this.matches(item, filter)) { this.items.set(id, { ...item, ...changes, updatedAt: Date.now() } as T); changed += 1; }
+    if (changed) this.save();
+    return changed;
+  }
+}
+
+const unavailable = new Proxy({}, { get: () => () => Promise.reject(new LearningStorageError('Learning storage is unavailable')) }) as LearnCollection<LearnDoc>;
+
+export type StorageInfo = { mode: 'mongodb'; database: () => Db } | { mode: 'local-file'; dataDir: string } | { mode: 'unavailable' };
+export interface LearningStore {
+  mode: StorageInfo['mode'];
+  collection<T extends LearnDoc>(name: keyof typeof LEARNING_COLLECTIONS): LearnCollection<T>;
+}
+
+/** The store for the current storage state (asked again on every request: MongoDB may connect later). */
+// One copy per file for the whole server, so every part of Learning sees the same data.
+const fileCollections = new Map<string, FileCollection<LearnDoc>>();
+
+export function createStoreFactory() {
+  let indexes: Promise<void> | null = null;
+  return (info: StorageInfo): LearningStore => ({
+    mode: info.mode,
+    collection<T extends LearnDoc>(name: keyof typeof LEARNING_COLLECTIONS): LearnCollection<T> {
+      if (info.mode === 'unavailable') return unavailable as unknown as LearnCollection<T>;
+      if (info.mode === 'local-file') {
+        const file = path.join(info.dataDir, 'learning', `${String(name)}.json`);
+        if (!fileCollections.has(file)) fileCollections.set(file, new FileCollection(file));
+        return fileCollections.get(file) as unknown as LearnCollection<T>;
+      }
+      const ready = () => {
+        indexes ||= Promise.all(Object.entries(LEARNING_COLLECTIONS).flatMap(([collection, list]) =>
+          list.map(index => info.database().collection(`learn_${collection}`).createIndex(index.key, { unique: Boolean(index.unique) }))
+        )).then(() => undefined).catch(error => { indexes = null; throw new LearningStorageError(`could not prepare Learning collections: ${(error as Error).message}`); });
+        return indexes;
+      };
+      return new MongoCollection<T>(info.database, String(name), ready);
+    }
+  });
+}

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { RUN } from '../harness/stack.mjs';
-import { resign, sleep, stack, waitFor } from '../harness/client.mjs';
+import { call, platformAdmin, resign, sleep, stack, waitFor } from '../harness/client.mjs';
 
 const CHROME = process.env.CHROME_PATH || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(file => fs.existsSync(file));
 const SHOTS = path.join(RUN, 'screens');
@@ -114,6 +114,19 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     } finally { await fresh.browser.close(); }
   });
 
+  it('Learning is hidden for a regular person (switch: admins only)', async () => {
+    const { page } = phone;
+    await page.evaluate(() => { window.history.pushState({ echatApp: true }, '', '/learning'); window.dispatchEvent(new Event('echat:navigate')); });
+    assert.ok(await waitFor(async () => !!(await page.$('[data-testid=learning-unavailable]')), 10000), '/learning says it is not available');
+    await page.evaluate(() => { window.history.pushState({ echatApp: true }, '', '/home'); window.dispatchEvent(new Event('echat:navigate')); });
+    await sleep(1500);
+    await clickText(page, /^menu$/);
+    await sleep(1200);
+    assert.equal(await page.$('[data-nav=learning]'), null, 'no Learning item in the menu');
+    assert.ok(await page.$('[data-nav=marketplace]'), 'the menu itself is open');
+    await page.keyboard.press('Escape');
+  });
+
   for (const [size, viewport] of Object.entries(SIZES)) {
     it(`main pages work on ${size} (${viewport.width}px)`, async () => {
       const session = size === 'phone' ? phone : await openBrowser(viewport);
@@ -142,6 +155,53 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
         const crashes = errors.filter(message => !/^Failed to fetch$/.test(message));
         assert.deepEqual(crashes, [], `no crashes on ${size}: ${crashes.slice(0, 3).join(' | ')}`);
       } finally { if (size !== 'phone') await session.browser.close(); }
+    });
+  }
+});
+
+describe('eChat Learning in the browser (platform admin)', { skip: !CHROME && 'Chrome not found (set CHROME_PATH)' }, () => {
+  for (const [size, viewport] of Object.entries(SIZES)) {
+    it(`menu item and dashboard on ${size} (${viewport.width}px)`, async () => {
+      const admin = await platformAdmin();
+      const { browser, page, errors } = await openBrowser(viewport);
+      const statusAnswers = [];
+      page.on('response', async response => { if (response.url().includes('/api/learning/status')) statusAnswers.push(`${Math.round(performance.now())}ms ${response.status()} ${await response.text().catch(() => '')} token=${Boolean(response.request().headers()['x-firebase-id-token'])} user=${response.request().headers()['x-user-id'] || '-'}`); });
+      try {
+        await page.goto(`${stack.webUrl}/home`, { waitUntil: 'domcontentloaded' });
+        await sleep(2500);
+        if (!(await page.$('#echat-login-email'))) await clickText(page, /^log ?in$/);
+        await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+        await page.type('#echat-login-email', admin.email);
+        await page.type('#echat-current-password', admin.password);
+        await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+        await waitFor(async () => /what's on your mind/i.test(await bodyText(page)), 20000);
+        await closePrompts(page);
+        if (size !== 'desktop') { await clickText(page, /^menu$/) || await page.evaluate(() => document.querySelector('button[aria-label*="menu" i]')?.click()); await sleep(1200); }
+        const found = await waitFor(() => page.evaluate(() => { const item = [...document.querySelectorAll('[data-nav=learning]')].find(el => el.offsetParent); item?.click(); return Boolean(item); }), 8000);
+        if (!found) await page.screenshot({ path: path.join(SHOTS, `${size}-menu-failed.png`) });
+        const serverView = found ? '' : JSON.stringify((await call(admin, 'GET', '/api/auth/me')).json?.user?.role) + ' ' + JSON.stringify((await call(admin, 'GET', '/api/learning/status')).json);
+        assert.ok(found, `Learning is in the ${size === 'desktop' ? 'sidebar' : 'menu'} (server now: ${serverView}) (status answers: ${statusAnswers.join(' | ')}) (navs: ${await page.evaluate(() => [...document.querySelectorAll('[data-nav]')].map(el => el.getAttribute('data-nav') + (el.offsetParent ? '' : '(hidden)')).join(','))})`);
+        const opened = await waitFor(async () => !!(await page.$('[data-testid=learning-overview]')), 15000);
+        if (!opened) await page.screenshot({ path: path.join(SHOTS, `${size}-learning-failed.png`) });
+        assert.ok(opened, `dashboard opens (url ${page.url()}, screen: ${(await bodyText(page)).replace(/\s+/g, ' ').slice(0, 200)})`);
+        assert.equal(new URL(page.url()).pathname, '/learning');
+        for (const id of ['learning-courses', 'learning-classes', 'learning-assignments', 'learning-materials', 'learning-progress', 'learning-notifications', 'learning-profile']) assert.ok(await page.$(`[data-testid=${id}]`), `${id} section shows`);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        assert.ok(overflow <= 1, `not wider than the ${size} screen (${overflow}px)`);
+        await page.screenshot({ path: path.join(SHOTS, `${size}-learning.png`), fullPage: true });
+        // Edit the learning profile and see it saved after reopening
+        await page.click('[aria-label="Edit learning profile"]');
+        await page.waitForSelector('[data-testid=learning-profile] input');
+        await page.click('[data-testid=learning-profile] input', { clickCount: 3 });
+        await page.keyboard.press('Backspace');
+        await page.type('[data-testid=learning-profile] input', `Teaching on ${size}`);
+        await page.evaluate(() => document.querySelector('[data-testid=learning-profile] form').requestSubmit());
+        assert.ok(await waitFor(async () => (await bodyText(page)).includes(`Teaching on ${size}`), 8000), 'saved headline shows');
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        assert.ok(await waitFor(async () => (await bodyText(page)).includes(`Teaching on ${size}`), 20000), 'still saved after reopening /learning');
+        const crashes = errors.filter(message => !/^Failed to fetch$/.test(message));
+        assert.deepEqual(crashes, [], `no crashes: ${crashes.slice(0, 3).join(' | ')}`);
+      } finally { await browser.close(); }
     });
   }
 });

@@ -9,8 +9,21 @@ import path from 'node:path';
 import { ROOT, startStack } from './harness/stack.mjs';
 
 const web = process.argv.includes('--web');
-const stack = await startStack({ web });
-const files = fs.readdirSync(path.join(ROOT, 'tests', 'regression')).filter(name => name.endsWith('.test.mjs') && (web || !name.startsWith('browser'))).map(name => path.join('tests', 'regression', name));
+// One run at a time: two runs would share tests/.run and the emulators and spoil each other's results.
+const lock = path.join(ROOT, 'tests', '.run', 'run.lock');
+fs.mkdirSync(path.dirname(lock), { recursive: true });
+try {
+  const other = Number(fs.readFileSync(lock, 'utf8'));
+  if (other && other !== process.pid) { try { process.kill(other, 0); console.error(`Another test run (pid ${other}) is still going. Wait for it to finish.`); process.exit(2); } catch { /* stale lock */ } }
+} catch { /* no lock */ }
+fs.writeFileSync(lock, String(process.pid));
+process.on('exit', () => { try { if (fs.readFileSync(lock, 'utf8') === String(process.pid)) fs.unlinkSync(lock); } catch { /* ignore */ } });
+// The test copy runs eChat Learning in "admins only" mode, with a test platform admin (see learning tests).
+const TEST_ADMIN = { email: 'learning.admin@gmail.com', password: 'Test-Admin-Only-2026' };
+const stack = await startStack({ web, env: { LEARNING_ENABLED: 'admins', ADMIN_EMAIL: TEST_ADMIN.email, ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN.password } });
+const files = ['regression', 'learning'].flatMap(folder => fs.readdirSync(path.join(ROOT, 'tests', folder))
+  .filter(name => name.endsWith('.test.mjs') && (web || !name.startsWith('browser')))
+  .map(name => path.join('tests', folder, name)));
 const code = await new Promise(resolve => {
   const child = spawn(process.execPath, ['--test', '--test-concurrency=1', '--test-reporter=spec', ...files], { cwd: ROOT, stdio: 'inherit' });
   child.on('exit', resolve);

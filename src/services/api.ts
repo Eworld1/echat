@@ -171,7 +171,7 @@ interface DashboardResponse {
   reels?: Post[];
 }
 
-async function readResponse<T>(res: Response, fallbackMessage = 'Request failed'): Promise<T> {
+export async function readResponse<T>(res: Response, fallbackMessage = 'Request failed'): Promise<T> {
   const contentType = res.headers.get('content-type') || '';
   const isJson = contentType.includes('application/json');
   const payload = isJson
@@ -347,7 +347,7 @@ function getHeaders(customHeaders: Record<string, string> = {}) {
  * Headers for private data (DMs, notifications, unread counts): the server also checks this Firebase
  * ID token, so nobody can read someone else's messages by typing their user id.
  */
-async function privateHeaders(customHeaders: Record<string, string> = {}) {
+export async function privateHeaders(customHeaders: Record<string, string> = {}) {
   const token = await auth.currentUser?.getIdToken().catch(() => '') || '';
   return getHeaders({ ...(token ? { 'x-firebase-id-token': token } : {}), ...customHeaders });
 }

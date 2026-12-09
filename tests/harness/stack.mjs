@@ -91,7 +91,7 @@ function serveStatic(dir, port) {
 }
 
 /** Start everything. `web: true` also builds and serves the website (slower). */
-export async function startStack({ web = false } = {}) {
+export async function startStack({ web = false, env = {} } = {}) {
   // firebase-admin needs @google-cloud/firestore, which npm only installs on Node 22+ (what Render uses).
   try { await import('@google-cloud/firestore'); }
   catch { throw new Error('@google-cloud/firestore is not installed (it needs Node 22, like Render). Use Node 22, or run once: npm install --no-save --legacy-peer-deps @google-cloud/firestore@9.4.0'); }
@@ -123,7 +123,8 @@ export async function startStack({ web = false } = {}) {
       FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099', FIRESTORE_EMULATOR_HOST: '127.0.0.1:8085',
       FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(keys.serviceAccount),
       BREVO_API_KEY: 'test-only', EMAIL_FROM: 'eChat Tests <tests@echat.test>',
-      MONGO_URI: '', ECHAT_TEST_CERT: keys.certFile, ECHAT_TEST_MAIL: mailFile
+      MONGO_URI: '', ECHAT_TEST_CERT: keys.certFile, ECHAT_TEST_MAIL: mailFile,
+      ...env
     }
   });
   children.push(server);
