@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { BookOpen, Copy, KeyRound, Loader2, ShieldAlert, Trash2, UserMinus, Users } from 'lucide-react';
 import { UserAvatar } from '../components/UserAvatar';
 import { friendlyError } from '../services/friendlyError';
+import { AssessmentsPanel } from './AssessmentsPanel';
 import { CourseForm } from './CourseForm';
 import { LessonsPanel } from './LessonsPanel';
 import { LEVELS, ROLE_LABEL, learningApi, type CourseRole, type CourseView, type PersonView } from './learningApi';
@@ -109,6 +110,7 @@ export const CoursePage: React.FC<{ courseId: string }> = ({ courseId }) => {
       )}
 
       {course.myRole && <LessonsPanel courseId={course.id} />}
+      {course.myRole && <AssessmentsPanel courseId={course.id} />}
 
       {course.team && course.team.length > 0 && (
         <section className={`${card} p-4 sm:p-5`} aria-label="Teaching team" data-testid="course-team">

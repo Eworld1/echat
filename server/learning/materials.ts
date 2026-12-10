@@ -80,6 +80,38 @@ export function detectFile(fileName: string, head: Buffer) {
   return { ...type, extension };
 }
 
+/**
+ * Receive one uploaded file: streamed to a temporary file (never the whole file in memory), stopped at the
+ * size limit, then its real type checked from the first bytes. The caller must delete `tmp`.
+ */
+export async function receiveFile(req: Request, fileName: string, limit: number, label = 'Files') {
+  const { extension } = safeFileName(fileName);
+  const tmp = path.join(os.tmpdir(), `learning-upload-${crypto.randomUUID()}`);
+  const written = await new Promise<{ size: number; head: Buffer }>((resolve, reject) => {
+    const out = fs.createWriteStream(tmp);
+    let size = 0; const headParts: Buffer[] = []; let headSize = 0; let failed = false;
+    req.on('data', (chunk: Buffer) => {
+      if (failed) return;
+      size += chunk.length;
+      if (headSize < 8192) { headParts.push(chunk); headSize += chunk.length; }
+      if (size > limit) { failed = true; out.destroy(); req.resume(); reject(new LearningHttpError(413, 'too-large', `This file is too big. ${label} can be up to ${Math.round(limit / MB)} MB.`)); return; }
+      if (!out.write(chunk)) req.pause();
+    });
+    out.on('drain', () => req.resume());
+    req.on('end', () => { if (!failed) out.end(() => resolve({ size, head: Buffer.concat(headParts).subarray(0, 8192) })); });
+    req.on('error', error => { failed = true; out.destroy(); reject(error); });
+    out.on('error', error => { failed = true; reject(error); });
+  }).catch(error => { fs.rm(tmp, { force: true }, () => {}); throw error; });
+  const fail = (error: Error) => { fs.rm(tmp, { force: true }, () => {}); throw error; };
+  if (written.size === 0) fail(new LearningInputError('The file is empty.'));
+  const type = detectFile(fileName, written.head);
+  if (!type) fail(new LearningInputError(`This file doesn't look like a real .${extension} file. Please check it and try again.`));
+  return { tmp, size: written.size, type: type! };
+}
+/** The upload limit for a file name (videos are allowed more). */
+export const limitFor = (fileName: string) => (TYPES[safeFileName(fileName).extension]?.kind === 'video' ? LIMITS.video : LIMITS.file);
+export const isAllowedFile = (fileName: string) => Boolean(TYPES[safeFileName(fileName).extension]);
+
 export interface MaterialRouteKit {
   route: (handler: (req: Request, res: Response, ctx: LearningCtx) => Promise<unknown>) => (req: Request, res: Response) => Promise<unknown>;
   writeAudit: (ctx: LearningCtx, entry: { action: string; courseId?: string | null; targetId?: string | null; details?: string }) => Promise<void>;
@@ -203,28 +235,11 @@ export function registerMaterialRoutes(router: Router, kit: MaterialRouteKit) {
     const title = cleanText(typeof req.query.title === 'string' ? req.query.title : undefined, 150) || fileName;
     const downloadable = req.query.downloadable !== 'false';
 
-    // Stream to a temporary file (never the whole video in memory), stopping at the size limit.
-    const tmp = path.join(os.tmpdir(), `learning-upload-${crypto.randomUUID()}`);
-    const written = await new Promise<{ size: number; head: Buffer }>((resolve, reject) => {
-      const out = fs.createWriteStream(tmp);
-      let size = 0; const headParts: Buffer[] = []; let headSize = 0; let failed = false;
-      req.on('data', (chunk: Buffer) => {
-        if (failed) return;
-        size += chunk.length;
-        if (headSize < 8192) { headParts.push(chunk); headSize += chunk.length; }
-        if (size > limit) { failed = true; out.destroy(); req.resume(); reject(new LearningHttpError(413, 'too-large', `This file is too big. ${isVideo ? 'Videos' : 'Files'} can be up to ${limit / MB} MB.`)); return; }
-        if (!out.write(chunk)) req.pause();
-      });
-      out.on('drain', () => req.resume());
-      req.on('end', () => { if (!failed) out.end(() => resolve({ size, head: Buffer.concat(headParts).subarray(0, 8192) })); });
-      req.on('error', error => { failed = true; out.destroy(); reject(error); });
-      out.on('error', error => { failed = true; reject(error); });
-    }).catch(error => { fs.rm(tmp, { force: true }, () => {}); throw error; });
-
+    const received = await receiveFile(req, fileName, limit, isVideo ? 'Videos' : 'Files');
+    const tmp = received.tmp;
+    const written = { size: received.size };
     try {
-      if (written.size === 0) throw new LearningInputError('The file is empty.');
-      const type = detectFile(fileName, written.head);
-      if (!type) throw new LearningInputError(`This file doesn't look like a real .${extension} file. Please check it and try again.`);
+      const type = received.type;
       const id = newId('mat').toLowerCase();
       const fileKey = `courses/${course.id}/materials/${id}/${crypto.randomUUID()}.${type.extension}`;
       try { await r2.putFile(fileKey, tmp, written.size, type.mime); }

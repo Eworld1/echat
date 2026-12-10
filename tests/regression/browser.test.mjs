@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { RUN } from '../harness/stack.mjs';
-import { newAccount, resign, sleep, stack, waitFor } from '../harness/client.mjs';
+import { call, newAccount, resign, sleep, stack, waitFor } from '../harness/client.mjs';
 
 const CHROME = process.env.CHROME_PATH || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(file => fs.existsSync(file));
 const SHOTS = path.join(RUN, 'screens');
@@ -164,8 +164,8 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
 });
 
 describe('eChat Learning in the browser', { skip: !CHROME && 'Chrome not found (set CHROME_PATH)' }, () => {
-  let teacher, learner, courseId = '', inviteCode = '';
-  before(async () => { teacher = await newAccount('Tia Browser'); learner = await newAccount('Lee Browser'); });
+  let teacher, learner, student, courseId = '', inviteCode = '', assignmentPath = '', quizPath = '';
+  before(async () => { teacher = await newAccount('Tia Browser'); learner = await newAccount('Lee Browser'); student = await newAccount('Sam Browser'); });
 
   it('switched off: no menu item, and /learning says it is not available', async () => {
     const { browser, page } = await openBrowser(SIZES.phone, { learningOff: true });
@@ -316,18 +316,132 @@ describe('eChat Learning in the browser', { skip: !CHROME && 'Chrome not found (
     } finally { await browser.close(); fs.rmSync(downloads, { recursive: true, force: true }); }
   });
 
+  it('teacher on a computer: makes and publishes an assignment and a quiz', async () => {
+    assert.ok(courseId);
+    const { browser, page, errors } = await openBrowser(SIZES.desktop);
+    try {
+      assert.ok(await loginAs(page, teacher.email, teacher.password));
+      await goTo(page, `/learning/courses/${courseId}`);
+      await page.waitForSelector('[data-testid=assessments-panel]', { timeout: 15000 });
+      await clickText(page, /^add assignment$/);
+      await page.waitForSelector('#new-assessment-title');
+      await page.type('#new-assessment-title', 'Field notes');
+      await clickText(page, /^add$/);
+      assert.ok(await waitFor(async () => !!(await page.$('[data-testid=assignment-page]')), 15000), 'assignment page opens');
+      assignmentPath = new URL(page.url()).pathname;
+      await clickText(page, /^edit$/);
+      await page.waitForSelector('form[aria-label="Edit assignment"]');
+      await setValue(page, 'form[aria-label="Edit assignment"] textarea', 'Write what you saw under the microscope.');
+      await setValue(page, 'form[aria-label="Edit assignment"] input[type=number]', '10');
+      await page.evaluate(() => document.querySelector('form[aria-label="Edit assignment"]').requestSubmit());
+      assert.ok(await waitFor(async () => /10 points/.test(await bodyText(page)) && /microscope/.test(await bodyText(page)), 10000), 'saved');
+      await clickText(page, /^publish$/);
+      assert.ok(await waitFor(async () => /Published\. Learners were told/.test(await bodyText(page)), 10000));
+
+      await goTo(page, `/learning/courses/${courseId}`);
+      await page.waitForSelector('[data-testid=assessments-panel]', { timeout: 15000 });
+      await clickText(page, /^add quiz$/);
+      await page.waitForSelector('#new-assessment-title');
+      await page.type('#new-assessment-title', 'Cells check');
+      await clickText(page, /^add$/);
+      assert.ok(await waitFor(async () => !!(await page.$('[data-testid=question-editor]')), 15000), 'quiz editor opens');
+      quizPath = new URL(page.url()).pathname;
+      await page.select('select[aria-label="Question 1 type"]', 'true_false');
+      await page.type('textarea[aria-label="Question 1"]', 'Plant cells have a cell wall.');
+      await page.evaluate(() => [...document.querySelectorAll('[data-testid=question-draft] input[type=radio]')][0].click());
+      await clickText(page, /^save questions$/);
+      assert.ok(await waitFor(async () => /Questions saved/.test(await bodyText(page)), 10000));
+      await clickText(page, /^publish$/);
+      assert.ok(await waitFor(async () => /Published\. Learners were told/.test(await bodyText(page)), 10000));
+      await page.screenshot({ path: path.join(SHOTS, 'desktop-quiz-teacher.png'), fullPage: true });
+      assert.deepEqual(errors.filter(message => !/^Failed to fetch$/.test(message)), []);
+    } finally { await browser.close(); }
+  });
+
+  it('learner on a phone: sees it due, hands in text + a PDF, takes the quiz', async () => {
+    assert.ok(assignmentPath && quizPath);
+    assert.equal((await call(student, 'POST', '/api/learning/join', { code: inviteCode })).status, 200, 'joins with the code');
+    const pdfFile = path.join(RUN, 'field-notes.pdf');
+    fs.writeFileSync(pdfFile, Buffer.concat([Buffer.from('%PDF-1.4\n% field notes\n'), Buffer.alloc(9000, 68)]));
+    const { browser, page, errors } = await openBrowser(SIZES.phone);
+    try {
+      assert.ok(await loginAs(page, student.email, student.password));
+      await goTo(page, '/learning');
+      assert.ok(await waitFor(async () => /Field notes/.test(await page.$eval('[data-testid=pending-work]', el => el.innerText).catch(() => '')), 15000), 'on the dashboard as due');
+      await page.$eval('[data-testid=pending-work] button', el => el.click());
+      assert.ok(await waitFor(async () => !!(await page.$('[data-testid=my-work]')), 15000), 'assignment opens from the dashboard');
+      await page.type('[data-testid=answer-text]', 'I saw green chloroplasts.');
+      const [chooser] = await Promise.all([page.waitForFileChooser(), page.$eval('[data-testid=my-work] button', el => el.click())]);
+      await chooser.accept([pdfFile]);
+      assert.ok(await waitFor(async () => /field-notes\.pdf/.test(await page.$eval('[data-testid=my-work]', el => el.innerText).catch(() => '')), 20000), 'the file is attached');
+      await page.$eval('[data-testid=hand-in]', el => el.click());
+      assert.ok(await waitFor(async () => /Handed in/.test(await page.$eval('[data-testid=my-work-status]', el => el.innerText).catch(() => '')), 10000), 'handed in');
+      assert.equal(await page.$('[data-testid=submissions]'), null, 'learners never see classmates\' work');
+      assert.ok(await noOverflow(page) <= 1);
+      await page.screenshot({ path: path.join(SHOTS, 'phone-assignment-learner.png'), fullPage: true });
+
+      await goTo(page, quizPath);
+      assert.ok(await waitFor(async () => !!(await page.$('[data-testid=start-quiz]')), 15000));
+      assert.equal(/Plant cells have/.test(await bodyText(page)), false, 'questions hidden until started');
+      await page.$eval('[data-testid=start-quiz]', el => el.click());
+      assert.ok(await waitFor(async () => !!(await page.$('[data-testid=quiz-form]')), 10000), 'quiz opens without reloading the page');
+      await page.evaluate(() => [...document.querySelectorAll('[data-testid=quiz-question] input[type=radio]')][0].click());
+      await page.$eval('[data-testid=submit-quiz]', el => el.click());
+      assert.ok(await waitFor(async () => (await page.$eval('[data-testid=quiz-score]', el => el.innerText).catch(() => '')) === '1/1', 10000), 'marked by the server: 1/1');
+      await page.screenshot({ path: path.join(SHOTS, 'phone-quiz-result.png'), fullPage: true });
+      assert.deepEqual(errors.filter(message => !/^Failed to fetch$/.test(message)), []);
+    } finally { await browser.close(); }
+  });
+
+  it('teaching assistant on a tablet: opens the work and grades it with feedback', async () => {
+    const { browser, page, errors } = await openBrowser(SIZES.tablet);
+    try {
+      assert.ok(await loginAs(page, learner.email, learner.password));
+      await goTo(page, assignmentPath);
+      assert.ok(await waitFor(async () => /Sam Browser/.test(await page.$eval('[data-testid=submissions]', el => el.innerText).catch(() => '')), 15000), 'sees Sam\'s work');
+      const card = await page.$eval('[data-testid=submission-card]', el => el.innerText);
+      assert.match(card, /green chloroplasts/);
+      assert.match(card, /field-notes\.pdf/);
+      await setValue(page, '[data-testid=submission-card] input[type=number]', '9');
+      await setValue(page, '[data-testid=submission-card] textarea', 'Clear notes. Label your drawing next time.');
+      await page.evaluate(() => document.querySelector('[data-testid=submission-card] form').requestSubmit());
+      assert.ok(await waitFor(async () => /Grade saved/.test(await bodyText(page)), 10000));
+      await goTo(page, `/learning/courses/${courseId}/grades`);
+      assert.ok(await waitFor(async () => /Sam Browser/.test(await page.$eval('[data-testid=gradebook]', el => el.innerText).catch(() => '')), 15000), 'gradebook');
+      assert.match(await page.$eval('[data-testid=gradebook]', el => el.innerText), /9\/10/);
+      assert.ok(await noOverflow(page) <= 1);
+      await page.screenshot({ path: path.join(SHOTS, 'tablet-gradebook.png'), fullPage: true });
+      assert.deepEqual(errors.filter(message => !/^Failed to fetch$/.test(message)), []);
+    } finally { await browser.close(); }
+  });
+
+  it('learner on a phone: sees the grade, the feedback and the average', async () => {
+    const { browser, page, errors } = await openBrowser(SIZES.phone);
+    try {
+      assert.ok(await loginAs(page, student.email, student.password));
+      await goTo(page, assignmentPath);
+      assert.ok(await waitFor(async () => /9\/10/.test(await page.$eval('[data-testid=my-grade]', el => el.innerText).catch(() => '')), 15000), 'grade on the assignment');
+      assert.match(await page.$eval('[data-testid=my-grade]', el => el.innerText), /Label your drawing/);
+      await goTo(page, `/learning/courses/${courseId}/grades`);
+      assert.ok(await waitFor(async () => (await page.$eval('[data-testid=my-average]', el => el.innerText).catch(() => '')) === '95%', 15000), 'average of 90% and 100%');
+      assert.ok(await noOverflow(page) <= 1);
+      await page.screenshot({ path: path.join(SHOTS, 'phone-my-grades.png'), fullPage: true });
+      assert.deepEqual(errors.filter(message => !/^Failed to fetch$/.test(message)), []);
+    } finally { await browser.close(); }
+  });
+
   for (const [size, viewport] of Object.entries(SIZES)) {
     it(`every Learning page fits and works on ${size} (${viewport.width}px)`, async () => {
       assert.ok(courseId);
       const { browser, page, errors } = await openBrowser(viewport);
       try {
         assert.ok(await loginAs(page, learner.email, learner.password));
-        for (const [target, ready] of [['/learning', 'learning-actions'], ['/learning/courses', 'learning-browse'], ['/learning/join', 'learning-join'], [`/learning/courses/${courseId}`, 'course-page'], ['/learning/courses/new', 'course-form']]) {
+        for (const [target, ready] of [['/learning', 'learning-actions'], ['/learning/courses', 'learning-browse'], ['/learning/join', 'learning-join'], [`/learning/courses/${courseId}`, 'course-page'], ['/learning/courses/new', 'course-form'], ...(assignmentPath ? [[assignmentPath, 'assignment-page'], [quizPath, 'quiz-page'], [`/learning/courses/${courseId}/grades`, 'grades-page']] : [])]) {
           await goTo(page, target);
           assert.ok(await waitFor(async () => !!(await page.$(`[data-testid=${ready}]`)), 15000), `${target} opens on ${size}`);
           const overflow = await noOverflow(page);
           assert.ok(overflow <= 1, `${target} is not wider than the ${size} screen (${overflow}px)`);
-          await page.screenshot({ path: path.join(SHOTS, `${size}${target.replace(/\//g, '-').replace(/crs_[a-z0-9]+/, 'course')}.png`) });
+          await page.screenshot({ path: path.join(SHOTS, `${size}${target.replace(/\//g, '-').replace(/crs_[a-z0-9]+/, 'course').replace(/(asg|qiz)_[a-z0-9]+/, '$1')}.png`) });
         }
         assert.deepEqual(errors.filter(message => !/^Failed to fetch$/.test(message)), []);
       } finally { await browser.close(); }

@@ -8,22 +8,23 @@ import { ErrorBox, GREEN, Notice, Spinner, card, dangerButton, field, primaryBut
  * Course page: lessons and lesson files. Learners see published lessons and can view, download (when
  * allowed) and bookmark files; the instructors also add lessons, upload files and manage them.
  */
-const KIND_ICON: Record<MaterialKind, React.ReactNode> = {
+export const KIND_ICON: Record<MaterialKind, React.ReactNode> = {
   pdf: <FileText size={20} />, document: <FileText size={20} />, presentation: <Presentation size={20} />, spreadsheet: <FileSpreadsheet size={20} />,
   video: <FileVideo size={20} />, audio: <Music size={20} />, image: <FileImage size={20} />, text: <File size={20} />
 };
 export const fileSize = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
 /** Open a signed link: a new tab to view, or a download that stays on this page. */
-async function openFile(material: MaterialView, mode: 'view' | 'download') {
+export async function openSignedLink(getUrl: () => Promise<{ url: string }>, mode: 'view' | 'download') {
   const viewer = mode === 'view' ? window.open('', '_blank') : null; // opened during the tap, so it isn't blocked
   try {
-    const { url } = await learningApi.materialLink(material.courseId, material.id, mode);
+    const { url } = await getUrl();
     if (mode === 'download') { const link = document.createElement('a'); link.href = url; link.rel = 'noopener'; document.body.appendChild(link); link.click(); link.remove(); }
     else if (viewer) viewer.location.href = url;
     else window.location.assign(url);
   } catch (error) { viewer?.close(); throw error; }
 }
+const openFile = (material: MaterialView, mode: 'view' | 'download') => openSignedLink(() => learningApi.materialLink(material.courseId, material.id, mode), mode);
 
 export const MaterialRow: React.FC<{ material: MaterialView; canManage: boolean; onChanged: () => void; onMessage: (text: string, error?: boolean) => void }> = ({ material, canManage, onChanged, onMessage }) => {
   const [busy, setBusy] = useState('');

@@ -28,11 +28,18 @@ const reachable = async url => { try { await fetch(url, { signal: AbortSignal.ti
 async function ensureEmulators(children) {
   if (await reachable('http://127.0.0.1:9099') && await reachable('http://127.0.0.1:8085')) { log('using running Firebase emulators'); return; }
   log('starting Firebase emulators (needs Java)…');
-  const child = spawn('npx', ['-y', 'firebase-tools@13.29.1', 'emulators:start', '--only', 'auth,firestore', '--project', 'demo-echat', '--config', path.join(ROOT, 'tests', 'firebase.json')], { cwd: path.join(ROOT, 'tests'), stdio: ['ignore', fs.openSync(path.join(RUN, 'emulators.log'), 'w'), fs.openSync(path.join(RUN, 'emulators.log'), 'a')] });
+  // Firebase only accepts a rules file inside the config's own folder: run from a copy with the app's real rules.
+  const dir = path.join(RUN, 'emulator');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'firestore.rules'), path.join(dir, 'firestore.rules'));
+  const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'firebase.json'), 'utf8'));
+  config.firestore = { ...config.firestore, rules: 'firestore.rules' };
+  fs.writeFileSync(path.join(dir, 'firebase.json'), JSON.stringify(config, null, 2));
+  const child = spawn('npx', ['-y', 'firebase-tools@13.29.1', 'emulators:start', '--only', 'auth,firestore', '--project', 'demo-echat', '--config', path.join(dir, 'firebase.json')], { cwd: dir, stdio: ['ignore', fs.openSync(path.join(RUN, 'emulators.log'), 'w'), fs.openSync(path.join(RUN, 'emulators.log'), 'a')] });
   children.push(child);
   for (let i = 0; i < 120; i++) {
     if (await reachable('http://127.0.0.1:9099') && await reachable('http://127.0.0.1:8085')) return;
-    if (child.exitCode !== null) throw new Error('The Firebase emulators stopped. See tests/.run/emulators.log');
+    if (child.exitCode !== null) throw new Error('The Firebase emulators stopped. See tests/.run/emulators.log (if it says Java is missing, set JAVA_HOME to a JDK 11+).');
     await sleep(1000);
   }
   throw new Error('The Firebase emulators did not start in 2 minutes. See tests/.run/emulators.log');

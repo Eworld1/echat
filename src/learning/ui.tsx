@@ -21,6 +21,22 @@ export const ErrorBox: React.FC<{ message: string; onRetry?: () => void }> = ({ 
     {onRetry && <button type="button" onClick={onRetry} className={primaryButton}>Try again</button>}
   </div>
 );
+/** Dates for deadlines: the phone's own time zone in the picker, milliseconds on the server. */
+export const toDateInput = (time: number | null) => {
+  if (!time) return '';
+  const date = new Date(time);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+export const fromDateInput = (value: string): number | null => { const time = value ? new Date(value).getTime() : NaN; return Number.isFinite(time) ? time : null; };
+export const formatWhen = (time: number) => new Date(time).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+export const DueText: React.FC<{ dueAt: number | null }> = ({ dueAt }) => {
+  if (!dueAt) return <span>No deadline</span>;
+  const past = Date.now() > dueAt;
+  return <span className={past ? 'font-semibold text-[#C62828]' : ''}>{past ? 'Was due' : 'Due'} {formatWhen(dueAt)}</span>;
+};
+export const DraftBadge: React.FC = () => <span className="rounded bg-[#FFF4E0] px-1.5 py-0.5 text-[11px] font-bold uppercase text-[#8A5300]">Draft</span>;
+
 export const Notice: React.FC<{ text: string }> = ({ text }) => text ? <p role="status" className="rounded-md bg-[#E7F1EC] px-3 py-2 text-[14px] font-semibold" style={{ color: GREEN }}>{text}</p> : null;
 
 /** Page title with a back arrow (the phone's Back button does the same). */

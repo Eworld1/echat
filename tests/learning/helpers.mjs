@@ -8,7 +8,7 @@ import { RUN } from '../harness/stack.mjs';
 
 fs.mkdirSync(RUN, { recursive: true });
 const bundle = path.join(RUN, `learning-module-${process.pid}.mjs`);
-await build({ stdin: { contents: "export * from './server/learning/routes.ts'; export * from './server/learning/permissions.ts'; export * from './server/learning/flags.ts'; export * from './server/learning/store.ts'; export * from './server/learning/courses.ts'; export * from './server/learning/files.ts'; export * from './server/learning/materials.ts';", resolveDir: path.resolve(RUN, '../..'), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: bundle, logLevel: 'warning' });
+await build({ stdin: { contents: "export * from './server/learning/routes.ts'; export * from './server/learning/permissions.ts'; export * from './server/learning/flags.ts'; export * from './server/learning/store.ts'; export * from './server/learning/courses.ts'; export * from './server/learning/files.ts'; export * from './server/learning/materials.ts'; export * from './server/learning/assessments.ts';", resolveDir: path.resolve(RUN, '../..'), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: bundle, logLevel: 'warning' });
 export const L = await import(bundle);
 process.on('exit', () => { try { fs.unlinkSync(bundle); } catch { /* ignore */ } });
 
@@ -38,5 +38,10 @@ export async function learningServer({ users, storage, mode = 'on', files = { r2
     const res = await fetch(`${base}/courses/${courseId}/materials?${new URLSearchParams(query)}`, { method: 'POST', headers: { 'content-type': contentType, ...(who ? { 'x-test-user': who } : {}) }, body: bytes });
     return { status: res.status, json: await res.json().catch(() => null) };
   };
-  return { req, upload, info, close: () => { server.close(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } };
+  /** Raw bytes to any Learning address (submission files). */
+  const send = async (who, pathname, bytes, contentType = 'application/octet-stream') => {
+    const res = await fetch(base + pathname, { method: 'POST', headers: { 'content-type': contentType, ...(who ? { 'x-test-user': who } : {}) }, body: bytes });
+    return { status: res.status, json: await res.json().catch(() => null) };
+  };
+  return { req, upload, send, info, close: () => { server.close(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } };
 }

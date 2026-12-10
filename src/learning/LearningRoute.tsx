@@ -1,11 +1,14 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
+import { AssignmentPage } from './AssignmentPage';
 import { BrowseCourses } from './BrowseCourses';
 import { CourseForm } from './CourseForm';
 import { CoursePage } from './CoursePage';
+import { GradesPage } from './GradesPage';
 import { JoinCourse } from './JoinCourse';
 import { LearningDashboard } from './LearningDashboard';
 import { useLearningPath } from './nav';
+import { QuizPage } from './QuizPage';
 import { useLearningAccess } from './useLearningAccess';
 
 /** /learning: the dashboard when Learning is switched on for this person, otherwise a plain "not available". */
@@ -24,6 +27,10 @@ export const LearningRoute: React.FC = () => {
   if (path === '/learning/courses') return <BrowseCourses />;
   if (path === '/learning/courses/new') return <CourseForm />;
   if (path === '/learning/join') return <JoinCourse initialCode={search.get('code') || ''} />;
+  const work = path.match(/^\/learning\/courses\/(crs_[a-z0-9]+)\/(assignments|quizzes)\/((?:asg|qiz)_[a-z0-9]+)$/);
+  if (work) return work[2] === 'assignments' ? <AssignmentPage key={work[3]} courseId={work[1]} assignmentId={work[3]} /> : <QuizPage key={work[3]} courseId={work[1]} quizId={work[3]} />;
+  const grades = path.match(/^\/learning\/courses\/(crs_[a-z0-9]+)\/grades$/);
+  if (grades) return <GradesPage key={grades[1]} courseId={grades[1]} />;
   const course = path.match(/^\/learning\/courses\/(crs_[a-z0-9]+)$/);
   if (course) return <CoursePage key={course[1]} courseId={course[1]} />;
   return <LearningDashboard />;

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, BookOpen, CalendarClock, CheckCircle2, ClipboardList, FileText, GraduationCap, KeyRound, Loader2, Pencil, Plus, RefreshCw, Search, TrendingUp } from 'lucide-react';
+import { Bell, BookOpen, CalendarClock, CheckCircle2, ChevronRight, ClipboardList, FileText, GraduationCap, KeyRound, Loader2, Pencil, Plus, RefreshCw, Search, TrendingUp } from 'lucide-react';
 import { goLearning } from './nav';
-import { CourseCard } from './ui';
+import { CourseCard, DueText } from './ui';
 import { MaterialRow } from './LessonsPanel';
 import { useBackButton } from '../hooks/useBackButton';
 import { UserAvatar } from '../components/UserAvatar';
@@ -151,7 +151,19 @@ export const LearningDashboard: React.FC = () => {
                 {view.upcomingClasses.length ? null : <Empty>No classes scheduled.</Empty>}
               </SectionCard>
               <SectionCard testId="learning-assignments" icon={<ClipboardList size={18} />} title="Assignments due">
-                {view.pendingAssignments.length ? null : <Empty>Nothing due. You're all caught up.</Empty>}
+                {view.pendingAssignments.length ? (
+                  <ul className="divide-y divide-[#E4E6EB]" data-testid="pending-work">{view.pendingAssignments.map(item => (
+                    <li key={item.id}>
+                      <button type="button" onClick={() => goLearning(`/learning/courses/${item.courseId}/${item.kind === 'quiz' ? 'quizzes' : 'assignments'}/${item.id}`)} className="flex w-full items-center gap-3 py-2.5 text-left hover:bg-[#F7F8FA]">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[15px] font-semibold text-[#1A1A1A]">{item.title}{item.kind === 'quiz' ? ' (quiz)' : ''}</span>
+                          <span className="block text-[13px] text-[#65676B]">{item.courseTitle} · <DueText dueAt={item.dueAt} /></span>
+                        </span>
+                        <ChevronRight size={18} className="shrink-0 text-[#65676B]" />
+                      </button>
+                    </li>
+                  ))}</ul>
+                ) : <Empty>Nothing due. You're all caught up.</Empty>}
               </SectionCard>
               <SectionCard testId="learning-materials" icon={<FileText size={18} />} title="Recent materials">
                 {view.recentMaterials.length ? (
