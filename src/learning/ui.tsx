@@ -69,6 +69,12 @@ export const CourseCard: React.FC<{ course: CourseView }> = ({ course }) => (
         <span>By {course.owner.name}</span>
         {course.myRole && <span className="font-semibold" style={{ color: GREEN }}>{ROLE_LABEL[course.myRole]}</span>}
       </span>
+      {typeof course.myProgress === 'number' && (
+        <span className="mt-2 flex items-center gap-2" data-testid="course-card-progress">
+          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#E4E6EB]" role="progressbar" aria-label={`${course.title} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={course.myProgress}><span className="block h-full rounded-full" style={{ width: `${course.myProgress}%`, background: GREEN }} /></span>
+          <span className="text-[12px] font-semibold text-[#65676B]">{course.myProgress}%</span>
+        </span>
+      )}
     </span>
   </button>
 );

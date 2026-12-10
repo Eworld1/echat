@@ -492,13 +492,56 @@ describe('eChat Learning in the browser', { skip: !CHROME && 'Chrome not found (
     } finally { await browser.close(); }
   });
 
+  it('learner on a phone: marks a lesson done and sees the course completed', async () => {
+    const { browser, page, errors } = await openBrowser(SIZES.phone);
+    try {
+      assert.ok(await loginAs(page, student.email, student.password));
+      await goTo(page, `/learning/courses/${courseId}`);
+      assert.ok(await waitFor(async () => /Lessons done\s*0 of 1/.test(await page.$eval('[data-testid=course-progress]', el => el.innerText).catch(() => '')), 15000), 'progress card: lesson not done yet');
+      assert.match(await page.$eval('[data-testid=course-progress]', el => el.innerText), /Assignments handed in\s*1 of 1/);
+      assert.match(await page.$eval('[data-testid=course-progress]', el => el.innerText), /Live classes attended\s*1 of 1/);
+      await waitFor(async () => !!(await page.$('[data-testid=lesson-done]')), 10000);
+      await page.$eval('[data-testid=lesson-done]', el => { el.scrollIntoView({ block: 'center' }); el.click(); });
+      assert.ok(await waitFor(async () => /Completed/.test(await page.$eval('[data-testid=course-progress]', el => el.innerText).catch(() => '')), 10000), 'everything done: Completed');
+      assert.equal(await page.$eval('[data-testid=lesson-done]', el => el.getAttribute('aria-pressed')), 'true');
+      await page.screenshot({ path: path.join(SHOTS, 'phone-course-progress.png'), fullPage: true });
+      await goTo(page, '/learning');
+      assert.ok(await waitFor(async () => /100%/.test(await page.$eval('[data-testid=course-card-progress]', el => el.innerText).catch(() => '')), 15000), 'progress bar on the dashboard');
+      assert.ok(await noOverflow(page) <= 1);
+      assert.deepEqual(errors.filter(message => !/^Failed to fetch$/.test(message)), []);
+    } finally { await browser.close(); }
+  });
+
+  it('teacher on a computer: opens the course report and downloads it', async () => {
+    const { browser, page, errors } = await openBrowser(SIZES.desktop);
+    const downloads = fs.mkdtempSync(path.join(RUN, 'downloads-'));
+    try {
+      const cdp = await page.createCDPSession();
+      await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads, eventsEnabled: true });
+      assert.ok(await loginAs(page, teacher.email, teacher.password));
+      await goTo(page, `/learning/courses/${courseId}`);
+      await page.waitForSelector('[data-testid=open-report]', { timeout: 15000 });
+      await page.$eval('[data-testid=open-report]', el => el.click());
+      assert.ok(await waitFor(async () => /Sam Browser[\s\S]*Completed/.test(await page.$eval('[data-testid=report-learners]', el => el.innerText).catch(() => '')), 15000), 'Sam completed, in the report');
+      assert.match(await page.$eval('[data-testid=report-summary]', el => el.innerText), /Completed\s*1/);
+      await page.$eval('[data-testid=download-report]', el => el.click());
+      const saved = await waitFor(() => fs.readdirSync(downloads).find(name => name.endsWith('.csv')), 15000);
+      assert.ok(saved, 'a spreadsheet file was downloaded');
+      const csv = fs.readFileSync(path.join(downloads, saved), 'utf8');
+      assert.match(csv, /Learner,Joined,Progress %/);
+      assert.match(csv, /Sam Browser,.*,Yes,/);
+      await page.screenshot({ path: path.join(SHOTS, 'desktop-course-report.png'), fullPage: true });
+      assert.deepEqual(errors.filter(message => !/^Failed to fetch$/.test(message)), []);
+    } finally { await browser.close(); fs.rmSync(downloads, { recursive: true, force: true }); }
+  });
+
   for (const [size, viewport] of Object.entries(SIZES)) {
     it(`every Learning page fits and works on ${size} (${viewport.width}px)`, async () => {
       assert.ok(courseId);
       const { browser, page, errors } = await openBrowser(viewport);
       try {
         assert.ok(await loginAs(page, learner.email, learner.password));
-        for (const [target, ready] of [['/learning', 'learning-actions'], ['/learning/courses', 'learning-browse'], ['/learning/join', 'learning-join'], [`/learning/courses/${courseId}`, 'course-page'], ['/learning/courses/new', 'course-form'], ...(assignmentPath ? [[assignmentPath, 'assignment-page'], [quizPath, 'quiz-page'], [`/learning/courses/${courseId}/grades`, 'grades-page']] : []), ...(classPath ? [[classPath, 'class-page']] : [])]) {
+        for (const [target, ready] of [['/learning', 'learning-actions'], ['/learning/courses', 'learning-browse'], ['/learning/join', 'learning-join'], [`/learning/courses/${courseId}`, 'course-page'], ['/learning/courses/new', 'course-form'], ...(assignmentPath ? [[assignmentPath, 'assignment-page'], [quizPath, 'quiz-page'], [`/learning/courses/${courseId}/grades`, 'grades-page']] : []), ...(classPath ? [[classPath, 'class-page'], [`/learning/courses/${courseId}/report`, 'report-page']] : [])]) {
           await goTo(page, target);
           assert.ok(await waitFor(async () => !!(await page.$(`[data-testid=${ready}]`)), 15000), `${target} opens on ${size}`);
           const overflow = await noOverflow(page);

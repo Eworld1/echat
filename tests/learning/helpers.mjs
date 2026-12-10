@@ -44,5 +44,5 @@ export async function learningServer({ users, storage, mode = 'on', files = { r2
     const res = await fetch(base + pathname, { method: 'POST', headers: { 'content-type': contentType, ...(who ? { 'x-test-user': who } : {}) }, body: bytes });
     return { status: res.status, json: await res.json().catch(() => null) };
   };
-  return { req, upload, send, info, close: () => { server.close(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } };
+  return { req, upload, send, info, base, close: () => { server.close(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } };
 }

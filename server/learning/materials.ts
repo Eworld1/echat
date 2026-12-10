@@ -156,8 +156,12 @@ export function registerMaterialRoutes(router: Router, kit: MaterialRouteKit) {
       .filter(lesson => lesson.status === 'published' || (team && lesson.status === 'draft'));
     const files = await materials(ctx).find({ courseId: course.id, status: 'ready' }, { sort: { field: 'createdAt', direction: 1 }, limit: 2000 });
     const saved = await savedSet(ctx, course.id);
+    // Learners can mark lessons done (Stage 6 progress).
+    const tracks = may('submission.create');
+    const doneIds = tracks ? new Set((await ctx.store.collection<LearnDoc & { lessonId: string }>('lesson_progress').find({ courseId: course.id, userId: ctx.user.id }, { limit: 2000 })).map(item => item.lessonId)) : null;
     res.json({
-      lessons: list.map(lesson => ({ ...lessonOut(lesson), materials: files.filter(file => file.lessonId === lesson.id).map(file => materialOut(file, saved, team)) })),
+      lessons: list.map(lesson => ({ ...lessonOut(lesson), ...(doneIds ? { done: doneIds.has(lesson.id) } : {}), materials: files.filter(file => file.lessonId === lesson.id).map(file => materialOut(file, saved, team)) })),
+      canTrack: tracks,
       // Files not in any lesson. (Files in a draft lesson stay hidden from learners until it is published.)
       courseFiles: files.filter(file => !file.lessonId).map(file => materialOut(file, saved, team)),
       canManage: team,

@@ -584,7 +584,7 @@ export function registerAssessmentRoutes(router: Router, kit: AssessmentRouteKit
 }
 
 /** For quizzes keep each person's best attempt; assignments have one grade each. */
-function bestOnly(list: Grade[]): Grade[] {
+export function bestOnly(list: Grade[]): Grade[] {
   const best = new Map<string, Grade>();
   for (const grade of list) {
     const key = `${grade.userId}:${grade.targetId}`;
@@ -594,7 +594,7 @@ function bestOnly(list: Grade[]): Grade[] {
   return [...best.values()].sort((a, b) => a.gradedAt - b.gradedAt);
 }
 /** Average percentage (each piece of work counts the same), or null when there is nothing yet. */
-function averageOf(list: Grade[]): number | null {
+export function averageOf(list: Grade[]): number | null {
   const scored = list.filter(grade => grade.maxPoints > 0);
   return scored.length ? Math.round(scored.reduce((sum, grade) => sum + (grade.points / grade.maxPoints) * 100, 0) / scored.length) : null;
 }

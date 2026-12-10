@@ -10,6 +10,7 @@ import { JoinCourse } from './JoinCourse';
 import { LearningDashboard } from './LearningDashboard';
 import { useLearningPath } from './nav';
 import { QuizPage } from './QuizPage';
+import { ReportPage } from './ReportPage';
 import { useLearningAccess } from './useLearningAccess';
 
 /** /learning: the dashboard when Learning is switched on for this person, otherwise a plain "not available". */
@@ -32,6 +33,8 @@ export const LearningRoute: React.FC = () => {
   if (work) return work[2] === 'assignments' ? <AssignmentPage key={work[3]} courseId={work[1]} assignmentId={work[3]} /> : <QuizPage key={work[3]} courseId={work[1]} quizId={work[3]} />;
   const live = path.match(/^\/learning\/courses\/(crs_[a-z0-9]+)\/classes\/(cls_[a-z0-9]+)$/);
   if (live) return <ClassPage key={live[2]} courseId={live[1]} classId={live[2]} />;
+  const report = path.match(/^\/learning\/courses\/(crs_[a-z0-9]+)\/report$/);
+  if (report) return <ReportPage key={report[1]} courseId={report[1]} />;
   const grades = path.match(/^\/learning\/courses\/(crs_[a-z0-9]+)\/grades$/);
   if (grades) return <GradesPage key={grades[1]} courseId={grades[1]} />;
   const course = path.match(/^\/learning\/courses\/(crs_[a-z0-9]+)$/);

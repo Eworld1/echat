@@ -7,6 +7,7 @@ import { registerCourseRoutes, type CourseRouteKit } from './courses.js';
 import { registerMaterialRoutes } from './materials.js';
 import { registerAssessmentRoutes } from './assessments.js';
 import { registerClassRoutes } from './classes.js';
+import { registerProgressRoutes } from './progress.js';
 import type { ClassVideo, ClassVideoStatus } from './video.js';
 import type { FileStorageStatus, R2 } from './files.js';
 
@@ -78,6 +79,7 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
   let materialApi: ReturnType<typeof registerMaterialRoutes> | null = null;
   let assessmentApi: ReturnType<typeof registerAssessmentRoutes> | null = null;
   let classApi: ReturnType<typeof registerClassRoutes> | null = null;
+  let progressApi: ReturnType<typeof registerProgressRoutes> | null = null;
 
   type Ctx = LearningCtx;
   const ctxOf = (res: Response) => res.locals.learning as Ctx;
@@ -147,6 +149,7 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
     const files = materialApi ? await materialApi.recentFor(ctx, myCourses.map(course => course.id)) : { recent: [], saved: [] };
     const pending = assessmentApi ? await assessmentApi.pendingFor(ctx, myCourses.map(course => course.id)) : [];
     const averageGrade = assessmentApi ? await assessmentApi.averageGradeFor(ctx) : null;
+    const progress = progressApi ? await progressApi.summaryFor(ctx, myCourses.map(course => course.id)) : { byCourse: {}, completed: 0, inProgress: 0, attendanceRate: null };
     const classesSoon = classApi ? await classApi.upcomingFor(ctx, myCourses.map(course => course.id)) : [];
     const [profile, recent, unread] = await Promise.all([
       profiles(ctx).get(ctx.user.id),
@@ -156,15 +159,15 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       profile: profileOut(ctx, profile),
-      overview: { enrolledCourses: myCourses.length, upcomingClasses: classesSoon.length, pendingAssignments: pending.length, completedCourses: 0 },
-      enrolledCourses: myCourses,
+      overview: { enrolledCourses: myCourses.length, upcomingClasses: classesSoon.length, pendingAssignments: pending.length, completedCourses: progress.completed },
+      enrolledCourses: myCourses.map(course => ({ ...course, myProgress: progress.byCourse[course.id]?.percent ?? null })),
       upcomingClasses: classesSoon.slice(0, 10),
       pendingAssignments: pending.slice(0, 10),
       recentMaterials: files.recent,
       savedMaterials: files.saved,
       notifications: recent.map(item => ({ id: item.id, kind: item.kind, title: item.title, body: item.body, link: item.link, read: item.read, createdAt: item.createdAt })),
       unreadNotifications: unread,
-      progress: { coursesCompleted: 0, coursesInProgress: myCourses.filter(course => course.myRole === 'learner' && course.status === 'published').length, averageGrade, attendanceRate: null },
+      progress: { coursesCompleted: progress.completed, coursesInProgress: progress.inProgress, averageGrade, attendanceRate: progress.attendanceRate },
       canCreateCourse: can(ctx.actor, 'course.create'),
       isPlatformAdmin: ctx.actor.isPlatformAdmin
     });
@@ -199,6 +202,7 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
   const kit: CourseRouteKit = { route, writeAudit, notify, lookupUser: deps.lookupUser, inviteSecret: deps.inviteSecret };
   courseApi = registerCourseRoutes(router, kit);
   materialApi = registerMaterialRoutes(router, { route, writeAudit, notify, files: deps.files });
+  progressApi = registerProgressRoutes(router, { route, lookupUser: deps.lookupUser });
   classApi = registerClassRoutes(router, { route, writeAudit, notify, lookupUser: deps.lookupUser, video: deps.video || { service: null, status: () => 'not-configured' } });
   assessmentApi = registerAssessmentRoutes(router, { route, writeAudit, notify, lookupUser: deps.lookupUser, files: deps.files });
 

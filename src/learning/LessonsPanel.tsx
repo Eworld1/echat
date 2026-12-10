@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bookmark, BookmarkCheck, Download, Eye, File, FileImage, FileSpreadsheet, FileText, FileVideo, Loader2, Music, Pencil, Plus, Presentation, Search, Trash2, Upload, X } from 'lucide-react';
+import { Bookmark, BookmarkCheck, CheckCircle2, Circle, Download, Eye, File, FileImage, FileSpreadsheet, FileText, FileVideo, Loader2, Music, Pencil, Plus, Presentation, Search, Trash2, Upload, X } from 'lucide-react';
 import { friendlyError } from '../services/friendlyError';
 import { learningApi, type LessonsView, type LessonView, type MaterialKind, type MaterialView } from './learningApi';
 import { ErrorBox, GREEN, Notice, Spinner, card, dangerButton, field, primaryButton, secondaryButton } from './ui';
@@ -137,6 +137,13 @@ const LessonCard: React.FC<{ courseId: string; lesson: LessonView; canManage: bo
         </>
       )}
       {lesson.materials.length > 0 && <ul className="mt-2 divide-y divide-[#E4E6EB]">{lesson.materials.map(material => <MaterialRow key={material.id} material={material} canManage={canManage} onChanged={onChanged} onMessage={onMessage} />)}</ul>}
+      {lesson.done !== undefined && (
+        <button type="button" data-testid="lesson-done" aria-pressed={lesson.done} disabled={busy !== ''}
+          onClick={() => void run('done', async () => { await learningApi.markLessonDone(courseId, lesson.id, !lesson.done); window.dispatchEvent(new Event('echat:learning-progress')); }, lesson.done ? 'Marked as not done.' : 'Lesson marked as done.')}
+          className={`mt-3 ${lesson.done ? 'inline-flex h-10 items-center gap-2 rounded-md bg-[#E7F1EC] px-4 text-[14px] font-semibold text-[#0B5C3F]' : secondaryButton}`}>
+          {lesson.done ? <CheckCircle2 size={16} /> : <Circle size={16} />}{lesson.done ? 'Done' : 'Mark as done'}
+        </button>
+      )}
       {canManage && !editing && (
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" onClick={() => onUpload(lesson.id)} className={secondaryButton}><Upload size={15} />Add file</button>

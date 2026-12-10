@@ -13,13 +13,13 @@ export interface CourseView {
   id: string; title: string; summary: string; description: string; category: string; level: string;
   status: 'draft' | 'published' | 'suspended'; listed: boolean; enrollment: 'open' | 'code'; memberCount: number;
   createdAt: number; publishedAt: number | null; owner: PersonView; myRole: CourseRole | null;
-  team?: (PersonView & { role: CourseRole })[]; inviteCode: string | null; moderationReason: string;
+  team?: (PersonView & { role: CourseRole })[]; inviteCode: string | null; moderationReason: string; myProgress?: number | null;
   can: { edit: boolean; publish: boolean; delete: boolean; manageMembers: boolean; invite: boolean; viewMembers: boolean; moderate: boolean; enroll: boolean; leave: boolean };
 }
 export type MaterialKind = 'pdf' | 'document' | 'presentation' | 'spreadsheet' | 'video' | 'audio' | 'image' | 'text';
 export interface MaterialView { id: string; courseId: string; lessonId: string | null; title: string; kind: MaterialKind; fileName: string; size: number; downloadable: boolean; createdAt: number; bookmarked: boolean; canDownload: boolean; courseTitle?: string }
-export interface LessonView { id: string; order: number; title: string; body: string; status: 'draft' | 'published'; publishedAt: number | null; createdAt: number; updatedAt: number; materials: MaterialView[] }
-export interface LessonsView { lessons: LessonView[]; courseFiles: MaterialView[]; canManage: boolean; filesAvailable: boolean; limits: { fileMb: number; videoMb: number; extensions: string[] } }
+export interface LessonView { id: string; order: number; title: string; body: string; status: 'draft' | 'published'; publishedAt: number | null; createdAt: number; updatedAt: number; materials: MaterialView[]; done?: boolean }
+export interface LessonsView { lessons: LessonView[]; courseFiles: MaterialView[]; canManage: boolean; canTrack?: boolean; filesAvailable: boolean; limits: { fileMb: number; videoMb: number; extensions: string[] } }
 export interface CourseInput { title?: string; summary?: string; description?: string; category?: string; level?: string; listed?: boolean; enrollment?: 'open' | 'code' }
 
 export interface AssignmentInput { title?: string; instructions?: string; dueAt?: number | null; maxPoints?: number; allowLate?: boolean; allowFiles?: boolean; allowText?: boolean }
@@ -47,6 +47,19 @@ export interface ClassView { id: string; courseId: string; title: string; descri
 export interface ClassesView { classes: ClassView[]; canHost: boolean; available: boolean }
 export interface ClassDetailView { class: ClassView; canHost: boolean; canJoin: boolean; available: boolean; attendance?: (PersonView & { firstJoinedAt: number; joins: number })[] }
 export interface ClassInput { title?: string; description?: string; startsAt?: number; durationMinutes?: number; notify?: boolean }
+export interface ProgressView {
+  percent: number | null; completed: boolean;
+  lessons: { done: number; total: number }; assignments: { handedIn: number; late: number; total: number }; quizzes: { taken: number; total: number };
+  classes: { attended: number; held: number }; attendanceRate: number | null; averageGrade: number | null; lastActiveAt: number | null;
+}
+export interface ReportView {
+  course: { id: string; title: string };
+  summary: { learners: number; completed: number; averageProgress: number | null; averageGrade: number | null; averageAttendance: number | null; lessons: number; assignments: number; quizzes: number; classesHeld: number };
+  learners: (PersonView & ProgressView & { joinedAt: number })[];
+  assignments: { id: string; title: string; dueAt: number | null; handedIn: number; late: number; graded: number; averageGrade: number | null; of: number }[];
+  quizzes: { id: string; title: string; taken: number; averageScore: number | null; of: number }[];
+  classes: { id: string; title: string; startedAt: number; attended: number; of: number }[];
+}
 export interface PendingWorkView { id: string; courseId: string; courseTitle: string; title: string; dueAt: number | null; late: boolean; kind: 'assignment' | 'quiz' }
 
 export interface LearningDashboardView {
@@ -160,6 +173,18 @@ export const learningApi = {
   endClass: (courseId: string, id: string) => request<{ class: ClassView }>(`${classPath(courseId, id)}/end`, { method: 'POST' }, 'Could not end the class.'),
   joinClass: (courseId: string, id: string) => request<{ url: string; token: string; identity: string; teacher: boolean }>(`${classPath(courseId, id)}/join`, { method: 'POST' }, 'Could not join the class.'),
   moderateClass: (courseId: string, id: string, input: { action: 'mute' | 'remove'; identity: string; trackSid?: string }) => request<{ done: boolean }>(`${classPath(courseId, id)}/moderate`, { method: 'POST', body: JSON.stringify(input) }, 'Could not do that.'),
+  progress: (courseId: string) => request<{ progress: ProgressView | null }>(`/courses/${encodeURIComponent(courseId)}/progress`, {}, 'Could not load your progress.'),
+  markLessonDone: (courseId: string, lessonId: string, done: boolean) => request<{ done: boolean }>(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/done`, { method: 'POST', body: JSON.stringify({ done }) }, 'Could not save that.'),
+  report: (courseId: string) => request<ReportView>(`/courses/${encodeURIComponent(courseId)}/report`, {}, 'Could not load the report.'),
+  /** The learner table as a spreadsheet file (CSV), downloaded with the eChat login. */
+  async downloadReport(courseId: string) {
+    const res = await fetch(apiUrl(`/api/learning/courses/${encodeURIComponent(courseId)}/report.csv`), { cache: 'no-store', headers: await privateHeaders() });
+    if (!res.ok) { await readResponse(res, 'Could not download the report.'); return; }
+    const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '')?.[1] || 'course-report.csv';
+    const url = URL.createObjectURL(await res.blob());
+    const link = document.createElement('a'); link.href = url; link.download = name; document.body.appendChild(link); link.click(); link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  },
   grades: (courseId: string) => request<GradesView>(`/courses/${encodeURIComponent(courseId)}/grades`, {}, 'Could not load the grades.'),
   markNotificationsRead: (ids?: string[]) => request<{ changed: number }>('/notifications/read', { method: 'POST', body: JSON.stringify(ids ? { ids } : {}) })
 };

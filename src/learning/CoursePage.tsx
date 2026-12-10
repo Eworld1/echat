@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BookOpen, Copy, KeyRound, Loader2, ShieldAlert, Trash2, UserMinus, Users } from 'lucide-react';
+import { BarChart3, BookOpen, Copy, KeyRound, Loader2, ShieldAlert, Trash2, UserMinus, Users } from 'lucide-react';
 import { UserAvatar } from '../components/UserAvatar';
 import { friendlyError } from '../services/friendlyError';
 import { AssessmentsPanel } from './AssessmentsPanel';
 import { ClassesPanel } from './ClassesPanel';
 import { CourseForm } from './CourseForm';
 import { LessonsPanel } from './LessonsPanel';
+import { ProgressCard } from './ProgressCard';
 import { LEVELS, ROLE_LABEL, learningApi, type CourseRole, type CourseView, type PersonView } from './learningApi';
 import { goLearning } from './nav';
 import { ErrorBox, GREEN, Notice, PageHeader, Spinner, StatusBadge, card, dangerButton, primaryButton, secondaryButton } from './ui';
@@ -87,6 +88,7 @@ export const CoursePage: React.FC<{ courseId: string }> = ({ courseId }) => {
           <div className="mt-4 flex flex-wrap gap-2">
             {course.can.enroll && <button type="button" disabled={busy !== ''} onClick={() => void act('enroll', async () => refreshFrom((await learningApi.enroll(course.id)).course), 'You joined this course.')} className={primaryButton}>{busy === 'enroll' && <Loader2 size={15} className="animate-spin" />}Join course</button>}
             {course.can.edit && <button type="button" onClick={() => setEditing(true)} className={secondaryButton}>Edit</button>}
+            {course.can.viewMembers && <button type="button" onClick={() => goLearning(`/learning/courses/${course.id}/report`)} className={secondaryButton} data-testid="open-report"><BarChart3 size={15} />Report</button>}
             {course.can.publish && course.status !== 'suspended' && (
               <button type="button" disabled={busy !== ''} onClick={() => void act('publish', async () => refreshFrom((await learningApi.setPublished(course.id, course.status !== 'published')).course), course.status === 'published' ? 'Course moved back to draft.' : 'Course published.')} className={course.status === 'published' ? secondaryButton : primaryButton}>
                 {busy === 'publish' && <Loader2 size={15} className="animate-spin" />}{course.status === 'published' ? 'Unpublish' : 'Publish'}
@@ -110,6 +112,7 @@ export const CoursePage: React.FC<{ courseId: string }> = ({ courseId }) => {
         </section>
       )}
 
+      {course.myRole === 'learner' && <ProgressCard courseId={course.id} />}
       {course.myRole && <ClassesPanel courseId={course.id} />}
       {course.myRole && <LessonsPanel courseId={course.id} />}
       {course.myRole && <AssessmentsPanel courseId={course.id} />}
