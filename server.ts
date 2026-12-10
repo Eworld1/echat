@@ -29,6 +29,7 @@ import { hasHashtag, resolveMentions } from './server/mentions.js';
 import { createAutoAssistant, type AutoReply } from './server/autoAssistant.js';
 import { registerLearningRoutes } from './server/learning/routes.js';
 import { createFileStorage } from './server/learning/files.js';
+import { createClassVideoService } from './server/learning/video.js';
 import { LiveChatError, createLiveChat, describe, limitsFromEnv } from './server/liveChat.js';
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './server/chatSettings.js';
 import { LOCKDOWN_MS, addHistory, checkEnrolmentEmailCode, lockdownActive, pinHashOf, type AdvancedSecurity, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
@@ -257,6 +258,7 @@ app.get('/api/health', async (_req: Request, res: Response) => {
     storage: db.persistenceStats ?? storage.state,
     turn: configuredTurnProvider(),
     learningFiles: learningFiles.status(),
+    learningClasses: learningClasses.status(),
     cloudinary
   });
 });
@@ -2694,13 +2696,16 @@ app.post('/api/users/:id/block', (req: Request, res: Response) => {
 // Private lesson files on Cloudflare R2 (keys only in the server environment; checked at start).
 const learningFiles = createFileStorage();
 learningFiles.start();
+const learningClasses = createClassVideoService();
+learningClasses.start();
 registerLearningRoutes(app, {
   getAuthUser: req => getAuthUser(req) || null,
   isPlatformAdmin: user => isAdminUser(user),
   storage: () => db.moduleStorage(),
   lookupUser: id => { const found = db.getUserById(id); return found ? { id: found.id, name: found.name, avatar: realAvatar(found.avatar) } : null; },
   inviteSecret: process.env.LEARNING_SECRET || process.env.FIREBASE_SERVICE_ACCOUNT_JSON || 'dev-only-learning-secret',
-  files: { r2: learningFiles.r2, status: () => learningFiles.status() }
+  files: { r2: learningFiles.r2, status: () => learningFiles.status() },
+  video: { service: learningClasses.video, status: () => learningClasses.status() }
 });
 
 // ----- Login security (Settings > Security & Privacy): sessions, login alerts, 2-step login -----

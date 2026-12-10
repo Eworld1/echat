@@ -42,13 +42,18 @@ export interface QuizDetailView {
 export interface QuizResultView { score: number; maxScore: number; overtime: boolean; review?: (QuestionView & { given: string[]; earned: number })[] }
 export interface GradeRowView { kind: 'assignment' | 'quiz'; targetId: string; title: string; points: number; maxPoints: number; feedback: string; gradedAt: number }
 export interface GradesView { grades?: GradeRowView[]; average?: number | null; columns?: { id: string; title: string }[]; students?: (PersonView & { grades: GradeRowView[]; average: number | null })[] }
+export type ClassStatus = 'scheduled' | 'live' | 'ended' | 'cancelled';
+export interface ClassView { id: string; courseId: string; title: string; description: string; startsAt: number; durationMinutes: number; status: ClassStatus; startedAt: number | null; endedAt: number | null; host: string; attended?: boolean; attendeeCount?: number; courseTitle?: string }
+export interface ClassesView { classes: ClassView[]; canHost: boolean; available: boolean }
+export interface ClassDetailView { class: ClassView; canHost: boolean; canJoin: boolean; available: boolean; attendance?: (PersonView & { firstJoinedAt: number; joins: number })[] }
+export interface ClassInput { title?: string; description?: string; startsAt?: number; durationMinutes?: number; notify?: boolean }
 export interface PendingWorkView { id: string; courseId: string; courseTitle: string; title: string; dueAt: number | null; late: boolean; kind: 'assignment' | 'quiz' }
 
 export interface LearningDashboardView {
   profile: LearningProfileView;
   overview: { enrolledCourses: number; upcomingClasses: number; pendingAssignments: number; completedCourses: number };
   enrolledCourses: CourseView[];
-  upcomingClasses: unknown[];
+  upcomingClasses: ClassView[];
   pendingAssignments: PendingWorkView[];
   recentMaterials: MaterialView[];
   savedMaterials: MaterialView[];
@@ -60,6 +65,7 @@ export interface LearningDashboardView {
 }
 
 const assignmentPath = (courseId: string, id: string) => `/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(id)}`;
+const classPath = (courseId: string, id: string) => `/courses/${encodeURIComponent(courseId)}/classes/${encodeURIComponent(id)}`;
 const quizPath = (courseId: string, id: string) => `/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(id)}`;
 
 /** Send a file with real upload progress (0-100) and cancel; resolves with the server's JSON answer. */
@@ -146,6 +152,14 @@ export const learningApi = {
   saveQuestions: (courseId: string, id: string, questions: QuestionInput[]) => request<{ questions: QuestionView[] }>(`${quizPath(courseId, id)}/questions`, { method: 'PUT', body: JSON.stringify({ questions }) }, 'Could not save the questions.'),
   startAttempt: (courseId: string, id: string) => request<{ attemptId: string; resumed: boolean }>(`${quizPath(courseId, id)}/attempts`, { method: 'POST' }, 'Could not start the quiz.'),
   submitAttempt: (courseId: string, id: string, attemptId: string, answers: Record<string, string[]>) => request<QuizResultView>(`${quizPath(courseId, id)}/attempts/${encodeURIComponent(attemptId)}/submit`, { method: 'POST', body: JSON.stringify({ answers }) }, 'Could not hand in the quiz. Please try again.'),
+  classes: (courseId: string) => request<ClassesView>(`/courses/${encodeURIComponent(courseId)}/classes`, {}, 'Could not load the classes.'),
+  liveClass: (courseId: string, id: string) => request<ClassDetailView>(classPath(courseId, id), {}, 'Could not open this class.'),
+  scheduleClass: (courseId: string, input: ClassInput) => request<{ class: ClassView }>(`/courses/${encodeURIComponent(courseId)}/classes`, { method: 'POST', body: JSON.stringify(input) }, 'Could not schedule the class.'),
+  updateClass: (courseId: string, id: string, input: ClassInput & { status?: 'cancelled' }) => request<{ class: ClassView }>(classPath(courseId, id), { method: 'PATCH', body: JSON.stringify(input) }, 'Could not save the class.'),
+  startClass: (courseId: string, id: string) => request<{ class: ClassView }>(`${classPath(courseId, id)}/start`, { method: 'POST' }, 'Could not start the class.'),
+  endClass: (courseId: string, id: string) => request<{ class: ClassView }>(`${classPath(courseId, id)}/end`, { method: 'POST' }, 'Could not end the class.'),
+  joinClass: (courseId: string, id: string) => request<{ url: string; token: string; identity: string; teacher: boolean }>(`${classPath(courseId, id)}/join`, { method: 'POST' }, 'Could not join the class.'),
+  moderateClass: (courseId: string, id: string, input: { action: 'mute' | 'remove'; identity: string; trackSid?: string }) => request<{ done: boolean }>(`${classPath(courseId, id)}/moderate`, { method: 'POST', body: JSON.stringify(input) }, 'Could not do that.'),
   grades: (courseId: string) => request<GradesView>(`/courses/${encodeURIComponent(courseId)}/grades`, {}, 'Could not load the grades.'),
   markNotificationsRead: (ids?: string[]) => request<{ changed: number }>('/notifications/read', { method: 'POST', body: JSON.stringify(ids ? { ids } : {}) })
 };

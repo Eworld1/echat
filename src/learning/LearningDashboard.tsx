@@ -3,6 +3,7 @@ import { Bell, BookOpen, CalendarClock, CheckCircle2, ChevronRight, ClipboardLis
 import { goLearning } from './nav';
 import { CourseCard, DueText } from './ui';
 import { MaterialRow } from './LessonsPanel';
+import { ClassStatusText } from './ClassesPanel';
 import { useBackButton } from '../hooks/useBackButton';
 import { UserAvatar } from '../components/UserAvatar';
 import { friendlyError } from '../services/friendlyError';
@@ -148,7 +149,19 @@ export const LearningDashboard: React.FC = () => {
                 {view.enrolledCourses.length ? <div className="space-y-2.5">{view.enrolledCourses.map(course => <CourseCard key={course.id} course={course} />)}</div> : <Empty>You're not in any courses yet. Browse courses or join one with a code.</Empty>}
               </SectionCard>
               <SectionCard testId="learning-classes" icon={<CalendarClock size={18} />} title="Upcoming classes">
-                {view.upcomingClasses.length ? null : <Empty>No classes scheduled.</Empty>}
+                {view.upcomingClasses.length ? (
+                  <ul className="divide-y divide-[#E4E6EB]" data-testid="upcoming-classes">{view.upcomingClasses.map(item => (
+                    <li key={item.id}>
+                      <button type="button" onClick={() => goLearning(`/learning/courses/${item.courseId}/classes/${item.id}`)} className="flex w-full items-center gap-3 py-2.5 text-left hover:bg-[#F7F8FA]">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[15px] font-semibold text-[#1A1A1A]">{item.title}</span>
+                          <span className="flex flex-wrap items-center gap-x-2 text-[13px] text-[#65676B]">{item.courseTitle} · <ClassStatusText item={item} /></span>
+                        </span>
+                        <ChevronRight size={18} className="shrink-0 text-[#65676B]" />
+                      </button>
+                    </li>
+                  ))}</ul>
+                ) : <Empty>No classes scheduled.</Empty>}
               </SectionCard>
               <SectionCard testId="learning-assignments" icon={<ClipboardList size={18} />} title="Assignments due">
                 {view.pendingAssignments.length ? (

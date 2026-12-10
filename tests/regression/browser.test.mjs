@@ -164,7 +164,7 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
 });
 
 describe('eChat Learning in the browser', { skip: !CHROME && 'Chrome not found (set CHROME_PATH)' }, () => {
-  let teacher, learner, student, courseId = '', inviteCode = '', assignmentPath = '', quizPath = '';
+  let teacher, learner, student, courseId = '', inviteCode = '', assignmentPath = '', quizPath = '', classPath = '';
   before(async () => { teacher = await newAccount('Tia Browser'); learner = await newAccount('Lee Browser'); student = await newAccount('Sam Browser'); });
 
   it('switched off: no menu item, and /learning says it is not available', async () => {
@@ -430,18 +430,80 @@ describe('eChat Learning in the browser', { skip: !CHROME && 'Chrome not found (
     } finally { await browser.close(); }
   });
 
+  it('teacher on a computer: schedules a live class', async () => {
+    const { browser, page, errors } = await openBrowser(SIZES.desktop);
+    try {
+      assert.ok(await loginAs(page, teacher.email, teacher.password));
+      await goTo(page, `/learning/courses/${courseId}`);
+      await page.waitForSelector('[data-testid=classes-panel]', { timeout: 15000 });
+      await clickText(page, /^new class$/);
+      await page.waitForSelector('form[aria-label="Schedule a class"]');
+      await page.type('form[aria-label="Schedule a class"] input:not([type])', 'Week 1 live: cells');
+      const tomorrow = new Date(Date.now() + 86_400_000);
+      const pad = n => String(n).padStart(2, '0');
+      await setValue(page, 'form[aria-label="Schedule a class"] input[type=datetime-local]', `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}T10:00`);
+      await page.evaluate(() => document.querySelector('form[aria-label="Schedule a class"]').requestSubmit());
+      assert.ok(await waitFor(async () => !!(await page.$('[data-testid=start-class]')), 15000), 'class page with Start class');
+      classPath = new URL(page.url()).pathname;
+      assert.match(classPath, /\/classes\/cls_/);
+      assert.match(await bodyText(page), /10:00/);
+      await page.screenshot({ path: path.join(SHOTS, 'desktop-class-teacher.png'), fullPage: true });
+      assert.deepEqual(errors.filter(message => !/^Failed to fetch$/.test(message)), []);
+    } finally { await browser.close(); }
+  });
+
+  it('learner on a phone: class on the dashboard, waits, then sees Join once it starts', async () => {
+    assert.ok(classPath);
+    const { browser, page, errors } = await openBrowser(SIZES.phone);
+    try {
+      assert.ok(await loginAs(page, student.email, student.password));
+      await goTo(page, '/learning');
+      assert.ok(await waitFor(async () => /Week 1 live: cells/.test(await page.$eval('[data-testid=upcoming-classes]', el => el.innerText).catch(() => '')), 15000), 'in Upcoming classes');
+      await page.$eval('[data-testid=upcoming-classes] button', el => el.click());
+      assert.ok(await waitFor(async () => !!(await page.$('[data-testid=class-waiting]')), 15000), 'not started yet');
+      assert.equal(await page.$('[data-testid=join-class]'), null);
+      const classId = classPath.split('/').pop();
+      assert.equal((await call(teacher, 'POST', `/api/learning/courses/${courseId}/classes/${classId}/start`)).status, 200, 'the teacher starts it');
+      await goTo(page, '/learning'); await goTo(page, classPath);
+      assert.ok(await waitFor(async () => !!(await page.$('[data-testid=join-class]')), 15000), 'Join class appears');
+      assert.match(await bodyText(page), /Live now/i);
+      assert.ok(await page.$('button[aria-pressed]'), 'camera / microphone choices before joining');
+      assert.ok(await noOverflow(page) <= 1);
+      await page.screenshot({ path: path.join(SHOTS, 'phone-class-live.png'), fullPage: true });
+      const ticket = await call(student, 'POST', `/api/learning/courses/${courseId}/classes/${classId}/join`);
+      assert.equal(ticket.status, 200, 'gets a ticket (counts as attending)');
+      assert.equal(JSON.stringify(ticket.json).includes('never-shown'), false, 'no secret in the answer');
+      assert.deepEqual(errors.filter(message => !/^Failed to fetch$/.test(message)), []);
+    } finally { await browser.close(); }
+  });
+
+  it('teacher on a tablet: ends the class and sees who attended', async () => {
+    const { browser, page, errors } = await openBrowser(SIZES.tablet);
+    try {
+      assert.ok(await loginAs(page, teacher.email, teacher.password));
+      await goTo(page, classPath);
+      assert.ok(await waitFor(async () => /Sam Browser/.test(await page.$eval('[data-testid=class-attendance]', el => el.innerText).catch(() => '')), 15000), 'Sam is in the attendance');
+      await clickText(page, /^end class for everyone$/);
+      assert.ok(await waitFor(async () => /Class ended for everyone/.test(await bodyText(page)), 10000));
+      assert.equal(await page.$('[data-testid=join-class]'), null, 'no Join after the end');
+      assert.ok(await noOverflow(page) <= 1);
+      await page.screenshot({ path: path.join(SHOTS, 'tablet-class-ended.png'), fullPage: true });
+      assert.deepEqual(errors.filter(message => !/^Failed to fetch$/.test(message)), []);
+    } finally { await browser.close(); }
+  });
+
   for (const [size, viewport] of Object.entries(SIZES)) {
     it(`every Learning page fits and works on ${size} (${viewport.width}px)`, async () => {
       assert.ok(courseId);
       const { browser, page, errors } = await openBrowser(viewport);
       try {
         assert.ok(await loginAs(page, learner.email, learner.password));
-        for (const [target, ready] of [['/learning', 'learning-actions'], ['/learning/courses', 'learning-browse'], ['/learning/join', 'learning-join'], [`/learning/courses/${courseId}`, 'course-page'], ['/learning/courses/new', 'course-form'], ...(assignmentPath ? [[assignmentPath, 'assignment-page'], [quizPath, 'quiz-page'], [`/learning/courses/${courseId}/grades`, 'grades-page']] : [])]) {
+        for (const [target, ready] of [['/learning', 'learning-actions'], ['/learning/courses', 'learning-browse'], ['/learning/join', 'learning-join'], [`/learning/courses/${courseId}`, 'course-page'], ['/learning/courses/new', 'course-form'], ...(assignmentPath ? [[assignmentPath, 'assignment-page'], [quizPath, 'quiz-page'], [`/learning/courses/${courseId}/grades`, 'grades-page']] : []), ...(classPath ? [[classPath, 'class-page']] : [])]) {
           await goTo(page, target);
           assert.ok(await waitFor(async () => !!(await page.$(`[data-testid=${ready}]`)), 15000), `${target} opens on ${size}`);
           const overflow = await noOverflow(page);
           assert.ok(overflow <= 1, `${target} is not wider than the ${size} screen (${overflow}px)`);
-          await page.screenshot({ path: path.join(SHOTS, `${size}${target.replace(/\//g, '-').replace(/crs_[a-z0-9]+/, 'course').replace(/(asg|qiz)_[a-z0-9]+/, '$1')}.png`) });
+          await page.screenshot({ path: path.join(SHOTS, `${size}${target.replace(/\//g, '-').replace(/crs_[a-z0-9]+/, 'course').replace(/(asg|qiz|cls)_[a-z0-9]+/, '$1')}.png`) });
         }
         assert.deepEqual(errors.filter(message => !/^Failed to fetch$/.test(message)), []);
       } finally { await browser.close(); }

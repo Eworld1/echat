@@ -2,6 +2,7 @@ import React from 'react';
 import { Loader2 } from 'lucide-react';
 import { AssignmentPage } from './AssignmentPage';
 import { BrowseCourses } from './BrowseCourses';
+import { ClassPage } from './ClassPage';
 import { CourseForm } from './CourseForm';
 import { CoursePage } from './CoursePage';
 import { GradesPage } from './GradesPage';
@@ -29,6 +30,8 @@ export const LearningRoute: React.FC = () => {
   if (path === '/learning/join') return <JoinCourse initialCode={search.get('code') || ''} />;
   const work = path.match(/^\/learning\/courses\/(crs_[a-z0-9]+)\/(assignments|quizzes)\/((?:asg|qiz)_[a-z0-9]+)$/);
   if (work) return work[2] === 'assignments' ? <AssignmentPage key={work[3]} courseId={work[1]} assignmentId={work[3]} /> : <QuizPage key={work[3]} courseId={work[1]} quizId={work[3]} />;
+  const live = path.match(/^\/learning\/courses\/(crs_[a-z0-9]+)\/classes\/(cls_[a-z0-9]+)$/);
+  if (live) return <ClassPage key={live[2]} courseId={live[1]} classId={live[2]} />;
   const grades = path.match(/^\/learning\/courses\/(crs_[a-z0-9]+)\/grades$/);
   if (grades) return <GradesPage key={grades[1]} courseId={grades[1]} />;
   const course = path.match(/^\/learning\/courses\/(crs_[a-z0-9]+)$/);

@@ -3,6 +3,7 @@ import { BookOpen, Copy, KeyRound, Loader2, ShieldAlert, Trash2, UserMinus, User
 import { UserAvatar } from '../components/UserAvatar';
 import { friendlyError } from '../services/friendlyError';
 import { AssessmentsPanel } from './AssessmentsPanel';
+import { ClassesPanel } from './ClassesPanel';
 import { CourseForm } from './CourseForm';
 import { LessonsPanel } from './LessonsPanel';
 import { LEVELS, ROLE_LABEL, learningApi, type CourseRole, type CourseView, type PersonView } from './learningApi';
@@ -109,6 +110,7 @@ export const CoursePage: React.FC<{ courseId: string }> = ({ courseId }) => {
         </section>
       )}
 
+      {course.myRole && <ClassesPanel courseId={course.id} />}
       {course.myRole && <LessonsPanel courseId={course.id} />}
       {course.myRole && <AssessmentsPanel courseId={course.id} />}
 

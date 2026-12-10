@@ -6,6 +6,8 @@ import { createStoreFactory, LearningStorageError, newId, type LearnDoc, type Le
 import { registerCourseRoutes, type CourseRouteKit } from './courses.js';
 import { registerMaterialRoutes } from './materials.js';
 import { registerAssessmentRoutes } from './assessments.js';
+import { registerClassRoutes } from './classes.js';
+import type { ClassVideo, ClassVideoStatus } from './video.js';
 import type { FileStorageStatus, R2 } from './files.js';
 
 /**
@@ -29,6 +31,8 @@ export interface LearningDeps {
   inviteSecret: string;
   /** Private file storage (Cloudflare R2); r2 is null when it isn't set up. */
   files: { r2: R2 | null; status: () => FileStorageStatus };
+  /** Live classes (LiveKit); service is null when it isn't set up. */
+  video?: { service: ClassVideo | null; status: () => ClassVideoStatus };
 }
 
 const HEADLINE_MAX = 80;
@@ -73,6 +77,7 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
   let courseApi: ReturnType<typeof registerCourseRoutes> | null = null;
   let materialApi: ReturnType<typeof registerMaterialRoutes> | null = null;
   let assessmentApi: ReturnType<typeof registerAssessmentRoutes> | null = null;
+  let classApi: ReturnType<typeof registerClassRoutes> | null = null;
 
   type Ctx = LearningCtx;
   const ctxOf = (res: Response) => res.locals.learning as Ctx;
@@ -142,18 +147,18 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
     const files = materialApi ? await materialApi.recentFor(ctx, myCourses.map(course => course.id)) : { recent: [], saved: [] };
     const pending = assessmentApi ? await assessmentApi.pendingFor(ctx, myCourses.map(course => course.id)) : [];
     const averageGrade = assessmentApi ? await assessmentApi.averageGradeFor(ctx) : null;
+    const classesSoon = classApi ? await classApi.upcomingFor(ctx, myCourses.map(course => course.id)) : [];
     const [profile, recent, unread] = await Promise.all([
       profiles(ctx).get(ctx.user.id),
       notifications(ctx).find({ userId: ctx.user.id }, { sort: { field: 'createdAt', direction: -1 }, limit: 10 }),
       notifications(ctx).count({ userId: ctx.user.id, read: false })
     ]);
     res.setHeader('Cache-Control', 'no-store');
-    // Live classes arrive in a later stage; until then they are really empty.
     res.json({
       profile: profileOut(ctx, profile),
-      overview: { enrolledCourses: myCourses.length, upcomingClasses: 0, pendingAssignments: pending.length, completedCourses: 0 },
+      overview: { enrolledCourses: myCourses.length, upcomingClasses: classesSoon.length, pendingAssignments: pending.length, completedCourses: 0 },
       enrolledCourses: myCourses,
-      upcomingClasses: [],
+      upcomingClasses: classesSoon.slice(0, 10),
       pendingAssignments: pending.slice(0, 10),
       recentMaterials: files.recent,
       savedMaterials: files.saved,
@@ -194,6 +199,7 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
   const kit: CourseRouteKit = { route, writeAudit, notify, lookupUser: deps.lookupUser, inviteSecret: deps.inviteSecret };
   courseApi = registerCourseRoutes(router, kit);
   materialApi = registerMaterialRoutes(router, { route, writeAudit, notify, files: deps.files });
+  classApi = registerClassRoutes(router, { route, writeAudit, notify, lookupUser: deps.lookupUser, video: deps.video || { service: null, status: () => 'not-configured' } });
   assessmentApi = registerAssessmentRoutes(router, { route, writeAudit, notify, lookupUser: deps.lookupUser, files: deps.files });
 
   router.use((_req, res) => res.status(404).json({ error: 'Not found', code: 'not-found' }));

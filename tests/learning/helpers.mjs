@@ -8,12 +8,12 @@ import { RUN } from '../harness/stack.mjs';
 
 fs.mkdirSync(RUN, { recursive: true });
 const bundle = path.join(RUN, `learning-module-${process.pid}.mjs`);
-await build({ stdin: { contents: "export * from './server/learning/routes.ts'; export * from './server/learning/permissions.ts'; export * from './server/learning/flags.ts'; export * from './server/learning/store.ts'; export * from './server/learning/courses.ts'; export * from './server/learning/files.ts'; export * from './server/learning/materials.ts'; export * from './server/learning/assessments.ts';", resolveDir: path.resolve(RUN, '../..'), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: bundle, logLevel: 'warning' });
+await build({ stdin: { contents: "export * from './server/learning/routes.ts'; export * from './server/learning/permissions.ts'; export * from './server/learning/flags.ts'; export * from './server/learning/store.ts'; export * from './server/learning/courses.ts'; export * from './server/learning/files.ts'; export * from './server/learning/materials.ts'; export * from './server/learning/assessments.ts'; export * from './server/learning/classes.ts'; export * from './server/learning/video.ts';", resolveDir: path.resolve(RUN, '../..'), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: bundle, logLevel: 'warning' });
 export const L = await import(bundle);
 process.on('exit', () => { try { fs.unlinkSync(bundle); } catch { /* ignore */ } });
 
 /** A test server with Learning on; people are chosen with the x-test-user header. */
-export async function learningServer({ users, storage, mode = 'on', files = { r2: null, status: () => 'not-configured' } } = {}) {
+export async function learningServer({ users, storage, mode = 'on', files = { r2: null, status: () => 'not-configured' }, video } = {}) {
   process.env.LEARNING_ENABLED = mode;
   const tmp = storage ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'learning-test-'));
   const info = storage || { mode: 'local-file', dataDir: tmp };
@@ -25,7 +25,8 @@ export async function learningServer({ users, storage, mode = 'on', files = { r2
     storage: () => info,
     lookupUser: id => users[id] || null,
     inviteSecret: 'test-secret',
-    files
+    files,
+    ...(video ? { video } : {})
   });
   const server = await new Promise(resolve => { const s = app.listen(0, () => resolve(s)); });
   const base = `http://127.0.0.1:${server.address().port}/api/learning`;

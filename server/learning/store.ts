@@ -47,6 +47,8 @@ export const LEARNING_COLLECTIONS: Record<string, { key: Record<string, 1 | -1>;
   grades: [{ key: { courseId: 1, userId: 1 } }, { key: { targetId: 1 } }],
   quizzes: [{ key: { courseId: 1, status: 1 } }],
   quiz_questions: [{ key: { quizId: 1, order: 1 } }],
+  classes: [{ key: { courseId: 1, status: 1, startsAt: 1 } }],
+  class_attendance: [{ key: { classId: 1 } }, { key: { userId: 1, courseId: 1 } }],
   quiz_attempts: [{ key: { quizId: 1, userId: 1 } }, { key: { userId: 1, courseId: 1 } }],
   audit: [{ key: { at: -1 } }, { key: { actorId: 1, at: -1 } }, { key: { courseId: 1, at: -1 } }],
   notifications: [{ key: { userId: 1, createdAt: -1 } }, { key: { userId: 1, read: 1 } }]
