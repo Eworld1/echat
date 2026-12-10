@@ -74,7 +74,7 @@ function limiter(max: number, windowMs: number) {
 export function registerLearningRoutes(app: Express, deps: LearningDeps) {
   const router = express.Router();
   const storeFor = createStoreFactory();
-  const writeLimit = limiter(30, 60_000);
+  const writeLimit = limiter(60, 60_000); // enough to grade a whole class quickly, still a firm cap
   let courseApi: ReturnType<typeof registerCourseRoutes> | null = null;
   let materialApi: ReturnType<typeof registerMaterialRoutes> | null = null;
   let assessmentApi: ReturnType<typeof registerAssessmentRoutes> | null = null;
@@ -195,9 +195,11 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
     const now = Date.now();
     await audit(ctx).insert({ id: newId('aud'), at: now, createdAt: now, updatedAt: now, actorId: ctx.user.id, action: entry.action, courseId: entry.courseId ?? null, targetId: entry.targetId ?? null, details: (entry.details || '').slice(0, 300) });
   };
+  // A notification that can't be saved never undoes or blocks the action that caused it (e.g. publishing).
   const notify = async (ctx: Ctx, userId: string, note: { kind: string; title: string; body?: string; link?: string }) => {
     const now = Date.now();
-    await notifications(ctx).insert({ id: newId('ntf'), userId, kind: note.kind, title: note.title.slice(0, 160), body: (note.body || '').slice(0, 300), link: note.link || '', read: false, createdAt: now, updatedAt: now });
+    try { await notifications(ctx).insert({ id: newId('ntf'), userId, kind: note.kind, title: note.title.slice(0, 160), body: (note.body || '').slice(0, 300), link: note.link || '', read: false, createdAt: now, updatedAt: now }); }
+    catch (error) { console.warn('[Learning] notification not saved', JSON.stringify({ requestId: ctx.requestId, kind: note.kind, error: String((error as Error)?.message || error).slice(0, 120) })); }
   };
   const kit: CourseRouteKit = { route, writeAudit, notify, lookupUser: deps.lookupUser, inviteSecret: deps.inviteSecret };
   courseApi = registerCourseRoutes(router, kit);

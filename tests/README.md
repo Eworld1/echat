@@ -29,7 +29,19 @@ The test copy runs eChat Learning **switched on**, with a test platform admin (`
 | `regression/social.test.mjs` | posts in the feed; post page; comments + reactions + notifications; "only me" posts stay private; stories; groups (create, join, post, approval, comment); private messages (send, live delivery, list, read receipt, nobody else can read) |
 | `regression/learning.test.mjs` | eChat Learning through the real server and login: open to signed-in people only, eChat's login checks apply, a course from creation to joining with the code, moderation recorded in the audit log, Learning data kept apart from eChat user records |
 | `learning/courses.test.mjs` | courses: create (draft), input checks, invite codes stored scrambled, drafts hidden (404, never 403), publish, Browse + search + categories, join (open or with code, any case/spacing), joining twice at once, learners can't see the class list / edit / invite / manage, every role's powers, a course always keeps a course admin, removed members can't rejoin, new code stops the old one, wrong-code limit, platform admin moderation (suspend / restore / remove, reason, audit, no access to the class list), delete |
-| `learning/module.test.mjs` | the Learning module on its own: permissions for every course role, platform admins can't open student work, the switch (off / admins / on), input cleaning and limits, private notifications, audit log for admins only, too many changes (429), storage down (503). Also runs against a real MongoDB when `ECHAT_TEST_MONGO_URI` points at a throw-away database |
+| `learning/module.test.mjs` | the Learning module on its own: permissions for every course role, platform admins can't open student work, the switch (off / admins / on), input cleaning and limits, private notifications, audit log for admins only, too many changes (429), storage down (503). |
 | `regression/browser.test.mjs` | sign-up on the real screen + email verification link; staying logged in after reopening; logging in again (wrong password refused); Home, Messages, Profile, Notifications, Settings and Marketplace on phone, tablet and computer: content shows, no crashes, nothing wider than the screen; Learning switched off = no menu item and "not available"; a teacher on a phone creates, publishes and shares a course; a learner on a computer joins with the code; the teacher on a tablet makes them a teaching assistant (still saved after reopening); every Learning page on phone, tablet and computer |
 
 `harness/` holds the test copy (`stack.mjs`), helpers (`client.mjs`) and the test-only server preload (`preload.mjs`).
+
+## Learning on a real MongoDB (production storage)
+
+Production keeps Learning in MongoDB. To run **every** Learning test (courses, files, assignments, quizzes,
+classes, progress) on MongoDB instead of JSON files:
+
+```
+ECHAT_TEST_MONGO_URI='mongodb+srv://…' node --test tests/learning/
+```
+
+Each test server gets a brand-new database named `echat_learning_test_…`, which is deleted at the end.
+Nothing else in that MongoDB is read or changed, but a separate, free test cluster is still the safest choice.

@@ -28,7 +28,7 @@ describe('live classes', () => {
     for (const who of ['tom', 'ann', 'bob']) await req(who, 'POST', `/courses/${courseId}/enroll`);
     await req('tia', 'PATCH', `/courses/${courseId}/members/tom`, { role: 'teaching_assistant' });
   });
-  after(async () => { s.close(); await fake.close(); });
+  after(async () => { await s.close(); await fake.close(); });
 
   it('the setup check reports problems in one word', async () => {
     assert.equal(L.readLiveKitConfig({}).status, 'not-configured');
@@ -150,6 +150,6 @@ describe('live classes', () => {
       const start = await off.req('tia', 'POST', `/courses/${id}/classes/${made.id}/start`);
       assert.equal(start.status, 503);
       assert.equal(start.json.code, 'classes-unavailable');
-    } finally { off.close(); }
+    } finally { await off.close(); }
   });
 });

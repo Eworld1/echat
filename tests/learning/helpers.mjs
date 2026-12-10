@@ -13,10 +13,22 @@ export const L = await import(bundle);
 process.on('exit', () => { try { fs.unlinkSync(bundle); } catch { /* ignore */ } });
 
 /** A test server with Learning on; people are chosen with the x-test-user header. */
+/** Which storage the Learning tests use (shown in the test output). */
+export const TEST_STORAGE = process.env.ECHAT_TEST_MONGO_URI ? 'MongoDB' : 'JSON files';
+
 export async function learningServer({ users, storage, mode = 'on', files = { r2: null, status: () => 'not-configured' }, video } = {}) {
   process.env.LEARNING_ENABLED = mode;
-  const tmp = storage ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'learning-test-'));
-  const info = storage || { mode: 'local-file', dataDir: tmp };
+  // With ECHAT_TEST_MONGO_URI every Learning test runs on a real MongoDB: a brand-new database per test
+  // server (echat_learning_test_…), dropped afterwards. Nothing else in that MongoDB is read or touched.
+  let mongo = null;
+  if (!storage && process.env.ECHAT_TEST_MONGO_URI) {
+    const { MongoClient } = await import('mongodb');
+    const client = await MongoClient.connect(process.env.ECHAT_TEST_MONGO_URI);
+    const db = client.db(`echat_learning_test_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`);
+    mongo = { client, db };
+  }
+  const tmp = storage || mongo ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'learning-test-'));
+  const info = storage || (mongo ? { mode: 'mongodb', database: () => mongo.db } : { mode: 'local-file', dataDir: tmp });
   const app = express();
   app.use(express.json());
   L.registerLearningRoutes(app, {
@@ -44,5 +56,15 @@ export async function learningServer({ users, storage, mode = 'on', files = { r2
     const res = await fetch(base + pathname, { method: 'POST', headers: { 'content-type': contentType, ...(who ? { 'x-test-user': who } : {}) }, body: bytes });
     return { status: res.status, json: await res.json().catch(() => null) };
   };
-  return { req, upload, send, info, base, close: () => { server.close(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } };
+  /** Everything Learning has saved, as one block of text (JSON files or every MongoDB collection). */
+  const savedText = async () => {
+    if (mongo) {
+      const parts = [];
+      for (const { name } of await mongo.db.listCollections().toArray()) parts.push(JSON.stringify(await mongo.db.collection(name).find({}).toArray()));
+      return parts.join('\n');
+    }
+    const dir = path.join(info.dataDir, 'learning');
+    return fs.readdirSync(dir).map(name => fs.readFileSync(path.join(dir, name), 'utf8')).join('\n');
+  };
+  return { req, upload, send, info, base, savedText, close: async () => { server.close(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); if (mongo) { await mongo.db.dropDatabase().catch(() => {}); await mongo.client.close(); } } };
 }

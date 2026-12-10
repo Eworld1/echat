@@ -132,7 +132,7 @@ async function routeSuite(label, storageFor) {
     });
     it('too many changes: 429', async () => {
       let last;
-      for (let i = 0; i < 31; i++) last = await req('bob', 'PUT', '/me', { headline: `try ${i}` });
+      for (let i = 0; i < 61; i++) last = await req('bob', 'PUT', '/me', { headline: `try ${i}` });
       assert.equal(last.status, 429);
       assert.ok(last.json.retryAfter > 0);
       assert.equal((await req('bob', 'GET', '/dashboard')).status, 200, 'reading still works');
@@ -165,7 +165,7 @@ if (process.env.ECHAT_TEST_MONGO_URI) {
   const { MongoClient } = await import('mongodb');
   await routeSuite('MongoDB', async () => {
     const client = await MongoClient.connect(process.env.ECHAT_TEST_MONGO_URI);
-    const db = client.db(`echat_learning_test_${Date.now()}`);
+    const db = client.db(`echat_learning_test_${Date.now().toString(36)}`);
     return { info: { mode: 'mongodb', database: () => db }, close: async () => { await db.dropDatabase(); await client.close(); } };
   });
 } else {

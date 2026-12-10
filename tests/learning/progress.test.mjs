@@ -41,7 +41,7 @@ describe('progress and reports', () => {
     await req('ann', 'POST', `${base()}/classes/${live}/join`);
     await req('tia', 'POST', `${base()}/classes/${live}/end`);
   });
-  after(async () => { s.close(); await fake.close(); });
+  after(async () => { await s.close(); await fake.close(); });
 
   it('learners mark published lessons done; nobody else can', async () => {
     assert.equal((await req('ann', 'POST', `${base()}/lessons/${lessonA}/done`, {})).status, 200);

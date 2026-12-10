@@ -21,7 +21,7 @@ describe('lessons and files', () => {
     await req('tia', 'POST', `/courses/${courseId}/publish`);
     await req('ann', 'POST', `/courses/${courseId}/enroll`);
   });
-  after(async () => { s.close(); await fake.close(); });
+  after(async () => { await s.close(); await fake.close(); });
 
   it('lessons start as drafts the learners can\'t see; publishing tells them', async () => {
     const created = await req('tia', 'POST', `/courses/${courseId}/lessons`, { title: 'Cells', body: 'What a cell is' });
@@ -157,6 +157,6 @@ describe('files not set up', () => {
       const courseId = (await s.req('tia', 'POST', '/courses', { title: 'No Files Course' })).json.course.id;
       assert.equal((await s.upload('tia', courseId, PDF, { fileName: 'a.pdf' })).json.code, 'files-unavailable');
       assert.equal((await s.req('tia', 'GET', `/courses/${courseId}/lessons`)).json.filesAvailable, false);
-    } finally { s.close(); }
+    } finally { await s.close(); }
   });
 });

@@ -1,8 +1,6 @@
 // eChat Learning, Stage 3: courses, joining, members, roles and moderation (permissions enforced on the server).
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { learningServer } from './helpers.mjs';
 
 const users = {
@@ -37,7 +35,8 @@ describe('courses', () => {
   });
 
   it('invite codes are kept scrambled, never as plain text', async () => {
-    const files = fs.readdirSync(path.join(s.info.dataDir, 'learning')).map(name => fs.readFileSync(path.join(s.info.dataDir, 'learning', name), 'utf8')).join('\n');
+    const files = await s.savedText();
+    assert.ok(files.includes(courseId), 'the course itself was saved');
     assert.equal(files.includes(code.replace('-', '')), false);
     assert.equal(files.includes(code), false);
   });

@@ -27,7 +27,7 @@ describe('assignments, grading and quizzes', () => {
     for (const who of ['tom', 'ann', 'bob']) assert.equal((await req(who, 'POST', `/courses/${courseId}/enroll`)).status, 200);
     assert.equal((await req('tia', 'PATCH', `/courses/${courseId}/members/tom`, { role: 'teaching_assistant' })).status, 200);
   });
-  after(async () => { s.close(); await fake.close(); });
+  after(async () => { await s.close(); await fake.close(); });
 
   it('the team makes assignments as drafts; learners only see published ones', async () => {
     const created = await req('tia', 'POST', `/courses/${courseId}/assignments`, { title: 'Lab report', instructions: 'Describe the experiment.', maxPoints: 10, dueAt: Date.now() + 86_400_000 });
