@@ -70,6 +70,20 @@ const Dashboard = lazyPage(() => import('./pages/Dashboard').then(module => ({ d
 const V2Market = lazyPage(() => import('./pages/v2/V2Market').then(module => ({ default: module.V2Market })));
 const V2MarketOrders = lazyPage(() => import('./pages/v2/V2MarketOrders').then(module => ({ default: module.V2MarketOrders })));
 
+/** One phone bottom-bar tab, Facebook style: the open tab is green with a bolder icon; a grey flash when pressed. */
+function BottomTab({ label, icon: Icon, active, onClick, badge = 0, ariaLabel, expanded }: { label: string; icon: typeof Home; active: boolean; onClick: () => void; badge?: number; ariaLabel?: string; expanded?: boolean }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={ariaLabel} aria-current={active && expanded === undefined ? 'page' : undefined} aria-expanded={expanded}
+      className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold active:bg-[#F0F2F5] max-[359px]:text-[10px] dark:active:bg-white/10 ${active ? 'text-[#0B5C3F] dark:text-[#6fcf9f]' : 'text-[#65676B] dark:text-slate-400'}`}>
+      <span className="relative">
+        <Icon size={22} strokeWidth={active ? 2.6 : 2} />
+        {badge > 0 && <span className="absolute -right-2.5 -top-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white dark:ring-[#242526]">{badgeLabel(badge)}</span>}
+      </span>
+      <span>{label}</span>
+    </button>
+  );
+}
+
 /** Signed-out people on a computer see the landing page first. Phones, the Android app and shared links do not. */
 const showDesktopLanding = () => ['/', '/home'].includes(window.location.pathname) && !/[?&](post|source)=/.test(window.location.search) &&
   window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)').matches;
@@ -684,11 +698,11 @@ export function MainApp() {
       </div>
 
       <nav aria-label="Mobile navigation" className="ec-human fixed inset-x-0 bottom-0 z-40 grid h-[calc(56px+env(safe-area-inset-bottom))] grid-cols-5 border-t border-[#DADDE1] bg-white pb-[env(safe-area-inset-bottom)] min-[769px]:hidden dark:border-white/10 dark:bg-[#242526]">
-        <button type="button" onClick={() => handleNavigate('feed')} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold max-[359px]:text-[10px] ${currentView === 'feed' ? 'text-[#0B5C3F] dark:text-[#6fcf9f]' : 'text-[#65676B] dark:text-slate-400'}`}><Home size={21}/><span>Home</span></button>
-        <button type="button" onClick={() => handleNavigate('reels')} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold max-[359px]:text-[10px] ${currentView === 'reels' ? 'text-[#0B5C3F] dark:text-[#6fcf9f]' : 'text-[#65676B] dark:text-slate-400'}`}><Film size={21}/><span>Reels</span></button>
-        <button type="button" onClick={() => navigateMarket('/marketplace')} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold max-[359px]:text-[10px] ${currentView === 'marketplace' ? 'text-[#0B5C3F] dark:text-[#6fcf9f]' : 'text-[#65676B] dark:text-slate-400'}`}><ShoppingBag size={21}/><span>Marketplace</span></button>
-        <button type="button" onClick={openMessagesTab} aria-label={unread.messages ? `Messages, ${unread.messages} unread` : 'Messages'} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold max-[359px]:text-[10px] ${currentView === 'messages' ? 'text-[#0B5C3F] dark:text-[#6fcf9f]' : 'text-[#65676B] dark:text-slate-400'}`}><span className="relative"><MessageSquare size={21}/>{unread.messages > 0 && <span className="absolute -right-2.5 -top-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{badgeLabel(unread.messages)}</span>}</span><span>Messages</span></button>
-        <button type="button" onClick={() => setMobileMenuOpen(true)} aria-expanded={mobileMenuOpen} className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold max-[359px]:text-[10px] ${mobileMenuOpen ? 'text-[#0B5C3F] dark:text-[#6fcf9f]' : 'text-[#65676B] dark:text-slate-400'}`}><Menu size={21}/><span>Menu</span></button>
+        <BottomTab label="Home" icon={Home} active={!mobileMenuOpen && currentView === 'feed'} onClick={() => handleNavigate('feed')} />
+        <BottomTab label="Reels" icon={Film} active={!mobileMenuOpen && currentView === 'reels'} onClick={() => handleNavigate('reels')} />
+        <BottomTab label="Marketplace" icon={ShoppingBag} active={!mobileMenuOpen && (currentView === 'marketplace' || currentView === 'orders')} onClick={() => navigateMarket('/marketplace')} />
+        <BottomTab label="Messages" icon={MessageSquare} active={!mobileMenuOpen && currentView === 'messages'} onClick={openMessagesTab} badge={unread.messages} ariaLabel={unread.messages ? `Messages, ${unread.messages} unread` : 'Messages'} />
+        <BottomTab label="Menu" icon={Menu} active={mobileMenuOpen} onClick={() => setMobileMenuOpen(true)} expanded={mobileMenuOpen} />
       </nav>
 
       {/* Floating Messenger Window */}
