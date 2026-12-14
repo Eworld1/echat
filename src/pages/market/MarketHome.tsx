@@ -17,7 +17,7 @@ interface Props {
 }
 
 const SORTS: { id: SortOrder; label: string }[] = [{ id: 'newest', label: 'Newest' }, { id: 'price_low', label: 'Lowest price' }, { id: 'price_high', label: 'Highest price' }];
-const selectClass = 'min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-[#0B5C3F] focus:ring-2 focus:ring-[#0B5C3F]/15';
+const selectClass = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-[#0B5C3F] focus:ring-2 focus:ring-[#0B5C3F]/15';
 
 export const MarketHome: React.FC<Props> = ({ listings: allListings, loading, error, favorites, onToggleFavorite, onNavigate, viewerFriends = [], categoriesView = false }) => {
   const listings = useMemo(() => allListings.filter(item => !(item.hideFromFriends && viewerFriends.includes(item.sellerId))), [allListings, viewerFriends]);
@@ -60,29 +60,29 @@ export const MarketHome: React.FC<Props> = ({ listings: allListings, loading, er
       {panelOpen && (
         <section className="grid gap-3 rounded-lg bg-white p-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Filters">
           <div>
-            <p className="mb-1 text-xs font-bold uppercase tracking-wider text-slate-500">Price (Le)</p>
+            <p className="mb-1 text-[15px] font-semibold text-[#050505]">Price (Le)</p>
             <div className="grid grid-cols-2 gap-2">
               <input inputMode="numeric" value={filters.minPrice} onChange={event => update({ minPrice: event.target.value.replace(/[^\d]/g, '') })} placeholder="Min" aria-label="Minimum price" className={selectClass} />
               <input inputMode="numeric" value={filters.maxPrice} onChange={event => update({ maxPrice: event.target.value.replace(/[^\d]/g, '') })} placeholder="Max" aria-label="Maximum price" className={selectClass} />
             </div>
           </div>
           <label className="block">
-            <span className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-500">Location</span>
+            <span className="mb-1 block text-[15px] font-semibold text-[#050505]">Location</span>
             <select value={filters.location} onChange={event => update({ location: event.target.value })} className={selectClass}>
               <option value="All">All of Sierra Leone</option>
               {LOCATIONS.map(place => <option key={place}>{place}</option>)}
             </select>
           </label>
           <div>
-            <p className="mb-1 text-xs font-bold uppercase tracking-wider text-slate-500">Condition</p>
-            <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#F0F2F5] p-1">
+            <p className="mb-1 text-[15px] font-semibold text-[#050505]">Condition</p>
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#F0F2F5] p-1">
               {(['All', 'New', 'Used'] as const).map(value => (
                 <button key={value} type="button" onClick={() => update({ condition: value })} aria-pressed={filters.condition === value} className={`min-h-9 rounded-lg text-sm font-bold ${filters.condition === value ? 'bg-white text-[#0B5C3F] shadow-sm' : 'text-slate-600'}`}>{value}</button>
               ))}
             </div>
           </div>
           <label className="block">
-            <span className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-500">Sort by</span>
+            <span className="mb-1 block text-[15px] font-semibold text-[#050505]">Sort by</span>
             <select value={filters.sort} onChange={event => update({ sort: event.target.value as SortOrder })} className={selectClass}>
               {SORTS.map(sort => <option key={sort.id} value={sort.id}>{sort.label}</option>)}
             </select>
@@ -103,7 +103,7 @@ export const MarketHome: React.FC<Props> = ({ listings: allListings, loading, er
         ))}
       </div>
 
-      {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+      {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
 
       {categoriesView ? (
         <section aria-label="All categories" className="rounded-lg bg-white p-3">
@@ -130,8 +130,8 @@ export const MarketHome: React.FC<Props> = ({ listings: allListings, loading, er
         {loading ? Array.from({ length: 8 }, (_, index) => <CardSkeleton key={index} />)
           : results.length === 0 ? (
             listings.some(item => item.status === 'active' || !item.status)
-              ? <EmptyState title="No matching listings" text="Try a different search, category or filter." action={<button type="button" onClick={() => update(DEFAULT_FILTERS)} className="min-h-11 rounded-xl bg-[#0B5C3F] px-5 text-sm font-bold text-white">Clear all filters</button>} />
-              : <EmptyState title="No listings yet - Be the first to sell" text="Snap a photo, set a price and reach buyers across Sierra Leone." action={<button type="button" onClick={() => onNavigate('/marketplace/sell')} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0B5C3F] px-5 text-sm font-bold text-white"><Plus size={17} />Sell something</button>} />
+              ? <EmptyState title="No matching listings" text="Try a different search, category or filter." action={<button type="button" onClick={() => update(DEFAULT_FILTERS)} className="min-h-11 rounded-lg bg-[#0B5C3F] px-5 text-sm font-bold text-white">Clear all filters</button>} />
+              : <EmptyState title="No listings yet" text="Items people sell will show here." action={<button type="button" onClick={() => onNavigate('/marketplace/sell')} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#0B5C3F] px-5 text-sm font-bold text-white"><Plus size={17} />Sell something</button>} />
           )
             : results.map(item => <ListingCard key={item.id} item={item} saved={favorites.has(item.id)} onToggleSave={() => onToggleFavorite(item)} onOpen={() => onNavigate(`/marketplace/listing/${encodeURIComponent(item.id)}`)} />)}
       </div>

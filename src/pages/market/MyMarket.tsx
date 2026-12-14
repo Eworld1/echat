@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Eye, EyeOff, HandCoins, Heart, MessageCircle, Pencil, Plus, Rocket, RotateCcw, Trash2 } from 'lucide-react';
+import { Bookmark, CheckCircle2, Eye, EyeOff, HandCoins, MessageCircle, Pencil, Plus, Rocket, RotateCcw, Trash2 } from 'lucide-react';
 import { getV2Listing } from '../../services/v2Market';
 import { api, type MarketOffer, type MarketPayment } from '../../services/api';
 import { friendlyError } from '../../services/friendlyError';
@@ -36,7 +36,7 @@ const PaymentsList: React.FC<{ uid: string; onNavigate: (route: string) => void 
     finally { setBusyId(''); }
   };
   if (!items) return <div className="space-y-2">{[0, 1].map(i => <div key={i} className="h-20 animate-pulse rounded-lg bg-white" />)}</div>;
-  if (!items.length) return <EmptyState title="No payments yet" text="When you buy or sell with Buy Now, the payment shows here." icon={<HandCoins size={30} />} />;
+  if (!items.length) return <EmptyState title="No payments yet" text="When you buy or sell with Buy Now, the payment shows here." icon={<HandCoins size={40} />} />;
   return (
     <div className="space-y-2">
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
@@ -90,7 +90,7 @@ const OffersList: React.FC<{ uid: string; onNavigate: (route: string) => void }>
   }, []);
   if (!offers) return <div className="space-y-2">{[0, 1].map(i => <div key={i} className="h-20 animate-pulse rounded-lg bg-white" />)}</div>;
   if (error) return <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>;
-  if (!offers.length) return <EmptyState title="No offers yet" text="When a buyer makes an offer, or you make one, it shows here." icon={<HandCoins size={30} />} />;
+  if (!offers.length) return <EmptyState title="No offers yet" text="When a buyer makes an offer, or you make one, it shows here." icon={<HandCoins size={40} />} />;
   return (
     <ul className="space-y-2">
       {offers.map(offer => {
@@ -161,7 +161,7 @@ export const MyListings: React.FC<MineProps> = ({ listings, loading, uid, favori
       {tab === 'payments' ? <PaymentsList uid={uid} onNavigate={onNavigate} /> : tab === 'offers' ? <OffersList uid={uid} onNavigate={onNavigate} /> : loading ? <div className="space-y-2">{[0, 1, 2].map(i => <div key={i} className="flex animate-pulse gap-3 rounded-lg bg-white p-3"><div className="h-24 w-24 rounded-lg bg-[#E4E6EB]" /><div className="flex-1 space-y-2 py-1"><div className="h-4 w-2/3 rounded bg-[#E4E6EB]" /><div className="h-4 w-1/3 rounded bg-[#E4E6EB]" /></div></div>)}</div>
         : shown.length === 0 ? (
           mine.length === 0
-            ? <EmptyState title="You haven't listed anything yet" text="Snap a photo, set a price and reach buyers across Sierra Leone." action={<button type="button" onClick={() => onNavigate('/marketplace/sell')} className="ec-btn-blue inline-flex min-h-11 items-center gap-2 rounded-md px-5 text-[15px] font-semibold"><Plus size={18} />Create new listing</button>} />
+            ? <EmptyState title="You haven't listed anything yet" text="Items you sell will show here." action={<button type="button" onClick={() => onNavigate('/marketplace/sell')} className="ec-btn-blue inline-flex min-h-11 items-center gap-2 rounded-md px-5 text-[15px] font-semibold"><Plus size={18} />Create new listing</button>} />
             : <EmptyState title={`No ${STATUS[tab]?.label.toLowerCase() || ''} listings`} text="Choose another tab to see the rest." icon={<CheckCircle2 size={30} />} />
         ) : (
           <ul className="space-y-2">
@@ -223,13 +223,13 @@ export const SavedListings: React.FC<SavedProps> = ({ listings, loading, favorit
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-3 pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-8">
-      <header className="space-y-3 rounded-lg bg-white p-3 shadow-sm ring-1 ring-slate-200/70 sm:p-4">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Saved items</h1>
+      <header className="space-y-3 rounded-lg bg-white p-3 sm:p-4">
+        <h1 className="text-[26px] font-bold tracking-tight text-[#050505]">Saved items</h1>
         <MarketNav active="saved" onNavigate={onNavigate} savedCount={favorites.size} />
       </header>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
         {loading ? Array.from({ length: 4 }, (_, index) => <CardSkeleton key={index} />)
-          : saved.length === 0 ? <EmptyState title="No saved items yet" text="Tap the ♥ on any listing to save it here." icon={<Heart size={30} />} action={<button type="button" onClick={() => onNavigate('/marketplace')} className="min-h-11 rounded-xl bg-[#0B5C3F] px-5 text-sm font-bold text-white">Browse Marketplace</button>} />
+          : saved.length === 0 ? <EmptyState title="No saved items yet" text="Tap Save on any listing to keep it here." icon={<Bookmark size={40} />} action={<button type="button" onClick={() => onNavigate('/marketplace')} className="min-h-11 rounded-lg bg-[#0B5C3F] px-5 text-sm font-bold text-white">Browse Marketplace</button>} />
             : saved.map(item => <ListingCard key={item.id} item={item} saved onToggleSave={() => onToggleFavorite(item)} onOpen={() => onNavigate(`/marketplace/listing/${encodeURIComponent(item.id)}`)} />)}
       </div>
       {gone.length > 0 && <p className="px-1 text-xs text-slate-500">{gone.length} saved item{gone.length === 1 ? ' was' : 's were'} removed by the seller.</p>}

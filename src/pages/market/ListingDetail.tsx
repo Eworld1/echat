@@ -66,10 +66,10 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
   if (!listing) {
     if (fetched === undefined && !live) return <div className="mx-auto max-w-5xl animate-pulse space-y-3"><div className="aspect-square rounded-lg bg-slate-200 sm:aspect-[4/3]" /><div className="h-6 w-40 rounded bg-slate-200" /><div className="h-4 w-64 rounded bg-slate-100" /></div>;
     return (
-      <div className="mx-auto max-w-xl rounded-lg bg-white p-8 text-center shadow-sm">
+      <div className="mx-auto max-w-xl rounded-lg bg-white p-8 text-center">
         <p className="text-lg font-bold text-slate-900">This listing is no longer available</p>
         <p className="mt-1 text-sm text-slate-600">It may have been deleted by the seller.</p>
-        <button type="button" onClick={onBack} className="mt-4 min-h-11 rounded-xl bg-[#0B5C3F] px-5 text-sm font-bold text-white">Back to Marketplace</button>
+        <button type="button" onClick={onBack} className="mt-4 min-h-11 rounded-lg bg-[#0B5C3F] px-5 text-sm font-bold text-white">Back to Marketplace</button>
       </div>
     );
   }
@@ -156,7 +156,7 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
     <div className="mx-auto max-w-5xl pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-8">
       <button type="button" onClick={onBack} className="mb-2 flex min-h-10 items-center gap-2 text-sm font-bold text-slate-600 hover:text-slate-900"><ArrowLeft size={18} />Marketplace</button>
       {notice && <div role="status" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[95] -translate-x-1/2 rounded-full bg-slate-900 px-5 py-3 text-sm font-semibold text-white shadow-md">{notice}</div>}
-      {error && <p role="alert" className="mb-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+      {error && <p role="alert" className="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="overflow-hidden rounded-lg bg-[#1A1A1A] lg:self-start">
@@ -182,12 +182,12 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
             )}
             {isOwner && (
               <div className="mt-4 grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => onNavigate(`/marketplace/edit/${encodeURIComponent(listing.id)}`)} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#F0F2F5] text-sm font-bold text-slate-900"><Pencil size={16} />Edit</button>
-                <button type="button" onClick={() => void toggleSold()} disabled={busy} className={`flex min-h-11 items-center justify-center gap-2 rounded-xl text-sm font-bold ${sold ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#E7F1EC] text-[#0B5C3F]'}`}>{busy ? <Loader2 size={16} className="animate-spin" /> : sold ? <RotateCcw size={16} /> : <CheckCircle2 size={16} />}{sold ? 'Mark available' : 'Mark as Sold'}</button>
-                <button type="button" onClick={() => void share()} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#F0F2F5] text-sm font-bold text-slate-900"><Share2 size={16} />Share</button>
-                <button type="button" onClick={() => void boost()} disabled={busy || listing.status !== 'active'} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#F0F2F5] text-sm font-bold text-slate-900 disabled:opacity-50"><Rocket size={16} />Boost</button>
-                <button type="button" onClick={() => void toggleHidden()} disabled={busy || sold} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#F0F2F5] text-sm font-bold text-slate-900 disabled:opacity-50">{listing.status === 'hidden' ? <><Eye size={16} />Unhide</> : <><EyeOff size={16} />Hide</>}</button>
-                <button type="button" onClick={() => setConfirmDelete(true)} className="col-span-2 flex min-h-11 items-center justify-center gap-2 rounded-xl bg-rose-50 text-sm font-bold text-rose-700"><Trash2 size={16} />Delete</button>
+                <button type="button" onClick={() => onNavigate(`/marketplace/edit/${encodeURIComponent(listing.id)}`)} className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#F0F2F5] text-sm font-bold text-slate-900"><Pencil size={16} />Edit</button>
+                <button type="button" onClick={() => void toggleSold()} disabled={busy} className={`flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-bold ${sold ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#E7F1EC] text-[#0B5C3F]'}`}>{busy ? <Loader2 size={16} className="animate-spin" /> : sold ? <RotateCcw size={16} /> : <CheckCircle2 size={16} />}{sold ? 'Mark available' : 'Mark as Sold'}</button>
+                <button type="button" onClick={() => void share()} className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#F0F2F5] text-sm font-bold text-slate-900"><Share2 size={16} />Share</button>
+                <button type="button" onClick={() => void boost()} disabled={busy || listing.status !== 'active'} className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#F0F2F5] text-sm font-bold text-slate-900 disabled:opacity-50"><Rocket size={16} />Boost</button>
+                <button type="button" onClick={() => void toggleHidden()} disabled={busy || sold} className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#F0F2F5] text-sm font-bold text-slate-900 disabled:opacity-50">{listing.status === 'hidden' ? <><Eye size={16} />Unhide</> : <><EyeOff size={16} />Hide</>}</button>
+                <button type="button" onClick={() => setConfirmDelete(true)} className="col-span-2 flex min-h-11 items-center justify-center gap-2 rounded-lg bg-rose-50 text-sm font-bold text-rose-700"><Trash2 size={16} />Delete</button>
               </div>
             )}
           </section>
@@ -219,10 +219,10 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
               </div>
             )}
             <div className="mt-2 grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => onViewProfile ? onViewProfile(listing.sellerId) : onNavigate(`/marketplace/seller/${listing.sellerId}`)} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#F0F2F5] text-sm font-bold text-slate-900"><UserRound size={16} />View Profile</button>
-              <button type="button" onClick={() => onNavigate(`/marketplace/seller/${listing.sellerId}`)} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#F0F2F5] text-sm font-bold text-slate-900"><Tag size={16} />Seller's items</button>
-              {!isOwner && sellerProfile?.showContactInfo && sellerProfile.whatsappNumber && <a href={`https://wa.me/${sellerProfile.whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi, I'm interested in your ${listing.title} on EChat`)}`} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center justify-center rounded-xl bg-[#25D366] text-sm font-bold text-white">WhatsApp</a>}
-              {!isOwner && sellerProfile?.showContactInfo && sellerProfile.phoneNumber && <a href={`tel:${sellerProfile.phoneNumber}`} className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 text-sm font-bold text-slate-800"><Phone size={16} />Call</a>}
+              <button type="button" onClick={() => onViewProfile ? onViewProfile(listing.sellerId) : onNavigate(`/marketplace/seller/${listing.sellerId}`)} className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#F0F2F5] text-sm font-bold text-slate-900"><UserRound size={16} />View Profile</button>
+              <button type="button" onClick={() => onNavigate(`/marketplace/seller/${listing.sellerId}`)} className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#F0F2F5] text-sm font-bold text-slate-900"><Tag size={16} />Seller's items</button>
+              {!isOwner && sellerProfile?.showContactInfo && sellerProfile.whatsappNumber && <a href={`https://wa.me/${sellerProfile.whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi, I'm interested in your ${listing.title} on EChat`)}`} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center justify-center rounded-lg bg-[#25D366] text-sm font-bold text-white">WhatsApp</a>}
+              {!isOwner && sellerProfile?.showContactInfo && sellerProfile.phoneNumber && <a href={`tel:${sellerProfile.phoneNumber}`} className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-300 text-sm font-bold text-slate-800"><Phone size={16} />Call</a>}
             </div>
           </section>
 
@@ -239,7 +239,7 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
               <button type="button" onClick={() => setReporting(value => !value)} className="flex min-h-10 items-center gap-2 text-sm font-semibold text-slate-500 hover:text-rose-600"><Flag size={15} />Report this listing</button>
               {reporting && (
                 <div className="mt-1 space-y-1 rounded-lg bg-white p-2 ring-1 ring-slate-200" role="menu">
-                  {REPORT_REASONS.map(reason => <button key={reason} type="button" role="menuitem" onClick={() => void report(reason)} className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50">{reason}</button>)}
+                  {REPORT_REASONS.map(reason => <button key={reason} type="button" role="menuitem" onClick={() => void report(reason)} className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50">{reason}</button>)}
                 </div>
               )}
             </div>

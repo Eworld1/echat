@@ -16,7 +16,7 @@ export const ListingCard: React.FC<{ item: Listing; saved?: boolean; onOpen: () 
   <article className="group relative min-w-0">
     <button type="button" onClick={onOpen} className="block w-full text-left" aria-label={`${item.title}, ${formatPrice(item.price)}`}>
       <div className="relative aspect-square overflow-hidden rounded-lg bg-[#E4E6EB]">
-        <ListingImage src={item.photos?.[0]} alt={item.title} className="h-full w-full transition duration-300 group-hover:scale-[1.02]" />
+        <ListingImage src={item.photos?.[0]} alt={item.title} className="h-full w-full" />
         {item.status === 'sold' && <span className="absolute left-2 top-2 rounded-md bg-[#1A1A1A]/85 px-2 py-0.5 text-[11px] font-bold tracking-wide text-white">SOLD</span>}
       </div>
       <div className="px-0.5 pt-1.5">
@@ -36,18 +36,18 @@ export const ListingCard: React.FC<{ item: Listing; saved?: boolean; onOpen: () 
 );
 
 export const CardSkeleton: React.FC = () => (
-  <div className="animate-pulse overflow-hidden rounded-lg bg-white ring-1 ring-slate-200/70" aria-hidden="true">
-    <div className="aspect-square bg-slate-200" />
-    <div className="space-y-2 p-2.5"><div className="h-4 w-20 rounded bg-slate-200" /><div className="h-3 w-full rounded bg-slate-100" /><div className="h-3 w-2/3 rounded bg-slate-100" /></div>
+  <div className="animate-pulse" aria-hidden="true">
+    <div className="aspect-square rounded-lg bg-[#E4E6EB]" />
+    <div className="space-y-1.5 px-0.5 pt-1.5"><div className="h-4 w-20 rounded bg-[#E4E6EB]" /><div className="h-3.5 w-full rounded bg-[#F0F2F5]" /><div className="h-3 w-2/3 rounded bg-[#F0F2F5]" /></div>
   </div>
 );
 
 export const EmptyState: React.FC<{ title: string; text: string; action?: React.ReactNode; icon?: React.ReactNode }> = ({ title, text, action, icon }) => (
-  <div className="col-span-full rounded-lg bg-white px-6 py-10 text-center shadow-sm ring-1 ring-slate-200/70">
-    <div className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-full bg-[#E7F1EC] text-[#0B5C3F]">{icon || <Store size={30} />}</div>
-    <p className="text-lg font-bold text-slate-900">{title}</p>
-    <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">{text}</p>
-    {action && <div className="mt-5">{action}</div>}
+  <div className="col-span-full rounded-lg bg-white px-6 py-10 text-center">
+    <div className="mx-auto mb-2 grid place-items-center text-[#65676B]">{icon || <Store size={40} />}</div>
+    <p className="text-[17px] font-bold text-[#050505]">{title}</p>
+    <p className="mx-auto mt-1 max-w-sm text-[15px] text-[#65676B]">{text}</p>
+    {action && <div className="mt-4">{action}</div>}
   </div>
 );
 
@@ -57,8 +57,8 @@ export const ConfirmDialog: React.FC<{ title: string; text: string; confirmLabel
       <h2 className="text-lg font-bold text-slate-900">{title}</h2>
       <p className="mt-1 text-sm text-slate-600">{text}</p>
       <div className="mt-5 grid grid-cols-2 gap-2">
-        <button type="button" disabled={busy} onClick={onCancel} className="min-h-11 rounded-xl border border-slate-300 text-sm font-bold text-slate-700">Cancel</button>
-        <button type="button" disabled={busy} onClick={onConfirm} className={`min-h-11 rounded-xl text-sm font-bold text-white disabled:opacity-60 ${danger ? 'bg-rose-600' : 'bg-[#0B5C3F]'}`}>{busy ? 'Please wait…' : confirmLabel}</button>
+        <button type="button" disabled={busy} onClick={onCancel} className="min-h-11 rounded-lg bg-[#E4E6EB] text-[15px] font-semibold text-[#050505]">Cancel</button>
+        <button type="button" disabled={busy} onClick={onConfirm} className={`min-h-11 rounded-lg text-[15px] font-semibold text-white disabled:opacity-60 ${danger ? 'bg-rose-600' : 'bg-[#0B5C3F]'}`}>{busy ? 'Please wait…' : confirmLabel}</button>
       </div>
     </div>
   </div>
@@ -66,13 +66,12 @@ export const ConfirmDialog: React.FC<{ title: string; text: string; confirmLabel
 
 export type MarketSection = 'browse' | 'sell' | 'mine' | 'saved' | 'orders' | 'categories' | 'messages';
 
-/** Facebook-style Marketplace top navigation. */
-/** Marketplace tabs (Facebook style pills): Browse · My Listings · Selling · Categories · Messages · Saved · Orders. */
+/** Marketplace tabs (Facebook style pills): Browse · My Listings · Sell · Categories · Messages · Saved · Orders. */
 export const MarketNav: React.FC<{ active: MarketSection; onNavigate: (route: string) => void; savedCount?: number }> = ({ active, onNavigate, savedCount }) => {
   const items: { id: MarketSection; label: string; icon: React.ReactNode; route: string }[] = [
     { id: 'browse', label: 'Browse', icon: <Store size={16} />, route: '/marketplace' },
     { id: 'mine', label: 'My Listings', icon: <Tag size={16} />, route: '/marketplace/mine' },
-    { id: 'sell', label: 'Selling', icon: <Plus size={16} />, route: '/marketplace/sell' },
+    { id: 'sell', label: 'Sell', icon: <Plus size={16} />, route: '/marketplace/sell' },
     { id: 'categories', label: 'Categories', icon: <LayoutGrid size={16} />, route: '/marketplace/categories' },
     { id: 'messages', label: 'Messages', icon: <MessageCircle size={16} />, route: '/messages' },
     { id: 'saved', label: `Saved${savedCount ? ` (${savedCount})` : ''}`, icon: <Bookmark size={16} />, route: '/marketplace/saved' },
