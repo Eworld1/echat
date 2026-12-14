@@ -48,7 +48,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const root = document.documentElement;
     root.classList.toggle('dark', resolvedTheme === 'dark');
     root.style.colorScheme = resolvedTheme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolvedTheme === 'dark' ? '#0f172a' : '#2563EB');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolvedTheme === 'dark' ? '#18191A' : '#FFFFFF');
   }, [resolvedTheme]);
 
   useEffect(() => {
