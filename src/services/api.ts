@@ -80,6 +80,18 @@ export interface LiveSetupPayload {
 }
 export interface ScheduledLive extends LiveSetupPayload { id: string; hostId: string; hostName: string; hostAvatar: string; title: string; category: string; location: string; scheduledFor: number; status: 'scheduled' | 'cancelled' | 'started'; createdAt: number }
 
+/** One call in Echat Chat > Calls (as seen by me). */
+export interface CallHistoryItem {
+  id: string;
+  partner: User;
+  direction: 'outgoing' | 'incoming';
+  callType: 'audio' | 'video';
+  status: 'ringing' | 'answered' | 'declined' | 'missed' | 'cancelled';
+  startedAt: number;
+  /** Seconds, for answered calls that ended. */
+  duration: number | null;
+}
+
 export interface DirectMessage {
   _id: string;
   senderId: string;
@@ -609,6 +621,17 @@ export const api = {
   async getConversationPartners(): Promise<string[]> {
     const res = await fetch(apiUrl('/api/conversations'), { headers: await privateHeaders() });
     return readResponse<string[]>(res, 'Could not load conversations');
+  },
+  /** The Echat support account (E-Chat Admin / EWORLD); chats with it get E-Chat Assistant replies. */
+  async getSupportContact(): Promise<User> {
+    const res = await fetch(apiUrl('/api/support/contact'), { headers: await privateHeaders(), cache: 'no-store' });
+    return (await readResponse<{ user: User }>(res, 'Support is not available right now.')).user;
+  },
+  /** My 1-to-1 calls, newest first (Echat Chat > Calls). */
+  async getCallHistory(): Promise<CallHistoryItem[]> {
+    const res = await fetch(apiUrl('/api/calls'), { headers: await privateHeaders(), cache: 'no-store' });
+    const data = await readResponse<{ calls: CallHistoryItem[] }>(res, 'Could not load your calls');
+    return Array.isArray(data.calls) ? data.calls : [];
   },
   async getDmConversations(authUserId?: string): Promise<DirectConversation[]> {
     return cachedApiRead('dm:conversations', async () => {

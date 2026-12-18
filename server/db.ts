@@ -6,7 +6,7 @@ import bcrypt from 'bcryptjs';
 import { isStoryReactionText } from './messagePreview.js';
 import { isAssistantAccount } from './autoAssistant.js';
 import { COLLECTIONS, WriteThroughSync, keyOf, type DirectMessageRecord, type DirectMessageUpdate, type PersistenceDriver, type Snapshot } from './persistence.js';
-import { AuditLog, User, Post, Story, Message, Notification, Comment, ReactionType, AdminStats, Page, PagePost, Group, GroupPost, EventItem, JobItem, SiteConfig, LiveAccessRequest, LiveAccessMode, VerificationRequest, PlaceTrashItem, PlaceReport } from './types.js';
+import { AuditLog, CallLog, User, Post, Story, Message, Notification, Comment, ReactionType, AdminStats, Page, PagePost, Group, GroupPost, EventItem, JobItem, SiteConfig, LiveAccessRequest, LiveAccessMode, VerificationRequest, PlaceTrashItem, PlaceReport } from './types.js';
 
 // FIX: Try multiple locations because AI Studio wipes process.cwd()/data on Republish
 const POSSIBLE_DATA_DIRS = [
@@ -37,6 +37,8 @@ export interface DatabaseSchema {
   placeTrash: PlaceTrashItem[];
   /** Reports about Pages / Groups (or their members) for the Echat admin. */
   placeReports: PlaceReport[];
+  /** 1-to-1 calls for Echat Chat > Calls (90 days). */
+  callLogs: CallLog[];
   /** One row per account setting (Security & Privacy, Advanced Security): the settings table. */
   user_settings: UserSettingRow[];
 }
@@ -159,6 +161,7 @@ class Database {
               verificationRequests: Array.isArray(parsed.verificationRequests) ? parsed.verificationRequests : [],
               placeTrash: Array.isArray(parsed.placeTrash) ? parsed.placeTrash : [],
               placeReports: Array.isArray(parsed.placeReports) ? parsed.placeReports : [],
+              callLogs: Array.isArray(parsed.callLogs) ? parsed.callLogs : [],
       user_settings: Array.isArray(parsed.user_settings) ? parsed.user_settings : [],
               directMessages: Array.isArray(parsed.directMessages) ? parsed.directMessages : [],
               pages: (Array.isArray(parsed.pages) && parsed.pages.length > 0) ? parsed.pages : SEED_PAGES,
@@ -194,6 +197,7 @@ class Database {
       verificationRequests: [],
       placeTrash: [],
       placeReports: [],
+      callLogs: [],
       user_settings: [],
       directMessages: [],
       pages: SEED_PAGES,
@@ -412,6 +416,7 @@ class Database {
       verificationRequests: Array.isArray(parsed.verificationRequests) ? parsed.verificationRequests : [],
       placeTrash: Array.isArray(parsed.placeTrash) ? parsed.placeTrash : [],
       placeReports: Array.isArray(parsed.placeReports) ? parsed.placeReports : [],
+      callLogs: Array.isArray(parsed.callLogs) ? parsed.callLogs : [],
       user_settings: Array.isArray(parsed.user_settings) ? parsed.user_settings : [],
       directMessages: Array.isArray(parsed.directMessages) ? parsed.directMessages : [],
       pages: Array.isArray(parsed.pages) && parsed.pages.length > 0 ? parsed.pages : SEED_PAGES,
@@ -1833,6 +1838,30 @@ class Database {
     this.recountShares(false);
     this.save();
     return { place, feedPosts };
+  }
+
+  // ----- Call history (Echat Chat > Calls) -----
+  private static readonly CALL_LOG_DAYS = 90;
+
+  /** A new 1-to-1 call starts ringing. Older than 90 days: dropped. */
+  addCallLog(entry: Omit<CallLog, 'id' | 'status' | 'startedAt'>): CallLog {
+    const log: CallLog = { ...entry, id: 'call_' + crypto.randomBytes(8).toString('hex'), status: 'ringing', startedAt: Date.now() };
+    const cutoff = Date.now() - Database.CALL_LOG_DAYS * 24 * 60 * 60 * 1000;
+    this.data.callLogs = [log, ...(this.data.callLogs || []).filter(item => item.startedAt > cutoff)].slice(0, 20000);
+    this.save();
+    return log;
+  }
+
+  updateCallLog(id: string, patch: Partial<Pick<CallLog, 'status' | 'answeredAt' | 'endedAt'>>): void {
+    const log = (this.data.callLogs || []).find(item => item.id === id);
+    if (!log) return;
+    Object.assign(log, patch);
+    this.save();
+  }
+
+  /** This person's calls, newest first (callers and receivers only, never anyone else). */
+  callLogsFor(userId: string, limit = 100): CallLog[] {
+    return (this.data.callLogs || []).filter(item => item.callerId === userId || item.receiverId === userId).slice(0, limit);
   }
 
   /** Echat admin delete: kept in Trash 30 days (restore puts it back with its posts). */

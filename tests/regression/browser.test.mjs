@@ -195,6 +195,36 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     });
   }
 
+  it('Echat Chat: opens from Echat with no second login, green header, Chats / Calls / Status / Settings', async () => {
+    const { page, errors } = phone;
+    const before = errors.length;
+    await page.goto(`${stack.webUrl}/messenger?from=echat`, { waitUntil: 'domcontentloaded' });
+    assert.ok(await waitFor(async () => /by EWORLD/.test(await bodyText(page)) && Boolean(await page.$('[data-testid=chat-tab-chats]')), 20000), 'Echat Chat opens straight away (no "Continue as")');
+    assert.equal(await page.evaluate(() => document.title), 'Echat Chat');
+    await page.evaluate(() => document.querySelector('[data-testid=chat-tab-calls]').click());
+    assert.ok(await waitFor(async () => /recent calls/i.test(await bodyText(page)) && Boolean(await page.$('[data-testid=calls-tab]')), 8000), 'Calls tab');
+    assert.ok(await waitFor(async () => /no calls yet/i.test(await bodyText(page)) || (await page.$$('[data-testid=call-row]')).length > 0, 8000), 'call history loaded');
+    await page.evaluate(() => document.querySelector('[data-testid=chat-tab-status]').click());
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=status-tab]')), 5000), 'Status tab');
+    await page.evaluate(() => document.querySelector('[data-testid=chat-tab-settings]').click());
+    assert.ok(await waitFor(async () => /contact support/i.test(await bodyText(page)) && /privacy and security/i.test(await bodyText(page)), 5000), 'Settings tab');
+    await page.evaluate(() => document.querySelector('[data-testid=settings-chats]').click());
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=chat-settings-sheet]')), 5000), 'Chat settings open inside Echat Chat');
+    await page.screenshot({ path: path.join(SHOTS, 'echat-chat-settings-phone.png') });
+    await page.goBack(); // phone Back closes the sheet
+    await sleep(500);
+    await page.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]')?.click());
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=new-chat-fab]')), 5000), 'Chats tab with the New chat button');
+    await page.screenshot({ path: path.join(SHOTS, 'echat-chat-chats-phone.png') });
+    assert.ok(await noOverflow(page) <= 1, 'not wider than the phone');
+    const crashes = errors.slice(before).filter(message => !/^Failed to fetch$/.test(message));
+    assert.deepEqual(crashes, [], crashes.join(' | '));
+    // Back to Echat with one tap, still logged in.
+    await page.evaluate(() => document.querySelector('[data-testid=open-echat]')?.click());
+    // (the page changes here, so a read during the switch is just tried again)
+    assert.ok(await waitFor(async () => /what's on your mind/i.test(await bodyText(page).catch(() => '')), 20000), 'Open Echat goes to the Home feed, still logged in');
+  });
+
   it('logging out removes this account\'s saved chats and queue from the phone', async () => {
     const fresh = await openBrowser(SIZES.phone);
     try {

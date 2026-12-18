@@ -80,7 +80,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
   ];
   const more: NavItem[] = [
     { id: 'ask-echat', label: 'Ask eChat AI', icon: <Sparkles size={18} />, action: () => { onClose?.(); window.setTimeout(() => window.dispatchEvent(new Event('echat:ask-echat')), 0); }, active: false },
-    { id: 'messenger', label: 'eChat Messenger', icon: <MessagesSquare size={18} />, action: () => { window.location.href = '/messenger?from=echat'; }, active: false },
+    { id: 'messenger', label: 'Echat Chat', icon: <MessagesSquare size={18} />, action: () => { window.location.href = '/messenger?from=echat'; }, active: false },
     { id: 'jobs', label: 'Jobs', icon: <Briefcase size={18} />, action: () => onNavigate('jobs'), active: currentView === 'jobs' },
     { id: 'wallet', label: 'Wallet', icon: <Wallet size={18} />, action: () => onNavigate('wallet'), active: currentView === 'wallet' || currentView === 'adminWallet' },
     { id: 'games', label: 'Games', icon: <Gamepad2 size={18} />, action: () => onNavigate('games'), active: currentView === 'games' },

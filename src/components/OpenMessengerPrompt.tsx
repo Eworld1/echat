@@ -8,7 +8,7 @@ export const shouldAskOpenMessenger = () => {
   try { return sessionStorage.getItem(STAY_KEY) !== '1'; } catch { return true; }
 };
 
-/** Messages tab tapped: offer eChat Messenger (same account, same chats). */
+/** Messages tab tapped: offer Echat Chat (same account, same chats). */
 export const OpenMessengerPrompt: React.FC<{ onStay: () => void; onClose: () => void }> = ({ onStay, onClose }) => {
   const stay = () => {
     try { sessionStorage.setItem(STAY_KEY, '1'); } catch { /* private mode */ }
@@ -20,15 +20,15 @@ export const OpenMessengerPrompt: React.FC<{ onStay: () => void; onClose: () => 
         <div className="flex items-start gap-3">
           <img src="/messenger/icon-192.png" alt="" className="h-12 w-12 rounded-lg" />
           <div className="min-w-0 flex-1">
-            <p id="open-messenger-title" className="text-[17px] font-semibold leading-tight text-[#1A1A1A]">Open in eChat Messenger for faster chat?</p>
+            <p id="open-messenger-title" className="text-[17px] font-semibold leading-tight text-[#1A1A1A]">Open in Echat Chat for faster chat?</p>
             <p className="mt-1 text-sm text-[#65676B]">Same account and same chats. Lighter on data.</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-700"><X size={20} /></button>
         </div>
         <div className="mt-4 space-y-2">
-          <button type="button" onClick={() => { window.location.href = '/messenger?from=echat'; }} className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[15px] font-semibold text-white hover:bg-[#094A33]"><MessageSquare size={18} /> Open Messenger</button>
+          <button type="button" onClick={() => { window.location.href = '/messenger?from=echat'; }} className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[15px] font-semibold text-white hover:bg-[#094A33]"><MessageSquare size={18} /> Open Echat Chat</button>
           <button type="button" onClick={stay} className="h-10 w-full rounded-md bg-[#E4E6EB] text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#D8DADF]">Stay Here</button>
-          <button type="button" onClick={openOrInstallMessenger} className="flex h-10 w-full items-center justify-center gap-2 rounded-md border border-[#DADDE1] text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5]"><Download size={18} /> Install Messenger</button>
+          <button type="button" onClick={openOrInstallMessenger} className="flex h-10 w-full items-center justify-center gap-2 rounded-md border border-[#DADDE1] text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5]"><Download size={18} /> Install Echat Chat</button>
         </div>
       </div>
     </div>

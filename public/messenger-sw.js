@@ -1,8 +1,8 @@
 /* eChat Messenger service worker (scope /messenger): opens offline with the last saved chats.
    Chats themselves are saved by the app (localStorage); this worker only keeps the app shell. */
-const VERSION = 'echat-messenger-v1';
+const VERSION = 'echat-messenger-v2';
 const SHELL = '/messenger.html';
-const PRECACHE = [SHELL, '/messenger/manifest.webmanifest', '/messenger/icon-192.png', '/messenger/icon-512.png', '/messenger/icon.svg'];
+const PRECACHE = [SHELL, '/messenger/manifest.webmanifest', '/messenger/icon-192.png', '/messenger/icon-512.png', '/messenger/apple-touch-icon.png'];
 
 // Also save the build files messenger.html loads, so the app opens offline right after the first visit.
 const precacheBuild = async (cache) => {

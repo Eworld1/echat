@@ -1,7 +1,7 @@
 // Existing eChat: posts, comments, reactions, stories, groups, private messages and notifications.
 import { describe, it, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, newAccount, openSocket, waitFor } from '../harness/client.mjs';
+import { call, newAccount, openSocket, sleep, waitFor } from '../harness/client.mjs';
 
 describe('posts, comments and notifications', () => {
   let author, reader;
@@ -102,6 +102,47 @@ describe('private messages', () => {
     assert.notEqual(other.json._id, first.json._id);
     // A bad clientId is ignored (normal send), never an error.
     assert.equal((await call(a, 'POST', `/api/dm/${b.uid}`, { text: 'Bad id', clientId: 'x' })).status, 201);
+  });
+
+  it('call history: answered, missed and declined calls show for both people, nobody else', async () => {
+    const a = await newAccount('Caller A');
+    const b = await newAccount('Callee B');
+    const outsider = await newAccount('Call Outsider');
+    const sa = await openSocket(a);
+    const sb = await openSocket(b);
+    try {
+      // 1) Answered video call, then hung up.
+      sa.ws.send(JSON.stringify({ type: 'call_initiate', callerId: a.uid, receiverId: b.uid, callType: 'video' }));
+      assert.ok(await waitFor(() => sb.received.find(m => m.type === 'call:initiate'), 5000), 'B is rung');
+      sb.ws.send(JSON.stringify({ type: 'call_answer', callerId: a.uid, receiverId: b.uid, answer: {} }));
+      await sleep(1200);
+      sa.ws.send(JSON.stringify({ type: 'call_end', targetUserId: b.uid }));
+      // 2) Declined voice call.
+      await sleep(300);
+      sa.ws.send(JSON.stringify({ type: 'call_initiate', callerId: a.uid, receiverId: b.uid, callType: 'audio' }));
+      await sleep(300);
+      sb.ws.send(JSON.stringify({ type: 'call_reject', callerId: a.uid, receiverId: b.uid }));
+      // 3) Caller hangs up before an answer: missed for B.
+      await sleep(300);
+      sa.ws.send(JSON.stringify({ type: 'call_initiate', callerId: a.uid, receiverId: b.uid, callType: 'audio' }));
+      await sleep(300);
+      sa.ws.send(JSON.stringify({ type: 'call_end', targetUserId: b.uid }));
+      const calls = await waitFor(async () => { const res = await call(b, 'GET', '/api/calls'); return res.json?.calls?.length === 3 ? res.json.calls : null; }, 5000);
+      assert.ok(calls, 'B sees 3 calls');
+      const [missed, declined, answered] = calls; // newest first
+      assert.equal(missed.status, 'missed'); assert.equal(missed.direction, 'incoming');
+      assert.equal(declined.status, 'declined'); assert.equal(declined.callType, 'audio');
+      assert.equal(answered.status, 'answered'); assert.equal(answered.callType, 'video'); assert.equal(answered.partner.id, a.uid);
+      assert.ok(answered.duration >= 1, 'answered call has its length');
+      const mine = (await call(a, 'GET', '/api/calls')).json.calls;
+      assert.equal(mine.length, 3); assert.ok(mine.every(c => c.direction === 'outgoing' && c.partner.id === b.uid));
+      assert.equal((await call(outsider, 'GET', '/api/calls')).json.calls.length, 0, 'nobody else sees them');
+      assert.equal((await call(null, 'GET', '/api/calls')).status, 401);
+      // Someone else can't log calls in another person's name.
+      sb.ws.send(JSON.stringify({ type: 'call_initiate', callerId: outsider.uid, receiverId: a.uid, callType: 'audio' }));
+      await sleep(500);
+      assert.equal((await call(outsider, 'GET', '/api/calls')).json.calls.length, 0);
+    } finally { sa.close(); sb.close(); }
   });
 
   it('nobody else can read the chat', async () => {

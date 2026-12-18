@@ -1,6 +1,9 @@
 import { PreviewLine } from '../components/chat/ChatIcons';
-import React, { Suspense, useEffect, useState } from 'react';
-import { ArrowLeft, ChevronLeft, Download, LogOut, MoreHorizontal, SendHorizontal, Share, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, Download, Home, LogOut, MoreVertical, SendHorizontal, Settings as SettingsIcon, Share, X } from 'lucide-react';
+import { useBackButton } from '../hooks/useBackButton';
+import { useUnreadCounts } from '../services/unread';
+import { CallsTab, ChatTabBar, EchatChatHeader, HeaderButton, SettingsTab, StatusTab, openEchat, type ChatTab } from './EchatChatParts';
 import { enqueueMessage, newClientId, useOutbox } from '../services/outbox';
 import { OfflineQueueBanner, QueuedBubble } from '../components/chat/OfflineQueue';
 import { AuthProvider, friendlyAuthError, useAuth } from '../context/AuthContext';
@@ -21,16 +24,10 @@ import { onBackActionOpened, runTopBackAction } from '../hooks/useBackButton';
 import { readCachedConversations, readCachedMessages, readCachedProfile, saveCachedProfile, type CachedProfile } from '../services/chatCache';
 import { messagePreview } from '../../server/messagePreview';
 import type { User } from '../types';
-import { lazyPage } from '../utils/lazyPage';
-
-/** Stories load after the chat list, so the first screen costs as little data as possible. */
-const StoriesBar = lazyPage(() => import('../components/StoriesBar').then(module => ({ default: module.StoriesBar })));
 
 const CONTINUED_KEY = 'echat_messenger_continued';
 /** Profiles, sign-up and settings live in the main eChat app. */
 const openInEchat = (path: string) => window.open(path, '_blank', 'noopener');
-/** Back to the eChat Home feed: same tab in the browser; the installed Messenger app opens eChat beside it. */
-const backToEchat = () => { if (isStandalone()) openInEchat('/home'); else window.location.assign('/home'); };
 
 const useOnline = () => {
   const [online, setOnline] = useState(() => navigator.onLine);
@@ -43,11 +40,11 @@ const useOnline = () => {
   return online;
 };
 
-const Boot: React.FC<{ label?: string }> = ({ label = 'eChat Messenger' }) => (
+const Boot: React.FC<{ label?: string }> = ({ label = 'Echat Chat' }) => (
   <div className="fixed inset-0 flex flex-col items-center justify-center gap-3 bg-white">
     <img src="/messenger/icon-192.png" alt="" className="h-20 w-20 rounded-[22px]" />
     <p className="text-[15px] font-semibold text-slate-800">{label}</p>
-    <p className="text-xs text-slate-500">from eChat</p>
+    <p className="text-xs text-slate-500">by EWORLD</p>
   </div>
 );
 
@@ -78,7 +75,7 @@ const MessengerLogin: React.FC = () => {
   return (
     <main className="ec-human flex min-h-[100dvh] flex-col items-center justify-center bg-white px-6 py-10">
       <img src="/messenger/icon-192.png" alt="" className="h-20 w-20 rounded-[22px]" />
-      <h1 className="mt-5 text-2xl font-bold text-slate-900">eChat Messenger</h1>
+      <h1 className="mt-5 text-2xl font-bold text-slate-900">Echat Chat</h1>
       <p className="mt-1 text-center text-sm text-slate-500">{cached ? `Welcome back, ${cached.name}.` : 'Chat and call your eChat friends.'} Log in with your eChat account.</p>
       {pendingVerification && <p className="mt-4 w-full max-w-sm rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">Please verify your email first. <button type="button" className="font-bold underline" onClick={() => openInEchat('/home')}>Open eChat</button></p>}
       {pendingSocialSignup && <p className="mt-4 w-full max-w-sm rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">Finish creating your account in eChat first. <button type="button" className="font-bold underline" onClick={() => openInEchat('/home')}>Open eChat</button></p>}
@@ -103,7 +100,7 @@ const ContinueAs: React.FC<{ user: User; onContinue: () => void }> = ({ user, on
   return (
     <main className="ec-human flex min-h-[100dvh] flex-col items-center justify-center bg-white px-6 py-10 text-center">
       <img src="/messenger/icon-192.png" alt="" className="h-16 w-16 rounded-[18px]" />
-      <h1 className="mt-4 text-xl font-bold text-slate-900">eChat Messenger</h1>
+      <h1 className="mt-4 text-xl font-bold text-slate-900">Echat Chat</h1>
       <div className="mt-8 flex flex-col items-center">
         <UserAvatar src={user.avatar} name={user.name || 'eChat user'} size={96} />
         <p className="mt-3 text-lg font-bold text-slate-900">{user.name}</p>
@@ -189,32 +186,48 @@ const InstallSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-md" onClick={event => event.stopPropagation()}>
         <div className="flex items-start gap-3">
           <img src="/messenger/icon-192.png" alt="" className="h-14 w-14 rounded-lg" />
-          <div className="min-w-0 flex-1"><p className="text-lg font-bold text-slate-900">Install eChat Messenger</p><p className="text-xs text-slate-500">Own app icon, opens fast, works offline with your saved chats.</p></div>
+          <div className="min-w-0 flex-1"><p className="text-lg font-bold text-slate-900">Install Echat Chat</p><p className="text-xs text-slate-500">Own app icon, opens fast, works offline with your saved chats.</p></div>
           <button type="button" onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-700"><X size={20} /></button>
         </div>
-        {installed ? <p className="mt-5 text-sm font-semibold text-[#0B5C3F]">eChat Messenger is installed on this device.</p>
+        {installed ? <p className="mt-5 text-sm font-semibold text-[#0B5C3F]">Echat Chat is installed on this device.</p>
           : iosHelp || (ios && !canInstall) ? <ol className="mt-5 space-y-2 text-sm text-slate-700">
             <li>1. Open this page in <strong>Safari</strong> and tap <Share size={14} className="-mt-1 inline" /> <strong>Share</strong>.</li>
             <li>2. Tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
           </ol>
-          : <button type="button" onClick={run} className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0B5C3F] text-[15px] font-bold text-white hover:bg-[#094A33]"><Download size={18} /> Install eChat Messenger</button>}
+          : <button type="button" onClick={run} className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0B5C3F] text-[15px] font-bold text-white hover:bg-[#094A33]"><Download size={18} /> Install Echat Chat</button>}
         {note && <p className="mt-3 text-sm text-slate-600">{note}</p>}
       </div>
     </div>
   );
 };
 
+const TAB_KEY = 'echat_chat_tab';
+
 const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
   const { logout } = useAuth();
   const { canInstall } = useInstallPrompt();
+  const standalone = isStandalone();
+  const unread = useUnreadCounts(user.id).messages;
+  const [tab, setTabState] = useState<ChatTab>(() => {
+    const saved = sessionStorage.getItem(TAB_KEY);
+    return saved === 'calls' || saved === 'status' || saved === 'settings' ? saved : 'chats';
+  });
+  const setTab = (next: ChatTab) => { setTabState(next); try { sessionStorage.setItem(TAB_KEY, next); } catch { /* blocked */ } };
   const [openUserId, setOpenUserId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('chat'));
   const [installOpen, setInstallOpen] = useState(() => new URLSearchParams(window.location.search).get('install') === '1');
   const [menuOpen, setMenuOpen] = useState(false);
+  const doLogout = () => { setMenuOpen(false); localStorage.removeItem(CONTINUED_KEY); void logout(); };
+  /** Open a chat from Calls / Status / Settings (Contact support): switch to Chats with that person open. */
+  const openChat = (partner: User) => {
+    setTab('chats');
+    setOpenUserId(null);
+    window.requestAnimationFrame(() => setOpenUserId(partner.id));
+  };
 
   // Clean the URL (?install=1, ?chat=…, ?from=echat) so a refresh doesn't repeat them.
   useEffect(() => { if (window.location.search) window.history.replaceState(null, '', '/messenger'); }, []);
   // Phone Back / swipe-back like WhatsApp: each chat or sheet that opens adds one history entry and Back
-  // closes the top one (chat -> chat list). On the chat list, Back leaves Messenger as usual.
+  // closes the top one (chat -> chat list; Calls / Status / Settings -> Chats). On Chats, Back leaves as usual.
   useEffect(() => {
     const stopListening = onBackActionOpened(() => window.history.pushState({ echatMessengerBack: true }, '', '/messenger'));
     const onPop = () => {
@@ -225,39 +238,44 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
     window.addEventListener('popstate', onPop);
     return () => { stopListening(); window.removeEventListener('popstate', onPop); };
   }, []);
+  useBackButton(tab !== 'chats', () => setTab('chats'), 'echat-chat-tab');
   useEffect(() => {
-    const onProfile = (event: Event) => { const id = (event as CustomEvent<string>).detail; if (id) openInEchat(`/profile?user=${encodeURIComponent(id)}`); };
+    const onProfile = (event: Event) => { const id = (event as CustomEvent<string>).detail; if (id) openEchat(`/profile?user=${encodeURIComponent(id)}`, standalone); };
     window.addEventListener(OPEN_PROFILE_EVENT, onProfile);
     return () => window.removeEventListener(OPEN_PROFILE_EVENT, onProfile);
-  }, []);
+  }, [standalone]);
 
-  const header = <>
-    <div className="flex items-center gap-3 px-4 pb-2 pt-3">
-      {/* My picture with a back arrow = back to the eChat Home feed (like Facebook) */}
-      <button type="button" onClick={backToEchat} aria-label="Back to eChat" title="Back to eChat" className="-ml-1.5 flex shrink-0 items-center rounded-full py-0.5 pr-0.5 text-[#1A1A1A] hover:bg-[#F0F2F5]">
-        <ChevronLeft size={22} aria-hidden="true" />
-        <UserAvatar src={user.avatar} name={user.name || 'Me'} size={36} />
-      </button>
-      <h1 className="flex-1 select-none text-2xl font-bold text-slate-900">Chats</h1>
-      {canInstall && <button type="button" onClick={() => setInstallOpen(true)} className="flex h-9 items-center gap-1.5 rounded-full bg-[#E7F1EC] px-3 text-xs font-bold text-[#0B5C3F] hover:bg-[#E4E6EB]"><Download size={15} /> Install</button>}
-      <div className="relative">
-        <button type="button" onClick={() => setMenuOpen(open => !open)} aria-label="More" aria-expanded={menuOpen} className="grid h-9 w-9 place-items-center rounded-full bg-[#F0F2F5] text-[#1A1A1A] hover:bg-[#E4E6EB]"><MoreHorizontal size={20} /></button>
-        {menuOpen && <div role="menu" className="absolute right-0 top-11 z-40 w-56 rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
-          <p className="truncate px-3 py-2 text-sm font-bold text-slate-900">{user.name}</p>
-          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setInstallOpen(true); }} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100"><Download size={18} /> Install eChat Messenger</button>
-          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); localStorage.removeItem(CONTINUED_KEY); void logout(); }} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"><LogOut size={18} /> Log out</button>
-        </div>}
-      </div>
+  const headerButtons = <>
+    {canInstall && <button type="button" onClick={() => setInstallOpen(true)} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/15 px-3 text-xs font-bold text-white hover:bg-white/25"><Download size={15} /> Install</button>}
+    <HeaderButton label="Open Echat" onClick={() => openEchat('/home', standalone)} testId="open-echat"><Home size={21} /></HeaderButton>
+    <div className="relative">
+      <HeaderButton label="More" onClick={() => setMenuOpen(open => !open)}><MoreVertical size={21} /></HeaderButton>
+      {menuOpen && <div role="menu" className="absolute right-0 top-11 z-40 w-60 rounded-lg border border-slate-200 bg-white p-1.5 text-[#1A1A1A] shadow-md">
+        <p className="truncate px-3 py-2 text-sm font-bold">{user.name}</p>
+        <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); openEchat('/home', standalone); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Home size={18} /> Open Echat</button>
+        <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab('settings'); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><SettingsIcon size={18} /> Settings</button>
+        <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setInstallOpen(true); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Download size={18} /> Install Echat Chat</button>
+        <button type="button" role="menuitem" onClick={doLogout} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"><LogOut size={18} /> Log out</button>
+      </div>}
     </div>
-    <Suspense fallback={<div className="h-[170px]" />}>
-      {/* Facebook-style story cards, same as the Home Feed */}
-      <div className="px-3 pt-2"><StoriesBar onOpenChatWithUser={partner => setOpenUserId(partner.id)} /></div>
-    </Suspense>
   </>;
+  const tabBar = <ChatTabBar tab={tab} onTab={setTab} unread={unread} />;
 
   return (
     <div className="ec-human min-h-[100dvh] bg-white">
-      <MessagesPage variant="messenger" listHeader={header} initialUserId={openUserId} onViewProfile={id => openInEchat(`/profile?user=${encodeURIComponent(id)}`)} />
+      {/* Chats stays mounted (hidden on the other tabs) so open chats, drafts and live updates are kept. */}
+      <div className={tab === 'chats' ? '' : 'hidden'}>
+        <MessagesPage variant="messenger" listHeader={<EchatChatHeader right={headerButtons} />} listFooter={tabBar} initialUserId={openUserId} onViewProfile={id => openEchat(`/profile?user=${encodeURIComponent(id)}`, standalone)} />
+      </div>
+      {tab !== 'chats' && (
+        <div className="flex h-[100dvh] flex-col">
+          <EchatChatHeader title={tab === 'calls' ? 'Calls' : tab === 'status' ? 'Status' : 'Settings'} right={headerButtons} />
+          {tab === 'calls' && <CallsTab onOpenChat={openChat} />}
+          {tab === 'status' && <StatusTab onOpenChat={openChat} />}
+          {tab === 'settings' && <SettingsTab user={user} standalone={standalone} canInstall={canInstall} onInstall={() => setInstallOpen(true)} onLogout={doLogout} onOpenChat={openChat} />}
+          {tabBar}
+        </div>
+      )}
       <CallScreen />
       {installOpen && <InstallSheet onClose={() => setInstallOpen(false)} />}
     </div>
@@ -271,6 +289,9 @@ if (typeof window !== 'undefined') {
   window.addEventListener('appinstalled', markInstalled);
 }
 
+/** Opened from Echat (Menu → Echat Chat, "Open Echat Chat"): same login, so no "Continue as" step. */
+const ARRIVED_FROM_ECHAT = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('from') === 'echat';
+
 const MessengerApp: React.FC = () => {
   const { user, isLoading } = useAuth();
   const online = useOnline();
@@ -278,11 +299,14 @@ const MessengerApp: React.FC = () => {
   const cached = readCachedProfile();
 
   useEffect(() => { if (user) saveCachedProfile(user); }, [user]);
+  useEffect(() => {
+    if (ARRIVED_FROM_ECHAT && user && continued !== user.id) { localStorage.setItem(CONTINUED_KEY, user.id); setContinued(user.id); }
+  }, [user, continued]);
 
   if ((isLoading || !user) && !online && cached) return <OfflineChats profile={cached} />;
   if (isLoading) return <Boot />;
   if (!user) return <MessengerLogin />;
-  if (continued !== user.id) {
+  if (continued !== user.id && !ARRIVED_FROM_ECHAT) {
     return <ContinueAs user={user} onContinue={() => { localStorage.setItem(CONTINUED_KEY, user.id); setContinued(user.id); }} />;
   }
   return <MessengerHome user={user} />;

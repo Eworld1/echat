@@ -235,3 +235,16 @@ export interface ReelComment { id: string; userId: string; userName: string; use
 export interface ReelItem { id: string; videoUrl: string; caption: string; ownerId: string; ownerName?: string; ownerAvatar?: string; likes: string[]; likesCount?: number; comments: ReelComment[]; sharesCount?: number; createdAt: number; }
 export interface SiteConfig { welcomeTitle?: string; welcomeSubtitle?: string; welcomeBgImage?: string; welcomeLogo?: string; primaryButtonText?: string; secondaryText?: string; bannerEnabled?: boolean; bannerText?: string; maintenanceMode?: boolean; appName?: string; themeColor?: string; updatedAt?: number; welcomePage?: any; liveAccessMode?: LiveAccessMode; }
 export interface DeviceSession { id: string; deviceName: string; browser: string; os: string; location: string; isCurrent: boolean; lastActive: number; }
+
+/** One 1-to-1 call (Echat Chat > Calls). Kept 90 days, written by the live-connection server. */
+export interface CallLog {
+  id: string;
+  callerId: string;
+  receiverId: string;
+  callType: 'audio' | 'video';
+  startedAt: number;
+  /** ringing → answered / declined / missed (nobody answered) / cancelled (caller hung up before an answer). */
+  status: 'ringing' | 'answered' | 'declined' | 'missed' | 'cancelled';
+  answeredAt?: number;
+  endedAt?: number;
+}

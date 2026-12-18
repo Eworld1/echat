@@ -394,14 +394,14 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
         <span className="shrink-0 rounded-md bg-[#0B5C3F] px-3.5 py-2 text-xs font-bold text-white">Open</span>
       </button>
 
-      {/* Get eChat Messenger (separate chat app, same account) */}
+      {/* Get Echat Chat (separate chat app, same account) */}
       <div className="flex items-center gap-3 rounded-lg border border-[#DADDE1] bg-white p-4">
         <img src="/messenger/icon-192.png" alt="" className="h-12 w-12 shrink-0 rounded-lg" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold text-slate-900">Get eChat Messenger</p>
+          <p className="text-sm font-bold text-slate-900">Get Echat Chat</p>
           <p className="text-xs text-slate-500">Faster, low-data chats and calls. Same account, same chats.</p>
         </div>
-        <button type="button" onClick={openOrInstallMessenger} className="shrink-0 rounded-md bg-[#0B5C3F] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#094A33]">{isMessengerInstalled() ? 'Open Messenger' : 'Get Messenger'}</button>
+        <button type="button" onClick={openOrInstallMessenger} className="shrink-0 rounded-md bg-[#0B5C3F] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#094A33]">{isMessengerInstalled() ? 'Open Echat Chat' : 'Get Echat Chat'}</button>
       </div>
 
       {/* TAB 1: PRIVACY */}

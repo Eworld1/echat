@@ -26,7 +26,7 @@ import { migrateEmbeddedProfilesOnce, publicProfile, refreshEmbeddedProfile } fr
 import { resolveLiveCreatedAt } from './serverless/live-age.js';
 import { blockSensitivePaths, fileMatchesType, hideServerErrors, isDangerousFile, originCheck, rateLimit, securityHeaders, validateForms } from './server/security.js';
 import { hasHashtag, resolveMentions } from './server/mentions.js';
-import { createAutoAssistant, type AutoReply } from './server/autoAssistant.js';
+import { createAutoAssistant, isAssistantAccount, type AutoReply } from './server/autoAssistant.js';
 import { registerLearningRoutes } from './server/learning/routes.js';
 import { createFileStorage } from './server/learning/files.js';
 import { createClassVideoService } from './server/learning/video.js';
@@ -896,7 +896,7 @@ const REAUTH_ERROR = { error: 'Please confirm it\'s you first.', code: 'reauth-r
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
 // '/api/stories': stories (and voice status) are for signed-in members only, never for guests.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -2609,6 +2609,39 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     console.error('[DM] Could not send message:', error);
     return res.status(503).json({ error: 'Messages are not available right now. Please try again.' });
   }
+});
+
+// ----- Contact support (Echat Chat > Settings): the E-Chat Admin / EWORLD account, where the E-Chat Assistant answers -----
+app.get('/api/support/contact', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const team = db.getUsers().filter(user => user.id !== authUser.id && isAssistantAccount(user));
+  // Prefer the account named "E-Chat Admin", then EWORLD, then any team account.
+  const pick = team.find(user => /e-?chat ?admin/i.test(user.name || '')) || team.find(user => /eworld/i.test(user.name || '')) || team[0];
+  if (!pick) return res.status(404).json({ error: 'Support is not available right now.' });
+  res.json({ user: db.sanitizeUser(pick, authUser.id) });
+});
+
+// ----- Call history (Echat Chat > Calls): my own 1-to-1 calls only, newest first -----
+app.get('/api/calls', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const calls = db.callLogsFor(authUser.id, 100).flatMap(log => {
+    const outgoing = log.callerId === authUser.id;
+    const partner = db.getUserById(outgoing ? log.receiverId : log.callerId);
+    if (!partner) return [];
+    return [{
+      id: log.id,
+      partner: db.sanitizeUser(partner, authUser.id),
+      direction: outgoing ? 'outgoing' : 'incoming',
+      callType: log.callType,
+      status: log.status,
+      startedAt: log.startedAt,
+      duration: log.answeredAt && log.endedAt ? Math.max(0, Math.round((log.endedAt - log.answeredAt) / 1000)) : null
+    }];
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ calls });
 });
 
 // ----- Chat settings (WhatsApp style): saved on the account, so they come back on every phone -----

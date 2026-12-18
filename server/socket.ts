@@ -31,6 +31,25 @@ export class SocketManager {
   private relayFramesForwarded = 0;
 
   // Calls that are ringing and have not been answered, declined or cancelled yet.
+  /** Call history row of each 1-to-1 call in progress ("caller>receiver" → log id + answered time). */
+  private callLogs = new Map<string, { id: string; answeredAt?: number }>();
+  private logCall(key: string, patch: { status?: 'answered' | 'declined' | 'missed' | 'cancelled'; end?: boolean }): void {
+    const entry = this.callLogs.get(key);
+    if (!entry) return;
+    const now = Date.now();
+    if (patch.status === 'answered') {
+      if (entry.answeredAt) return;
+      entry.answeredAt = now;
+      db.updateCallLog(entry.id, { status: 'answered', answeredAt: now });
+      return;
+    }
+    if (patch.end) {
+      // Hung up: an answered call keeps "answered" (with its length); otherwise the given status.
+      db.updateCallLog(entry.id, entry.answeredAt ? { endedAt: now } : { status: patch.status || 'cancelled', endedAt: now });
+      this.callLogs.delete(key);
+    }
+  }
+
   private pendingCalls = new Map<string, { callerId: string; receiverId: string; callType: 'audio' | 'video'; timer: ReturnType<typeof setTimeout> }>();
   private static readonly RING_TIMEOUT_MS = 45_000;
 
@@ -68,6 +87,7 @@ export class SocketManager {
     if (!p) return;
     clearTimeout(p.timer);
     this.pendingCalls.delete(key);
+    this.logCall(key, { status: 'missed', end: true });
     const caller = db.getUserById(callerId);
     if (!caller || !db.getUserById(receiverId)) return;
     const notif = db.addNotification({
@@ -552,6 +572,13 @@ export class SocketManager {
           const timer = setTimeout(() => this.recordMissedCall(callerId, receiverId), SocketManager.RING_TIMEOUT_MS);
           (timer as { unref?: () => void }).unref?.();
           this.pendingCalls.set(`${callerId}>${receiverId}`, { callerId, receiverId, callType: type, timer });
+          // Call history: only for the signed-in caller of this connection (nobody can log calls for someone else).
+          if (this.userIdOf(ws) === callerId) {
+            const key = `${callerId}>${receiverId}`;
+            const previous = this.callLogs.get(key);
+            if (previous) this.logCall(key, { status: 'cancelled', end: true });
+            this.callLogs.set(key, { id: db.addCallLog({ callerId, receiverId, callType: type }).id });
+          }
         }
         const signalData = {
           type: 'call:initiate',
@@ -605,6 +632,7 @@ export class SocketManager {
         const toUser = callerId || targetUserId;
         const answerer = receiverId || this.userIdOf(ws);
         if (toUser && answerer) this.clearPending(toUser, answerer);
+        if (toUser && answerer && answerer === this.userIdOf(ws)) this.logCall(`${toUser}>${answerer}`, { status: 'answered' });
         if (toUser) {
           this.sendToUser(toUser, {
             type: 'call:answer',
@@ -623,6 +651,7 @@ export class SocketManager {
         const toUser = callerId || targetUserId;
         const decliner = receiverId || this.userIdOf(ws);
         if (toUser && decliner) this.clearPending(toUser, decliner);
+        if (toUser && decliner && decliner === this.userIdOf(ws)) this.logCall(`${toUser}>${decliner}`, { status: 'declined', end: true });
         if (toUser) {
           this.sendToUser(toUser, {
             type: 'call:rejected',
@@ -642,6 +671,9 @@ export class SocketManager {
         if (toUser && sender) {
           if (this.pendingCalls.has(`${sender}>${toUser}`)) this.recordMissedCall(sender, toUser); // caller cancelled
           else this.clearPending(toUser, sender); // receiver ended before answering
+          // Call history: whoever hangs up ends the call (an unanswered one the receiver ends = declined).
+          if (this.callLogs.has(`${sender}>${toUser}`)) this.logCall(`${sender}>${toUser}`, { status: 'cancelled', end: true });
+          else this.logCall(`${toUser}>${sender}`, { status: 'declined', end: true });
         }
         if (toUser) {
           this.sendToUser(toUser, {
@@ -658,7 +690,10 @@ export class SocketManager {
         const { targetUserId, receiverId, candidate } = payload;
         const toUser = targetUserId || receiverId;
         const from = this.userIdOf(ws);
-        if (toUser && from) this.clearPending(toUser, from); // callee is connecting => answered, not missed
+        if (toUser && from) {
+          this.clearPending(toUser, from); // callee is connecting => answered, not missed
+          this.logCall(`${toUser}>${from}`, { status: 'answered' });
+        }
         if (toUser) {
           this.sendToUser(toUser, {
             type: 'call:ice-candidate',

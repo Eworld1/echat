@@ -985,7 +985,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={onOpenMessenger}
             className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] transition-colors hover:bg-[#D8DADF] min-[1025px]:relative min-[1025px]:flex min-[1025px]:h-10 min-[1025px]:w-10 cursor-pointer dark:bg-white/10 dark:text-white dark:hover:bg-white/15"
-            title="Open Messenger"
+            title="Messages"
           >
             <MessageSquare size={19} />
             {unreadMessageCount > 0 ? (
