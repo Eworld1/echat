@@ -1,6 +1,6 @@
 import { PreviewLine } from './ChatIcons';
 import React, { useEffect, useRef, useState } from 'react';
-import { Copy, CornerUpLeft, Flag, Forward, Loader2, Pencil, Reply, Trash2, X } from 'lucide-react';
+import { Copy, CornerUpLeft, Flag, Forward, Info, Loader2, Pencil, Reply, Trash2, X } from 'lucide-react';
 import { useBackButton } from '../../hooks/useBackButton';
 
 /**
@@ -129,7 +129,9 @@ export const MessageActionSheet: React.FC<{
   onForward?: () => void;
   /** Someone else's message: Report. */
   onReport?: () => void;
-}> = ({ preview, canEdit, canCopy, onReply, onCopy, onEdit, onDelete, onClose, onReact, myReaction, onForward, onReport }) => {
+  /** Group chats, my message: who has read it. */
+  onInfo?: () => void;
+}> = ({ preview, canEdit, canCopy, onReply, onCopy, onEdit, onDelete, onClose, onReact, myReaction, onForward, onReport, onInfo }) => {
   useBackButton(true, onClose);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
@@ -151,6 +153,7 @@ export const MessageActionSheet: React.FC<{
         {onForward && <button type="button" role="menuitem" onClick={onForward} className={item}><Forward size={19} className="text-[#0B5C3F]" />Forward</button>}
         {canCopy && <button type="button" role="menuitem" onClick={onCopy} className={item}><Copy size={19} className="text-[#65676B]" />Copy</button>}
         {canEdit && <button type="button" role="menuitem" onClick={onEdit} className={item}><Pencil size={19} className="text-[#65676B]" />Edit</button>}
+        {onInfo && <button type="button" role="menuitem" onClick={onInfo} className={item}><Info size={19} className="text-[#65676B]" />Info</button>}
         {onReport && <button type="button" role="menuitem" onClick={onReport} className={item}><Flag size={19} className="text-[#65676B]" />Report</button>}
         <button type="button" role="menuitem" onClick={onDelete} className={`${item} text-red-600`}><Trash2 size={19} />Delete</button>
         <button type="button" onClick={onClose} className="mt-1 min-h-12 w-full rounded-lg bg-[#F0F2F5] text-[15px] font-semibold text-[#1A1A1A]">Cancel</button>

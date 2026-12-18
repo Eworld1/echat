@@ -248,3 +248,26 @@ export interface CallLog {
   answeredAt?: number;
   endedAt?: number;
 }
+
+/** Echat Chat group conversation (WhatsApp-style). Messages live in their own store (GroupMessageRecord). */
+export interface ChatGroup {
+  id: string;
+  name: string;
+  description?: string;
+  /** Uploaded group photo (https). No photo: the app shows the grey group icon. */
+  photo?: string;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  members: string[];
+  /** Admins (always members). */
+  admins: string[];
+  /** Only admins can send messages. */
+  onlyAdminsSend?: boolean;
+  /** Only admins can change the name, description and photo. */
+  onlyAdminsEdit?: boolean;
+  /** When each member joined (they see messages from then on). */
+  joinedAt: Record<string, number>;
+  /** When each member last read the chat (unread counts, read ticks). */
+  lastRead: Record<string, number>;
+}

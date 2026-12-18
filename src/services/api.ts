@@ -149,6 +149,25 @@ export interface VerificationStatus {
   flutterwave: boolean;
 }
 
+/** Echat Chat group (as one member sees it). */
+export interface ChatGroupMember { id: string; name: string; avatar: string }
+export interface ChatGroupView {
+  id: string; name: string; description: string; photo: string; createdBy: string; createdAt: number;
+  members: ChatGroupMember[]; admins: string[]; onlyAdminsSend: boolean; onlyAdminsEdit: boolean;
+  joinedAt: Record<string, number>;
+  /** My read receipts are on (else readState is empty). */
+  receipts: boolean;
+  /** Member id -> read up to (only people with read receipts on). */
+  readState: Record<string, number>;
+}
+export type GroupNoticeKind = 'created' | 'added' | 'removed' | 'left' | 'renamed' | 'description' | 'photo' | 'admin' | 'settings';
+export type GroupMessage = DirectMessage & {
+  groupId: string; senderName: string; senderAvatar?: string; deletedByAdmin?: boolean;
+  system?: { kind: GroupNoticeKind; actorId: string; targetIds?: string[]; detail?: string; actorName: string; targetNames: string[] };
+};
+export interface GroupConversation { group: ChatGroupView; lastMessage: GroupMessage | null; unreadCount: number }
+export interface GroupAddResult { group: ChatGroupView; skipped: { id: string; name: string; reason: string }[] }
+
 export interface DirectConversation {
   user: User;
   lastMessage: DirectMessage;
@@ -640,6 +659,61 @@ export const api = {
   async reportDm(messageId: string, reason: string): Promise<void> {
     const res = await fetchDmRequest(`/api/dm/message/${encodeURIComponent(messageId)}/report`, { method: 'POST', headers: await privateHeaders(), body: JSON.stringify({ reason }) });
     await readResponse(res, 'Could not send the report. Please try again.');
+  },
+  // ---- Echat Chat groups ----
+  async groupCall<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', body?: Record<string, unknown>, fallback = 'Could not load the group. Please try again.'): Promise<T> {
+    const res = await fetchDmRequest(`/api/chat-groups${path}`, { method, headers: await privateHeaders(), cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}) });
+    return readResponse<T>(res, fallback);
+  },
+  async getChatGroups(): Promise<GroupConversation[]> {
+    const data = await api.groupCall<{ groups: GroupConversation[] }>('', 'GET', undefined, 'Could not load your groups');
+    return Array.isArray(data.groups) ? data.groups : [];
+  },
+  createChatGroup(name: string, memberIds: string[], description = ''): Promise<GroupAddResult> {
+    return api.groupCall<GroupAddResult>('', 'POST', { name, memberIds, ...(description ? { description } : {}) }, 'Could not make the group. Please try again.');
+  },
+  async getChatGroup(id: string): Promise<ChatGroupView> {
+    return (await api.groupCall<{ group: ChatGroupView }>(`/${encodeURIComponent(id)}`)).group;
+  },
+  async updateChatGroup(id: string, change: Partial<Pick<ChatGroupView, 'name' | 'description' | 'photo' | 'onlyAdminsSend' | 'onlyAdminsEdit'>>): Promise<ChatGroupView> {
+    return (await api.groupCall<{ group: ChatGroupView }>(`/${encodeURIComponent(id)}`, 'PATCH', change, 'Could not save. Please try again.')).group;
+  },
+  addGroupMembers(id: string, userIds: string[]): Promise<GroupAddResult> {
+    return api.groupCall<GroupAddResult>(`/${encodeURIComponent(id)}/members`, 'POST', { userIds }, 'Could not add people. Please try again.');
+  },
+  async removeGroupMember(id: string, userId: string): Promise<ChatGroupView> {
+    return (await api.groupCall<{ group: ChatGroupView }>(`/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, 'DELETE', undefined, 'Could not remove. Please try again.')).group;
+  },
+  async setGroupAdmin(id: string, userId: string, admin: boolean): Promise<ChatGroupView> {
+    return (await api.groupCall<{ group: ChatGroupView }>(`/${encodeURIComponent(id)}/admins/${encodeURIComponent(userId)}`, 'POST', { admin }, 'Could not save. Please try again.')).group;
+  },
+  async leaveChatGroup(id: string): Promise<void> {
+    await api.groupCall(`/${encodeURIComponent(id)}/leave`, 'POST', {}, 'Could not exit the group. Please try again.');
+  },
+  getGroupMessages(id: string): Promise<{ messages: GroupMessage[]; group: ChatGroupView }> {
+    return api.groupCall(`/${encodeURIComponent(id)}/messages`, 'GET', undefined, 'Could not load messages');
+  },
+  /** `clientId` names this message once (offline queue / retries never make a second copy). */
+  sendGroupMessage(id: string, text: string, attachments?: MessageAttachment[], replyToId?: string, clientId?: string, forwarded?: boolean): Promise<GroupMessage> {
+    return api.groupCall<GroupMessage>(`/${encodeURIComponent(id)}/messages`, 'POST', { text, ...(attachments?.length ? { attachments } : {}), ...(replyToId ? { replyToId } : {}), ...(clientId ? { clientId } : {}), ...(forwarded ? { forwarded: true } : {}) }, 'Could not send this message');
+  },
+  editGroupMessage(id: string, messageId: string, text: string): Promise<GroupMessage> {
+    return api.groupCall<GroupMessage>(`/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}`, 'PATCH', { text }, 'Could not edit this message');
+  },
+  async deleteGroupMessage(id: string, messageId: string, scope: 'everyone' | 'me'): Promise<void> {
+    await api.groupCall(`/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/delete`, 'POST', { scope }, 'Could not delete this message');
+  },
+  reactGroupMessage(id: string, messageId: string, emoji: string | null): Promise<GroupMessage> {
+    return api.groupCall<GroupMessage>(`/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/react`, 'POST', { emoji }, 'Could not react. Please try again.');
+  },
+  async reportGroupMessage(id: string, messageId: string, reason: string): Promise<void> {
+    await api.groupCall(`/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/report`, 'POST', { reason }, 'Could not send the report. Please try again.');
+  },
+  async markGroupRead(id: string): Promise<void> {
+    await api.groupCall(`/${encodeURIComponent(id)}/read`, 'POST', {});
+  },
+  async clearGroupChat(id: string): Promise<void> {
+    await api.groupCall(`/${encodeURIComponent(id)}/clear`, 'POST', {}, 'Could not clear this chat.');
   },
   /** My 1-to-1 calls, newest first (Echat Chat > Calls). */
   async getCallHistory(): Promise<CallHistoryItem[]> {

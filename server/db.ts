@@ -5,8 +5,8 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { isStoryReactionText } from './messagePreview.js';
 import { isAssistantAccount } from './autoAssistant.js';
-import { COLLECTIONS, WriteThroughSync, keyOf, type DirectMessageRecord, type DirectMessageUpdate, type PersistenceDriver, type Snapshot } from './persistence.js';
-import { AuditLog, CallLog, User, Post, Story, Message, Notification, Comment, ReactionType, AdminStats, Page, PagePost, Group, GroupPost, EventItem, JobItem, SiteConfig, LiveAccessRequest, LiveAccessMode, VerificationRequest, PlaceTrashItem, PlaceReport } from './types.js';
+import { COLLECTIONS, WriteThroughSync, keyOf, type DirectMessageRecord, type DirectMessageUpdate, type GroupMessageRecord, type GroupMessageUpdate, type PersistenceDriver, type Snapshot } from './persistence.js';
+import { AuditLog, CallLog, ChatGroup, User, Post, Story, Message, Notification, Comment, ReactionType, AdminStats, Page, PagePost, Group, GroupPost, EventItem, JobItem, SiteConfig, LiveAccessRequest, LiveAccessMode, VerificationRequest, PlaceTrashItem, PlaceReport } from './types.js';
 
 // FIX: Try multiple locations because AI Studio wipes process.cwd()/data on Republish
 const POSSIBLE_DATA_DIRS = [
@@ -39,6 +39,10 @@ export interface DatabaseSchema {
   placeReports: PlaceReport[];
   /** 1-to-1 calls for Echat Chat > Calls (90 days). */
   callLogs: CallLog[];
+  /** Echat Chat group conversations (members, admins, read state). */
+  chatGroups: ChatGroup[];
+  /** Group chat messages when MongoDB is not configured (with MongoDB they live in echat_groupMessages). */
+  groupMessages: GroupMessageRecord[];
   /** One row per account setting (Security & Privacy, Advanced Security): the settings table. */
   user_settings: UserSettingRow[];
 }
@@ -162,6 +166,8 @@ class Database {
               placeTrash: Array.isArray(parsed.placeTrash) ? parsed.placeTrash : [],
               placeReports: Array.isArray(parsed.placeReports) ? parsed.placeReports : [],
               callLogs: Array.isArray(parsed.callLogs) ? parsed.callLogs : [],
+      chatGroups: Array.isArray(parsed.chatGroups) ? parsed.chatGroups : [],
+      groupMessages: Array.isArray(parsed.groupMessages) ? parsed.groupMessages : [],
       user_settings: Array.isArray(parsed.user_settings) ? parsed.user_settings : [],
               directMessages: Array.isArray(parsed.directMessages) ? parsed.directMessages : [],
               pages: (Array.isArray(parsed.pages) && parsed.pages.length > 0) ? parsed.pages : SEED_PAGES,
@@ -198,6 +204,8 @@ class Database {
       placeTrash: [],
       placeReports: [],
       callLogs: [],
+      chatGroups: [],
+      groupMessages: [],
       user_settings: [],
       directMessages: [],
       pages: SEED_PAGES,
@@ -417,6 +425,8 @@ class Database {
       placeTrash: Array.isArray(parsed.placeTrash) ? parsed.placeTrash : [],
       placeReports: Array.isArray(parsed.placeReports) ? parsed.placeReports : [],
       callLogs: Array.isArray(parsed.callLogs) ? parsed.callLogs : [],
+      chatGroups: Array.isArray(parsed.chatGroups) ? parsed.chatGroups : [],
+      groupMessages: Array.isArray(parsed.groupMessages) ? parsed.groupMessages : [],
       user_settings: Array.isArray(parsed.user_settings) ? parsed.user_settings : [],
       directMessages: Array.isArray(parsed.directMessages) ? parsed.directMessages : [],
       pages: Array.isArray(parsed.pages) && parsed.pages.length > 0 ? parsed.pages : SEED_PAGES,
@@ -1890,6 +1900,79 @@ class Database {
   /** This person's calls, newest first (callers and receivers only, never anyone else). */
   callLogsFor(userId: string, limit = 100): CallLog[] {
     return (this.data.callLogs || []).filter(item => item.callerId === userId || item.receiverId === userId).slice(0, limit);
+  }
+
+  // ----- Echat Chat groups -----
+  getChatGroup(id: string): ChatGroup | undefined {
+    return (this.data.chatGroups || []).find(group => group.id === id);
+  }
+
+  /** Groups this person is in. */
+  chatGroupsFor(userId: string): ChatGroup[] {
+    return (this.data.chatGroups || []).filter(group => group.members.includes(userId));
+  }
+
+  addChatGroup(group: ChatGroup): ChatGroup {
+    this.data.chatGroups = [group, ...(this.data.chatGroups || [])];
+    this.save();
+    return group;
+  }
+
+  /** Change a group (the change function edits it in place), then save. */
+  changeChatGroup(id: string, change: (group: ChatGroup) => void): ChatGroup | undefined {
+    const group = this.getChatGroup(id);
+    if (!group) return undefined;
+    change(group);
+    group.updatedAt = Date.now();
+    this.save();
+    return group;
+  }
+
+  async deleteChatGroup(id: string): Promise<void> {
+    this.data.chatGroups = (this.data.chatGroups || []).filter(group => group.id !== id);
+    if (this.driver?.deleteGroupMessages) await this.driver.deleteGroupMessages(id);
+    else this.data.groupMessages = (this.data.groupMessages || []).filter(message => message.groupId !== id);
+    this.save();
+  }
+
+  private localGroupMessages(): GroupMessageRecord[] {
+    if (!this.data.groupMessages) this.data.groupMessages = [];
+    return this.data.groupMessages;
+  }
+
+  /** The newest `limit` messages after `since`, oldest first. */
+  async listGroupMessages(groupId: string, since: number, limit: number): Promise<GroupMessageRecord[]> {
+    if (this.driver?.listGroupMessages) return this.driver.listGroupMessages(groupId, since, limit);
+    return this.localGroupMessages().filter(m => m.groupId === groupId && m.createdAt > since).sort((a, b) => a.createdAt - b.createdAt).slice(-limit);
+  }
+
+  async insertGroupMessage(message: GroupMessageRecord): Promise<void> {
+    if (this.driver?.insertGroupMessage) return this.driver.insertGroupMessage(message);
+    const list = this.localGroupMessages();
+    if (list.some(m => m._id === message._id)) throw new Error('duplicate group message');
+    list.push(message);
+    this.save();
+  }
+
+  async getGroupMessage(id: string): Promise<GroupMessageRecord | null> {
+    if (this.driver?.getGroupMessage) return this.driver.getGroupMessage(id);
+    return this.localGroupMessages().find(m => m._id === id) || null;
+  }
+
+  async updateGroupMessage(id: string, update: GroupMessageUpdate): Promise<void> {
+    if (this.driver?.updateGroupMessage) return this.driver.updateGroupMessage(id, update);
+    const message = this.localGroupMessages().find(m => m._id === id) as (GroupMessageRecord & Record<string, unknown>) | undefined;
+    if (!message) return;
+    Object.assign(message, update.set || {});
+    for (const key of update.unset || []) delete message[key];
+    if (update.addDeletedFor) message.deletedFor = Array.from(new Set([...(message.deletedFor || []), update.addDeletedFor]));
+    this.save();
+  }
+
+  /** Messages from other people (not group notices) after `since` that this person has not read. */
+  async countGroupUnread(groupId: string, since: number, userId: string): Promise<number> {
+    if (this.driver?.countGroupUnread) return this.driver.countGroupUnread(groupId, since, userId);
+    return this.localGroupMessages().filter(m => m.groupId === groupId && m.createdAt > since && m.senderId !== userId && !m.system && !m.deletedForEveryone && !(m.deletedFor || []).includes(userId)).length;
   }
 
   /** Echat admin delete: kept in Trash 30 days (restore puts it back with its posts). */

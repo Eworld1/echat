@@ -244,6 +244,74 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     assert.ok(await waitFor(async () => (await bodyText(page)).includes('Reaction Friend'), 5000), 'the chat is in Archived');
   });
 
+  it('group chat: new group, send, live reply, react, group info and admin setting (phone)', async () => {
+    const { page, errors } = phone;
+    const before = errors.length;
+    const me = await page.evaluate(() => localStorage.getItem('echat_user_id'));
+    const stamp = Date.now();
+    const b = await newAccount(`Groupie Bee ${stamp}`);
+    const c = await newAccount(`Groupie Cee ${stamp}`);
+    await page.goto(`${stack.webUrl}/home`, { waitUntil: 'domcontentloaded' });
+    await sleep(2000);
+    await goTo(page, '/messages');
+    await sleep(1500);
+    await closePrompts(page);
+    // New chat → New group → pick two people → name → Create
+    await page.evaluate(() => [...document.querySelectorAll('[aria-label="New chat"]')].find(el => el.offsetParent)?.click());
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=new-group]')), 8000), '"New group" in New chat');
+    await page.evaluate(() => document.querySelector('[data-testid=new-group]').click());
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=create-group]')), 8000), 'New group screen');
+    await setValue(page, '[data-testid=create-group] input[type=search]', `Groupie`);
+    for (const who of [b, c]) {
+      assert.ok(await waitFor(() => page.evaluate(name => { const el = [...document.querySelectorAll('[data-testid=group-person]')].find(item => (item.textContent || '').includes(name)); el?.click(); return Boolean(el); }, who.name || ''), 10000), `can pick ${who.name}`);
+    }
+    assert.ok(await waitFor(async () => (await page.$$('[data-testid=group-chosen] button')).length === 2, 5000), 'two people chosen');
+    await page.evaluate(() => document.querySelector('[data-testid=group-next]').click());
+    const groupName = `Weekend plans ${stamp}`;
+    await waitFor(async () => Boolean(await page.$('input[aria-label="Group name"]')), 5000);
+    await setValue(page, 'input[aria-label="Group name"]', groupName);
+    await page.evaluate(() => document.querySelector('[data-testid=group-create]').click());
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=group-chat-header]')), 10000), 'the group opens');
+    const row = await waitFor(async () => (await call(b, 'GET', '/api/chat-groups')).json.groups.find(item => item.group.name === groupName), 8000);
+    assert.ok(row, 'B is in the new group');
+    const groupId = row.group.id;
+    assert.ok(/created group/i.test(await bodyText(page)), 'shows "You created group …"');
+    // Send from the phone
+    await closePrompts(page);
+    const mine = `Who is coming? ${stamp}`;
+    await setValue(page, 'form textarea', mine);
+    await page.evaluate(() => [...document.querySelectorAll('[aria-label="Send message"]')].find(el => el.offsetParent)?.click());
+    assert.ok(await waitFor(async () => (await call(c, 'GET', `/api/chat-groups/${groupId}/messages`)).json.messages.some(m => m.text === mine && m.senderId === me), 8000), 'C got it');
+    // A reply arrives live, with the sender's name
+    const reply = `Me! ${stamp}`;
+    const sent = await call(b, 'POST', `/api/chat-groups/${groupId}/messages`, { text: reply });
+    // The safety check runs every 20 s, so this proves it came over the live connection.
+    const arrived = await waitFor(async () => (await bodyText(page)).includes(reply), 8000);
+    assert.ok(arrived, 'B\'s reply shows live, without refreshing');
+    assert.ok((await page.$$eval('[data-testid=group-sender]', els => els.map(el => el.textContent))).some(name => (name || '').includes('Groupie Bee')), 'with B\'s name');
+    // React 👍 with a long press
+    await page.evaluate(t => { const el = [...document.querySelectorAll('[data-testid=chat-messages] *')].filter(n => (n.textContent || '').includes(t)).pop(); el?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); }, reply);
+    assert.ok(await waitFor(async () => (await page.$$('[data-testid=react-option]')).length === 6, 5000), 'reaction row');
+    await page.evaluate(() => document.querySelectorAll('[data-testid=react-option]')[1].click());
+    assert.ok(await waitFor(async () => (await call(b, 'GET', `/api/chat-groups/${groupId}/messages`)).json.messages.find(m => m._id === sent.json._id)?.reactions?.[me] === '👍', 8000), 'B sees the 👍');
+    // Group info: 3 members, turn on "Only admins can send messages"
+    await page.evaluate(() => document.querySelector('[data-testid=group-chat-header] [aria-label="Group info"]').click());
+    assert.ok(await waitFor(async () => (await page.$$('[data-testid=group-member]')).length === 3, 8000), 'three members listed');
+    await page.screenshot({ path: path.join(SHOTS, 'group-info-phone.png') });
+    await page.evaluate(() => document.querySelector('[data-testid=only-admins-send]').click());
+    assert.ok(await waitFor(async () => (await call(b, 'GET', `/api/chat-groups/${groupId}`)).json.group.onlyAdminsSend === true, 8000), 'saved on the server');
+    assert.equal((await call(b, 'POST', `/api/chat-groups/${groupId}/messages`, { text: 'blocked?' })).status, 403, 'members can no longer send');
+    await page.evaluate(() => document.querySelector('[data-testid=group-info] [aria-label="Back"]').click());
+    assert.ok(await waitFor(async () => /only admins can send messages/i.test(await bodyText(page)), 8000), 'the change shows as a notice in the chat');
+    // Back to the list: the group row is there
+    await page.evaluate(() => [...document.querySelectorAll('[data-testid=group-chat-header] [aria-label="Back"]')].find(el => el.offsetParent)?.click());
+    assert.ok(await waitFor(async () => (await page.$$eval('[data-testid=group-row]', els => els.map(el => el.textContent))).some(text => (text || '').includes(groupName)), 8000), 'the group is in the chat list');
+    await page.screenshot({ path: path.join(SHOTS, 'group-list-phone.png') });
+    assert.ok(await noOverflow(page) <= 1, 'fits the phone screen');
+    const crashes = errors.slice(before).filter(message => !/^Failed to fetch$/.test(message));
+    assert.deepEqual(crashes, [], `no crashes: ${crashes.slice(0, 3).join(' | ')}`);
+  });
+
   it('Echat Chat: opens from Echat with no second login, green header, Chats / Calls / Status / Settings', async () => {
     const { page, errors } = phone;
     const before = errors.length;

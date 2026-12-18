@@ -133,7 +133,10 @@ export async function flushOutbox(): Promise<void> {
         if (!online()) return;
         item.state = 'sending'; item.tries += 1; save(item);
         try {
-          const message = await api.sendDm(item.partnerId, item.text, undefined, item.uid, item.replyToId, item.id);
+          // Group chats (grp_…) go to the group; everything else is a private chat.
+          const message = item.partnerId.startsWith('grp_')
+            ? await api.sendGroupMessage(item.partnerId, item.text, undefined, item.replyToId, item.id)
+            : await api.sendDm(item.partnerId, item.text, undefined, item.uid, item.replyToId, item.id);
           items = items.filter(row => row.id !== item.id);
           changed();
           void outboxDelete(item.id);

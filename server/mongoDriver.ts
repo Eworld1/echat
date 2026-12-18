@@ -1,4 +1,4 @@
-import type { CollectionChange, CollectionName, DirectMessageRecord, DirectMessageUpdate, PersistenceDriver, Snapshot } from './persistence.js';
+import type { CollectionChange, CollectionName, DirectMessageRecord, DirectMessageUpdate, GroupMessageRecord, GroupMessageUpdate, PersistenceDriver, Snapshot } from './persistence.js';
 import { COLLECTIONS } from './persistence.js';
 
 /**
@@ -123,6 +123,44 @@ export class MongoDriver implements PersistenceDriver {
     if (update.unset?.length) ops.$unset = Object.fromEntries(update.unset.map(key => [key, '']));
     if (update.addDeletedFor) ops.$addToSet = { deletedFor: update.addDeletedFor };
     if (Object.keys(ops).length) await this.directMessages().updateOne({ _id: id } as never, ops as never);
+  }
+
+  private groupIndexReady = false;
+  private groupMessages() {
+    const db = this.mongoose?.connection.db;
+    if (!db) throw new Error('MongoDB is not connected');
+    const col = db.collection<GroupMessageRecord>('echat_groupMessages');
+    if (!this.groupIndexReady) { this.groupIndexReady = true; void col.createIndex({ groupId: 1, createdAt: -1 }).catch(() => {}); }
+    return col;
+  }
+
+  async listGroupMessages(groupId: string, since: number, limit: number): Promise<GroupMessageRecord[]> {
+    const newestFirst = await this.groupMessages().find({ groupId, createdAt: { $gt: since } }).sort({ createdAt: -1 }).limit(limit).toArray();
+    return newestFirst.reverse();
+  }
+
+  async insertGroupMessage(message: GroupMessageRecord): Promise<void> {
+    await this.groupMessages().insertOne(message as never);
+  }
+
+  async getGroupMessage(id: string): Promise<GroupMessageRecord | null> {
+    return this.groupMessages().findOne({ _id: id } as never);
+  }
+
+  async updateGroupMessage(id: string, update: GroupMessageUpdate): Promise<void> {
+    const ops: Record<string, unknown> = {};
+    if (update.set && Object.keys(update.set).length) ops.$set = update.set;
+    if (update.unset?.length) ops.$unset = Object.fromEntries(update.unset.map(key => [key, '']));
+    if (update.addDeletedFor) ops.$addToSet = { deletedFor: update.addDeletedFor };
+    if (Object.keys(ops).length) await this.groupMessages().updateOne({ _id: id } as never, ops as never);
+  }
+
+  async countGroupUnread(groupId: string, since: number, userId: string): Promise<number> {
+    return this.groupMessages().countDocuments({ groupId, createdAt: { $gt: since }, senderId: { $ne: userId }, system: { $exists: false }, deletedForEveryone: { $ne: true }, deletedFor: { $ne: userId } } as never);
+  }
+
+  async deleteGroupMessages(groupId: string): Promise<void> {
+    await this.groupMessages().deleteMany({ groupId });
   }
 
   async close(): Promise<void> {

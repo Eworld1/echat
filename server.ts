@@ -32,6 +32,7 @@ import { createFileStorage } from './server/learning/files.js';
 import { createClassVideoService } from './server/learning/video.js';
 import { LiveChatError, createLiveChat, describe, limitsFromEnv } from './server/liveChat.js';
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './server/chatSettings.js';
+import { registerChatGroupRoutes } from './server/chatGroups.js';
 import { LOCKDOWN_MS, addHistory, checkEnrolmentEmailCode, lockdownActive, pinHashOf, type AdvancedSecurity, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
 
@@ -896,7 +897,7 @@ const REAUTH_ERROR = { error: 'Please confirm it\'s you first.', code: 'reauth-r
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
 // '/api/stories': stories (and voice status) are for signed-in members only, never for guests.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -1023,11 +1024,14 @@ async function checkCloudinaryHealth(): Promise<string> {
 // Kept on the user's own Firestore profile (users/{uid}.unread) so the app's Firestore listener updates
 // the red badges instantly, and also sent over the socket. Recomputed (debounced) whenever messages or
 // notifications change.
+/** Unread group chat messages (set when the group routes start). */
+let groupUnread: (userId: string) => Promise<number> = async () => 0;
 async function computeUnread(userId: string) {
   const dms = await db.listDirectMessagesForUser(userId).catch(() => []);
   const dmUnread = dms.filter(m => m.senderId !== userId && !(m as { readAt?: number | null }).readAt && visibleDm(userId, m)).length;
+  const groupsUnread = await groupUnread(userId).catch(() => 0);
   return {
-    messages: dmUnread + db.countUnreadLegacyMessages(userId),
+    messages: dmUnread + db.countUnreadLegacyMessages(userId) + groupsUnread,
     notifications: db.getNotifications(userId).filter(n => !n.read && !n.seen && n.type !== 'message').length
   };
 }
@@ -2673,6 +2677,25 @@ app.get('/api/support/contact', (req: Request, res: Response) => {
   if (!pick) return res.status(404).json({ error: 'Support is not available right now.' });
   res.json({ user: db.sanitizeUser(pick, authUser.id) });
 });
+
+// ----- Echat Chat groups (server/chatGroups.ts) -----
+groupUnread = registerChatGroupRoutes(app, {
+  getAuthUser: req => getAuthUser(req),
+  sendToUser: (userId, data) => socketManager.sendToUser(userId, data),
+  pushTo,
+  syncUnread,
+  isAdminUser: user => isAdminUser(user),
+  reportMessage(reporter, text, subjectUserId) {
+    const security = reporter.security || {};
+    const recent = (security.reports || []).filter(item => Date.now() - item.at < 60 * 60_000);
+    if (recent.length >= 10) return { error: 'You sent many reports this hour. Please wait a little.' };
+    const subject = db.getUserById(subjectUserId);
+    const report = { id: crypto.randomUUID(), at: Date.now(), type: 'A group message', subject: `Group message from ${subject?.name || 'Echat user'}`, details: text.slice(0, 900) };
+    saveSecurity(reporter.id, { ...security, reports: [report, ...(security.reports || [])].slice(0, 50) });
+    notifyAdmins(reporter.id, `Report from ${reporter.name} · ${text}`.slice(0, 700), subjectUserId);
+    return {};
+  }
+}).unreadFor;
 
 // ----- Call history (Echat Chat > Calls): my own 1-to-1 calls only, newest first -----
 app.get('/api/calls', (req: Request, res: Response) => {

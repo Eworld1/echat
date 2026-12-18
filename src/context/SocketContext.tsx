@@ -420,6 +420,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const groupInviteRef = useRef<GroupInvite | null>(null);
   const inviteNamesRef = useRef(new Map<string, string>());
   const groupEventRef = useRef<(data: Record<string, unknown>) => void>(() => {});
+  /** Ask the server to check my login again (set per connection). */
+  const retryAuthRef = useRef<() => void>(() => {});
   const dropDirectPeerRef = useRef<() => void>(() => {});
   const setPartnerMedia = useCallback((next: { muted: boolean; video: boolean }) => {
     partnerMediaRef.current = next;
@@ -719,15 +721,27 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const ws = new WebSocket(wsUrl());
     ws.binaryType = 'arraybuffer';
     socketRef.current = ws;
+    // The server checks this Firebase ID token, so only this account receives its private messages.
+    // Right after the app opens, Firebase may still be restoring the login: wait for it, and if the
+    // server still says no (token not ready or expired), try again with a fresh token. Without this the
+    // connection stayed open but signed out, and nothing arrived live until the next reconnect.
+    let authTries = 0;
+    const sendAuth = async (fresh: boolean) => {
+      await auth.authStateReady().catch(() => {});
+      const idToken = await (auth.currentUser?.getIdToken(fresh).catch(() => '') ?? Promise.resolve(''));
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'auth', userId: user.id, idToken }));
+    };
+    retryAuthRef.current = () => {
+      if (authTries >= 4 || ws.readyState !== WebSocket.OPEN) return;
+      authTries += 1;
+      setTimeout(() => { void sendAuth(true); }, 1500 * authTries);
+    };
 
     ws.onopen = () => {
       retry = 0;
       setIsConnected(true);
       registerActivitySocket(payload => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload)); });
-      // The server checks this Firebase ID token, so only this account receives its private messages.
-      void (auth.currentUser?.getIdToken().catch(() => '') ?? Promise.resolve('')).then(idToken => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'auth', userId: user.id, idToken }));
-      });
+      void sendAuth(false);
       heartbeat = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' }));
       }, 25000);
@@ -785,6 +799,18 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             // Edit / delete for everyone / delete for me / clear chat: MessagesPage listens to this.
             window.dispatchEvent(new CustomEvent('echat:dm-change', { detail: data }));
             break;
+          case 'chat_group_message':
+            // New group message: sound unless it is mine, the group is open, or the group is muted.
+            if (data.message?.senderId !== user?.id && !data.message?.system && localStorage.getItem('echat_active_chat') !== data.groupId && !isChatMuted(getChatSettings(user?.id), String(data.groupId || ''))) playSound('message_in');
+            window.dispatchEvent(new CustomEvent('echat:chat-group', { detail: data }));
+            break;
+          case 'chat_group_message_updated':
+          case 'chat_group_message_hidden':
+          case 'chat_group_updated':
+          case 'chat_group_removed':
+          case 'chat_group_read':
+            window.dispatchEvent(new CustomEvent('echat:chat-group', { detail: data }));
+            break;
           case 'chat_activity':
             window.dispatchEvent(new CustomEvent('echat:chat-activity', { detail: { chatId: data.chatId, userId: data.fromUserId, name: data.name, state: data.state || null } }));
             break;
@@ -805,6 +831,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             // Muted chat: no sound (the message still arrives).
             if (data.message?.senderId !== user?.id && localStorage.getItem('echat_active_chat') !== data.message?.senderId && !isChatMuted(getChatSettings(user?.id), String(data.message?.senderId || ''))) playSound('message_in');
             directMessageListeners.current.forEach(cb => cb({ message: data.message, partner: data.partner }));
+            break;
+
+          case 'auth_failed':
+            // Signed-in check failed (login still loading, or an old token): try again with a fresh one.
+            retryAuthRef.current();
             break;
 
           case 'session_revoked':

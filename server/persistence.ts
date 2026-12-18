@@ -7,11 +7,11 @@
  */
 export type CollectionName =
   | 'users' | 'posts' | 'stories' | 'messages' | 'notifications'
-  | 'pages' | 'groups' | 'events' | 'jobs' | 'passwordResetTokens' | 'auditLogs' | 'siteConfig' | 'liveRequests' | 'verificationRequests' | 'placeTrash' | 'placeReports' | 'user_settings' | 'callLogs';
+  | 'pages' | 'groups' | 'events' | 'jobs' | 'passwordResetTokens' | 'auditLogs' | 'siteConfig' | 'liveRequests' | 'verificationRequests' | 'placeTrash' | 'placeReports' | 'user_settings' | 'callLogs' | 'chatGroups';
 
 export const COLLECTIONS: CollectionName[] = [
   'users', 'posts', 'stories', 'messages', 'notifications',
-  'pages', 'groups', 'events', 'jobs', 'passwordResetTokens', 'auditLogs', 'siteConfig', 'liveRequests', 'verificationRequests', 'placeTrash', 'placeReports', 'user_settings', 'callLogs'
+  'pages', 'groups', 'events', 'jobs', 'passwordResetTokens', 'auditLogs', 'siteConfig', 'liveRequests', 'verificationRequests', 'placeTrash', 'placeReports', 'user_settings', 'callLogs', 'chatGroups'
 ];
 
 export type Snapshot = Partial<Record<CollectionName, Record<string, unknown>[]>>;
@@ -39,6 +39,13 @@ export interface PersistenceDriver {
   getDirectMessage?(id: string): Promise<DirectMessageRecord | null>;
   deleteExpiredDirectMessages?(now: number): Promise<{ _id: string; senderId: string; receiverId: string }[]>;
   updateDirectMessage?(id: string, update: DirectMessageUpdate): Promise<void>;
+  /** Group chat messages: their own store, also outside snapshot sync. */
+  listGroupMessages?(groupId: string, since: number, limit: number): Promise<GroupMessageRecord[]>;
+  insertGroupMessage?(message: GroupMessageRecord): Promise<void>;
+  getGroupMessage?(id: string): Promise<GroupMessageRecord | null>;
+  updateGroupMessage?(id: string, update: GroupMessageUpdate): Promise<void>;
+  countGroupUnread?(groupId: string, since: number, userId: string): Promise<number>;
+  deleteGroupMessages?(groupId: string): Promise<void>;
   close?(): Promise<void>;
 }
 
@@ -74,6 +81,35 @@ export interface DirectMessageRecord {
   reactions?: Record<string, string>;
   /** Sent with Forward (shows "Forwarded"). */
   forwarded?: boolean;
+}
+
+/** One message in a group chat. System lines ("Ama added Musa") have `system` and no sender text to edit. */
+export interface GroupMessageRecord {
+  _id: string;
+  groupId: string;
+  senderId: string;
+  text: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video' | 'audio' | 'file';
+  audioDuration?: number;
+  attachments?: { url: string; name: string; mimeType: string; size: number }[];
+  createdAt: number;
+  editedAt?: number;
+  deletedForEveryone?: boolean;
+  deletedAt?: number;
+  /** A group admin deleted someone else's message. */
+  deletedByAdmin?: boolean;
+  deletedFor?: string[];
+  replyTo?: { id: string; senderId: string; senderName: string; preview: string };
+  reactions?: Record<string, string>;
+  forwarded?: boolean;
+  system?: { kind: 'created' | 'added' | 'removed' | 'left' | 'renamed' | 'description' | 'photo' | 'admin' | 'settings'; actorId: string; targetIds?: string[]; detail?: string };
+}
+
+export interface GroupMessageUpdate {
+  set?: Partial<GroupMessageRecord>;
+  unset?: (keyof GroupMessageRecord)[];
+  addDeletedFor?: string;
 }
 
 export interface DirectMessageUpdate {

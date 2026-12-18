@@ -1,11 +1,11 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { Archive, ArchiveRestore, ArrowLeft, Ban, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, MessageSquare, Paperclip, SquarePen, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Ban, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, MessageSquare, Paperclip, SquarePen, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
 import { profileClick } from '../utils/profileNav';
-import { api, invalidateApiReadCache, type DirectConversation, type DirectMessage } from '../services/api';
+import { api, invalidateApiReadCache, type ChatGroupView, type DirectConversation, type DirectMessage, type GroupConversation, type GroupMessage } from '../services/api';
 import type { MessageAttachment, User } from '../types';
 import { assetUrl } from '../services/apiBase';
 import { ChatMediaViewer, downloadChatAttachment, shareChatAttachment, type ChatAttachmentItem, type ChatMediaItem } from '../components/ChatMediaViewer';
@@ -19,7 +19,8 @@ import { ConfirmDialog, DeleteMessageModal, ForwardedLabel, MessageActionSheet, 
 import { ForwardSheet } from '../components/chat/ForwardSheet';
 import { VoiceNoteBubble, VoiceNotePreview, VoiceRecordingBar } from '../components/chat/VoiceNote';
 import { useLiveProfiles, withLive } from '../services/liveProfiles';
-import { readCachedConversations, readCachedMessages, saveCachedConversations, saveCachedMessages } from '../services/chatCache';
+import { readCachedConversations, readCachedGroups, readCachedMessages, saveCachedConversations, saveCachedGroups, saveCachedMessages } from '../services/chatCache';
+import { GroupAvatar, groupPreview } from '../components/chat/GroupBits';
 import { friendlyError } from '../services/friendlyError';
 import { savedMessage } from '../utils/saveMedia';
 import { readInlineMedia } from '../services/inlineMediaStore';
@@ -62,19 +63,19 @@ const PresenceAvatar: React.FC<{ user: Pick<User, 'id' | 'name' | 'avatar'>; siz
     {online && <span aria-label="Online" className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-white" />}
   </span>
 );
-const timeLabel = (timestamp: number) => new Date(timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+export const timeLabel = (timestamp: number) => new Date(timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const MAX_MESSAGE_LENGTH = 2000;
 const INPUT_MAX_HEIGHT = 100;
-const dedupeMessages = (rows: DirectMessage[]) => { const m = new Map(rows.map(x => [x._id, x])); return [...m.values()].sort((a,b)=>a.createdAt-b.createdAt); };
+export const dedupeMessages = (rows: DirectMessage[]) => { const m = new Map(rows.map(x => [x._id, x])); return [...m.values()].sort((a,b)=>a.createdAt-b.createdAt); };
 const messagesAreEqual = (c: DirectMessage[], n: DirectMessage[]) => c.length===n.length && c.every((msg,i)=>{ const nx=n[i]; return msg._id===nx._id && msg.senderId===nx.senderId && msg.receiverId===nx.receiverId && msg.text===nx.text && msg.mediaUrl===nx.mediaUrl && msg.mediaType===nx.mediaType && JSON.stringify(msg.attachments||[])===JSON.stringify(nx.attachments||[]) && msg.createdAt===nx.createdAt && msg.readAt===nx.readAt && msg.editedAt===nx.editedAt && Boolean(msg.deletedForEveryone)===Boolean(nx.deletedForEveryone) && msg.replyTo?.id===nx.replyTo?.id && msg.viewOnce===nx.viewOnce && msg.viewedAt===nx.viewedAt; });
-const EDIT_WINDOW_MS = 15 * 60 * 1000;
+export const EDIT_WINDOW_MS = 15 * 60 * 1000;
 const MEDIA_TEXT = /^(\[(VOICE|AUDIO|IMAGE|VIDEO|FILE|CALL|SIGNAL)\]|data:|__echat_missed_call__)/;
-const isPlainText = (m: DirectMessage) => Boolean(m.text) && !MEDIA_TEXT.test(m.text) && !m.mediaUrl && !m.attachments?.length && !m.deletedForEveryone;
+export const isPlainText = (m: DirectMessage) => Boolean(m.text) && !MEDIA_TEXT.test(m.text) && !m.mediaUrl && !m.attachments?.length && !m.deletedForEveryone;
 
 const fileSizeLabel = (size:number) => size < 1024 ? `${size} B` : size < 1024*1024 ? `${(size/1024).toFixed(1)} KB` : `${(size/(1024*1024)).toFixed(1)} MB`;
 // Same safe preview as notifications: never base64 (voice -> "Voice message" with the mic icon), text -> first 50 characters.
 const conversationPreview = (message:DirectMessage) => messagePreview(message);
-const inferredMimeType = (file:File) => {
+export const inferredMimeType = (file:File) => {
   const extension=file.name.toLowerCase().split('.').pop()||'';
   const types:Record<string,string> = {
     jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif',avif:'image/avif',heic:'image/heic',heif:'image/heif',
@@ -90,7 +91,7 @@ const fileNameFromUrl = (url:string) => {
   try { return decodeURIComponent(url.split(/[?#]/)[0].split('/').pop() || 'attachment'); }
   catch { return 'attachment'; }
 };
-const getMessageAttachments = (message:DirectMessage):ChatAttachmentItem[] => {
+export const getMessageAttachments = (message:DirectMessage):ChatAttachmentItem[] => {
   const items:ChatAttachmentItem[] = [];
   const add = (item:ChatAttachmentItem) => { if (!items.some(existing=>existing.id===item.id)) items.push(item); };
   if (message.mediaUrl) {
@@ -119,7 +120,7 @@ const getMessageAttachments = (message:DirectMessage):ChatAttachmentItem[] => {
 };
 
 /* ---------- WhatsApp-style chat ---------- */
-const BUBBLE_SHADOW = 'shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]';
+export const BUBBLE_SHADOW = 'shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]';
 const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u200d|\ufe0f|\s)+$/u;
 /** 1 to 3 emoji and nothing else: shown big, with no bubble (like WhatsApp). */
 const isEmojiOnly = (text: string) => {
@@ -129,7 +130,7 @@ const isEmojiOnly = (text: string) => {
   const count = Segmenter ? [...new Segmenter(undefined, { granularity: 'grapheme' }).segment(value)].filter(part => part.segment.trim()).length : Array.from(value.replace(/\s|\u200d|\ufe0f/g, '')).length;
   return count >= 1 && count <= 3;
 };
-const startOfDay = (time: number) => { const date = new Date(time); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
+export const startOfDay = (time: number) => { const date = new Date(time); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
 /** "Today", "Yesterday", "Monday, 1 December 2026" (this week) or "25 November 2026". */
 const dayLabel = (time: number) => {
   const days = Math.round((startOfDay(Date.now()) - startOfDay(time)) / 86_400_000);
@@ -139,7 +140,7 @@ const dayLabel = (time: number) => {
   const full = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   return days > 1 && days < 7 ? `${date.toLocaleDateString('en-GB', { weekday: 'long' })}, ${full}` : full;
 };
-const DayPill: React.FC<{ time: number }> = ({ time }) => (
+export const DayPill: React.FC<{ time: number }> = ({ time }) => (
   <div className="my-2 flex justify-center first:mt-0" role="separator" aria-label={dayLabel(time)}>
     <span className={`rounded-lg bg-white px-3 py-1 text-[12px] font-medium text-[#54656F] ${BUBBLE_SHADOW}`}>{dayLabel(time)}</span>
   </div>
@@ -147,7 +148,7 @@ const DayPill: React.FC<{ time: number }> = ({ time }) => (
 
 /** Time (+ "Edited") and, on my messages, ✓ sent / blue ✓✓ read. Sits inside the bubble, bottom right. */
 /** A message shown at once on Send, still on its way to the server (clock instead of a tick). */
-const isSendingMessage = (message: Pick<DirectMessage, '_id'>) => String(message._id).startsWith('temp_');
+export const isSendingMessage = (message: Pick<DirectMessage, '_id'>) => String(message._id).startsWith('temp_');
 
 const MessageMeta: React.FC<{ message: DirectMessage; isMine: boolean; light?: boolean }> = ({ message, isMine, light }) => (
   <span className={`inline-flex items-center gap-1 whitespace-nowrap text-[11px] leading-none ${light ? 'text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.6)]' : 'text-[#667781]'}`}>
@@ -167,7 +168,7 @@ const ASSISTANT_GREETING = "Hi, I'm E-Chat Assistant. Ask me anything about E-Ch
 /** eChat team accounts (EWORLD / E-Chat Admin) never see the greeting themselves. */
 const isTeamAccount = (user?: Pick<User, 'role' | 'isOfficialDeveloper' | 'isAdmin'> | null) => Boolean(user && (['developer', 'super_admin', 'admin'].includes(user.role) || user.isOfficialDeveloper || user.isAdmin));
 
-const MessageBubble: React.FC<{
+export const MessageBubble: React.FC<{
   message: DirectMessage;
   isMine: boolean;
   /** First message of a run from this person: the bubble gets the small corner "tail". */
@@ -253,6 +254,9 @@ const MessageBubble: React.FC<{
   </div>;
 };
 
+const GroupChatView = lazy(() => import('../components/chat/GroupChat').then(module => ({ default: module.GroupChatView })));
+const CreateGroupSheet = lazy(() => import('../components/chat/GroupChat').then(module => ({ default: module.CreateGroupSheet })));
+
 const EmojiPickerPanel = lazy(async () => {
   const { default: Picker, Categories, SkinTonePickerLocation, SuggestionMode, Theme } = await import('emoji-picker-react');
   const categories = [
@@ -296,7 +300,7 @@ interface ComposerProps {
 }
 const iconButton = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#54656F] transition hover:bg-[#F0F2F5] hover:text-[#1A1A1A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40';
 
-const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, onSend, onSendMedia, onSendAttachments, sending, uploadStatus, onTyping, onRecording, topBar, editing, focusSignal, enterIsSend = true }) => {
+export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, onSend, onSendMedia, onSendAttachments, sending, uploadStatus, onTyping, onRecording, topBar, editing, focusSignal, enterIsSend = true }) => {
   // Android keyboards can re-insert the word they were composing right after the box is cleared
   // (the "Ok bro" stays in the box). Ignore that echo, and remount the textarea so the keyboard restarts empty.
   const lastSentRef = useRef<{ text: string; at: number } | null>(null);
@@ -465,6 +469,13 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   // Last saved chats show instantly (and offline); the server list replaces them when it arrives.
   const [savedConversations, setConversations] = useState<DirectConversation[]>(() => currentUser ? readCachedConversations(currentUser.id) : []);
   const [selectedUserId, setSelectedUserId] = useState<string|null>(initialUserId);
+  // Echat Chat groups: the list rows, the open group (also from a notification: ?group=…) and New group.
+  const [groupRows, setGroupRows] = useState<GroupConversation[]>(() => currentUser ? readCachedGroups(currentUser.id) : []);
+  const [selectedGroupId, setSelectedGroupId] = useState<string|null>(() => { try { const id = new URLSearchParams(window.location.search).get('group'); return id && /^[\w-]{1,80}$/.test(id) && !initialUserId ? id : null; } catch { return null; } });
+  const selectedGroupIdRef = useRef(selectedGroupId);
+  selectedGroupIdRef.current = selectedGroupId;
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [peopleWanted, setPeopleWanted] = useState(false);
   const [savedSelectedUser, setSelectedUser] = useState<User|null>(null);
   // Live names/photos in the chat list and chat header (update instantly when someone changes theirs).
   const liveChatProfiles = useLiveProfiles([...savedConversations.map(c => c.user.id), savedSelectedUser?.id]);
@@ -590,6 +601,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   }, []);
 
   useEffect(() => { if (currentUser?.id && savedConversations.length) saveCachedConversations(currentUser.id, savedConversations); }, [currentUser?.id, savedConversations]);
+  useEffect(() => { if (currentUser?.id) saveCachedGroups(currentUser.id, groupRows); }, [currentUser?.id, groupRows]);
   // A queued message reached the server: the real message replaces the queued bubble, and the chat list moves.
   useEffect(() => onQueuedMessageSent((item, message) => {
     if (item.uid !== currentUser?.id) return;
@@ -613,6 +625,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     try {
       // Always the server's latest list (never the short read cache): new messages, previews and times.
       invalidateApiReadCache('dm:conversations', currentUser?.id);
+      // Groups load beside private chats (a problem with one never hides the other).
+      void api.getChatGroups().then(rows => setGroupRows(rows.map(row => row.group.id === selectedGroupIdRef.current ? { ...row, unreadCount: 0 } : row))).catch(error => console.warn('[Groups] list request failed', error));
       setConversations(await api.getDmConversations(currentUser?.id));
       return true;
     } catch (error) {
@@ -695,7 +709,32 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     };
   }, [currentUser?.id, onDirectMessage, onDirectMessagesRead]);
 
-  const wantContacts = showContacts || (Boolean(forwardFor) && contacts.length === 0) || (query.trim().length > 0 && contacts.length === 0);
+  // Groups, live: new messages move the group up (unread +1 unless it is open), changes, removed.
+  useEffect(() => {
+    const onGroup = (event: Event) => {
+      const data = (event as CustomEvent<{ type: string; groupId?: string; message?: GroupMessage; group?: ChatGroupView }>).detail;
+      if (!data) return;
+      if (data.type === 'chat_group_message' && data.message && data.groupId) {
+        const message = data.message; const id = data.groupId;
+        const counts = message.senderId !== currentUser?.id && !message.system && !(selectedGroupIdRef.current === id && !document.hidden);
+        setGroupRows(previous => {
+          const existing = previous.find(row => row.group.id === id);
+          if (!existing) { void loadConversations(); return previous; }
+          return [{ ...existing, lastMessage: message, unreadCount: existing.unreadCount + (counts ? 1 : 0) }, ...previous.filter(row => row.group.id !== id)];
+        });
+      } else if (data.type === 'chat_group_updated' && data.group) {
+        const group = data.group;
+        setGroupRows(previous => previous.some(row => row.group.id === group.id) ? previous.map(row => row.group.id === group.id ? { ...row, group } : row) : [{ group, lastMessage: null, unreadCount: 0 }, ...previous]);
+      } else if (data.type === 'chat_group_removed' && data.groupId) {
+        const id = data.groupId;
+        setGroupRows(previous => previous.filter(row => row.group.id !== id));
+      }
+    };
+    window.addEventListener('echat:chat-group', onGroup);
+    return () => window.removeEventListener('echat:chat-group', onGroup);
+  }, [currentUser?.id, loadConversations]);
+
+  const wantContacts = createGroupOpen || peopleWanted || showContacts || (Boolean(forwardFor) && contacts.length === 0) || (query.trim().length > 0 && contacts.length === 0);
   useEffect(()=>{ if(!wantContacts) return; let alive=true; setLoadingContacts(true); void api.getUsers().then(u=>{ if(alive) setContacts(u.filter(c=>c.id!==currentUser?.id)); }).catch(()=>{ if(alive) setMediaNotice('Could not load contacts. Please try again.'); }).finally(()=>{ if(alive) setLoadingContacts(false); }); return ()=>{alive=false;}; },[wantContacts, currentUser?.id]);
   useEffect(()=>{ setSelectedUserId(initialUserId); },[initialUserId]);
   // Marketplace offer answered: reload the open chat so the new card shows even without the live connection.
@@ -1120,12 +1159,15 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     void startCall(selectedUserId, selectedUser.name, selectedUser.avatar, callType);
   };
 
-  const selectConversation=(item:DirectConversation)=>{ setConversations(previous=>previous.map(c=>c.user.id===item.user.id?{...c,unreadCount:0}:c)); setSelectedUserId(item.user.id); setSelectedUser(item.user); setShowContacts(false); };
-  const selectContact=(contact:User)=>{ setSelectedUserId(contact.id); setSelectedUser(contact); setShowContacts(false); };
+  const selectConversation=(item:DirectConversation)=>{ setConversations(previous=>previous.map(c=>c.user.id===item.user.id?{...c,unreadCount:0}:c)); setSelectedGroupId(null); setSelectedUserId(item.user.id); setSelectedUser(item.user); setShowContacts(false); };
+  const selectContact=(contact:Pick<User,'id'|'name'|'avatar'>)=>{ setSelectedGroupId(null); setSelectedUserId(contact.id); setSelectedUser(contact as User); setShowContacts(false); };
+  const selectGroup=(id:string)=>{ setGroupRows(previous=>previous.map(row=>row.group.id===id?{...row,unreadCount:0}:row)); setSelectedUserId(null); setSelectedGroupId(id); setShowContacts(false); };
+  const closeGroup=(note?:string)=>{ if(note){ setMediaNotice(note); const id=selectedGroupIdRef.current; if(note.startsWith('You ')) setGroupRows(previous=>previous.filter(row=>row.group.id!==id)); } setSelectedGroupId(null); };
   /** Phone with a chat open: the chat fills the box (the list, page heading and banner are hidden). */
-  const chatOpenOnPhone = Boolean(selectedUserId && !showContacts);
+  const chatOpenOnPhone = Boolean((selectedUserId || selectedGroupId) && !showContacts);
   // Phone Back / swipe-back (like WhatsApp): chat -> Messages list, New chat -> Messages list.
   useBackButton(Boolean(selectedUserId) && !showContacts, () => setSelectedUserId(null), 'dm-open-chat');
+  useBackButton(Boolean(selectedGroupId) && !showContacts, () => setSelectedGroupId(null), 'group-open-chat');
   useBackButton(showContacts, () => setShowContacts(false), 'dm-new-chat');
   const chatHeight = isMessenger ? Math.max(180, visibleViewportHeight) : Math.max(180, visibleViewportHeight - (keyboardOpen ? 90 : 150));
   const search = query.trim().toLowerCase();
@@ -1140,24 +1182,40 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
       .map((item, index) => ({ item, index, pin: pinnedIds.indexOf(item.user.id) }))
       .sort((a, b) => (a.pin < 0 ? 99 : a.pin) - (b.pin < 0 ? 99 : b.pin) || a.index - b.index)
       .map(row => row.item);
+  // Private chats and groups in one list, newest first; pinned / archived work for both.
+  type ListRow = { kind: 'dm'; id: string; time: number; item: DirectConversation } | { kind: 'group'; id: string; time: number; row: GroupConversation };
+  const groupListRows: ListRow[] = groupRows.map(row => ({ kind: 'group', id: row.group.id, time: row.lastMessage?.createdAt || row.group.createdAt, row }));
+  const allRows: ListRow[] = [...unlockedConversations.map(item => ({ kind: 'dm' as const, id: item.user.id, time: item.lastMessage.createdAt, item })), ...groupListRows].sort((a, b) => b.time - a.time);
+  const archivedRowCount = allRows.filter(row => archivedSet.has(row.id)).length;
+  const shownRows: ListRow[] = search
+    ? allRows.filter(row => (row.kind === 'dm' ? row.item.user.name || '' : row.row.group.name).toLowerCase().includes(search))
+    : allRows
+      .filter(row => showArchived ? archivedSet.has(row.id) : !archivedSet.has(row.id))
+      .map((row, index) => ({ row, index, pin: pinnedIds.indexOf(row.id) }))
+      .sort((a, b) => (a.pin < 0 ? 99 : a.pin) - (b.pin < 0 ? 99 : b.pin) || a.index - b.index)
+      .map(entry => entry.row);
+  void shownConversations; void archivedCount;
+  const renderGroupRow = (row: GroupConversation) => <button key={row.group.id} type="button" data-testid="group-row" onClick={()=>selectGroup(row.group.id)} className={`flex min-h-[72px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5] ${selectedGroupId===row.group.id?'bg-[#E7F1EC]':''}`}><GroupAvatar photo={row.group.photo} name={row.group.name} size={44} /><span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-[#1A1A1A]">{row.group.name}</span><span className={`flex min-w-0 text-[13px] ${row.unreadCount>0?'font-semibold text-[#1A1A1A]':'text-[#65676B]'}`}><PreviewLine text={groupPreview(row, currentUser?.id)} /></span></span><span className="flex shrink-0 flex-col items-end gap-1"><span className={`text-xs ${row.unreadCount>0?'font-semibold text-[#0B5C3F]':'text-[#65676B]'}`}>{timeLabel(row.lastMessage?.createdAt || row.group.createdAt)}</span><span className="flex items-center gap-1">{pinnedIds.includes(row.group.id) && <Pin size={14} className="text-[#8696A0]" aria-label="Pinned" />}{isChatMuted(chatSettings, row.group.id) && <BellOff size={14} className="text-[#8696A0]" aria-label="Muted" />}{row.unreadCount>0 && <span data-testid="group-unread" className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold text-white">{row.unreadCount}</span>}</span></span></button>;
   const peopleResults = search ? contacts.filter(c => (c.name || '').toLowerCase().includes(search) && !conversations.some(item => item.user.id === c.id)).slice(0, 20) : [];
+  const listEmpty = conversations.length===0 && groupRows.length===0;
 
   return <section style={{height: `${chatHeight}px`}} className={isMessenger ? 'ec-human relative flex min-h-0 w-full flex-col overflow-hidden bg-white' : 'ec-human relative mx-auto flex min-h-0 w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-[#DADDE1] bg-white'}>
     {!isMessenger && topBanner && <div className={chatOpenOnPhone ? 'hidden md:block' : ''}>{topBanner}</div>}
     <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] md:grid-cols-[300px_minmax(0,1fr)]">
-      <aside className={`${selectedUserId && !showContacts ? 'hidden md:flex' : 'flex'} min-h-0 flex-col border-b border-slate-200 md:border-b-0 md:border-r`}>
+      <aside className={`${chatOpenOnPhone ? 'hidden md:flex' : 'flex'} min-h-0 flex-col border-b border-slate-200 md:border-b-0 md:border-r`}>
         {isMessenger && listHeader}
         {!isMessenger && <header className="flex items-center justify-between gap-2 px-4 pb-1 pt-3">{showContacts ? <><button type="button" onClick={()=>setShowContacts(false)} aria-label="Back to chats" className="-ml-2 grid h-9 w-9 place-items-center rounded-full text-[#1A1A1A] hover:bg-[#F0F2F5]"><ArrowLeft size={20}/></button><h1 className="flex-1 text-xl font-bold text-[#1A1A1A]">New chat</h1></> : <><h1 className="text-2xl font-bold text-[#1A1A1A]">Messages</h1><button type="button" onClick={()=>setShowContacts(true)} aria-label="New chat" title="New chat" className="grid h-9 w-9 place-items-center rounded-full bg-[#F0F2F5] text-[#1A1A1A] hover:bg-[#E4E6EB]"><SquarePen size={18} strokeWidth={2.25}/></button></>}</header>}
         {!showContacts && <div className="px-3 pb-2 pt-1"><input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search friends and chats" aria-label="Search friends and chats" className="h-10 w-full rounded-full bg-[#F0F2F5] px-4 text-[15px] text-[#1A1A1A] outline-none placeholder:text-[#65676B] focus:ring-2 focus:ring-[#0B5C3F]/30"/></div>}
         {isMessenger && showContacts && <div className="flex items-center gap-2 border-b border-slate-100 px-2 py-2"><button type="button" onClick={()=>setShowContacts(false)} aria-label="Back to chats" className="grid h-9 w-9 place-items-center rounded-full text-[#1A1A1A] hover:bg-[#F0F2F5]"><ArrowLeft size={20}/></button><h2 className="text-[17px] font-bold text-[#1A1A1A]">New chat</h2></div>}
-        <OfflineQueueBanner uid={currentUser?.id} /><div className="min-h-0 flex-1 overflow-y-auto p-2">{showContacts ? <>{loadingContacts && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading contacts…</p>}{!loadingContacts && contacts.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">No contacts available.</p>}{contacts.map(c=><button key={c.id} type="button" onClick={()=>selectContact(c)} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</> : <>{loadingList && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading conversations…</p>}{!loadingList && conversations.length===0 && !search && <div className="px-4 py-10 text-center"><p className="font-semibold text-slate-800">No conversations yet</p><p className="mt-1 text-sm text-slate-500">Say hi to start chatting.</p></div>}{search && shownConversations.length===0 && peopleResults.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">{loadingContacts ? 'Searching…' : 'No friends or chats match.'}</p>}{!search && !showArchived && archivedCount>0 && <button type="button" data-testid="archived-row" onClick={()=>setShowArchived(true)} className="flex min-h-[52px] w-full items-center gap-4 rounded-lg px-4 text-left hover:bg-[#F0F2F5]"><Archive size={20} className="text-[#0B5C3F]"/><span className="flex-1 text-[15px] font-semibold text-[#1A1A1A]">Archived</span><span className="text-[13px] font-semibold text-[#0B5C3F]">{archivedCount}</span></button>}{!search && showArchived && <div className="flex items-center gap-2 px-1 pb-1"><button type="button" onClick={()=>setShowArchived(false)} aria-label="Back to chats" className="grid h-9 w-9 place-items-center rounded-full hover:bg-[#F0F2F5]"><ArrowLeft size={20}/></button><span className="text-[16px] font-bold text-[#1A1A1A]">Archived</span></div>}{!search && showArchived && archivedCount===0 && <p className="px-4 py-6 text-center text-sm text-[#65676B]">No archived chats.</p>}{shownConversations.map(item=><button key={item.user.id} type="button" onClick={()=>selectConversation(item)} className={`flex min-h-[72px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5] ${selectedUserId===item.user.id?'bg-[#E7F1EC]':''}`}>{item.market ? <span className="relative h-11 w-11 shrink-0"><span className="block h-11 w-11 overflow-hidden rounded-lg bg-[#E9EDEF]">{item.market.photo && <img src={assetUrl(item.market.photo)} alt="" className="h-full w-full object-cover" />}</span><span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-white"><UserAvatar src={item.user.avatar} name={item.user.name} size={20} /></span></span> : <PresenceAvatar user={item.user} size={44} online={onlineSet.has(item.user.id)} />}<span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-[#1A1A1A]">{item.market ? `${item.user.name.split(' ')[0]} · ${item.market.title}` : item.user.name}</span><span className={`flex min-w-0 text-[13px] ${item.unreadCount>0?'font-semibold text-[#1A1A1A]':'text-[#65676B]'}`}><PreviewLine text={conversationPreview(item.lastMessage)} /></span></span><span className="flex shrink-0 flex-col items-end gap-1"><span className={`text-xs ${item.unreadCount>0?'font-semibold text-[#0B5C3F]':'text-[#65676B]'}`}>{timeLabel(item.lastMessage.createdAt)}</span><span className="flex items-center gap-1">{pinnedIds.includes(item.user.id) && <Pin size={14} className="text-[#8696A0]" aria-label="Pinned" data-testid="list-pinned-icon" />}{isChatMuted(chatSettings, item.user.id) && <BellOff size={14} className="text-[#8696A0]" aria-label="Muted" data-testid="list-muted-icon" />}{item.unreadCount>0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold text-white">{item.unreadCount}</span>}</span></span></button>)}{peopleResults.length>0 && <p className="px-3 pb-1 pt-3 text-[13px] font-semibold text-[#65676B]">People</p>}{peopleResults.map(c=><button key={c.id} type="button" onClick={()=>{setQuery('');selectContact(c);}} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</>}</div>
+        <OfflineQueueBanner uid={currentUser?.id} /><div className="min-h-0 flex-1 overflow-y-auto p-2">{showContacts ? <><button type="button" data-testid="new-group" onClick={()=>setCreateGroupOpen(true)} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><span className="grid h-10 w-10 place-items-center rounded-full bg-[#0B5C3F] text-white"><Users size={20} strokeWidth={2.25}/></span><span className="text-[15px] font-semibold text-[#1A1A1A]">New group</span></button>{contacts.length>0 && <p className="px-3 pb-1 pt-2 text-[13px] font-semibold text-[#65676B]">People</p>}{loadingContacts && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading contacts…</p>}{!loadingContacts && contacts.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">No contacts available.</p>}{contacts.map(c=><button key={c.id} type="button" onClick={()=>selectContact(c)} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</> : <>{loadingList && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading conversations…</p>}{!loadingList && listEmpty && !search && <div className="px-4 py-10 text-center"><p className="font-semibold text-slate-800">No conversations yet</p><p className="mt-1 text-sm text-slate-500">Say hi to start chatting.</p></div>}{search && shownRows.length===0 && peopleResults.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">{loadingContacts ? 'Searching…' : 'No friends or chats match.'}</p>}{!search && !showArchived && archivedRowCount>0 && <button type="button" data-testid="archived-row" onClick={()=>setShowArchived(true)} className="flex min-h-[52px] w-full items-center gap-4 rounded-lg px-4 text-left hover:bg-[#F0F2F5]"><Archive size={20} className="text-[#0B5C3F]"/><span className="flex-1 text-[15px] font-semibold text-[#1A1A1A]">Archived</span><span className="text-[13px] font-semibold text-[#0B5C3F]">{archivedRowCount}</span></button>}{!search && showArchived && <div className="flex items-center gap-2 px-1 pb-1"><button type="button" onClick={()=>setShowArchived(false)} aria-label="Back to chats" className="grid h-9 w-9 place-items-center rounded-full hover:bg-[#F0F2F5]"><ArrowLeft size={20}/></button><span className="text-[16px] font-bold text-[#1A1A1A]">Archived</span></div>}{!search && showArchived && archivedRowCount===0 && <p className="px-4 py-6 text-center text-sm text-[#65676B]">No archived chats.</p>}{shownRows.map(row=>row.kind==='group' ? renderGroupRow(row.row) : (item=><button key={item.user.id} type="button" onClick={()=>selectConversation(item)} className={`flex min-h-[72px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5] ${selectedUserId===item.user.id?'bg-[#E7F1EC]':''}`}>{item.market ? <span className="relative h-11 w-11 shrink-0"><span className="block h-11 w-11 overflow-hidden rounded-lg bg-[#E9EDEF]">{item.market.photo && <img src={assetUrl(item.market.photo)} alt="" className="h-full w-full object-cover" />}</span><span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-white"><UserAvatar src={item.user.avatar} name={item.user.name} size={20} /></span></span> : <PresenceAvatar user={item.user} size={44} online={onlineSet.has(item.user.id)} />}<span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-[#1A1A1A]">{item.market ? `${item.user.name.split(' ')[0]} · ${item.market.title}` : item.user.name}</span><span className={`flex min-w-0 text-[13px] ${item.unreadCount>0?'font-semibold text-[#1A1A1A]':'text-[#65676B]'}`}><PreviewLine text={conversationPreview(item.lastMessage)} /></span></span><span className="flex shrink-0 flex-col items-end gap-1"><span className={`text-xs ${item.unreadCount>0?'font-semibold text-[#0B5C3F]':'text-[#65676B]'}`}>{timeLabel(item.lastMessage.createdAt)}</span><span className="flex items-center gap-1">{pinnedIds.includes(item.user.id) && <Pin size={14} className="text-[#8696A0]" aria-label="Pinned" data-testid="list-pinned-icon" />}{isChatMuted(chatSettings, item.user.id) && <BellOff size={14} className="text-[#8696A0]" aria-label="Muted" data-testid="list-muted-icon" />}{item.unreadCount>0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold text-white">{item.unreadCount}</span>}</span></span></button>)(row.item))}{peopleResults.length>0 && <p className="px-3 pb-1 pt-3 text-[13px] font-semibold text-[#65676B]">People</p>}{peopleResults.map(c=><button key={c.id} type="button" onClick={()=>{setQuery('');selectContact(c);}} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</>}</div>
         {/* Echat Chat: round "New chat" button over the list (like the reference design). */}
-        {isMessenger && !showContacts && <button type="button" onClick={()=>setShowContacts(true)} aria-label="New chat" title="New chat" data-testid="new-chat-fab" className={`absolute right-4 z-20 grid h-14 w-14 place-items-center rounded-full bg-[#0B5C3F] text-white shadow-md hover:bg-[#094A33] md:hidden ${listFooter ? 'bottom-[calc(76px+env(safe-area-inset-bottom))]' : 'bottom-[calc(20px+env(safe-area-inset-bottom))]'} ${selectedUserId ? 'hidden' : ''}`}><SquarePen size={22} strokeWidth={2.25}/></button>}
+        {isMessenger && !showContacts && <button type="button" onClick={()=>setShowContacts(true)} aria-label="New chat" title="New chat" data-testid="new-chat-fab" className={`absolute right-4 z-20 grid h-14 w-14 place-items-center rounded-full bg-[#0B5C3F] text-white shadow-md hover:bg-[#094A33] md:hidden ${listFooter ? 'bottom-[calc(76px+env(safe-area-inset-bottom))]' : 'bottom-[calc(20px+env(safe-area-inset-bottom))]'} ${selectedUserId || selectedGroupId ? 'hidden' : ''}`}><SquarePen size={22} strokeWidth={2.25}/></button>}
         {isMessenger && !showContacts && <button type="button" onClick={()=>setShowContacts(true)} className="mx-3 mb-2 hidden h-10 items-center justify-center gap-2 rounded-lg bg-[#E7F1EC] text-[14px] font-semibold text-[#0B5C3F] hover:bg-[#d9ebe2] md:flex"><SquarePen size={17}/>New chat</button>}
         {listFooter}
       </aside>
-      <section className={`${selectedUserId && !showContacts ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-col`}>
-        {selectedUser && chatLocked ? <div data-testid="chat-locked" className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+      <section className={`${chatOpenOnPhone ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-col`}>
+        {selectedGroupId ? <Suspense fallback={<p className="m-auto text-sm text-slate-500">Loading…</p>}><GroupChatView key={selectedGroupId} groupId={selectedGroupId} initialGroup={groupRows.find(row=>row.group.id===selectedGroupId)?.group||null} people={forwardPeople} loadingPeople={loadingContacts} onNeedPeople={()=>setPeopleWanted(true)} onBack={()=>setSelectedGroupId(null)} onRead={()=>{ const id=selectedGroupId; setGroupRows(previous=>previous.map(row=>row.group.id===id?{...row,unreadCount:0}:row)); }} onGroupChanged={group=>setGroupRows(previous=>previous.some(row=>row.group.id===group.id)?previous.map(row=>row.group.id===group.id?{...row,group}:row):[{group,lastMessage:null,unreadCount:0},...previous])} onLastMessage={message=>setGroupRows(previous=>previous.map(row=>row.group.id===message.groupId&&(!row.lastMessage||row.lastMessage.createdAt<=message.createdAt)?{...row,lastMessage:message}:row))} onGone={note=>closeGroup(note)} onMessagePerson={person=>selectContact(person)} onViewProfile={onViewProfile} /></Suspense>
+        : selectedUser && chatLocked ? <div data-testid="chat-locked" className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
           <span className="grid h-16 w-16 place-items-center rounded-full bg-[#E7F0FD]" style={{ color: '#1877F2' }}><Lock size={28} /></span>
           <p className="text-[16px] font-semibold text-[#1A1A1A]">This chat is locked</p>
           <div className="flex gap-2"><button type="button" onClick={() => setSelectedUserId(null)} className="h-10 rounded-lg bg-[#E4E6EB] px-4 text-sm font-semibold text-[#1A1A1A]">Back</button><button type="button" onClick={() => void unlockChat(selectedUser.id)} className="h-10 rounded-lg px-4 text-sm font-semibold text-white" style={{ backgroundColor: '#1877F2' }}>Unlock</button></div>
@@ -1252,6 +1310,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     {sendError && (failedSend && sendError==='Failed to send, tap to retry'
       ? <button type="button" role="alert" onClick={()=>void send()} className="block w-full border-t border-rose-100 bg-rose-50 px-4 py-2 text-left text-sm font-semibold text-rose-700">{sendError}</button>
       : <div role="alert" className="border-t border-rose-100 bg-rose-50 px-4 py-2 text-sm text-rose-700">{sendError}</div>)}
+    {createGroupOpen && <Suspense fallback={null}><CreateGroupSheet people={forwardPeople} loadingPeople={loadingContacts} onClose={()=>setCreateGroupOpen(false)} onCreated={(group,note)=>{ setCreateGroupOpen(false); setShowContacts(false); setGroupRows(previous=>[{group,lastMessage:null,unreadCount:0},...previous.filter(row=>row.group.id!==group.id)]); selectGroup(group.id); if(note) setMediaNotice(note); }} /></Suspense>}
     {viewerIndex!==null&&<ChatMediaViewer items={mediaItems} index={viewerIndex} onIndexChange={setViewerIndex} onClose={()=>setViewerIndex(null)}/>}
 
   </section>;

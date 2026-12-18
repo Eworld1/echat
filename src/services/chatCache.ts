@@ -1,4 +1,4 @@
-import type { DirectConversation, DirectMessage } from './api';
+import type { DirectConversation, DirectMessage, GroupConversation } from './api';
 import type { User } from '../types';
 import { clearInlineMedia, keepInlineMedia } from './inlineMediaStore';
 import { cacheEntries, cachePut, clearAccount } from './offlineDb';
@@ -89,6 +89,11 @@ export const saveCachedConversations = (userId: string, rows: DirectConversation
 export const readCachedMessages = (userId: string, partnerId: string) => withoutStoryReactions(readList<DirectMessage>(key(userId, `chat_${partnerId}`)).filter(row => typeof row._id === 'string'));
 export const saveCachedMessages = (userId: string, partnerId: string, rows: DirectMessage[]) =>
   write(key(userId, `chat_${partnerId}`), rows.slice(-MAX_MESSAGES).map(slim));
+
+/** My group chats (Echat Chat groups), for the list when offline. */
+export const readCachedGroups = (userId: string) => readList<GroupConversation>(key(userId, 'groups')).filter(row => row.group && typeof row.group.id === 'string');
+export const saveCachedGroups = (userId: string, rows: GroupConversation[]) =>
+  write(key(userId, 'groups'), rows.slice(0, MAX_CHATS).map(row => ({ ...row, lastMessage: row.lastMessage ? slim(row.lastMessage) as GroupConversation['lastMessage'] : null })));
 
 /** Who was last signed in to Messenger on this phone (for "Continue as …" and the offline screen). */
 export type CachedProfile = Pick<User, 'id' | 'name' | 'avatar'>;
