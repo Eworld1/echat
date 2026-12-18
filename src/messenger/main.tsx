@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import { hydrateChatCache } from '../services/chatCache';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import { PreferencesProvider } from '../context/PreferencesContext.tsx';
 import { MessengerRoot } from './MessengerApp.tsx';
@@ -18,11 +19,14 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   });
 }
 
-createRoot(document.getElementById('root')!).render(
-  <ErrorBoundary>
-    <PreferencesProvider>
-      <MessengerRoot />
-      <UpdateToast />
-    </PreferencesProvider>
-  </ErrorBoundary>,
-);
+// Saved chats (IndexedDB) are loaded first so they show at once, even offline. Never waits more than 0.8 s.
+void Promise.race([hydrateChatCache(), new Promise(resolve => window.setTimeout(resolve, 800))]).finally(() => {
+  createRoot(document.getElementById('root')!).render(
+    <ErrorBoundary>
+      <PreferencesProvider>
+        <MessengerRoot />
+        <UpdateToast />
+      </PreferencesProvider>
+    </ErrorBoundary>,
+  );
+});

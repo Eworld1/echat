@@ -23,6 +23,8 @@ import { friendlyError } from '../services/friendlyError';
 import { savedMessage } from '../utils/saveMedia';
 import { readInlineMedia } from '../services/inlineMediaStore';
 import { useBackButton } from '../hooks/useBackButton';
+import { enqueueMessage, newClientId, onQueuedMessageSent, useOutbox } from '../services/outbox';
+import { OfflineQueueBanner, QueuedBubble } from '../components/chat/OfflineQueue';
 import { isChatMuted, useChatSettings, wallpaperFor } from '../services/chatSettings';
 import { ViewOnceBubble } from '../components/chat/ViewOnce';
 import { setOpenChatPartner, useContentProtection } from '../components/security/ContentShield';
@@ -524,6 +526,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const [uploadStatus, setUploadStatus] = useState('');
   const [mediaNotice, setMediaNotice] = useState('');
   const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
+  // Messages waiting in the offline queue for the open chat (shown under the chat with Pending / Sending / Failed).
+  const queuedHere = useOutbox(currentUser?.id, selectedUserId || undefined);
   const [visibleViewportHeight, setVisibleViewportHeight] = useState(() => typeof window === 'undefined' ? 0 : window.visualViewport?.height || window.innerHeight);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [viewerIndex, setViewerIndex] = useState<number|null>(null);
@@ -570,6 +574,16 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   }, []);
 
   useEffect(() => { if (currentUser?.id && savedConversations.length) saveCachedConversations(currentUser.id, savedConversations); }, [currentUser?.id, savedConversations]);
+  // A queued message reached the server: the real message replaces the queued bubble, and the chat list moves.
+  useEffect(() => onQueuedMessageSent((item, message) => {
+    if (item.uid !== currentUser?.id) return;
+    if (selectedUserIdRef.current === item.partnerId) setMessages(previous => dedupeMessages([...previous, message]));
+    setConversations(previous => {
+      const existing = previous.find(row => row.user.id === item.partnerId);
+      if (!existing) return previous;
+      return [{ ...existing, lastMessage: message }, ...previous.filter(row => row.user.id !== item.partnerId)];
+    });
+  }), [currentUser?.id]);
   useEffect(() => {
     if (!currentUser?.id || !selectedUserId || !hasLoadedChat) return;
     // Only this chat's messages (right after switching chats the previous chat's list is still in state).
@@ -922,12 +936,23 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   // back so nothing is lost, with "Failed to send, tap to retry". sendingRef blocks double taps.
   const sendingRef = useRef(false);
   const [failedSend, setFailedSend] = useState(false);
+  /** No internet, or the connection broke on the way (not a "no" from the server): the queue sends it later. */
+  const isConnectionProblem = (err: unknown) => { const status=(err as {status?:number})?.status; return !navigator.onLine || !status || status>=500 || status===408 || status===429; };
+  const queueForLater = (clientId:string, text:string, reply:DirectMessage|null) => {
+    if(!currentUser?.id||!selectedUserId) return;
+    void enqueueMessage({ id:clientId, uid:currentUser.id, partnerId:selectedUserId, partnerName:selectedUser?.name||'', text,
+      ...(reply?{ replyToId:reply._id, replyTo:{ id:reply._id, senderId:reply.senderId, senderName:reply.senderId===currentUser.id?(currentUser.name||''):(selectedUser?.name||''), preview:messagePreview(reply) } }:{}) });
+    isNearBottomRef.current=true;
+  };
   const send = async () => {
     if(editing){ await saveEdit(); return; }
     const text=draft.trim();
     if(!selectedUserId||!text||sendingRef.current) return;
-    sendingRef.current=true;
     const reply=replyTo;
+    const clientId=newClientId();
+    // Offline: straight into the queue (Pending), sent when the internet is back.
+    if(!navigator.onLine){ setDraft(''); setReplyTo(null); setSendError(''); setFailedSend(false); queueForLater(clientId,text,reply); return; }
+    sendingRef.current=true;
     setDraft(''); setReplyTo(null); setSending(true); setSendError(''); setFailedSend(false);
     // Shown at once (Facebook / WhatsApp style) with a clock; swapped for the saved message when the server answers.
     const tempId=`temp_${Date.now()}_${Math.random().toString(36).slice(2,7)}`;
@@ -935,10 +960,12 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
       ...(reply?{ replyTo:{ id:reply._id, senderId:reply.senderId, senderName:reply.senderId===currentUser?.id?(currentUser?.name||''):(selectedUser?.name||''), preview:messagePreview(reply) } }:{}) } as DirectMessage;
     isNearBottomRef.current=true; setMessages(p=>[...p,shown]); updateConversationPreview(shown);
     try{
-      const sent=await api.sendDm(selectedUserId,text,undefined,currentUser?.id,reply?._id);
+      const sent=await api.sendDm(selectedUserId,text,undefined,currentUser?.id,reply?._id,clientId);
       setMessages(p=>dedupeMessages([...p.filter(m=>m._id!==tempId),sent])); updateConversationPreview(sent);
     }catch(err){
       setMessages(p=>p.filter(m=>m._id!==tempId));
+      // The connection broke: keep it in the queue (same clientId, so it is never saved twice).
+      if(isConnectionProblem(err)){ queueForLater(clientId,text,reply); return; }
       console.error('[DM] User send failed',err);
       setDraft(current=>current.trim()?current:text); setReplyTo(current=>current||reply);
       const sendMessage = err instanceof Error ? err.message : '';
@@ -947,7 +974,16 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
       else { setSendError('Failed to send, tap to retry'); setFailedSend(true); }
     }finally{ sendingRef.current=false; setSending(false); }
   };
-  const sendMedia = async (text:string):Promise<boolean> => { if(!selectedUserId||sending) return false; setSending(true); setSendError(''); try{ const sent=await api.sendDm(selectedUserId,text,undefined,currentUser?.id,replyTo?._id); isNearBottomRef.current=true; setMessages(p=>dedupeMessages([...p,sent])); updateConversationPreview(sent); setReplyTo(null); return true; }catch(err){ console.error('[DM] Media send failed',err); setSendError('Media could not be sent. Please try again.'); return false; }finally{ setSending(false); } };
+  // Voice notes and camera photos: offline (or a broken connection) they wait in the queue too.
+  const sendMedia = async (text:string):Promise<boolean> => {
+    if(!selectedUserId||sending) return false;
+    const clientId=newClientId(); const reply=replyTo;
+    if(!navigator.onLine){ queueForLater(clientId,text,reply); setReplyTo(null); return true; }
+    setSending(true); setSendError('');
+    try{ const sent=await api.sendDm(selectedUserId,text,undefined,currentUser?.id,reply?._id,clientId); isNearBottomRef.current=true; setMessages(p=>dedupeMessages([...p,sent])); updateConversationPreview(sent); setReplyTo(null); return true; }
+    catch(err){ if(isConnectionProblem(err)){ queueForLater(clientId,text,reply); setReplyTo(null); return true; } console.error('[DM] Media send failed',err); setSendError('Media could not be sent. Please try again.'); return false; }
+    finally{ setSending(false); }
+  };
   const canEditMessage = (m:DirectMessage) => m.senderId===currentUser?.id && isPlainText(m) && Date.now()-m.createdAt<=EDIT_WINDOW_MS;
   const startReply = (m:DirectMessage) => { if(m.deletedForEveryone) return; setEditing(null); setReplyTo(m); setActionFor(null); setFocusSignal(n=>n+1); };
   const startEdit = (m:DirectMessage) => { setReplyTo(null); setEditing(m); setDraft(m.text); setActionFor(null); setFocusSignal(n=>n+1); };
@@ -1062,7 +1098,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
         {!isMessenger && <header className="flex items-center justify-between gap-2 px-4 pb-1 pt-3">{showContacts ? <><button type="button" onClick={()=>setShowContacts(false)} aria-label="Back to chats" className="-ml-2 grid h-9 w-9 place-items-center rounded-full text-[#1A1A1A] hover:bg-[#F0F2F5]"><ArrowLeft size={20}/></button><h1 className="flex-1 text-xl font-bold text-[#1A1A1A]">New chat</h1></> : <><h1 className="text-2xl font-bold text-[#1A1A1A]">Messages</h1><button type="button" onClick={()=>setShowContacts(true)} aria-label="New chat" title="New chat" className="grid h-9 w-9 place-items-center rounded-full bg-[#F0F2F5] text-[#1A1A1A] hover:bg-[#E4E6EB]"><SquarePen size={18} strokeWidth={2.25}/></button></>}</header>}
         {!showContacts && <div className="px-3 pb-2 pt-1"><input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search friends and chats" aria-label="Search friends and chats" className="h-10 w-full rounded-full bg-[#F0F2F5] px-4 text-[15px] text-[#1A1A1A] outline-none placeholder:text-[#65676B] focus:ring-2 focus:ring-[#0B5C3F]/30"/></div>}
         {isMessenger && <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><div className="text-sm font-bold text-slate-800">{showContacts ? 'New chat' : 'Your conversations'}</div>{showContacts ? <button type="button" onClick={()=>setShowContacts(false)} className="rounded-lg px-2 py-1 text-xs font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5]">Back</button> : <button type="button" onClick={()=>setShowContacts(true)} className="rounded-lg px-2 py-1 text-xs font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5]">New Chat</button>}</div>}
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">{showContacts ? <>{loadingContacts && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading contacts…</p>}{!loadingContacts && contacts.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">No contacts available.</p>}{contacts.map(c=><button key={c.id} type="button" onClick={()=>selectContact(c)} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</> : <>{loadingList && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading conversations…</p>}{!loadingList && conversations.length===0 && !search && <div className="px-4 py-10 text-center"><p className="font-semibold text-slate-800">No conversations yet</p><p className="mt-1 text-sm text-slate-500">Say hi to start chatting.</p></div>}{search && shownConversations.length===0 && peopleResults.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">{loadingContacts ? 'Searching…' : 'No friends or chats match.'}</p>}{shownConversations.map(item=><button key={item.user.id} type="button" onClick={()=>selectConversation(item)} className={`flex min-h-[72px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5] ${selectedUserId===item.user.id?'bg-[#E7F1EC]':''}`}>{item.market ? <span className="relative h-11 w-11 shrink-0"><span className="block h-11 w-11 overflow-hidden rounded-lg bg-[#E9EDEF]">{item.market.photo && <img src={assetUrl(item.market.photo)} alt="" className="h-full w-full object-cover" />}</span><span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-white"><UserAvatar src={item.user.avatar} name={item.user.name} size={20} /></span></span> : <PresenceAvatar user={item.user} size={44} online={onlineSet.has(item.user.id)} />}<span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-[#1A1A1A]">{item.market ? `${item.user.name.split(' ')[0]} · ${item.market.title}` : item.user.name}</span><span className={`flex min-w-0 text-[13px] ${item.unreadCount>0?'font-semibold text-[#1A1A1A]':'text-[#65676B]'}`}><PreviewLine text={conversationPreview(item.lastMessage)} /></span></span><span className="flex shrink-0 flex-col items-end gap-1"><span className={`text-xs ${item.unreadCount>0?'font-semibold text-[#0B5C3F]':'text-[#65676B]'}`}>{timeLabel(item.lastMessage.createdAt)}</span><span className="flex items-center gap-1">{isChatMuted(chatSettings, item.user.id) && <BellOff size={14} className="text-[#8696A0]" aria-label="Muted" data-testid="list-muted-icon" />}{item.unreadCount>0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold text-white">{item.unreadCount}</span>}</span></span></button>)}{peopleResults.length>0 && <p className="px-3 pb-1 pt-3 text-[13px] font-semibold text-[#65676B]">People</p>}{peopleResults.map(c=><button key={c.id} type="button" onClick={()=>{setQuery('');selectContact(c);}} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</>}</div>
+        <OfflineQueueBanner uid={currentUser?.id} /><div className="min-h-0 flex-1 overflow-y-auto p-2">{showContacts ? <>{loadingContacts && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading contacts…</p>}{!loadingContacts && contacts.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">No contacts available.</p>}{contacts.map(c=><button key={c.id} type="button" onClick={()=>selectContact(c)} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</> : <>{loadingList && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading conversations…</p>}{!loadingList && conversations.length===0 && !search && <div className="px-4 py-10 text-center"><p className="font-semibold text-slate-800">No conversations yet</p><p className="mt-1 text-sm text-slate-500">Say hi to start chatting.</p></div>}{search && shownConversations.length===0 && peopleResults.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">{loadingContacts ? 'Searching…' : 'No friends or chats match.'}</p>}{shownConversations.map(item=><button key={item.user.id} type="button" onClick={()=>selectConversation(item)} className={`flex min-h-[72px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5] ${selectedUserId===item.user.id?'bg-[#E7F1EC]':''}`}>{item.market ? <span className="relative h-11 w-11 shrink-0"><span className="block h-11 w-11 overflow-hidden rounded-lg bg-[#E9EDEF]">{item.market.photo && <img src={assetUrl(item.market.photo)} alt="" className="h-full w-full object-cover" />}</span><span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-white"><UserAvatar src={item.user.avatar} name={item.user.name} size={20} /></span></span> : <PresenceAvatar user={item.user} size={44} online={onlineSet.has(item.user.id)} />}<span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-[#1A1A1A]">{item.market ? `${item.user.name.split(' ')[0]} · ${item.market.title}` : item.user.name}</span><span className={`flex min-w-0 text-[13px] ${item.unreadCount>0?'font-semibold text-[#1A1A1A]':'text-[#65676B]'}`}><PreviewLine text={conversationPreview(item.lastMessage)} /></span></span><span className="flex shrink-0 flex-col items-end gap-1"><span className={`text-xs ${item.unreadCount>0?'font-semibold text-[#0B5C3F]':'text-[#65676B]'}`}>{timeLabel(item.lastMessage.createdAt)}</span><span className="flex items-center gap-1">{isChatMuted(chatSettings, item.user.id) && <BellOff size={14} className="text-[#8696A0]" aria-label="Muted" data-testid="list-muted-icon" />}{item.unreadCount>0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold text-white">{item.unreadCount}</span>}</span></span></button>)}{peopleResults.length>0 && <p className="px-3 pb-1 pt-3 text-[13px] font-semibold text-[#65676B]">People</p>}{peopleResults.map(c=><button key={c.id} type="button" onClick={()=>{setQuery('');selectContact(c);}} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</>}</div>
       </aside>
       <section className={`${selectedUserId && !showContacts ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-col`}>
         {selectedUser && chatLocked ? <div data-testid="chat-locked" className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
@@ -1130,13 +1166,14 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
                 </div>
               </React.Fragment>;
             })}
+            {queuedHere.map(item=><QueuedBubble key={item.id} item={item} />)}
           </div>
           </div>
           {iBlocked ? <div data-testid="blocked-bar" className="z-10 flex shrink-0 flex-col items-center gap-1 border-t border-slate-200 bg-white px-4 py-3 text-center">
             <p className="text-sm text-[#54656F]">{`You blocked ${selectedUser.name}. You can't send or get messages and calls.`}</p>
             <button type="button" onClick={()=>void toggleBlock(false)} disabled={chatActionBusy} className="rounded-md px-3 py-1.5 text-sm font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5] disabled:opacity-60">{chatActionBusy ? 'Unblocking…' : 'Unblock'}</button>
           </div> :
-          <div className="z-10 shrink-0"><MessageComposer enterIsSend={chatSettings.enterIsSend !== false} key={selectedUserId||'none'} focusSignal={focusSignal} editing={Boolean(editing)} topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]"/><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16}/></button></div> : replyTo ? <ReplyQuote name={replyTo.senderId===currentUser?.id ? 'You' : (selectedUser?.name || 'Message')} preview={`Replying to ${replyTo.senderId===currentUser?.id ? 'yourself' : (selectedUser?.name?.split(' ')[0] || 'message')}: ${messagePreview(replyTo)}`} onClose={()=>setReplyTo(null)} /> : null} value={draft} onChange={setDraft} onSend={()=>{ myActivity.sent(); return send(); }} onSendMedia={text=>{ myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files,caption)=>{ myActivity.sent(); return sendAttachments(files,caption); }} sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording}/></div>}
+          <div className="z-10 shrink-0"><div className="md:hidden"><OfflineQueueBanner uid={currentUser?.id} compact /></div><MessageComposer enterIsSend={chatSettings.enterIsSend !== false} key={selectedUserId||'none'} focusSignal={focusSignal} editing={Boolean(editing)} topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]"/><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16}/></button></div> : replyTo ? <ReplyQuote name={replyTo.senderId===currentUser?.id ? 'You' : (selectedUser?.name || 'Message')} preview={`Replying to ${replyTo.senderId===currentUser?.id ? 'yourself' : (selectedUser?.name?.split(' ')[0] || 'message')}: ${messagePreview(replyTo)}`} onClose={()=>setReplyTo(null)} /> : null} value={draft} onChange={setDraft} onSend={()=>{ myActivity.sent(); return send(); }} onSendMedia={text=>{ myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files,caption)=>{ myActivity.sent(); return sendAttachments(files,caption); }} sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording}/></div>}
           {actionFor && <MessageActionSheet preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)} onReply={()=>startReply(actionFor)} onCopy={()=>copyMessage(actionFor)} onEdit={()=>startEdit(actionFor)} onDelete={()=>{ const target=actionFor; setActionFor(null); setDeleteError(''); setDeleteFor(target); }} onClose={()=>setActionFor(null)} />}
           {deleteFor && <DeleteMessageModal canDeleteForEveryone={deleteFor.senderId===currentUser?.id && !deleteFor.deletedForEveryone} busy={deleteBusy} error={deleteError} onEveryone={()=>void confirmDelete('everyone')} onMe={()=>void confirmDelete('me')} onCancel={()=>setDeleteFor(null)} />}
           {clearOpen && <ConfirmDialog title="Clear this chat?" message="Are you sure you want to clear all messages in this chat? This cannot be undone." confirmLabel="Clear chat" busy={clearBusy} error={clearError} onConfirm={()=>void confirmClearChat()} onCancel={()=>setClearOpen(false)} />}

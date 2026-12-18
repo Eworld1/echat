@@ -131,6 +131,39 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     } finally { await fresh.browser.close(); }
   });
 
+  it('offline: a message waits in the queue (Pending), then sends once when back online', async () => {
+    const { page } = phone;
+    const partner = await newAccount('Queue Partner');
+    const me = await page.evaluate(() => localStorage.getItem('echat_user_id'));
+    await goTo(page, `/messages?chat=${partner.uid}`);
+    assert.ok(await waitFor(async () => Boolean(await page.$('form textarea')), 15000), 'the chat opens');
+    // "Turn on notifications?" and other first-visit prompts would cover the message box.
+    await sleep(1500);
+    await closePrompts(page);
+    await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => /^not now$/i.test((b.textContent || '').trim())).forEach(b => b.click()));
+    await page.setOfflineMode(true);
+    try {
+      assert.ok(await waitFor(async () => /you are offline/i.test(await bodyText(page)), 8000), 'shows "You are offline"');
+      const text = `Offline hello ${Date.now()}`;
+      await setValue(page, 'form textarea', text);
+      await page.evaluate(() => [...document.querySelectorAll('[aria-label="Send message"]')].find(el => el.offsetParent)?.click());
+      const pending = await waitFor(async () => /pending/i.test(await page.$eval('[data-testid=queued-bubble]', el => el.innerText).catch(() => '')), 8000);
+      if (!pending) await page.screenshot({ path: path.join(SHOTS, 'offline-queue-failed.png') });
+      assert.ok(pending, `the message shows as Pending (screen: ${(await bodyText(page)).replace(/\s+/g, ' ').slice(-300)})`);
+      assert.match(await page.evaluate(() => [...document.querySelectorAll('[data-testid=view-queue]')].find(el => el.offsetParent)?.innerText || ''), /\(1\)/);
+      await page.evaluate(() => [...document.querySelectorAll('[data-testid=view-queue]')].find(el => el.offsetParent)?.click());
+      assert.ok(await waitFor(async () => (await page.$$('[data-testid=queue-item]')).length === 1, 5000), 'View queue lists it');
+      await page.keyboard.press('Escape').catch(() => {});
+      await page.evaluate(() => document.querySelector('[data-testid=queue-sheet] [aria-label=Close]')?.click());
+      const saved = await page.evaluate(() => new Promise(resolve => { const r = indexedDB.open('echat-offline'); r.onsuccess = () => { const q = r.result.transaction('outbox').objectStore('outbox').getAll(); q.onsuccess = () => resolve(q.result.map(item => item.text)); }; r.onerror = () => resolve([]); }));
+      assert.ok(saved.includes(text), 'saved on the phone (IndexedDB), not only in memory');
+      await page.setOfflineMode(false);
+      assert.ok(await waitFor(async () => !(await page.$('[data-testid=queued-bubble]')), 20000), 'sent when back online');
+      const thread = await waitFor(async () => { const res = await call(partner, 'GET', `/api/dm/${me}`); return res.json.filter(m => m.text === text).length === 1 ? res : null; }, 10000);
+      assert.ok(thread, 'the other person got it exactly once');
+    } finally { await page.setOfflineMode(false); }
+  });
+
   for (const [size, viewport] of Object.entries(SIZES)) {
     it(`main pages work on ${size} (${viewport.width}px)`, async () => {
       const session = size === 'phone' ? phone : await openBrowser(viewport);
@@ -161,6 +194,24 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       } finally { if (size !== 'phone') await session.browser.close(); }
     });
   }
+
+  it('logging out removes this account\'s saved chats and queue from the phone', async () => {
+    const fresh = await openBrowser(SIZES.phone);
+    try {
+      const { page } = fresh;
+      assert.ok(await loginAs(page, email, password), 'logged in');
+      const me = await page.evaluate(() => localStorage.getItem('echat_user_id'));
+      const friend = await newAccount('Logout Friend');
+      assert.equal((await call(friend, 'POST', `/api/dm/${me}`, { text: 'Hi before logout' })).status, 201);
+      await goTo(page, '/messages');
+      const keys = () => page.evaluate(() => new Promise(resolve => { const r = indexedDB.open('echat-offline'); r.onsuccess = () => { const q = r.result.transaction('cache').objectStore('cache').getAllKeys(); q.onsuccess = () => resolve(q.result.map(String)); }; r.onerror = () => resolve([]); }));
+      assert.ok(await waitFor(async () => (await keys()).some(key => key.startsWith(`${me}:`)), 15000), 'the chat list is saved for offline use');
+      await page.goto(`${stack.webUrl}/messenger`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(() => clickText(page, /not you\? use another account/), 20000), 'Echat Chat offers to switch account');
+      assert.ok(await waitFor(async () => !(await keys()).some(key => key.startsWith(`${me}:`)), 15000), 'saved chats are gone after logout');
+      assert.equal(await page.evaluate(id => Object.keys(localStorage).filter(key => key.startsWith(`echat_chat_cache_${id}`)).length, me), 0);
+    } finally { await fresh.browser.close(); }
+  });
 });
 
 describe('eChat Learning in the browser', { skip: !CHROME && 'Chrome not found (set CHROME_PATH)' }, () => {

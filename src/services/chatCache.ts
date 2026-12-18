@@ -1,23 +1,66 @@
 import type { DirectConversation, DirectMessage } from './api';
 import type { User } from '../types';
-import { keepInlineMedia } from './inlineMediaStore';
+import { clearInlineMedia, keepInlineMedia } from './inlineMediaStore';
+import { cacheEntries, cachePut, clearAccount } from './offlineDb';
 
 /**
- * Last chats saved on this phone (localStorage), so Messenger opens with old chats when offline.
- * Shared by eChat Messages and eChat Messenger (same site, same storage). Small on purpose:
- * 40 chats, the last 40 messages each, and no inline voice/photo data (only text and links).
+ * Last chats saved on this phone, so eChat Messages and Echat Chat open with old chats when offline.
+ * Kept in IndexedDB (services/offlineDb), per account, and wiped at logout (clearChatCacheFor).
+ * Reads are instant: everything is loaded into memory once at start (hydrateChatCache) and writes go to
+ * memory first, then to IndexedDB. Small on purpose: 40 chats, the last 40 messages each, and no inline
+ * voice/photo data (only text and links).
  */
 const MAX_CHATS = 40;
 const MAX_MESSAGES = 40;
 const MAX_TEXT = 4000;
-const key = (userId: string, part: string) => `echat_chat_cache_${userId}_${part}`;
+const key = (userId: string, part: string) => `${userId}:${part}`;
+/** Before IndexedDB the cache lived in localStorage under these names; moved over once, then removed. */
+const LEGACY = /^echat_chat_cache_([^_]+)_(.+)$/;
 
-const read = <T,>(name: string): T | null => {
-  try { const raw = localStorage.getItem(name); return raw ? JSON.parse(raw) as T : null; } catch { return null; }
+const memory = new Map<string, unknown>();
+let hydrated: Promise<void> | null = null;
+
+/** Load the saved chats into memory (call once before the first screen; safe to call again). */
+export function hydrateChatCache(): Promise<void> {
+  if (hydrated) return hydrated;
+  hydrated = (async () => {
+    for (const [name, value] of await cacheEntries()) if (!memory.has(name)) memory.set(name, value);
+    try {
+      for (const name of Object.keys(localStorage)) {
+        const match = LEGACY.exec(name);
+        if (!match) continue;
+        const target = key(match[1], match[2]);
+        if (!memory.has(target)) {
+          try { const value = JSON.parse(localStorage.getItem(name) || 'null'); if (value) { memory.set(target, value); await cachePut(target, value); } } catch { /* damaged: dropped */ }
+        }
+        localStorage.removeItem(name);
+      }
+    } catch { /* storage blocked */ }
+  })();
+  return hydrated;
+}
+
+/** A saved list, or [] when nothing (or something damaged) is saved under that name. */
+const readList = <T,>(name: string): T[] => {
+  const value = memory.get(name);
+  return Array.isArray(value) ? (value as unknown[]).filter(row => row && typeof row === 'object') as T[] : [];
 };
+const pending = new Map<string, number>();
 const write = (name: string, value: unknown) => {
-  try { localStorage.setItem(name, JSON.stringify(value)); } catch { /* storage full or blocked: cache is optional */ }
+  memory.set(name, value);
+  // Many quick changes (messages arriving) are saved once, a moment later.
+  window.clearTimeout(pending.get(name));
+  pending.set(name, window.setTimeout(() => { pending.delete(name); void cachePut(name, memory.get(name)); }, 400));
 };
+
+/** Logout / account removed: this account's saved chats, queued messages and saved voice/photo data leave the phone. */
+export async function clearChatCacheFor(userId: string): Promise<void> {
+  if (!userId) return;
+  for (const name of [...memory.keys()]) if (name.startsWith(`${userId}:`)) { memory.delete(name); window.clearTimeout(pending.get(name)); pending.delete(name); }
+  try { for (const name of Object.keys(localStorage)) if (name.startsWith(`echat_chat_cache_${userId}_`)) localStorage.removeItem(name); } catch { /* ignore */ }
+  await Promise.all([clearAccount(userId), clearInlineMedia()]);
+}
+
 /**
  * Inline base64 voice notes / photos would fill localStorage: the quick cache keeps a short placeholder
  * ("[VOICE]" / "[IMAGE]") and the real data goes to IndexedDB (services/inlineMediaStore), so after a
@@ -39,16 +82,20 @@ export const isStoryReactionMessage = (message: Pick<DirectMessage, '_id' | 'tex
   Boolean(message && String(message._id || '').startsWith('msg_') && typeof message.text === 'string' && STORY_REACTION_TEXT.test(message.text));
 export const withoutStoryReactions = (rows: DirectMessage[]) => rows.filter(message => !isStoryReactionMessage(message));
 
-export const readCachedConversations = (userId: string) => (read<DirectConversation[]>(key(userId, 'list')) || []).filter(row => !isStoryReactionMessage(row.lastMessage));
+export const readCachedConversations = (userId: string) => readList<DirectConversation>(key(userId, 'list')).filter(row => row.user && row.lastMessage && !isStoryReactionMessage(row.lastMessage));
 export const saveCachedConversations = (userId: string, rows: DirectConversation[]) =>
   write(key(userId, 'list'), rows.slice(0, MAX_CHATS).map(row => ({ ...row, lastMessage: slim(row.lastMessage) })));
 
-export const readCachedMessages = (userId: string, partnerId: string) => withoutStoryReactions(read<DirectMessage[]>(key(userId, `chat_${partnerId}`)) || []);
+export const readCachedMessages = (userId: string, partnerId: string) => withoutStoryReactions(readList<DirectMessage>(key(userId, `chat_${partnerId}`)).filter(row => typeof row._id === 'string'));
 export const saveCachedMessages = (userId: string, partnerId: string, rows: DirectMessage[]) =>
   write(key(userId, `chat_${partnerId}`), rows.slice(-MAX_MESSAGES).map(slim));
 
 /** Who was last signed in to Messenger on this phone (for "Continue as …" and the offline screen). */
 export type CachedProfile = Pick<User, 'id' | 'name' | 'avatar'>;
 const PROFILE_KEY = 'echat_messenger_profile';
-export const readCachedProfile = () => read<CachedProfile>(PROFILE_KEY);
-export const saveCachedProfile = (user: CachedProfile) => write(PROFILE_KEY, { id: user.id, name: user.name, avatar: user.avatar });
+export const readCachedProfile = (): CachedProfile | null => {
+  try { const raw = localStorage.getItem(PROFILE_KEY); return raw ? JSON.parse(raw) as CachedProfile : null; } catch { return null; }
+};
+export const saveCachedProfile = (user: CachedProfile) => {
+  try { localStorage.setItem(PROFILE_KEY, JSON.stringify({ id: user.id, name: user.name, avatar: user.avatar })); } catch { /* storage full or blocked */ }
+};

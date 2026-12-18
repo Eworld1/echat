@@ -1,0 +1,194 @@
+import { useSyncExternalStore } from 'react';
+import { api, invalidateApiReadCache, type DirectMessage } from './api';
+import { outboxAll, outboxDelete, outboxPut } from './offlineDb';
+
+/**
+ * Offline message queue (WhatsApp style). A message written with no internet, or whose send was cut off,
+ * waits here (saved on the phone, per account) and is sent as soon as eChat is open and online again:
+ *   pending  waiting for internet
+ *   sending  on its way now
+ *   failed   the server refused it (blocked, not accepting messages…) or it failed 5 times: Retry / Delete
+ * Every message has its own clientId, so a send that is repeated (lost answer, two tabs, a retry) is saved
+ * once by the server (POST /api/dm/:userId). Messages to the same person go in the order they were written.
+ * Sending happens while eChat is open (foreground); phones don't reliably let websites send in the background.
+ */
+export type OutboxState = 'pending' | 'sending' | 'failed';
+export interface OutboxItem {
+  id: string;
+  uid: string;
+  partnerId: string;
+  partnerName: string;
+  text: string;
+  replyToId?: string;
+  replyTo?: DirectMessage['replyTo'];
+  createdAt: number;
+  state: OutboxState;
+  tries: number;
+  /** Why it failed (shown in the queue). */
+  error?: string;
+  /** Refused by the server: only a person's Retry tries again. */
+  refused?: boolean;
+  /** Not before this time (after a network failure). */
+  nextTryAt?: number;
+  /** The phone couldn't save it (private mode / storage full): lost if the app closes. */
+  notSaved?: boolean;
+}
+
+const MAX_AUTO_TRIES = 5;
+let items: OutboxItem[] = [];
+let snapshot: OutboxItem[] = [];
+let loaded: Promise<void> | null = null;
+let currentUid = '';
+const listeners = new Set<() => void>();
+const sentListeners = new Set<(item: OutboxItem, message: DirectMessage) => void>();
+
+const changed = () => { snapshot = [...items].sort((a, b) => a.createdAt - b.createdAt); listeners.forEach(listener => listener()); };
+const isValid = (row: unknown): row is OutboxItem => {
+  const item = row as OutboxItem;
+  return Boolean(item && typeof item.id === 'string' && typeof item.uid === 'string' && typeof item.partnerId === 'string' && typeof item.text === 'string' && item.text);
+};
+
+function load(): Promise<void> {
+  if (!loaded) loaded = outboxAll().then(rows => {
+    const known = new Set(items.map(item => item.id));
+    // A message that was "sending" when the app closed goes back to waiting (the server ignores a repeat).
+    for (const row of rows) if (isValid(row) && !known.has(row.id)) items.push({ ...row, state: row.state === 'sending' ? 'pending' : row.state });
+    changed();
+  });
+  return loaded;
+}
+
+/** New id for a message (also sent to the server as its clientId). */
+export const newClientId = () => (crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
+
+/** Put a message in the queue and try to send it at once if online. */
+export async function enqueueMessage(input: Omit<OutboxItem, 'state' | 'tries' | 'createdAt'> & { createdAt?: number }): Promise<OutboxItem> {
+  await load();
+  const item: OutboxItem = { ...input, createdAt: input.createdAt || Date.now(), state: 'pending', tries: 0 };
+  items.push(item);
+  changed();
+  if (!(await outboxPut(item))) { item.notSaved = true; changed(); }
+  void flushOutbox();
+  return item;
+}
+
+const save = (item: OutboxItem) => { changed(); void outboxPut(item); };
+
+/** Retry one failed message now. */
+export function retryMessage(id: string) {
+  const item = items.find(row => row.id === id);
+  if (!item || item.state === 'sending') return;
+  Object.assign(item, { state: 'pending', refused: false, error: undefined, nextTryAt: undefined, tries: 0 });
+  save(item);
+  void flushOutbox();
+}
+export function retryAll(uid: string) { items.filter(item => item.uid === uid && item.state === 'failed').forEach(item => retryMessage(item.id)); }
+
+/** Remove a message from the queue without sending it. */
+export function deleteQueued(id: string) {
+  const item = items.find(row => row.id === id);
+  if (!item || item.state === 'sending') return;
+  items = items.filter(row => row.id !== id);
+  changed();
+  void outboxDelete(id);
+}
+
+/** Logout: forget this account's queue in memory (offlineDb.clearAccount wipes the saved copy). */
+export function forgetOutbox(uid: string) {
+  items = items.filter(item => item.uid !== uid);
+  if (currentUid === uid) currentUid = '';
+  changed();
+}
+
+/** A queued message reached the server (the open chat swaps its queued bubble for the real one). */
+export function onQueuedMessageSent(listener: (item: OutboxItem, message: DirectMessage) => void) {
+  sentListeners.add(listener);
+  return () => { sentListeners.delete(listener); };
+}
+
+const online = () => typeof navigator === 'undefined' || navigator.onLine !== false;
+/** Network trouble or a busy server: try again later. Anything else the server said no to: stop. */
+const isTemporary = (error: unknown) => {
+  const status = (error as { status?: number })?.status;
+  return !status || status >= 500 || status === 401 || status === 408 || status === 409 || status === 429;
+};
+
+let flushing = false;
+let again = false;
+/** Send every waiting message of the signed-in account, oldest first. Safe to call any time. */
+export async function flushOutbox(): Promise<void> {
+  if (flushing) { again = true; return; }
+  flushing = true;
+  try {
+    await load();
+    do {
+      again = false;
+      if (!currentUid || !online()) return;
+      const blockedPartners = new Set<string>();
+      for (const item of snapshot) {
+        if (item.uid !== currentUid || !items.includes(item)) continue;
+        // Keep each chat in order: a message waiting behind a failed one waits too.
+        if (blockedPartners.has(item.partnerId)) continue;
+        if (item.state === 'failed' || (item.nextTryAt && item.nextTryAt > Date.now())) { blockedPartners.add(item.partnerId); continue; }
+        if (!online()) return;
+        item.state = 'sending'; item.tries += 1; save(item);
+        try {
+          const message = await api.sendDm(item.partnerId, item.text, undefined, item.uid, item.replyToId, item.id);
+          items = items.filter(row => row.id !== item.id);
+          changed();
+          void outboxDelete(item.id);
+          invalidateApiReadCache('dm:conversations', item.uid);
+          invalidateApiReadCache(`dm:conversation:${item.partnerId}`, item.uid);
+          sentListeners.forEach(listener => listener(item, message));
+        } catch (error) {
+          blockedPartners.add(item.partnerId);
+          const message = error instanceof Error ? error.message : '';
+          if (isTemporary(error) && item.tries < MAX_AUTO_TRIES) {
+            Object.assign(item, { state: 'pending', error: undefined, nextTryAt: Date.now() + Math.min(60_000, 2_000 * 2 ** item.tries) });
+          } else {
+            Object.assign(item, { state: 'failed', refused: !isTemporary(error), error: isTemporary(error) ? 'Not sent. Check your internet and tap Retry.' : (message || 'Not sent.') });
+          }
+          save(item);
+        }
+      }
+    } while (again);
+  } finally {
+    flushing = false;
+    scheduleNext();
+  }
+}
+
+let timer = 0;
+function scheduleNext() {
+  window.clearTimeout(timer);
+  const waiting = items.filter(item => item.uid === currentUid && item.state === 'pending');
+  if (!waiting.length || !currentUid) return;
+  const soonest = Math.min(...waiting.map(item => item.nextTryAt || Date.now()));
+  timer = window.setTimeout(() => void flushOutbox(), Math.max(1_000, Math.min(60_000, soonest - Date.now())));
+}
+
+let started = false;
+/** The signed-in account changed (or the app started): send its waiting messages; never another account's. */
+export function startOutbox(uid: string) {
+  currentUid = uid;
+  if (!started && typeof window !== 'undefined') {
+    started = true;
+    window.addEventListener('online', () => {
+      // Back online: messages that failed only because of the connection try again by themselves
+      // (messages the server refused wait for the person's Retry).
+      for (const item of items) if (item.state === 'failed' && !item.refused) Object.assign(item, { state: 'pending', tries: 0, error: undefined, nextTryAt: undefined });
+      changed();
+      void flushOutbox();
+    });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) void flushOutbox(); });
+  }
+  void flushOutbox();
+}
+
+const subscribe = (listener: () => void) => { listeners.add(listener); void load(); return () => { listeners.delete(listener); }; };
+const getSnapshot = () => snapshot;
+/** This account's queued messages (all chats, or one chat), oldest first, live. */
+export function useOutbox(uid: string | undefined, partnerId?: string): OutboxItem[] {
+  const all = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return all.filter(item => item.uid === uid && (!partnerId || item.partnerId === partnerId));
+}

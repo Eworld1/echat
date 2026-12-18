@@ -1,3 +1,5 @@
+import { clearChatCacheFor } from '../services/chatCache';
+import { forgetOutbox, startOutbox } from '../services/outbox';
 import { compressImage } from '../utils/image';
 import { onProfilePictureChanged } from '../services/profilePhotoPosts';
 import { gradientCover } from '../utils/avatar';
@@ -902,8 +904,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.removeEventListener(SESSION_REVOKED_EVENT, onRevoked);
   }, []);
 
+  // Messages written offline are sent for the account that is signed in now (never another account's).
+  useEffect(() => { if (user?.id) startOutbox(user.id); }, [user?.id]);
+
   const logout = async () => {
     forgetLastProfile();
+    const leavingId = user?.id || localStorage.getItem('echat_user_id') || '';
     try {
       const current = auth.currentUser;
       // Stop this phone getting the next person's notifications (needs the session, so before signOut).
@@ -921,6 +927,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.removeItem('echat_user_id');
       localStorage.removeItem('echat_token');
       localStorage.removeItem('echat_live_auth');
+      // Saved chats, unsent messages and saved voice notes / photos of this account leave the phone.
+      if (leavingId) { forgetOutbox(leavingId); void clearChatCacheFor(leavingId); }
       setUser(null);
       setIsLoading(false);
     }

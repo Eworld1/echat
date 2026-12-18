@@ -10,6 +10,7 @@ img{width:128px;height:128px}
 .small{margin:4px 0 0;font-size:13px;color:#65676B;max-width:300px;line-height:1.5}
 button{margin-top:24px;height:44px;width:100%;max-width:240px;border:0;border-radius:8px;background:#0B5C3F;color:#fff;font:600 15px Inter,system-ui,sans-serif;cursor:pointer}
 button:hover{background:#094A33}
+a.chats{display:flex;align-items:center;justify-content:center;margin-top:10px;height:44px;width:100%;max-width:240px;border-radius:8px;background:#E4E6EB;color:#1A1A1A;font:600 15px Inter,system-ui,sans-serif;text-decoration:none}
 </style></head>
 <body>
 <img src="/echat-logo.png" alt="Echat">
@@ -17,5 +18,7 @@ button:hover{background:#094A33}
 <p class="line">No internet connection</p>
 <p class="small">Check your mobile data or Wi-Fi and try again.</p>
 <button type="button" onclick="location.reload()">Try Again</button>
+<a class="chats" href="/messenger">Open saved chats</a>
+<p class="small">Read your saved chats and write messages. They send when you are back online.</p>
 <script>window.addEventListener('online', function () { location.reload(); });</script>
 </body></html>

@@ -70,3 +70,19 @@ export async function readInlineMedia(id: string): Promise<string | null> {
     });
   } catch { return null; }
 }
+
+/** Logout: saved voice notes / camera photos leave this phone. */
+export async function clearInlineMedia(): Promise<void> {
+  memory.clear();
+  saved.clear();
+  try {
+    const db = await openDb();
+    await new Promise<void>(resolve => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+  } catch { /* ignore */ }
+}

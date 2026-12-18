@@ -29,6 +29,8 @@ const fakeLiveKit = await startFakeLiveKit();
 const stack = await startStack({ web, env: { LEARNING_ENABLED: 'on', ADMIN_EMAIL: TEST_ADMIN.email, ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN.password, ...fakeR2.env, ...fakeLiveKit.env } });
 const files = ['regression', 'learning'].flatMap(folder => fs.readdirSync(path.join(ROOT, 'tests', folder))
   .filter(name => name.endsWith('.test.mjs') && (web || !name.startsWith('browser')))
+  // TEST_ONLY=browser (part of a file name): run just those files, for quick checks while fixing something.
+  .filter(name => !process.env.TEST_ONLY || name.includes(process.env.TEST_ONLY))
   .map(name => path.join('tests', folder, name)));
 const code = await new Promise(resolve => {
   const child = spawn(process.execPath, ['--test', '--test-concurrency=1', '--test-reporter=spec', ...files], { cwd: ROOT, stdio: 'inherit' });

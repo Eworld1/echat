@@ -1,11 +1,32 @@
 /* Echat service worker: makes the app installable and fast, never touches live data. */
-const VERSION = 'echat-v8';
+const VERSION = 'echat-v9';
 const STATIC_CACHE = `${VERSION}-static`;
 const OFFLINE_URL = '/offline.html';
 const PRECACHE = [OFFLINE_URL, '/echat-logo.png', '/echat-logo-256.png', '/echat-logo-192.png', '/logo-mark-blue.svg', '/logo-blue.svg', '/logo-192.png', '/logo-512.png', '/apple-touch-icon.png', '/favicon.svg', '/manifest.webmanifest'];
 
+// Echat Chat (/messenger) opens with no internet: its page and the build files it loads are kept here too,
+// so "Open saved chats" works offline even on a phone that never opened /messenger before.
+const CHAT_SHELL = '/messenger.html';
+let chatShellSavedAt = 0;
+const saveChatShell = async () => {
+  if (Date.now() - chatShellSavedAt < 30 * 60 * 1000) return;
+  chatShellSavedAt = Date.now();
+  const cache = await caches.open(STATIC_CACHE);
+  const res = await fetch(CHAT_SHELL, { cache: 'no-store' });
+  if (!res.ok) return;
+  const html = await res.clone().text();
+  const assets = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))];
+  await Promise.all(assets.map((url) => cache.match(url).then((hit) => hit || cache.add(url)).catch(() => {})));
+  await cache.put(CHAT_SHELL, res);
+};
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(STATIC_CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()));
+  event.waitUntil(
+    caches.open(STATIC_CACHE)
+      .then((cache) => cache.addAll(PRECACHE))
+      .then(() => saveChatShell().catch(() => {}))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (event) => {
@@ -25,9 +46,14 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname === '/ws') return;
 
-  // Page loads: network first, offline page if the network is down.
+  // Page loads: network first. Offline: Echat Chat opens with its saved chats; other pages show the offline page.
   if (req.mode === 'navigate') {
-    event.respondWith(fetch(req).catch(() => caches.match(OFFLINE_URL)));
+    const isChat = url.pathname === '/messenger' || url.pathname.startsWith('/messenger/') || url.pathname === CHAT_SHELL;
+    event.respondWith(
+      fetch(req)
+        .then((res) => { if (res.ok) event.waitUntil(saveChatShell().catch(() => {})); return res; })
+        .catch(() => (isChat ? caches.match(CHAT_SHELL).then((hit) => hit || caches.match(OFFLINE_URL)) : caches.match(OFFLINE_URL)))
+    );
     return;
   }
 

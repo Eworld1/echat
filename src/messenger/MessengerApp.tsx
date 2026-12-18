@@ -1,6 +1,8 @@
 import { PreviewLine } from '../components/chat/ChatIcons';
 import React, { Suspense, useEffect, useState } from 'react';
-import { ArrowLeft, ChevronLeft, Download, LogOut, MoreHorizontal, Share, WifiOff, X } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, Download, LogOut, MoreHorizontal, SendHorizontal, Share, X } from 'lucide-react';
+import { enqueueMessage, newClientId, useOutbox } from '../services/outbox';
+import { OfflineQueueBanner, QueuedBubble } from '../components/chat/OfflineQueue';
 import { AuthProvider, friendlyAuthError, useAuth } from '../context/AuthContext';
 import { SocketProvider } from '../context/SocketContext';
 import { ChatSettingsSync } from '../components/chat/ChatSettingsSync';
@@ -114,15 +116,26 @@ const ContinueAs: React.FC<{ user: User; onContinue: () => void }> = ({ user, on
   );
 };
 
-/** No network and no live login: the chats saved on this phone, read-only. */
+/**
+ * No network and no live login: the chats saved on this phone. New messages can still be written: they wait
+ * in the offline queue and are sent once eChat is back online and signed in to this same account.
+ */
 const OfflineChats: React.FC<{ profile: CachedProfile }> = ({ profile }) => {
   const [partnerId, setPartnerId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
   const conversations = readCachedConversations(profile.id);
   const partner = conversations.find(item => item.user.id === partnerId)?.user;
   const messages = partnerId ? readCachedMessages(profile.id, partnerId) : [];
+  const queued = useOutbox(profile.id, partnerId || undefined);
+  const write = () => {
+    const text = draft.trim();
+    if (!text || !partner) return;
+    setDraft('');
+    void enqueueMessage({ id: newClientId(), uid: profile.id, partnerId: partner.id, partnerName: partner.name, text });
+  };
   return (
     <main className="ec-human flex h-[100dvh] flex-col bg-white">
-      <div className="flex items-center gap-2 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-800"><WifiOff size={14} /> Offline. Showing saved chats. New messages arrive when you are back online.</div>
+      <OfflineQueueBanner uid={profile.id} compact />
       {partner ? <>
         <header className="flex items-center gap-3 border-b border-slate-200 px-3 py-2">
           <button type="button" onClick={() => setPartnerId(null)} aria-label="Back" className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-slate-100"><ArrowLeft size={20} /></button>
@@ -138,7 +151,12 @@ const OfflineChats: React.FC<{ profile: CachedProfile }> = ({ profile }) => {
               <p className={`mt-0.5 text-[10px] ${mine ? 'text-white/80' : 'text-slate-400'}`}>{new Date(message.createdAt).toLocaleString([], { hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'short' })}</p>
             </div>;
           })}
+          {queued.map(item => <QueuedBubble key={item.id} item={item} />)}
         </div>
+        <form onSubmit={event => { event.preventDefault(); write(); }} className="flex items-end gap-2 border-t border-slate-200 bg-[#F0F2F5] px-2 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+          <textarea value={draft} onChange={event => setDraft(event.target.value.slice(0, 2000))} rows={1} placeholder="Message" aria-label="Message" className="max-h-32 min-h-10 flex-1 resize-none rounded-[20px] bg-white px-4 py-2.5 text-[15px] outline-none" />
+          <button type="submit" disabled={!draft.trim()} aria-label="Send message" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#0B5C3F] text-white disabled:opacity-50"><SendHorizontal size={18} /></button>
+        </form>
       </> : <>
         <header className="flex items-center gap-3 px-4 py-3">
           <UserAvatar src={profile.avatar} name={profile.name} size={36} />

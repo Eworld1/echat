@@ -626,12 +626,13 @@ export const api = {
       return withoutStoryReactions(await readResponse<DirectMessage[]>(res, 'Could not load this conversation'));
     }, authUserId);
   },
-  async sendDm(userId: string, text: string, attachments?: MessageAttachment[], authUserId?: string, replyToId?: string): Promise<DirectMessage> {
+  /** `clientId` names this message once: sending it again (offline queue, retry) never makes a second copy. */
+  async sendDm(userId: string, text: string, attachments?: MessageAttachment[], authUserId?: string, replyToId?: string, clientId?: string): Promise<DirectMessage> {
     const headers = authUserId ? await privateHeaders({ 'x-user-id': authUserId }) : await privateHeaders();
     const res = await fetchDmRequest(`/api/dm/${encodeURIComponent(userId)}`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ text, attachments, ...(replyToId ? { replyToId } : {}) })
+      body: JSON.stringify({ text, attachments, ...(replyToId ? { replyToId } : {}), ...(clientId ? { clientId } : {}) })
     });
     const message = await readResponse<DirectMessage>(res, 'Could not send this message');
     invalidateApiReadCache('dm:conversations', authUserId);

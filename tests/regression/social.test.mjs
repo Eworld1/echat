@@ -84,6 +84,26 @@ describe('private messages', () => {
     } finally { socket.close(); }
   });
 
+  it('offline queue: the same message sent twice (same clientId) is saved once', async () => {
+    const a = await newAccount('Queue A');
+    const b = await newAccount('Queue B');
+    const c = await newAccount('Queue C');
+    const clientId = `test-${Date.now()}-abc`;
+    const first = await call(a, 'POST', `/api/dm/${b.uid}`, { text: 'Sent once', clientId });
+    assert.equal(first.status, 201, JSON.stringify(first.json));
+    const again = await call(a, 'POST', `/api/dm/${b.uid}`, { text: 'Sent once', clientId });
+    assert.equal(again.status, 200, 'a repeat answers with the message already saved');
+    assert.equal(again.json._id, first.json._id);
+    const thread = await call(b, 'GET', `/api/dm/${a.uid}`);
+    assert.equal(thread.json.filter(m => m.text === 'Sent once').length, 1, 'only one copy in the chat');
+    // Another person using the same clientId gets their own message (ids never collide between people).
+    const other = await call(c, 'POST', `/api/dm/${b.uid}`, { text: 'Sent once', clientId });
+    assert.equal(other.status, 201);
+    assert.notEqual(other.json._id, first.json._id);
+    // A bad clientId is ignored (normal send), never an error.
+    assert.equal((await call(a, 'POST', `/api/dm/${b.uid}`, { text: 'Bad id', clientId: 'x' })).status, 201);
+  });
+
   it('nobody else can read the chat', async () => {
     const a = await newAccount('Private A');
     const b = await newAccount('Private B');

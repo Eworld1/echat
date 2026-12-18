@@ -2455,10 +2455,28 @@ app.get('/api/market/offers', async (req: Request, res: Response) => {
   } catch (err) { console.error('[Market] offers list failed:', err instanceof Error ? err.message : err); res.status(503).json({ error: 'Could not load offers. Please try again.' }); }
 });
 
+const dmSendsInFlight = new Set<string>();
 app.post('/api/dm/:userId', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
   const receiverId = String(req.params.userId || '');
+  // Offline queue / retries: the phone names each message once (clientId). The saved message's id comes
+  // from this person + that name, so sending it again (after a lost answer, a reconnect, another tab)
+  // returns the message already saved instead of making a second one, even after a server restart.
+  const clientId = typeof req.body?.clientId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(req.body.clientId) ? req.body.clientId : '';
+  const messageId = clientId ? `dm_${crypto.createHash('sha256').update(`${authUser.id}:${clientId}`).digest('hex').slice(0, 32)}` : crypto.randomUUID();
+  const alreadySent = async () => {
+    if (!clientId) return null;
+    const existing = await db.getDirectMessage(messageId).catch(() => null);
+    return existing && existing.senderId === authUser.id ? existing : null;
+  };
+  {
+    const existing = await alreadySent();
+    if (existing) return res.status(200).json(presentDm(existing));
+  }
+  // The same queued message twice at the same moment: the second waits for the first (and then finds it).
+  if (clientId && dmSendsInFlight.has(messageId)) return res.status(409).json({ error: 'This message is already being sent.', code: 'already-sending' });
+  if (clientId) { dmSendsInFlight.add(messageId); res.on('finish', () => dmSendsInFlight.delete(messageId)); res.on('close', () => dmSendsInFlight.delete(messageId)); }
   const rawText = typeof req.body?.text === 'string' ? req.body.text : '';
   const trimmedText = rawText.trim();
   let text = trimmedText;
@@ -2537,7 +2555,7 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     }
   }
   const message = {
-    _id: crypto.randomUUID(),
+    _id: messageId,
     senderId: authUser.id,
     receiverId,
     ...(replyTo ? { replyTo } : {}),
@@ -2551,7 +2569,14 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     ...(viewOnce ? { viewOnce } : {})
   } as DirectMessageRecord;
   try {
-    await db.insertDirectMessage(message);
+    try {
+      await db.insertDirectMessage(message);
+    } catch (error) {
+      // Two copies of the same queued message arriving at once: the second finds the first already saved.
+      const existing = await alreadySent();
+      if (existing) return res.status(200).json(presentDm(existing));
+      throw error;
+    }
     const receiver = db.getUserById(receiverId);
     if (receiver) {
       socketManager.sendToUser(authUser.id, {
