@@ -69,6 +69,8 @@ const MAX_MESSAGE_LENGTH = 2000;
 const INPUT_MAX_HEIGHT = 100;
 export const dedupeMessages = (rows: DirectMessage[]) => { const m = new Map(rows.map(x => [x._id, x])); return [...m.values()].sort((a,b)=>a.createdAt-b.createdAt); };
 const messagesAreEqual = (c: DirectMessage[], n: DirectMessage[]) => c.length===n.length && c.every((msg,i)=>{ const nx=n[i]; return msg._id===nx._id && msg.senderId===nx.senderId && msg.receiverId===nx.receiverId && msg.text===nx.text && msg.mediaUrl===nx.mediaUrl && msg.mediaType===nx.mediaType && JSON.stringify(msg.attachments||[])===JSON.stringify(nx.attachments||[]) && msg.createdAt===nx.createdAt && msg.readAt===nx.readAt && msg.editedAt===nx.editedAt && Boolean(msg.deletedForEveryone)===Boolean(nx.deletedForEveryone) && msg.replyTo?.id===nx.replyTo?.id && msg.viewOnce===nx.viewOnce && msg.viewedAt===nx.viewedAt; });
+/** Messages per page when a chat opens / for each "Load earlier messages" (slow networks). */
+const CHAT_PAGE = 50;
 export const EDIT_WINDOW_MS = 15 * 60 * 1000;
 const MEDIA_TEXT = /^(\[(VOICE|AUDIO|IMAGE|VIDEO|FILE|CALL|SIGNAL)\]|data:|__echat_missed_call__)/;
 export const isPlainText = (m: DirectMessage) => Boolean(m.text) && !MEDIA_TEXT.test(m.text) && !m.mediaUrl && !m.attachments?.length && !m.deletedForEveryone;
@@ -487,6 +489,9 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const showAssistantGreeting = Boolean(selectedUser && selectedUserId && selectedUser.id !== currentUser?.id && (selectedUser.autoAssistant || selectedUser.isOfficialDeveloper || ['developer', 'super_admin'].includes(selectedUser.role)) && !isTeamAccount(currentUser) && !greetingClosed[selectedUserId]);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [hasLoadedChat, setHasLoadedChat] = useState(false);
+  // Slow networks: a chat opens with its newest messages; older ones load when asked ("Load earlier messages").
+  const [olderOnServer, setOlderOnServer] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [draft, setDraft] = useState('');
   // WhatsApp-style "… is typing" / "… is recording a voice message" (Firestore listener + socket).
   const activityChatId = currentUser?.id && selectedUserId ? dmChatId(currentUser.id, selectedUserId) : null;
@@ -783,8 +788,10 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     // Opening a chat always loads the latest messages from the server (never a cached copy), so the
     // messages that made the badge are there at once.
     invalidateApiReadCache(`dm:conversation:${selectedUserId}`, currentUser?.id);
-    void api.getDmConversation(selectedUserId, currentUser?.id).then(rows => {
+    setOlderOnServer(false);
+    void api.getDmPage(selectedUserId, { limit: CHAT_PAGE }, currentUser?.id).then(({ messages: rows, hasMore }) => {
       if (!alive) return;
+      setOlderOnServer(hasMore);
       const next = dedupeMessages(rows);
       setMessages(previous => messagesAreEqual(previous, next) ? previous : next);
       setHasLoadedChat(true);
@@ -813,17 +820,40 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
    * the inbox are re-read from the server: every 3 s while the live connection is down, every 15 s as a
    * safety net, and at once when the app comes back, the connection returns or the unread count goes up.
    */
+  /** "Load earlier messages": the page before the oldest one shown; the screen stays where it was. */
+  const loadOlderMessages = async () => {
+    const partnerId = selectedUserIdRef.current;
+    if (!partnerId || !currentUser?.id || loadingOlder) return;
+    const oldest = messages.filter(message => !String(message._id).startsWith('temp')).reduce((min, message) => Math.min(min, Number(message.createdAt) || Infinity), Infinity);
+    if (!Number.isFinite(oldest)) return;
+    setLoadingOlder(true);
+    const box = messagesContainerRef.current;
+    const fromBottom = box ? box.scrollHeight - box.scrollTop : 0;
+    try {
+      const page = await api.getDmPage(partnerId, { limit: CHAT_PAGE, before: oldest }, currentUser.id);
+      if (selectedUserIdRef.current !== partnerId) return;
+      setOlderOnServer(page.hasMore);
+      isNearBottomRef.current = false;
+      setMessages(previous => dedupeMessages([...page.messages, ...previous]));
+      window.requestAnimationFrame(() => { const c = messagesContainerRef.current; if (c) c.scrollTop = c.scrollHeight - fromBottom; });
+    } catch { setSendError('Could not load earlier messages. Please try again.'); }
+    finally { setLoadingOlder(false); }
+  };
   const syncChatNow = useCallback(async () => {
     const partnerId = selectedUserIdRef.current;
     if (!currentUser?.id || !partnerId || document.hidden || !navigator.onLine) return;
     invalidateApiReadCache(`dm:conversation:${partnerId}`, currentUser.id);
     try {
-      const rows = dedupeMessages(await api.getDmConversation(partnerId, currentUser.id));
+      // Only the newest page: on a slow network the whole chat is never downloaded again.
+      const page = await api.getDmPage(partnerId, { limit: CHAT_PAGE }, currentUser.id);
+      const rows = dedupeMessages(page.messages);
       if (selectedUserIdRef.current !== partnerId) return;
-      // Keep messages still being sent (not on the server yet), add everything new from the server.
+      // Keep messages still being sent (not on the server yet) and older pages already loaded; add everything new.
       setMessages(previous => {
+        const oldestInPage = page.hasMore && rows.length ? Math.min(...rows.map(row => Number(row.createdAt) || 0)) : -Infinity;
+        const older = previous.filter(message => !String(message._id).startsWith('temp') && Number(message.createdAt) < oldestInPage);
         const pending = previous.filter(message => String(message._id).startsWith('temp') && !rows.some(row => row._id === message._id));
-        const next = dedupeMessages([...rows, ...pending]);
+        const next = dedupeMessages([...older, ...rows, ...pending]);
         return messagesAreEqual(previous, next) ? previous : next;
       });
       setHasLoadedChat(true);
@@ -838,8 +868,10 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const syncAllNow = useCallback(() => { void loadConversations(); void syncChatNow(); }, [loadConversations, syncChatNow]);
   useEffect(() => {
     if (!currentUser?.id) return;
-    const chatTimer = window.setInterval(() => { if (!document.hidden) void syncChatNow(); }, isConnected ? 15000 : 3000);
-    const listTimer = window.setInterval(() => { if (!document.hidden) void loadConversations(); }, isConnected ? 15000 : 5000);
+    // Live connection up: new messages arrive over it, so the safety-net check is rare (saves data on slow
+    // networks). Down: check more often. No internet: no checks at all (navigator.onLine).
+    const chatTimer = window.setInterval(() => { if (!document.hidden && navigator.onLine) void syncChatNow(); }, isConnected ? 45000 : 6000);
+    const listTimer = window.setInterval(() => { if (!document.hidden && navigator.onLine) void loadConversations(); }, isConnected ? 60000 : 10000);
     const onVisible = () => { if (!document.hidden) syncAllNow(); };
     let lastUnread = -1;
     const onUnread = (event: Event) => {
@@ -910,6 +942,19 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   useEffect(() => { const id = searchMatches[searchIndex]; if (id) window.setTimeout(() => scrollToMessage(id), 30); }, [searchIndex, searchMatches]);
   useEffect(() => { setSearchOpen(false); setSearchText(''); setChatSheet(null); }, [selectedUserId]);
   useBackButton(searchOpen, () => { setSearchOpen(false); setSearchText(''); }, 'dm-search');
+  // Search covers the whole chat: on opening it, the older messages not loaded yet are loaded once.
+  useEffect(() => {
+    if (!searchOpen || !olderOnServer || !selectedUserId || !currentUser?.id) return;
+    let alive = true;
+    const partnerId = selectedUserId;
+    invalidateApiReadCache(`dm:conversation:${partnerId}`, currentUser.id);
+    void api.getDmConversation(partnerId, currentUser.id).then(rows => {
+      if (!alive || selectedUserIdRef.current !== partnerId) return;
+      setOlderOnServer(false);
+      setMessages(previous => dedupeMessages([...rows, ...previous.filter(message => String(message._id).startsWith('temp'))]));
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [searchOpen, olderOnServer, selectedUserId, currentUser?.id]);
   // Live: expired disappearing messages, and a chat deleted on another phone.
   useEffect(() => {
     const onExpired = (event: Event) => { const ids = (event as CustomEvent<string[]>).detail || []; setMessages(p => p.filter(m => !ids.includes(m._id))); void loadConversations(); };
@@ -1264,6 +1309,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <ChatWallpaperLayer wallpaper={chatWallpaper} />
           <div ref={messagesContainerRef} data-testid="chat-messages" onScroll={e=>{ const c=e.currentTarget; isNearBottomRef.current = c.scrollHeight - c.clientHeight - c.scrollTop <= 120; }} className={`ec-chat-font-${chatFont} relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-3 pb-3 sm:px-[6%]`}>
+            {olderOnServer && sortedMessages.length>0 && <button type="button" onClick={()=>void loadOlderMessages()} disabled={loadingOlder} data-testid="load-older" className="mx-auto mb-2 rounded-full bg-white px-4 py-1.5 text-[13px] font-semibold text-[#0B5C3F] shadow-sm hover:bg-[#F0F2F5] disabled:opacity-60">{loadingOlder ? 'Loading…' : 'Load earlier messages'}</button>}
             {loadingChat && sortedMessages.length===0 && <p className="m-auto text-sm text-slate-500">Loading messages…</p>}
             {!loadingChat && !hasLoadedChat && sortedMessages.length===0 && <p className="m-auto max-w-xs text-center text-sm text-slate-500">{isOnline ? <>Unable to load messages. <button type="button" onClick={()=>{setSendError('');setChatReloadKey(key=>key+1);}} className="font-bold underline">Retry</button></> : 'Offline. Reconnect to load messages.'}</p>}
             {showAssistantGreeting && <div data-testid="assistant-greeting" role="status" className="mb-2 flex justify-start">

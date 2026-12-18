@@ -690,8 +690,10 @@ export const api = {
   async leaveChatGroup(id: string): Promise<void> {
     await api.groupCall(`/${encodeURIComponent(id)}/leave`, 'POST', {}, 'Could not exit the group. Please try again.');
   },
-  getGroupMessages(id: string): Promise<{ messages: GroupMessage[]; group: ChatGroupView }> {
-    return api.groupCall(`/${encodeURIComponent(id)}/messages`, 'GET', undefined, 'Could not load messages');
+  /** Group chat. Paged (slow networks): { limit: 50 } = newest 50; add `before` (a time) for older ones. */
+  getGroupMessages(id: string, page?: { limit: number; before?: number }): Promise<{ messages: GroupMessage[]; group: ChatGroupView; hasMore?: boolean }> {
+    const query = page ? `?limit=${page.limit}${page.before ? `&before=${page.before}` : ''}` : '';
+    return api.groupCall(`/${encodeURIComponent(id)}/messages${query}`, 'GET', undefined, 'Could not load messages');
   },
   /** `clientId` names this message once (offline queue / retries never make a second copy). */
   sendGroupMessage(id: string, text: string, attachments?: MessageAttachment[], replyToId?: string, clientId?: string, forwarded?: boolean): Promise<GroupMessage> {
@@ -736,6 +738,18 @@ export const api = {
       // Old story replies / reactions never show in chat (they live on the Story).
       return withoutStoryReactions(await readResponse<DirectMessage[]>(res, 'Could not load this conversation'));
     }, authUserId);
+  },
+  /**
+   * One page of a chat (slow networks): the newest `limit` messages, or those before `before` (a time).
+   * Oldest first; hasMore = there are older ones on the server.
+   */
+  async getDmPage(userId: string, page: { limit: number; before?: number }, authUserId?: string): Promise<{ messages: DirectMessage[]; hasMore: boolean }> {
+    const headers = authUserId ? await privateHeaders({ 'x-user-id': authUserId }) : await privateHeaders();
+    const res = await fetchDmRequest(`/api/dm/${encodeURIComponent(userId)}?limit=${page.limit}${page.before ? `&before=${page.before}` : ''}`, { headers, cache: 'no-store' });
+    const data = await readResponse<{ messages: DirectMessage[]; hasMore: boolean } | DirectMessage[]>(res, 'Could not load this conversation');
+    // A server from before paging sends the whole chat as a list.
+    if (Array.isArray(data)) return { messages: withoutStoryReactions(data), hasMore: false };
+    return { messages: withoutStoryReactions(data.messages || []), hasMore: Boolean(data.hasMore) };
   },
   /** `clientId` names this message once: sending it again (offline queue, retry) never makes a second copy. */
   async sendDm(userId: string, text: string, attachments?: MessageAttachment[], authUserId?: string, replyToId?: string, clientId?: string, forwarded?: boolean): Promise<DirectMessage> {

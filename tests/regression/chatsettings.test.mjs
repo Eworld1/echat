@@ -123,3 +123,42 @@ describe('Echat Chat settings', () => {
     assert.equal((await call(person, 'GET', '/api/security')).json.loginAlerts, false, 'kept');
   });
 });
+
+describe('slow networks: chats load in pages', () => {
+  it('a chat sends its newest 50 messages, then older pages; the old full list still works', async () => {
+    const a = await newAccount('Pager A');
+    const b = await newAccount('Pager B');
+    for (let i = 1; i <= 60; i++) {
+      const sent = await call(i % 2 ? a : b, 'POST', `/api/dm/${i % 2 ? b.uid : a.uid}`, { text: `Page message ${i}` });
+      assert.equal(sent.status, 201, JSON.stringify(sent.json));
+    }
+    const first = await call(a, 'GET', `/api/dm/${b.uid}?limit=50`);
+    assert.equal(first.status, 200);
+    assert.equal(first.json.messages.length, 50, 'one page');
+    assert.equal(first.json.hasMore, true);
+    assert.equal(first.json.messages.at(-1).text, 'Page message 60', 'newest last');
+    assert.equal(first.json.messages[0].text, 'Page message 11');
+    const older = await call(a, 'GET', `/api/dm/${b.uid}?limit=50&before=${first.json.messages[0].createdAt}`);
+    assert.deepEqual(older.json.messages.map(m => m.text), Array.from({ length: 10 }, (_, i) => `Page message ${i + 1}`), 'the 10 older ones');
+    assert.equal(older.json.hasMore, false);
+    const all = await call(a, 'GET', `/api/dm/${b.uid}`);
+    assert.ok(Array.isArray(all.json) && all.json.length === 60, 'without ?limit: the whole chat (older app versions)');
+    const stranger = await newAccount('Pager Stranger');
+    const theirs = await call(stranger, 'GET', `/api/dm/${b.uid}?limit=50`);
+    assert.equal(theirs.json.messages.length, 0, 'never someone else\'s chat');
+  });
+
+  it('a group chat sends pages too', async () => {
+    const a = await newAccount('Group Pager A');
+    const b = await newAccount('Group Pager B');
+    const group = (await call(a, 'POST', '/api/chat-groups', { name: 'Pages', memberIds: [b.uid] })).json.group;
+    for (let i = 1; i <= 55; i++) assert.equal((await call(a, 'POST', `/api/chat-groups/${group.id}/messages`, { text: `Group page ${i}` })).status, 201);
+    const first = (await call(b, 'GET', `/api/chat-groups/${group.id}/messages?limit=50`)).json;
+    assert.equal(first.messages.length, 50);
+    assert.equal(first.hasMore, true);
+    assert.equal(first.messages.at(-1).text, 'Group page 55');
+    const older = (await call(b, 'GET', `/api/chat-groups/${group.id}/messages?limit=50&before=${first.messages[0].createdAt}`)).json;
+    assert.equal(older.hasMore, false);
+    assert.ok(older.messages.some(m => m.text === 'Group page 1') && older.messages.every(m => m.createdAt < first.messages[0].createdAt), 'the older ones, incl. the "created" notice');
+  });
+});

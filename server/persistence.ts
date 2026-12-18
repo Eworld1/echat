@@ -34,13 +34,14 @@ export interface PersistenceDriver {
   /** Isolated direct-message storage; deliberately excluded from snapshot sync. */
   listDirectMessagesForUser?(userId: string): Promise<DirectMessageRecord[]>;
   listDirectMessagesBetween?(userA: string, userB: string): Promise<DirectMessageRecord[]>;
+  listDirectMessagesPage?(userA: string, userB: string, limit: number, before: number): Promise<DirectMessageRecord[]>;
   insertDirectMessage?(message: DirectMessageRecord): Promise<void>;
   markDirectMessagesRead?(senderId: string, receiverId: string, readAt: number): Promise<void>;
   getDirectMessage?(id: string): Promise<DirectMessageRecord | null>;
   deleteExpiredDirectMessages?(now: number): Promise<{ _id: string; senderId: string; receiverId: string }[]>;
   updateDirectMessage?(id: string, update: DirectMessageUpdate): Promise<void>;
   /** Group chat messages: their own store, also outside snapshot sync. */
-  listGroupMessages?(groupId: string, since: number, limit: number): Promise<GroupMessageRecord[]>;
+  listGroupMessages?(groupId: string, since: number, limit: number, before?: number): Promise<GroupMessageRecord[]>;
   insertGroupMessage?(message: GroupMessageRecord): Promise<void>;
   getGroupMessage?(id: string): Promise<GroupMessageRecord | null>;
   updateGroupMessage?(id: string, update: GroupMessageUpdate): Promise<void>;

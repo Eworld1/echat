@@ -159,6 +159,12 @@ describe('group chat messages on MongoDB', () => {
       const newest = await driver.listGroupMessages(g, 0, 3);
       assert.deepEqual(newest.map(m => m._id), ['gm_4', 'gm_5', 'gs_1'], 'the newest 3, oldest first');
       assert.deepEqual((await driver.listGroupMessages(g, 1003, 50)).map(m => m._id), ['gm_4', 'gm_5', 'gs_1']);
+      assert.deepEqual((await driver.listGroupMessages(g, 0, 2, 1004)).map(m => m._id), ['gm_2', 'gm_3'], 'a page before a time (Load earlier messages)');
+      // Private chats, one page at a time (slow networks).
+      for (let i = 1; i <= 4; i += 1) await driver.insertDirectMessage({ _id: `dm_page_${i}`, senderId: i % 2 ? 'pa' : 'pb', receiverId: i % 2 ? 'pb' : 'pa', text: `d${i}`, createdAt: 2000 + i, readAt: null });
+      await driver.insertDirectMessage({ _id: 'dm_page_x', senderId: 'pa', receiverId: 'pc', text: 'other chat', createdAt: 2003, readAt: null });
+      assert.deepEqual((await driver.listDirectMessagesPage('pa', 'pb', 3, 0)).map(m => m._id), ['dm_page_4', 'dm_page_3', 'dm_page_2'], 'newest first, only this chat');
+      assert.deepEqual((await driver.listDirectMessagesPage('pb', 'pa', 3, 2003)).map(m => m._id), ['dm_page_2', 'dm_page_1'], 'older than a time');
       assert.equal(await driver.countGroupUnread(g, 1001, 'me'), 3, 'others\' messages after 1001, no notices, not my own');
       await driver.updateGroupMessage('gm_3', { addDeletedFor: 'me' });
       await driver.updateGroupMessage('gm_4', { set: { deletedForEveryone: true, text: '' }, unset: ['reactions'] });

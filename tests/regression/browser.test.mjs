@@ -250,6 +250,23 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     });
   }
 
+  it('slow networks: a long chat opens with the newest 50, "Load earlier messages" shows the rest (phone)', async () => {
+    const { page } = phone;
+    const me = await page.evaluate(() => localStorage.getItem('echat_user_id'));
+    const friend = await newAccount('Long Chat Friend');
+    for (let i = 1; i <= 60; i++) assert.equal((await call(friend, 'POST', `/api/dm/${me}`, { text: `Long chat ${i}` })).status, 201);
+    await goTo(page, `/messages?chat=${friend.uid}`);
+    const shown = () => page.evaluate(() => [...((document.querySelector('[data-testid=chat-messages]')?.innerText || '').matchAll(/Long chat (\d+)\b/g))].map(match => `Long chat ${match[1]}`));
+    const opened = await waitFor(async () => (await shown()).includes('Long chat 60'), 15000);
+    if (!opened) await page.screenshot({ path: path.join(SHOTS, 'long-chat-failed.png') });
+    assert.ok(opened, `the newest message is there (screen: ${(await bodyText(page)).replace(/\s+/g, ' ').slice(0, 200)})`);
+    assert.ok(!(await shown()).includes('Long chat 1'), 'the oldest is not downloaded yet');
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=load-older]')), 5000), 'Load earlier messages button');
+    await page.evaluate(() => document.querySelector('[data-testid=load-older]').click());
+    assert.ok(await waitFor(async () => (await shown()).includes('Long chat 1'), 10000), 'older messages load');
+    assert.ok(await waitFor(async () => !(await page.$('[data-testid=load-older]')), 5000), 'no more to load');
+  });
+
   it('chat: react, forward, report, pin and archive (phone)', async () => {
     const { page } = phone;
     const me = await page.evaluate(() => localStorage.getItem('echat_user_id'));

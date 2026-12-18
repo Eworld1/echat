@@ -359,9 +359,14 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
     const group = memberGroup(req, res, user); if (!group) return;
     try {
       const since = Math.max(Number(group.joinedAt[user.id] || 0) - 1, db.chatClearedAt(user.id, group.id));
-      const rows = (await db.listGroupMessages(group.id, since, MESSAGES_PER_LOAD)).filter(m => visibleTo(user.id, group, m)).map(presentGroupMessage);
+      // ?limit=50&before=<time>: one page (slow networks, "Load earlier messages"). Default: the newest 500.
+      const limit = Math.min(MESSAGES_PER_LOAD, Math.max(0, Math.floor(Number(req.query.limit) || 0))) || MESSAGES_PER_LOAD;
+      const before = Math.max(0, Number(req.query.before) || 0);
+      const page = await db.listGroupMessages(group.id, since, limit + 1, before);
+      const hasMore = page.length > limit;
+      const rows = page.slice(hasMore ? 1 : 0).filter(m => visibleTo(user.id, group, m)).map(presentGroupMessage);
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ messages: rows, group: presentGroup(group, user.id) });
+      res.json({ messages: rows, group: presentGroup(group, user.id), hasMore });
     } catch (error) {
       console.error('[Groups] messages failed:', error instanceof Error ? error.message : error);
       res.status(503).json({ error: 'Messages are not available right now. Please try again.' });

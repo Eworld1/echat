@@ -85,7 +85,22 @@ export class MongoDriver implements PersistenceDriver {
     const db = this.mongoose?.connection.db;
     if (!db) throw new Error('MongoDB is not connected');
     // This collection is intentionally not part of COLLECTIONS or WriteThroughSync.
-    return db.collection<DirectMessageRecord>('echat_directMessages');
+    const col = db.collection<DirectMessageRecord>('echat_directMessages');
+    // Slow-network pass: opening a chat / the chat list reads only one person's messages, not the whole collection.
+    if (!this.dmIndexReady) {
+      this.dmIndexReady = true;
+      void col.createIndex({ senderId: 1, receiverId: 1, createdAt: -1 }).catch(() => {});
+      void col.createIndex({ receiverId: 1, createdAt: -1 }).catch(() => {});
+    }
+    return col;
+  }
+  private dmIndexReady = false;
+
+  /** One chat, newest first: up to `limit` messages older than `before` (0 = from the newest). */
+  async listDirectMessagesPage(userA: string, userB: string, limit: number, before: number): Promise<DirectMessageRecord[]> {
+    const pair = { $or: [{ senderId: userA, receiverId: userB }, { senderId: userB, receiverId: userA }] };
+    const filter = before > 0 ? { $and: [pair, { createdAt: { $lt: before } }] } : pair;
+    return this.directMessages().find(filter as never).sort({ createdAt: -1 }).limit(limit).toArray();
   }
 
   async listDirectMessagesForUser(userId: string): Promise<DirectMessageRecord[]> {
@@ -134,8 +149,9 @@ export class MongoDriver implements PersistenceDriver {
     return col;
   }
 
-  async listGroupMessages(groupId: string, since: number, limit: number): Promise<GroupMessageRecord[]> {
-    const newestFirst = await this.groupMessages().find({ groupId, createdAt: { $gt: since } }).sort({ createdAt: -1 }).limit(limit).toArray();
+  async listGroupMessages(groupId: string, since: number, limit: number, before = 0): Promise<GroupMessageRecord[]> {
+    const createdAt = before > 0 ? { $gt: since, $lt: before } : { $gt: since };
+    const newestFirst = await this.groupMessages().find({ groupId, createdAt }).sort({ createdAt: -1 }).limit(limit).toArray();
     return newestFirst.reverse();
   }
 

@@ -324,6 +324,13 @@ class Database {
       .sort((a, b) => Number((a as any).createdAt || 0) - Number((b as any).createdAt || 0));
   }
 
+  /** One chat, newest first: up to `limit` messages older than `before` (0 = from the newest). */
+  async listDirectMessagesPage(userA: string, userB: string, limit: number, before: number): Promise<DirectMessageRecord[]> {
+    if (this.driver?.listDirectMessagesPage) return this.driver.listDirectMessagesPage(userA, userB, limit, before);
+    const all = await this.listDirectMessagesBetween(userA, userB);
+    return all.filter(m => !before || Number((m as { createdAt?: number }).createdAt || 0) < before).reverse().slice(0, limit);
+  }
+
   async listDirectMessagesBetween(userA: string, userB: string): Promise<DirectMessageRecord[]> {
     if (this.driver?.listDirectMessagesBetween) return this.driver.listDirectMessagesBetween(userA, userB);
     return this.getDirectMessages()
@@ -1972,9 +1979,9 @@ class Database {
   }
 
   /** The newest `limit` messages after `since`, oldest first. */
-  async listGroupMessages(groupId: string, since: number, limit: number): Promise<GroupMessageRecord[]> {
-    if (this.driver?.listGroupMessages) return this.driver.listGroupMessages(groupId, since, limit);
-    return this.localGroupMessages().filter(m => m.groupId === groupId && m.createdAt > since).sort((a, b) => a.createdAt - b.createdAt).slice(-limit);
+  async listGroupMessages(groupId: string, since: number, limit: number, before = 0): Promise<GroupMessageRecord[]> {
+    if (this.driver?.listGroupMessages) return this.driver.listGroupMessages(groupId, since, limit, before);
+    return this.localGroupMessages().filter(m => m.groupId === groupId && m.createdAt > since && (!before || m.createdAt < before)).sort((a, b) => a.createdAt - b.createdAt).slice(-limit);
   }
 
   async insertGroupMessage(message: GroupMessageRecord): Promise<void> {

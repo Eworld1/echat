@@ -2332,6 +2332,18 @@ app.get('/api/dm/:userId', async (req: Request, res: Response) => {
   const otherUserId = String(req.params.userId || '');
   if (otherUserId !== authUser.id && !db.getUserById(otherUserId)) return res.status(404).json({ error: 'User not found' });
   try {
+    // Slow networks: ?limit=50 (&before=<time>) sends one page, newest first in the database, as
+    // { messages (oldest first), hasMore }. Without it (older app versions): the whole chat as before.
+    const limit = Math.min(200, Math.max(0, Math.floor(Number(req.query.limit) || 0)));
+    if (limit) {
+      const before = Math.max(0, Number(req.query.before) || 0);
+      const page = await db.listDirectMessagesPage(authUser.id, otherUserId, limit + 1, before);
+      const legacy = db.getConversation(authUser.id, otherUserId).map(legacyAsDirect).filter(message => !before || Number(message.createdAt) < before);
+      const newestFirst = [...page, ...legacy].sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
+      const hasMore = newestFirst.length > limit;
+      const shown = newestFirst.slice(0, limit).filter(message => visibleDm(authUser.id, message)).map(message => presentDmFor(authUser.id, message));
+      return res.json({ messages: shown.reverse(), hasMore });
+    }
     const merged = [...await db.listDirectMessagesBetween(authUser.id, otherUserId), ...db.getConversation(authUser.id, otherUserId).map(legacyAsDirect)]
       .filter(message => visibleDm(authUser.id, message)).map(message => presentDmFor(authUser.id, message));
     return res.json(merged.sort((a, b) => Number(a.createdAt) - Number(b.createdAt)));

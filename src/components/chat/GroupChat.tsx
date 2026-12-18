@@ -254,6 +254,9 @@ const ReadInfoSheet: React.FC<{ message: GroupMessage; group: ChatGroupView; myI
 const isConnectionProblem = (err: unknown) => { const status = (err as { status?: number })?.status; return !navigator.onLine || !status || status >= 500 || status === 408 || status === 429; };
 
 /** The group chat itself (fills the chat side of Messages / Echat Chat). */
+/** Messages per page in a group chat (slow networks). */
+const GROUP_PAGE = 50;
+
 export const GroupChatView: React.FC<{
   groupId: string;
   initialGroup?: ChatGroupView | null;
@@ -299,6 +302,9 @@ export const GroupChatView: React.FC<{
   const [exitOpen, setExitOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [olderOnServer, setOlderOnServer] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const fullLoadedRef = useRef(false);
   const [searchText, setSearchText] = useState('');
   const [searchIndex, setSearchIndex] = useState(0);
   const [highlightId, setHighlightId] = useState<string | null>(null);
@@ -337,11 +343,15 @@ export const GroupChatView: React.FC<{
   const load = useCallback(async () => {
     if (!navigator.onLine) { setLoaded(true); return; }
     try {
-      const data = await api.getGroupMessages(groupId);
+      // Newest page only (slow networks); older pages already shown are kept.
+      const data = await api.getGroupMessages(groupId, { limit: GROUP_PAGE });
       setGroup(data.group); callbacks.current.onGroupChanged(data.group);
+      if (!fullLoadedRef.current) setOlderOnServer(Boolean(data.hasMore));
       setMessages(previous => {
+        const oldestInPage = data.hasMore && data.messages.length ? Math.min(...data.messages.map(m => Number(m.createdAt) || 0)) : -Infinity;
+        const older = previous.filter(m => !isSendingMessage(m) && Number(m.createdAt) < oldestInPage);
         const pending = previous.filter(m => isSendingMessage(m) && !data.messages.some(row => row._id === m._id));
-        return dedupeMessages([...data.messages, ...pending]) as GroupMessage[];
+        return dedupeMessages([...older, ...data.messages, ...pending]) as GroupMessage[];
       });
       setLoaded(true); setLoadError('');
       if (data.messages.some(m => m.senderId !== myId && !m.system)) markRead();
@@ -353,10 +363,37 @@ export const GroupChatView: React.FC<{
     }
   }, [groupId, myId, markRead]);
 
-  useEffect(() => { firstScrollRef.current = false; nearBottomRef.current = true; void load(); }, [load]);
+  useEffect(() => { firstScrollRef.current = false; nearBottomRef.current = true; fullLoadedRef.current = false; setOlderOnServer(false); void load(); }, [load]);
+  /** "Load earlier messages": the page before the oldest shown; the screen stays where it was. */
+  const loadOlder = async () => {
+    const oldest = messages.filter(m => !isSendingMessage(m)).reduce((min, m) => Math.min(min, Number(m.createdAt) || Infinity), Infinity);
+    if (!Number.isFinite(oldest) || loadingOlder) return;
+    setLoadingOlder(true);
+    const box = containerRef.current;
+    const fromBottom = box ? box.scrollHeight - box.scrollTop : 0;
+    try {
+      const data = await api.getGroupMessages(groupId, { limit: GROUP_PAGE, before: oldest });
+      setOlderOnServer(Boolean(data.hasMore));
+      nearBottomRef.current = false;
+      setMessages(previous => dedupeMessages([...data.messages, ...previous]) as GroupMessage[]);
+      window.requestAnimationFrame(() => { const c = containerRef.current; if (c) c.scrollTop = c.scrollHeight - fromBottom; });
+    } catch (err) { setNotice(friendlyError(err, 'Could not load earlier messages.')); }
+    finally { setLoadingOlder(false); }
+  };
+  // Search covers the whole group chat: on opening it, the rest is loaded once.
+  useEffect(() => {
+    if (!searchOpen || !olderOnServer) return;
+    let alive = true;
+    void api.getGroupMessages(groupId).then(data => {
+      if (!alive) return;
+      fullLoadedRef.current = true; setOlderOnServer(false);
+      setMessages(previous => dedupeMessages([...data.messages, ...previous.filter(m => isSendingMessage(m))]) as GroupMessage[]);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [searchOpen, olderOnServer, groupId]);
   // Safety net when the live connection is down: check again every few seconds (and when the app comes back).
   useEffect(() => {
-    const timer = window.setInterval(() => { if (!document.hidden) void load(); }, isConnected ? 20000 : 4000);
+    const timer = window.setInterval(() => { if (!document.hidden && navigator.onLine) void load(); }, isConnected ? 45000 : 8000);
     const onVisible = () => { if (!document.hidden) void load(); };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onVisible);
@@ -596,6 +633,7 @@ export const GroupChatView: React.FC<{
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <ChatWallpaperLayer wallpaper={wallpaperFor(chatSettings, groupId)} />
       <div ref={containerRef} data-testid="chat-messages" onScroll={e => { const c = e.currentTarget; nearBottomRef.current = c.scrollHeight - c.clientHeight - c.scrollTop <= 120; }} className={`ec-chat-font-${chatFont} relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-3 pb-3 pt-3 sm:px-[6%]`}>
+        {olderOnServer && shown.length > 0 && <button type="button" onClick={() => void loadOlder()} disabled={loadingOlder} data-testid="load-older" className="mx-auto mb-2 rounded-full bg-white px-4 py-1.5 text-[13px] font-semibold text-[#0B5C3F] shadow-sm hover:bg-[#F0F2F5] disabled:opacity-60">{loadingOlder ? 'Loading…' : 'Load earlier messages'}</button>}
         {!loaded && shown.length === 0 && <p className="m-auto text-sm text-slate-500">Loading messages…</p>}
         {loaded && loadError && shown.length === 0 && <p className="m-auto max-w-xs text-center text-sm text-slate-500">{loadError} <button type="button" onClick={() => void load()} className="font-bold underline">Retry</button></p>}
         {shown.map((raw, index) => {
