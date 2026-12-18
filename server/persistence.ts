@@ -70,6 +70,10 @@ export interface DirectMessageRecord {
   viewOnce?: 'photo' | 'voice';
   /** When the receiver opened it (then the photo / voice note is removed). */
   viewedAt?: number;
+  /** Reactions: person id -> emoji (one each, like WhatsApp). */
+  reactions?: Record<string, string>;
+  /** Sent with Forward (shows "Forwarded"). */
+  forwarded?: boolean;
 }
 
 export interface DirectMessageUpdate {

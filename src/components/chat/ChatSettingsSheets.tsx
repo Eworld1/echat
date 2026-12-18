@@ -73,11 +73,12 @@ const Radio: React.FC<{ checked: boolean; label: string; hint?: string; onClick:
 const Problem: React.FC<{ text: string }> = ({ text }) => text ? <p role="alert" className="mx-4 my-2 rounded-md bg-[#FDECEA] px-3 py-2 text-sm font-semibold text-[#C62828]">{text}</p> : null;
 
 /** Saves a change on the server, then puts the saved settings on this phone (nothing is shown as saved before). */
-async function save(uid: string, change: Record<string, unknown>): Promise<ChatSettingsData> {
+export async function saveChatSettings(uid: string, change: Record<string, unknown>): Promise<ChatSettingsData> {
   const settings = await api.updateChatSettings(change);
   setChatSettings(uid, settings);
   return settings;
 }
+const save = saveChatSettings;
 
 /* ------------------------------------------------------------------ wallpaper sheet */
 

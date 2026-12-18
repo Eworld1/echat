@@ -20,6 +20,10 @@ export interface ChatSettingsData {
   theme?: 'light' | 'dark' | 'system';
   muted?: Record<string, number>;
   disappearing?: Record<string, number>;
+  /** Chats pinned to the top (max 3), newest pin first. */
+  pinned?: string[];
+  /** Chats moved to Archived. */
+  archived?: string[];
 }
 
 export const CHAT_SETTINGS_EVENT = 'echat:chat-settings';

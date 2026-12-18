@@ -825,6 +825,29 @@ class Database {
     return changed;
   }
 
+  /**
+   * Privacy > Last seen and online (Everyone / My friends / Nobody). Like WhatsApp: someone who hides their
+   * own last seen can't see other people's either. Nobody signed in: never shown.
+   */
+  canSeePresence(subject: User, viewerId?: string): boolean {
+    if (!viewerId) return false;
+    if (viewerId === subject.id) return true;
+    const viewer = this.getUserById(viewerId);
+    if (!viewer) return false;
+    const choice = (person: User) => String(person.privacySettings?.lastSeenVisibility || 'everyone');
+    if (choice(viewer) === 'nobody') return false;
+    const mine = choice(subject);
+    if (mine === 'nobody') return false;
+    if (mine === 'friends') return subject.friends.includes(viewer.id) && viewer.friends.includes(subject.id);
+    return true;
+  }
+
+  /** Privacy > Read receipts: blue ticks only when BOTH people have them on (like WhatsApp). */
+  receiptsShared(userA: string, userB: string): boolean {
+    const on = (id: string) => this.getUserById(id)?.privacySettings?.readReceipts !== false;
+    return on(userA) && on(userB);
+  }
+
   sanitizeUser(user: User, viewerId?: string): Omit<User, 'passwordHash'> & { dobMonthDay?: string } {
     const { passwordHash, liveAuthSecret, dob, dobVisibility = 'public', chatClearedAt: _cleared, chatSettings, blockedUsers, security: _security, ...rest } = user;
     void _cleared; void _security; // 2-step secrets, sessions and login history: only through /api/security
@@ -840,6 +863,11 @@ class Database {
     if (!isOwner && !viewerIsAdmin) {
       delete (safe as { email?: string }).email;
       delete (safe as { phone?: string }).phone;
+    }
+    // Privacy > Last seen and online: hidden from people who may not see it (and from anyone who hides their own).
+    if (!isOwner && !this.canSeePresence(user, viewerId)) {
+      delete (safe as { isOnline?: boolean }).isOnline;
+      delete (safe as { lastSeen?: number }).lastSeen;
     }
     const isFriend = Boolean(viewer && user.friends.includes(viewer.id) && viewer.friends.includes(user.id));
     if (!dob || isOwner || dobVisibility === 'public' || (dobVisibility === 'friends' && isFriend)) {

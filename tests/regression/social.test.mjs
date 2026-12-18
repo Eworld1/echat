@@ -145,6 +145,87 @@ describe('private messages', () => {
     } finally { sa.close(); sb.close(); }
   });
 
+  it('reactions, forward label and report: only people in the chat', async () => {
+    const a = await newAccount('React A');
+    const b = await newAccount('React B');
+    const outsider = await newAccount('React Outsider');
+    const sent = await call(a, 'POST', `/api/dm/${b.uid}`, { text: 'React to me' });
+    const id = sent.json._id;
+    const reacted = await call(b, 'POST', `/api/dm/message/${id}/react`, { emoji: '❤️' });
+    assert.equal(reacted.status, 200, JSON.stringify(reacted.json));
+    assert.equal(reacted.json.reactions[b.uid], '❤️');
+    assert.equal((await call(b, 'POST', `/api/dm/message/${id}/react`, { emoji: '🍕' })).status, 400, 'only the allowed reactions');
+    assert.equal((await call(outsider, 'POST', `/api/dm/message/${id}/react`, { emoji: '👍' })).status, 404, 'outsiders can\'t react');
+    const thread = await call(a, 'GET', `/api/dm/${b.uid}`);
+    assert.equal(thread.json.find(m => m._id === id).reactions[b.uid], '❤️', 'the sender sees it');
+    const removed = await call(b, 'POST', `/api/dm/message/${id}/react`, { emoji: null });
+    assert.equal(removed.json.reactions, undefined, 'removed');
+    const forwarded = await call(b, 'POST', `/api/dm/${outsider.uid}`, { text: 'React to me', forwarded: true });
+    assert.equal(forwarded.json.forwarded, true);
+    assert.equal((await call(a, 'POST', `/api/dm/message/${id}/report`, { reason: 'Spam' })).status, 400, 'not your own message');
+    assert.equal((await call(outsider, 'POST', `/api/dm/message/${id}/report`, { reason: 'Spam' })).status, 404);
+    assert.equal((await call(b, 'POST', `/api/dm/message/${id}/report`, { reason: 'Spam or scam' })).status, 201);
+  });
+
+  it('pin and archive chats (saved on the account, max 3 pinned)', async () => {
+    const me = await newAccount('Pin Me');
+    const ids = ['p1x', 'p2x', 'p3x', 'p4x'].map(n => `${n}${Date.now()}`);
+    for (const id of ids.slice(0, 3)) assert.equal((await call(me, 'PATCH', '/api/me/chat-settings', { pin: { partnerId: id, on: true } })).status, 200);
+    const full = await call(me, 'PATCH', '/api/me/chat-settings', { pin: { partnerId: ids[3], on: true } });
+    assert.equal(full.status, 400); assert.match(full.json.error, /up to 3/);
+    const archived = await call(me, 'PATCH', '/api/me/chat-settings', { archive: { partnerId: ids[0], on: true } });
+    assert.ok(archived.json.settings.archived.includes(ids[0]));
+    assert.ok(!archived.json.settings.pinned.includes(ids[0]), 'archiving unpins');
+    const saved = await call(me, 'GET', '/api/me/chat-settings');
+    assert.deepEqual(saved.json.settings.archived, [ids[0]]);
+    assert.equal(saved.json.settings.pinned.length, 2);
+  });
+
+  it('read receipts off: the sender never sees "read" (both ways, like WhatsApp)', async () => {
+    const a = await newAccount('Receipt A');
+    const b = await newAccount('Receipt B');
+    await call(a, 'POST', `/api/friends/request/${b.uid}`, {}).catch(() => {});
+    const first = await call(a, 'POST', `/api/dm/${b.uid}`, { text: 'Did you read?' });
+    assert.equal((await call(b, 'POST', `/api/dm/${a.uid}/read`, {})).status, 200);
+    let seen = (await call(a, 'GET', `/api/dm/${b.uid}`)).json.find(m => m._id === first.json._id);
+    assert.ok(seen.readAt, 'receipts on: the sender sees it was read');
+    const off = await call(b, 'PATCH', '/api/security/privacy', { setting: 'readReceipts', value: 'off' });
+    assert.equal(off.status, 200, JSON.stringify(off.json)); assert.equal(off.json.privacy.readReceipts, 'off');
+    const second = await call(a, 'POST', `/api/dm/${b.uid}`, { text: 'And now?' });
+    await call(b, 'POST', `/api/dm/${a.uid}/read`, {});
+    seen = (await call(a, 'GET', `/api/dm/${b.uid}`)).json;
+    assert.equal(seen.find(m => m._id === second.json._id).readAt, null, 'B has receipts off: A is not told');
+    assert.equal(seen.find(m => m._id === first.json._id).readAt, null, 'older ones too');
+    const list = (await call(b, 'GET', '/api/dm/conversations')).json.conversations;
+    assert.equal(list.find(c => c.user.id === a.uid).unreadCount, 0, 'B\'s own unread count still works');
+  });
+
+  it('last seen and online: Nobody hides it, and hides others\' from you too', async () => {
+    const a = await newAccount('Seen A');
+    const b = await newAccount('Seen B');
+    const sa = await openSocket(a);
+    try {
+      let profile = (await call(b, 'GET', `/api/users/${a.uid}`)).json;
+      profile = profile.user || profile;
+      assert.equal(profile.isOnline, true, 'visible by default');
+      assert.equal((await call(a, 'PATCH', '/api/security/privacy', { setting: 'lastSeen', value: 'only_me' })).status, 200);
+      profile = (await call(b, 'GET', `/api/users/${a.uid}`)).json;
+      profile = profile.user || profile;
+      assert.equal(profile.isOnline, undefined, 'hidden from others');
+      assert.equal(profile.lastSeen, undefined);
+      const sb = await openSocket(b);
+      try {
+        const list = sb.received.find(m => m.type === 'online_users_list');
+        assert.ok(!list.userIds.includes(a.uid), 'not in B\'s "online now" list');
+        let bFromA = (await call(a, 'GET', `/api/users/${b.uid}`)).json;
+        bFromA = bFromA.user || bFromA;
+        assert.equal(bFromA.isOnline, undefined, 'A hid theirs, so A can\'t see B\'s');
+        const own = (await call(a, 'GET', `/api/users/${a.uid}`)).json;
+        assert.equal((own.user || own).isOnline, true, 'you always see your own');
+      } finally { sb.close(); }
+    } finally { sa.close(); }
+  });
+
   it('nobody else can read the chat', async () => {
     const a = await newAccount('Private A');
     const b = await newAccount('Private B');

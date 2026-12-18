@@ -112,6 +112,10 @@ export interface DirectMessage {
   replyTo?: { id: string; senderId: string; senderName: string; preview: string };
   /** Sent by the E-Chat Assistant, not typed by the admin. */
   autoReply?: boolean;
+  /** Reactions: person id -> emoji. */
+  reactions?: Record<string, string>;
+  /** Sent with Forward. */
+  forwarded?: boolean;
   /** Disappearing messages: deleted for both people at this time. */
   expiresAt?: number;
   /** View once: the photo / voice note is opened once with api.openViewOnce, then removed. */
@@ -125,7 +129,7 @@ export interface SecuritySession { id: string; name: string; country: string; ne
 export interface SecurityEvent { at: number; kind: 'login' | 'password-changed' | '2fa-on' | '2fa-off' | 'logout-device' | 'logout-others'; name: string; country: string; network: string; current: boolean }
 export interface AccountEmailView { email: string; status: 'verified' | 'unverified' | 'none'; google: boolean; pending: string; canChange: boolean; sendingAvailable: boolean; twoStep: boolean }
 export type PrivacyChoice = 'public' | 'friends' | 'only_me';
-export interface SecurityView { email: string; emailWorks: boolean; loginAlerts: boolean; twoFactor: { authenticator: boolean; email: boolean; recoveryCodesLeft: number }; sessions: SecuritySession[]; history: SecurityEvent[]; recoveryCodes?: string[] | null; privacy: Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls', PrivacyChoice>; blockedCount: number; appLock: { pinSalt: string; pinHash: string; fingerprint: boolean; autoLockSeconds: number } | null; reports: { id: string; at: number; type: string; subject: string }[]; advanced: AdvancedView }
+export interface SecurityView { email: string; emailWorks: boolean; loginAlerts: boolean; twoFactor: { authenticator: boolean; email: boolean; recoveryCodesLeft: number }; sessions: SecuritySession[]; history: SecurityEvent[]; recoveryCodes?: string[] | null; privacy: Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls' | 'lastSeen', PrivacyChoice> & { readReceipts?: 'on' | 'off' }; blockedCount: number; appLock: { pinSalt: string; pinHash: string; fingerprint: boolean; autoLockSeconds: number } | null; reports: { id: string; at: number; type: string; subject: string }[]; advanced: AdvancedView }
 export interface PostShareItem { postId: string; createdAt: number; text: string; user: User; /** Page / Group shares: where it was shared to. */ where?: string }
 
 export interface VerificationRequestItem {
@@ -627,6 +631,16 @@ export const api = {
     const res = await fetch(apiUrl('/api/support/contact'), { headers: await privateHeaders(), cache: 'no-store' });
     return (await readResponse<{ user: User }>(res, 'Support is not available right now.')).user;
   },
+  /** React to a message (❤️ 👍 😂 😮 😢 🙏), or null to remove my reaction. */
+  async reactDm(messageId: string, emoji: string | null): Promise<DirectMessage> {
+    const res = await fetchDmRequest(`/api/dm/message/${encodeURIComponent(messageId)}/react`, { method: 'POST', headers: await privateHeaders(), body: JSON.stringify({ emoji }) });
+    return readResponse<DirectMessage>(res, 'Could not react. Please try again.');
+  },
+  /** Report someone's message to the Echat team. */
+  async reportDm(messageId: string, reason: string): Promise<void> {
+    const res = await fetchDmRequest(`/api/dm/message/${encodeURIComponent(messageId)}/report`, { method: 'POST', headers: await privateHeaders(), body: JSON.stringify({ reason }) });
+    await readResponse(res, 'Could not send the report. Please try again.');
+  },
   /** My 1-to-1 calls, newest first (Echat Chat > Calls). */
   async getCallHistory(): Promise<CallHistoryItem[]> {
     const res = await fetch(apiUrl('/api/calls'), { headers: await privateHeaders(), cache: 'no-store' });
@@ -650,12 +664,12 @@ export const api = {
     }, authUserId);
   },
   /** `clientId` names this message once: sending it again (offline queue, retry) never makes a second copy. */
-  async sendDm(userId: string, text: string, attachments?: MessageAttachment[], authUserId?: string, replyToId?: string, clientId?: string): Promise<DirectMessage> {
+  async sendDm(userId: string, text: string, attachments?: MessageAttachment[], authUserId?: string, replyToId?: string, clientId?: string, forwarded?: boolean): Promise<DirectMessage> {
     const headers = authUserId ? await privateHeaders({ 'x-user-id': authUserId }) : await privateHeaders();
     const res = await fetchDmRequest(`/api/dm/${encodeURIComponent(userId)}`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ text, attachments, ...(replyToId ? { replyToId } : {}), ...(clientId ? { clientId } : {}) })
+      body: JSON.stringify({ text, attachments, ...(replyToId ? { replyToId } : {}), ...(clientId ? { clientId } : {}), ...(forwarded ? { forwarded: true } : {}) })
     });
     const message = await readResponse<DirectMessage>(res, 'Could not send this message');
     invalidateApiReadCache('dm:conversations', authUserId);

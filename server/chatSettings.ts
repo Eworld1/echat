@@ -23,7 +23,13 @@ export interface ChatSettings {
   muted?: Record<string, number>;
   /** partnerId -> seconds new messages live (0 / missing = off). Same value on both people. */
   disappearing?: Record<string, number>;
+  /** Chats pinned to the top of the list (max 3, like WhatsApp), newest pin first. */
+  pinned?: string[];
+  /** Chats moved to Archived (hidden from the main list). */
+  archived?: string[];
 }
+
+export const MAX_PINNED = 3;
 
 export const MUTE_ALWAYS = 8_640_000_000_000_000; // the largest JS date: "Always"
 export const DISAPPEARING_CHOICES = [0, 24 * 3600, 7 * 24 * 3600, 90 * 24 * 3600];
@@ -46,7 +52,8 @@ export function cleanWallpaper(value: unknown): Wallpaper | null {
 /**
  * Apply one change from the app. Returns the new settings, or an error message.
  * Body shapes: { wallpaper: { scope: 'all' | 'chat', partnerId?, value } }, { fontSize }, { enterIsSend },
- * { theme }, { mute: { partnerId, until } } (until: ms, 'always', or null to unmute).
+ * { theme }, { mute: { partnerId, until } } (until: ms, 'always', or null to unmute),
+ * { pin: { partnerId, on } }, { archive: { partnerId, on } }.
  */
 export function applyChatSettingsChange(current: ChatSettings | undefined, body: Record<string, unknown>, now = Date.now()): { settings: ChatSettings } | { error: string } {
   const next: ChatSettings = { ...(current || {}), wallpaperChats: { ...(current?.wallpaperChats || {}) }, muted: { ...(current?.muted || {}) } };
@@ -97,6 +104,34 @@ export function applyChatSettingsChange(current: ChatSettings | undefined, body:
     // Old mutes that already ended are dropped.
     for (const [id, until] of Object.entries(next.muted!)) if (until <= now) delete next.muted![id];
     if (Object.keys(next.muted!).length > MAX_CHATS) return { error: 'Too many muted chats.' };
+    changed = true;
+  }
+  // Pin / unpin a chat: { pin: { partnerId, on } }. A pinned chat is never archived.
+  if (body.pin !== undefined) {
+    const pin = body.pin as Record<string, unknown> | null;
+    const partnerId = cleanId(pin?.partnerId);
+    if (!partnerId || typeof pin?.on !== 'boolean') return { error: 'Choose a chat.' };
+    const pinned = (next.pinned || []).filter(id => id !== partnerId);
+    if (pin.on) {
+      if (pinned.length >= MAX_PINNED) return { error: `You can pin up to ${MAX_PINNED} chats.` };
+      pinned.unshift(partnerId);
+      next.archived = (next.archived || []).filter(id => id !== partnerId);
+    }
+    next.pinned = pinned;
+    changed = true;
+  }
+  // Archive / unarchive a chat: { archive: { partnerId, on } }. Archiving unpins it.
+  if (body.archive !== undefined) {
+    const archive = body.archive as Record<string, unknown> | null;
+    const partnerId = cleanId(archive?.partnerId);
+    if (!partnerId || typeof archive?.on !== 'boolean') return { error: 'Choose a chat.' };
+    const archived = (next.archived || []).filter(id => id !== partnerId);
+    if (archive.on) {
+      archived.unshift(partnerId);
+      next.pinned = (next.pinned || []).filter(id => id !== partnerId);
+    }
+    if (archived.length > MAX_CHATS) return { error: 'Too many archived chats.' };
+    next.archived = archived;
     changed = true;
   }
   if (!changed) return { error: 'Nothing to change.' };

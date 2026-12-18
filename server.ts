@@ -2127,6 +2127,12 @@ function presentDm(m: DirectMessageRecord): DirectMessageRecord {
   if (!m.deletedForEveryone) return rest as DirectMessageRecord;
   return { _id: m._id, senderId: m.senderId, receiverId: m.receiverId, text: '', createdAt: m.createdAt, readAt: m.readAt, deletedForEveryone: true, ...(m.deletedAt ? { deletedAt: m.deletedAt } : {}) };
 }
+/** What one person receives: as presentDm, and the blue ticks (readAt) only when both people have read receipts on. */
+function presentDmFor(viewerId: string, m: DirectMessageRecord): DirectMessageRecord {
+  const shown = presentDm(m);
+  if (shown.readAt && m.senderId === viewerId && !db.receiptsShared(m.senderId, m.receiverId)) return { ...shown, readAt: null };
+  return shown;
+}
 type FoundMessage = { store: 'dm' | 'legacy'; message: DirectMessageRecord };
 async function findChatMessage(id: string): Promise<FoundMessage | null> {
   if (!/^[\w-]{1,80}$/.test(id)) return null;
@@ -2139,9 +2145,8 @@ async function reloadChatMessage(found: FoundMessage): Promise<DirectMessageReco
   return (await findChatMessage(found.message._id))?.message || null;
 }
 function emitMessageUpdate(message: DirectMessageRecord) {
-  const payload = { type: 'direct_message_updated', message: presentDm(message) };
-  socketManager.sendToUser(message.senderId, payload);
-  socketManager.sendToUser(message.receiverId, payload);
+  socketManager.sendToUser(message.senderId, { type: 'direct_message_updated', message: presentDmFor(message.senderId, message) });
+  socketManager.sendToUser(message.receiverId, { type: 'direct_message_updated', message: presentDmFor(message.receiverId, message) });
 }
 
 app.patch('/api/dm/message/:id', async (req: Request, res: Response) => {
@@ -2155,14 +2160,59 @@ app.patch('/api/dm/message/:id', async (req: Request, res: Response) => {
   if (!message.text || MEDIA_TEXT.test(message.text) || message.mediaUrl || message.attachments?.length) return res.status(400).json({ error: 'Only text messages can be edited.' });
   if (Date.now() - Number(message.createdAt) > EDIT_WINDOW_MS) return res.status(400).json({ error: 'Messages can only be edited for 15 minutes after sending.' });
   if (!text || text.length > 2000 || MEDIA_TEXT.test(text)) return res.status(400).json({ error: 'Type the new message (up to 2000 characters).' });
-  if (text === message.text) return res.json(presentDm(message));
+  if (text === message.text) return res.json(presentDmFor(authUser.id, message));
   const editedAt = Date.now();
   if (found.store === 'dm') await db.updateDirectMessage(message._id, { set: { text, editedAt } });
   else db.updateLegacyMessage(message._id, { text, editedAt });
   const updated = await reloadChatMessage(found);
   if (!updated) return res.status(404).json({ error: 'Message not found' });
   emitMessageUpdate(updated);
-  res.json(presentDm(updated));
+  res.json(presentDmFor(authUser.id, updated));
+});
+
+/** Message reactions (one per person, like WhatsApp): { emoji } to set or change, { emoji: null } to remove. */
+const DM_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
+app.post('/api/dm/message/:id/react', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const found = await findChatMessage(String(req.params.id));
+  const message = found?.message;
+  if (!found || !message || (message.senderId !== authUser.id && message.receiverId !== authUser.id) || !visibleDm(authUser.id, message)) return res.status(404).json({ error: 'Message not found' });
+  if (found.store !== 'dm') return res.status(400).json({ error: 'You can\'t react to this older message.' });
+  if (message.deletedForEveryone) return res.status(400).json({ error: 'This message was deleted.' });
+  const emoji = req.body?.emoji;
+  if (emoji !== null && !DM_REACTIONS.includes(String(emoji))) return res.status(400).json({ error: 'Choose a reaction.' });
+  const partnerId = message.senderId === authUser.id ? message.receiverId : message.senderId;
+  if (db.isBlockedBetween(authUser.id, partnerId)) return res.status(403).json({ error: 'You can\'t message this person.', code: 'blocked' });
+  const reactions = { ...(message.reactions || {}) };
+  if (emoji === null) delete reactions[authUser.id]; else reactions[authUser.id] = String(emoji);
+  if (Object.keys(reactions).length) await db.updateDirectMessage(message._id, { set: { reactions } });
+  else await db.updateDirectMessage(message._id, { unset: ['reactions'] });
+  const updated = await reloadChatMessage(found);
+  if (!updated) return res.status(404).json({ error: 'Message not found' });
+  emitMessageUpdate(updated);
+  res.json(presentDmFor(authUser.id, updated));
+});
+
+/** Report a message to the Echat team (with what it said), from someone in that chat. */
+app.post('/api/dm/message/:id/report', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const found = await findChatMessage(String(req.params.id));
+  const message = found?.message;
+  if (!found || !message || (message.senderId !== authUser.id && message.receiverId !== authUser.id) || !visibleDm(authUser.id, message)) return res.status(404).json({ error: 'Message not found' });
+  if (message.senderId === authUser.id) return res.status(400).json({ error: 'You can\'t report your own message.' });
+  const reason = String(req.body?.reason || '').trim().slice(0, 300);
+  if (reason.length < 3) return res.status(400).json({ error: 'Choose why you are reporting this message.' });
+  const security = authUser.security || {};
+  const recent = (security.reports || []).filter(item => Date.now() - item.at < 60 * 60_000);
+  if (recent.length >= 10) return res.status(429).json({ error: 'You sent many reports this hour. Please wait a little.' });
+  const sender = db.getUserById(message.senderId);
+  const said = message.deletedForEveryone ? '(deleted)' : messagePreview(message).slice(0, 300);
+  const report = { id: crypto.randomUUID(), at: Date.now(), type: 'A message', subject: `Message from ${sender?.name || 'Echat user'}`, details: `${reason}\nMessage (${message._id}): ${said}` };
+  saveSecurity(authUser.id, { ...security, reports: [report, ...(security.reports || [])].slice(0, 50) });
+  notifyAdmins(authUser.id, `Report from ${authUser.name} · A message from ${sender?.name || 'Echat user'} (${message.senderId}) · ${reason}: ${said}`, message.senderId);
+  res.status(201).json({ success: true });
 });
 
 app.post('/api/dm/message/:id/delete', async (req: Request, res: Response) => {
@@ -2182,7 +2232,7 @@ app.post('/api/dm/message/:id/delete', async (req: Request, res: Response) => {
     const updated = await reloadChatMessage(found);
     if (updated) emitMessageUpdate(updated);
     syncUnread(message.receiverId);
-    return res.json({ success: true, message: updated ? presentDm(updated) : null });
+    return res.json({ success: true, message: updated ? presentDmFor(authUser.id, updated) : null });
   }
   if (found.store === 'dm') await db.updateDirectMessage(message._id, { addDeletedFor: authUser.id });
   else db.deleteMessageForUser(message._id, authUser.id);
@@ -2210,7 +2260,7 @@ app.get('/api/dm/conversations', async (req: Request, res: Response) => {
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
   try {
     const messages = [...await db.listDirectMessagesForUser(authUser.id), ...db.listLegacyMessagesForUser(authUser.id).map(legacyAsDirect)]
-      .filter(message => visibleDm(authUser.id, message)).map(presentDm);
+      .filter(message => visibleDm(authUser.id, message)).map(message => presentDmFor(authUser.id, message));
     const latestByPartner = new Map<string, typeof messages[number]>();
     // The product a chat is about (latest listing / offer card), for the photo in the Messages list.
     const marketByPartner = new Map<string, { at: number; listingId: string; title: string; photo: string; price: number }>();
@@ -2248,7 +2298,7 @@ app.get('/api/dm/:userId', async (req: Request, res: Response) => {
   if (otherUserId !== authUser.id && !db.getUserById(otherUserId)) return res.status(404).json({ error: 'User not found' });
   try {
     const merged = [...await db.listDirectMessagesBetween(authUser.id, otherUserId), ...db.getConversation(authUser.id, otherUserId).map(legacyAsDirect)]
-      .filter(message => visibleDm(authUser.id, message)).map(presentDm);
+      .filter(message => visibleDm(authUser.id, message)).map(message => presentDmFor(authUser.id, message));
     return res.json(merged.sort((a, b) => Number(a.createdAt) - Number(b.createdAt)));
   } catch (error) {
     console.error('[DM] Could not load conversation:', error);
@@ -2267,7 +2317,8 @@ app.post('/api/dm/:userId/read', async (req: Request, res: Response) => {
     await db.markDirectMessagesRead(senderId, authUser.id, readAt);
     db.markConversationSeen(authUser.id, senderId);
     db.markMessageNotificationsRead(authUser.id, senderId);
-    socketManager.sendToUser(senderId, {
+    // Read receipts off (either person): the sender never learns the messages were read.
+    if (db.receiptsShared(authUser.id, senderId)) socketManager.sendToUser(senderId, {
       type: 'direct_messages_read',
       readerId: authUser.id,
       senderId,
@@ -2472,7 +2523,7 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
   };
   {
     const existing = await alreadySent();
-    if (existing) return res.status(200).json(presentDm(existing));
+    if (existing) return res.status(200).json(presentDmFor(authUser.id, existing));
   }
   // The same queued message twice at the same moment: the second waits for the first (and then finds it).
   if (clientId && dmSendsInFlight.has(messageId)) return res.status(409).json({ error: 'This message is already being sent.', code: 'already-sending' });
@@ -2566,7 +2617,8 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     createdAt: Date.now(),
     readAt: null,
     ...(lifetime > 0 ? { expiresAt: Date.now() + lifetime * 1000 } : {}),
-    ...(viewOnce ? { viewOnce } : {})
+    ...(viewOnce ? { viewOnce } : {}),
+    ...(req.body?.forwarded === true ? { forwarded: true } : {})
   } as DirectMessageRecord;
   try {
     try {
@@ -2574,7 +2626,7 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     } catch (error) {
       // Two copies of the same queued message arriving at once: the second finds the first already saved.
       const existing = await alreadySent();
-      if (existing) return res.status(200).json(presentDm(existing));
+      if (existing) return res.status(200).json(presentDmFor(authUser.id, existing));
       throw error;
     }
     const receiver = db.getUserById(receiverId);
@@ -2934,11 +2986,11 @@ function advancedView(user: User) {
 }
 /** Security & Privacy > Privacy: the five choices as Public / Friends / Only Me. */
 type PrivacyChoice = 'public' | 'friends' | 'only_me';
-function privacyView(user: User): Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls', PrivacyChoice> {
+function privacyView(user: User): Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls' | 'lastSeen', PrivacyChoice> & { readReceipts: 'on' | 'off' } {
   const p = user.privacySettings || {};
   const fromWho = (value: string | undefined): PrivacyChoice => value === 'friends' ? 'friends' : value === 'nobody' ? 'only_me' : 'public';
   const plain = (value: string | undefined): PrivacyChoice => value === 'friends' || value === 'only_me' ? value : 'public';
-  return { profile: plain(p.profileVisibility), posts: plain(p.postVisibility), reels: plain(p.reelsAudience), messages: fromWho(p.whoCanMessage), calls: fromWho(p.whoCanCallMe) };
+  return { profile: plain(p.profileVisibility), posts: plain(p.postVisibility), reels: plain(p.reelsAudience), messages: fromWho(p.whoCanMessage), calls: fromWho(p.whoCanCallMe), lastSeen: fromWho(p.lastSeenVisibility), readReceipts: p.readReceipts === false ? 'off' : 'on' };
 }
 async function securityUser(req: Request, res: Response, opts: { recentLogin?: boolean } = {}) {
   const authUser = getAuthUser(req);
@@ -3095,9 +3147,17 @@ app.patch('/api/security/privacy', async (req: Request, res: Response) => {
   const user = await securityUser(req, res); if (!user) return;
   const setting = String(req.body?.setting || '');
   const value = String(req.body?.value || '');
+  // Read receipts: On / Off (blue ticks both ways, like WhatsApp).
+  if (setting === 'readReceipts') {
+    if (value !== 'on' && value !== 'off') return res.status(400).json({ error: 'Choose On or Off.' });
+    const updated = db.updateUser(user.id, { privacySettings: { ...(user.privacySettings || {}), readReceipts: value === 'on' } });
+    if (!updated) return res.status(503).json({ error: 'Could not save. Please try again.' });
+    recordSettings(user.id);
+    return res.json({ privacy: privacyView(updated), privacySettings: updated.privacySettings });
+  }
   if (!['public', 'friends', 'only_me'].includes(value)) return res.status(400).json({ error: 'Choose Public, Friends or Only Me.' });
   const toWho = value === 'public' ? 'everyone' : value === 'friends' ? 'friends' : 'nobody';
-  const keys: Record<string, [string, string]> = { profile: ['profileVisibility', value], posts: ['postVisibility', value], reels: ['reelsAudience', value], messages: ['whoCanMessage', toWho], calls: ['whoCanCallMe', toWho] };
+  const keys: Record<string, [string, string]> = { profile: ['profileVisibility', value], posts: ['postVisibility', value], reels: ['reelsAudience', value], messages: ['whoCanMessage', toWho], calls: ['whoCanCallMe', toWho], lastSeen: ['lastSeenVisibility', toWho] };
   const change = keys[setting];
   if (!change) return res.status(400).json({ error: 'Unknown setting.' });
   const updated = db.updateUser(user.id, { privacySettings: { ...(user.privacySettings || {}), [change[0]]: change[1] } });
@@ -3522,7 +3582,7 @@ app.post('/api/messages/seen', (req: Request, res: Response) => {
   void db.markDirectMessagesRead(String(partnerId), authUser.id, Date.now()).catch(() => {});
   db.markMessageNotificationsRead(authUser.id, partnerId);
 
-  socketManager.sendToUser(partnerId, {
+  if (db.receiptsShared(authUser.id, String(partnerId))) socketManager.sendToUser(partnerId, {
     type: 'messages_seen',
     viewerId: authUser.id
   });

@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { ArrowLeft, Ban, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, MessageSquare, Paperclip, SquarePen, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Ban, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, MessageSquare, Paperclip, SquarePen, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
@@ -15,7 +15,8 @@ import { CallBubble, MicIcon, PreviewLine } from '../components/chat/ChatIcons';
 import { clearUnreadMessages } from '../services/unread';
 import { dmChatId, useActivitySender, useChatActivity } from '../services/chatActivity';
 import { ChatActivityIndicator } from '../components/ChatActivityIndicator';
-import { ConfirmDialog, DeleteMessageModal, MessageActionSheet, ReplyQuote, SwipeableMessage } from '../components/chat/ChatActions';
+import { ConfirmDialog, DeleteMessageModal, ForwardedLabel, MessageActionSheet, ReactionChips, ReplyQuote, ReportMessageSheet, SwipeableMessage } from '../components/chat/ChatActions';
+import { ForwardSheet } from '../components/chat/ForwardSheet';
 import { VoiceNoteBubble, VoiceNotePreview, VoiceRecordingBar } from '../components/chat/VoiceNote';
 import { useLiveProfiles, withLive } from '../services/liveProfiles';
 import { readCachedConversations, readCachedMessages, saveCachedConversations, saveCachedMessages } from '../services/chatCache';
@@ -29,7 +30,7 @@ import { isChatMuted, useChatSettings, wallpaperFor } from '../services/chatSett
 import { ViewOnceBubble } from '../components/chat/ViewOnce';
 import { setOpenChatPartner, useContentProtection } from '../components/security/ContentShield';
 import { isLockedChatOpen, openLockedChatForNow, requestPin, saveAdvanced, useAdvanced } from '../services/advancedSecurity';
-import { ChatWallpaperLayer, DisappearingSheet, GeneralChatSettingsSheet, MuteSheet, WallpaperSheet, disappearingLabel, muteLabel } from '../components/chat/ChatSettingsSheets';
+import { ChatWallpaperLayer, DisappearingSheet, GeneralChatSettingsSheet, MuteSheet, WallpaperSheet, disappearingLabel, muteLabel, saveChatSettings } from '../components/chat/ChatSettingsSheets';
 
 interface MessagesPageProps {
   initialUserId: string | null;
@@ -484,6 +485,9 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const [replyTo, setReplyTo] = useState<DirectMessage|null>(null);
   const [editing, setEditing] = useState<DirectMessage|null>(null);
   const [actionFor, setActionFor] = useState<DirectMessage|null>(null);
+  // Forward / Report a message (from the long-press menu).
+  const [forwardFor, setForwardFor] = useState<DirectMessage|null>(null);
+  const [reportFor, setReportFor] = useState<DirectMessage|null>(null);
   const [deleteFor, setDeleteFor] = useState<DirectMessage|null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -510,6 +514,16 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const [blockOpen, setBlockOpen] = useState(false);
   const [chatActionBusy, setChatActionBusy] = useState(false);
   const [chatActionError, setChatActionError] = useState('');
+  // Pinned chats (top of the list, max 3) and Archived chats (hidden under "Archived"), saved on the account.
+  const [showArchived, setShowArchived] = useState(false);
+  const pinnedIds = chatSettings.pinned || [];
+  const archivedIds = chatSettings.archived || [];
+  const setChatFlag = async (kind: 'pin' | 'archive', partnerId: string, on: boolean) => {
+    if (!currentUser?.id) return;
+    setChatMenuOpen(false);
+    try { await saveChatSettings(currentUser.id, { [kind]: { partnerId, on } }); }
+    catch (err) { setSendError(friendlyError(err, 'Could not save. Please try again.')); setMediaNotice(friendlyError(err, 'Could not save. Please try again.')); }
+  };
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [searchIndex, setSearchIndex] = useState(0);
@@ -681,7 +695,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     };
   }, [currentUser?.id, onDirectMessage, onDirectMessagesRead]);
 
-  const wantContacts = showContacts || (query.trim().length > 0 && contacts.length === 0);
+  const wantContacts = showContacts || (Boolean(forwardFor) && contacts.length === 0) || (query.trim().length > 0 && contacts.length === 0);
   useEffect(()=>{ if(!wantContacts) return; let alive=true; setLoadingContacts(true); void api.getUsers().then(u=>{ if(alive) setContacts(u.filter(c=>c.id!==currentUser?.id)); }).catch(()=>{ if(alive) setMediaNotice('Could not load contacts. Please try again.'); }).finally(()=>{ if(alive) setLoadingContacts(false); }); return ()=>{alive=false;}; },[wantContacts, currentUser?.id]);
   useEffect(()=>{ setSelectedUserId(initialUserId); },[initialUserId]);
   // Marketplace offer answered: reload the open chat so the new card shows even without the live connection.
@@ -986,6 +1000,33 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     catch(err){ if(isConnectionProblem(err)){ queueForLater(clientId,text,reply); setReplyTo(null); return true; } console.error('[DM] Media send failed',err); setSendError('Media could not be sent. Please try again.'); return false; }
     finally{ setSending(false); }
   };
+  /** React (or take back / change my reaction): shown at once, put back if the server says no. */
+  const reactTo = async (m:DirectMessage, emoji:string|null) => {
+    if(!currentUser?.id) return;
+    const before = m.reactions;
+    const next = { ...(m.reactions || {}) };
+    if(emoji) next[currentUser.id]=emoji; else delete next[currentUser.id];
+    setMessages(p=>p.map(x=>x._id===m._id?{...x,reactions:Object.keys(next).length?next:undefined}:x));
+    try{ const updated=await api.reactDm(m._id,emoji); setMessages(p=>p.map(x=>x._id===updated._id?updated:x)); }
+    catch(err){ setMessages(p=>p.map(x=>x._id===m._id?{...x,reactions:before}:x)); setSendError(friendlyError(err,'Could not react. Please try again.')); }
+  };
+  const canReact = (m:DirectMessage) => !isSendingMessage(m) && !m.deletedForEveryone && !String(m._id).startsWith('msg_');
+  /** Forward: real messages only (not view once, Marketplace cards, calls or deleted ones). */
+  const canForward = (m:DirectMessage) => !isSendingMessage(m) && !m.deletedForEveryone && !m.viewOnce && !marketCardOf(m.text||'') && !/^(\[CALL\]|\[SIGNAL\]|__echat_missed_call__)/.test(m.text||'') && Boolean(m.text||m.attachments?.length);
+  const forwardTo = async (m:DirectMessage, person:User) => {
+    const full = m.text==='[VOICE]'||m.text==='[IMAGE]' ? (await readInlineMedia(m._id)) || m.text : m.text;
+    if(full==='[VOICE]'||full==='[IMAGE]') throw new Error('This voice note or photo is not on this phone.');
+    const sent = await api.sendDm(person.id, full||'', m.attachments, currentUser?.id, undefined, newClientId(), true);
+    if(person.id===selectedUserIdRef.current) setMessages(p=>dedupeMessages([...p,sent]));
+    setConversations(previous => {
+      const existing = previous.find(row => row.user.id === person.id);
+      return [{ user: existing?.user || person, lastMessage: sent, unreadCount: existing?.unreadCount || 0 }, ...previous.filter(row => row.user.id !== person.id)];
+    });
+  };
+  const forwardPeople = useMemo(() => {
+    const seen = new Set<string>();
+    return [...conversations.map(c => c.user), ...contacts].filter(person => person && person.id !== currentUser?.id && !seen.has(person.id) && seen.add(person.id));
+  }, [conversations, contacts, currentUser?.id]);
   const canEditMessage = (m:DirectMessage) => m.senderId===currentUser?.id && isPlainText(m) && Date.now()-m.createdAt<=EDIT_WINDOW_MS;
   const startReply = (m:DirectMessage) => { if(m.deletedForEveryone) return; setEditing(null); setReplyTo(m); setActionFor(null); setFocusSignal(n=>n+1); };
   const startEdit = (m:DirectMessage) => { setReplyTo(null); setEditing(m); setDraft(m.text); setActionFor(null); setFocusSignal(n=>n+1); };
@@ -1089,7 +1130,16 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const chatHeight = isMessenger ? Math.max(180, visibleViewportHeight) : Math.max(180, visibleViewportHeight - (keyboardOpen ? 90 : 150));
   const search = query.trim().toLowerCase();
   const unlockedConversations = lockedSet.size ? conversations.filter(item => !lockedSet.has(item.user.id)) : conversations;
-  const shownConversations = search ? unlockedConversations.filter(item => (item.user.name || '').toLowerCase().includes(search)) : unlockedConversations;
+  // Searching looks in every chat (archived too). Otherwise: pinned first (newest pin on top), archived hidden.
+  const archivedSet = new Set(archivedIds);
+  const archivedCount = unlockedConversations.filter(item => archivedSet.has(item.user.id)).length;
+  const shownConversations = search
+    ? unlockedConversations.filter(item => (item.user.name || '').toLowerCase().includes(search))
+    : unlockedConversations
+      .filter(item => showArchived ? archivedSet.has(item.user.id) : !archivedSet.has(item.user.id))
+      .map((item, index) => ({ item, index, pin: pinnedIds.indexOf(item.user.id) }))
+      .sort((a, b) => (a.pin < 0 ? 99 : a.pin) - (b.pin < 0 ? 99 : b.pin) || a.index - b.index)
+      .map(row => row.item);
   const peopleResults = search ? contacts.filter(c => (c.name || '').toLowerCase().includes(search) && !conversations.some(item => item.user.id === c.id)).slice(0, 20) : [];
 
   return <section style={{height: `${chatHeight}px`}} className={isMessenger ? 'ec-human relative flex min-h-0 w-full flex-col overflow-hidden bg-white' : 'ec-human relative mx-auto flex min-h-0 w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-[#DADDE1] bg-white'}>
@@ -1100,7 +1150,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
         {!isMessenger && <header className="flex items-center justify-between gap-2 px-4 pb-1 pt-3">{showContacts ? <><button type="button" onClick={()=>setShowContacts(false)} aria-label="Back to chats" className="-ml-2 grid h-9 w-9 place-items-center rounded-full text-[#1A1A1A] hover:bg-[#F0F2F5]"><ArrowLeft size={20}/></button><h1 className="flex-1 text-xl font-bold text-[#1A1A1A]">New chat</h1></> : <><h1 className="text-2xl font-bold text-[#1A1A1A]">Messages</h1><button type="button" onClick={()=>setShowContacts(true)} aria-label="New chat" title="New chat" className="grid h-9 w-9 place-items-center rounded-full bg-[#F0F2F5] text-[#1A1A1A] hover:bg-[#E4E6EB]"><SquarePen size={18} strokeWidth={2.25}/></button></>}</header>}
         {!showContacts && <div className="px-3 pb-2 pt-1"><input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search friends and chats" aria-label="Search friends and chats" className="h-10 w-full rounded-full bg-[#F0F2F5] px-4 text-[15px] text-[#1A1A1A] outline-none placeholder:text-[#65676B] focus:ring-2 focus:ring-[#0B5C3F]/30"/></div>}
         {isMessenger && showContacts && <div className="flex items-center gap-2 border-b border-slate-100 px-2 py-2"><button type="button" onClick={()=>setShowContacts(false)} aria-label="Back to chats" className="grid h-9 w-9 place-items-center rounded-full text-[#1A1A1A] hover:bg-[#F0F2F5]"><ArrowLeft size={20}/></button><h2 className="text-[17px] font-bold text-[#1A1A1A]">New chat</h2></div>}
-        <OfflineQueueBanner uid={currentUser?.id} /><div className="min-h-0 flex-1 overflow-y-auto p-2">{showContacts ? <>{loadingContacts && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading contacts…</p>}{!loadingContacts && contacts.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">No contacts available.</p>}{contacts.map(c=><button key={c.id} type="button" onClick={()=>selectContact(c)} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</> : <>{loadingList && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading conversations…</p>}{!loadingList && conversations.length===0 && !search && <div className="px-4 py-10 text-center"><p className="font-semibold text-slate-800">No conversations yet</p><p className="mt-1 text-sm text-slate-500">Say hi to start chatting.</p></div>}{search && shownConversations.length===0 && peopleResults.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">{loadingContacts ? 'Searching…' : 'No friends or chats match.'}</p>}{shownConversations.map(item=><button key={item.user.id} type="button" onClick={()=>selectConversation(item)} className={`flex min-h-[72px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5] ${selectedUserId===item.user.id?'bg-[#E7F1EC]':''}`}>{item.market ? <span className="relative h-11 w-11 shrink-0"><span className="block h-11 w-11 overflow-hidden rounded-lg bg-[#E9EDEF]">{item.market.photo && <img src={assetUrl(item.market.photo)} alt="" className="h-full w-full object-cover" />}</span><span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-white"><UserAvatar src={item.user.avatar} name={item.user.name} size={20} /></span></span> : <PresenceAvatar user={item.user} size={44} online={onlineSet.has(item.user.id)} />}<span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-[#1A1A1A]">{item.market ? `${item.user.name.split(' ')[0]} · ${item.market.title}` : item.user.name}</span><span className={`flex min-w-0 text-[13px] ${item.unreadCount>0?'font-semibold text-[#1A1A1A]':'text-[#65676B]'}`}><PreviewLine text={conversationPreview(item.lastMessage)} /></span></span><span className="flex shrink-0 flex-col items-end gap-1"><span className={`text-xs ${item.unreadCount>0?'font-semibold text-[#0B5C3F]':'text-[#65676B]'}`}>{timeLabel(item.lastMessage.createdAt)}</span><span className="flex items-center gap-1">{isChatMuted(chatSettings, item.user.id) && <BellOff size={14} className="text-[#8696A0]" aria-label="Muted" data-testid="list-muted-icon" />}{item.unreadCount>0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold text-white">{item.unreadCount}</span>}</span></span></button>)}{peopleResults.length>0 && <p className="px-3 pb-1 pt-3 text-[13px] font-semibold text-[#65676B]">People</p>}{peopleResults.map(c=><button key={c.id} type="button" onClick={()=>{setQuery('');selectContact(c);}} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</>}</div>
+        <OfflineQueueBanner uid={currentUser?.id} /><div className="min-h-0 flex-1 overflow-y-auto p-2">{showContacts ? <>{loadingContacts && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading contacts…</p>}{!loadingContacts && contacts.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">No contacts available.</p>}{contacts.map(c=><button key={c.id} type="button" onClick={()=>selectContact(c)} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</> : <>{loadingList && <p className="px-3 py-6 text-center text-sm text-slate-500">Loading conversations…</p>}{!loadingList && conversations.length===0 && !search && <div className="px-4 py-10 text-center"><p className="font-semibold text-slate-800">No conversations yet</p><p className="mt-1 text-sm text-slate-500">Say hi to start chatting.</p></div>}{search && shownConversations.length===0 && peopleResults.length===0 && <p className="px-3 py-6 text-center text-sm text-slate-500">{loadingContacts ? 'Searching…' : 'No friends or chats match.'}</p>}{!search && !showArchived && archivedCount>0 && <button type="button" data-testid="archived-row" onClick={()=>setShowArchived(true)} className="flex min-h-[52px] w-full items-center gap-4 rounded-lg px-4 text-left hover:bg-[#F0F2F5]"><Archive size={20} className="text-[#0B5C3F]"/><span className="flex-1 text-[15px] font-semibold text-[#1A1A1A]">Archived</span><span className="text-[13px] font-semibold text-[#0B5C3F]">{archivedCount}</span></button>}{!search && showArchived && <div className="flex items-center gap-2 px-1 pb-1"><button type="button" onClick={()=>setShowArchived(false)} aria-label="Back to chats" className="grid h-9 w-9 place-items-center rounded-full hover:bg-[#F0F2F5]"><ArrowLeft size={20}/></button><span className="text-[16px] font-bold text-[#1A1A1A]">Archived</span></div>}{!search && showArchived && archivedCount===0 && <p className="px-4 py-6 text-center text-sm text-[#65676B]">No archived chats.</p>}{shownConversations.map(item=><button key={item.user.id} type="button" onClick={()=>selectConversation(item)} className={`flex min-h-[72px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5] ${selectedUserId===item.user.id?'bg-[#E7F1EC]':''}`}>{item.market ? <span className="relative h-11 w-11 shrink-0"><span className="block h-11 w-11 overflow-hidden rounded-lg bg-[#E9EDEF]">{item.market.photo && <img src={assetUrl(item.market.photo)} alt="" className="h-full w-full object-cover" />}</span><span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-white"><UserAvatar src={item.user.avatar} name={item.user.name} size={20} /></span></span> : <PresenceAvatar user={item.user} size={44} online={onlineSet.has(item.user.id)} />}<span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-[#1A1A1A]">{item.market ? `${item.user.name.split(' ')[0]} · ${item.market.title}` : item.user.name}</span><span className={`flex min-w-0 text-[13px] ${item.unreadCount>0?'font-semibold text-[#1A1A1A]':'text-[#65676B]'}`}><PreviewLine text={conversationPreview(item.lastMessage)} /></span></span><span className="flex shrink-0 flex-col items-end gap-1"><span className={`text-xs ${item.unreadCount>0?'font-semibold text-[#0B5C3F]':'text-[#65676B]'}`}>{timeLabel(item.lastMessage.createdAt)}</span><span className="flex items-center gap-1">{pinnedIds.includes(item.user.id) && <Pin size={14} className="text-[#8696A0]" aria-label="Pinned" data-testid="list-pinned-icon" />}{isChatMuted(chatSettings, item.user.id) && <BellOff size={14} className="text-[#8696A0]" aria-label="Muted" data-testid="list-muted-icon" />}{item.unreadCount>0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold text-white">{item.unreadCount}</span>}</span></span></button>)}{peopleResults.length>0 && <p className="px-3 pb-1 pt-3 text-[13px] font-semibold text-[#65676B]">People</p>}{peopleResults.map(c=><button key={c.id} type="button" onClick={()=>{setQuery('');selectContact(c);}} className="flex min-h-[64px] w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[#F0F2F5]"><PresenceAvatar user={c} size={40} online={onlineSet.has(c.id)} /><span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span></button>)}</>}</div>
         {/* Echat Chat: round "New chat" button over the list (like the reference design). */}
         {isMessenger && !showContacts && <button type="button" onClick={()=>setShowContacts(true)} aria-label="New chat" title="New chat" data-testid="new-chat-fab" className={`absolute right-4 z-20 grid h-14 w-14 place-items-center rounded-full bg-[#0B5C3F] text-white shadow-md hover:bg-[#094A33] md:hidden ${listFooter ? 'bottom-[calc(76px+env(safe-area-inset-bottom))]' : 'bottom-[calc(20px+env(safe-area-inset-bottom))]'} ${selectedUserId ? 'hidden' : ''}`}><SquarePen size={22} strokeWidth={2.25}/></button>}
         {isMessenger && !showContacts && <button type="button" onClick={()=>setShowContacts(true)} className="mx-3 mb-2 hidden h-10 items-center justify-center gap-2 rounded-lg bg-[#E7F1EC] text-[14px] font-semibold text-[#0B5C3F] hover:bg-[#d9ebe2] md:flex"><SquarePen size={17}/>New chat</button>}
@@ -1131,6 +1181,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
                     ['settings', <SettingsIcon key="i" size={18}/>, 'Chat settings'],
                   ] as const).map(([action, icon, label]) => <button key={action} type="button" role="menuitem" onClick={()=>openChatAction(action)} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="text-[#54656F]">{icon}</span>{label}</button>)}
                   <button type="button" role="menuitem" data-testid="lock-chat" onClick={()=>void toggleChatLock()} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="text-[#54656F]">{lockedSet.has(selectedUser.id) ? <LockOpen size={18}/> : <Lock size={18}/>}</span>{lockedSet.has(selectedUser.id) ? 'Remove chat lock' : 'Lock chat'}</button>
+                  <button type="button" role="menuitem" data-testid="pin-chat" onClick={()=>void setChatFlag('pin', selectedUser.id, !pinnedIds.includes(selectedUser.id))} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="text-[#54656F]">{pinnedIds.includes(selectedUser.id) ? <PinOff size={18}/> : <Pin size={18}/>}</span>{pinnedIds.includes(selectedUser.id) ? 'Unpin chat' : 'Pin chat'}</button>
+                  <button type="button" role="menuitem" data-testid="archive-chat" onClick={()=>{ const on=!archivedIds.includes(selectedUser.id); void setChatFlag('archive', selectedUser.id, on); if(on) setSelectedUserId(null); }} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="text-[#54656F]">{archivedIds.includes(selectedUser.id) ? <ArchiveRestore size={18}/> : <Archive size={18}/>}</span>{archivedIds.includes(selectedUser.id) ? 'Unarchive chat' : 'Archive chat'}</button>
                   <div className="my-1 border-t border-slate-100" />
                   <button type="button" role="menuitem" onClick={()=>openChatAction('clear')} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-red-600 hover:bg-red-50"><Trash2 size={18}/>Clear chat</button>
                   <button type="button" role="menuitem" onClick={()=>openChatAction('delete')} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-red-600 hover:bg-red-50"><Trash2 size={18}/>Delete chat</button>
@@ -1168,7 +1220,9 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
               return <React.Fragment key={m._id}>
                 {newDay&&<DayPill time={m.createdAt}/>}
                 <div className={`flex flex-col ${tail&&!newDay?'mt-2':'mt-0.5'}`}>
+                  {m.forwarded && !m.deletedForEveryone && <ForwardedLabel isMine={m.senderId===currentUser?.id} />}
                   <SwipeableMessage id={m._id} isMine={m.senderId===currentUser?.id} highlighted={highlightId===m._id} onReply={()=>startReply(m)} onLongPress={()=>setActionFor(m)}><MessageBubble message={m} isMine={m.senderId===currentUser?.id} tail={tail} onCallBack={video=>startDmCall(video?'video':'audio')} onOpenMedia={openMedia} onDownload={item=>void downloadAttachment(item)} onShare={item=>void shareAttachment(item)} onQuoteClick={scrollToMessage} partnerName={selectedUser?.name} myId={currentUser?.id}/></SwipeableMessage>
+                  {!m.deletedForEveryone && <ReactionChips reactions={m.reactions} myId={currentUser?.id} isMine={m.senderId===currentUser?.id} onToggle={emoji=>void reactTo(m, m.reactions?.[currentUser?.id||'']===emoji?null:emoji)} />}
                 </div>
               </React.Fragment>;
             })}
@@ -1180,7 +1234,9 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
             <button type="button" onClick={()=>void toggleBlock(false)} disabled={chatActionBusy} className="rounded-md px-3 py-1.5 text-sm font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5] disabled:opacity-60">{chatActionBusy ? 'Unblocking…' : 'Unblock'}</button>
           </div> :
           <div className="z-10 shrink-0"><div className="md:hidden"><OfflineQueueBanner uid={currentUser?.id} compact /></div><MessageComposer enterIsSend={chatSettings.enterIsSend !== false} key={selectedUserId||'none'} focusSignal={focusSignal} editing={Boolean(editing)} topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]"/><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16}/></button></div> : replyTo ? <ReplyQuote name={replyTo.senderId===currentUser?.id ? 'You' : (selectedUser?.name || 'Message')} preview={`Replying to ${replyTo.senderId===currentUser?.id ? 'yourself' : (selectedUser?.name?.split(' ')[0] || 'message')}: ${messagePreview(replyTo)}`} onClose={()=>setReplyTo(null)} /> : null} value={draft} onChange={setDraft} onSend={()=>{ myActivity.sent(); return send(); }} onSendMedia={text=>{ myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files,caption)=>{ myActivity.sent(); return sendAttachments(files,caption); }} sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording}/></div>}
-          {actionFor && <MessageActionSheet preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)} onReply={()=>startReply(actionFor)} onCopy={()=>copyMessage(actionFor)} onEdit={()=>startEdit(actionFor)} onDelete={()=>{ const target=actionFor; setActionFor(null); setDeleteError(''); setDeleteFor(target); }} onClose={()=>setActionFor(null)} />}
+          {actionFor && <MessageActionSheet onReact={canReact(actionFor) ? emoji=>{ const target=actionFor; setActionFor(null); void reactTo(target, emoji); } : undefined} myReaction={actionFor.reactions?.[currentUser?.id||'']} onForward={canForward(actionFor) ? ()=>{ setForwardFor(actionFor); setActionFor(null); } : undefined} onReport={actionFor.senderId!==currentUser?.id && !isSendingMessage(actionFor) && !String(actionFor._id).startsWith('msg_') ? ()=>{ setReportFor(actionFor); setActionFor(null); } : undefined} preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)} onReply={()=>startReply(actionFor)} onCopy={()=>copyMessage(actionFor)} onEdit={()=>startEdit(actionFor)} onDelete={()=>{ const target=actionFor; setActionFor(null); setDeleteError(''); setDeleteFor(target); }} onClose={()=>setActionFor(null)} />}
+          {forwardFor && <ForwardSheet preview={messagePreview(forwardFor)} people={forwardPeople} onSend={person=>forwardTo(forwardFor, person)} onClose={()=>setForwardFor(null)} />}
+          {reportFor && selectedUser && <ReportMessageSheet name={selectedUser.name} onSend={reason=>api.reportDm(reportFor._id, reason)} onClose={()=>setReportFor(null)} onBlock={()=>{ setReportFor(null); void toggleBlock(true); }} />}
           {deleteFor && <DeleteMessageModal canDeleteForEveryone={deleteFor.senderId===currentUser?.id && !deleteFor.deletedForEveryone} busy={deleteBusy} error={deleteError} onEveryone={()=>void confirmDelete('everyone')} onMe={()=>void confirmDelete('me')} onCancel={()=>setDeleteFor(null)} />}
           {clearOpen && <ConfirmDialog title="Clear this chat?" message="Are you sure you want to clear all messages in this chat? This cannot be undone." confirmLabel="Clear chat" busy={clearBusy} error={clearError} onConfirm={()=>void confirmClearChat()} onCancel={()=>setClearOpen(false)} />}
           {deleteChatOpen && <ConfirmDialog title="Delete this chat?" message={`All messages will be deleted for you and the chat leaves your list. ${selectedUser.name} keeps their copy. This cannot be undone.`} confirmLabel="Delete chat" busy={chatActionBusy} error={chatActionError} onConfirm={()=>void confirmDeleteChat()} onCancel={()=>setDeleteChatOpen(false)} />}

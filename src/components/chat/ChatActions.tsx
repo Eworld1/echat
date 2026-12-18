@@ -1,6 +1,6 @@
 import { PreviewLine } from './ChatIcons';
 import React, { useEffect, useRef, useState } from 'react';
-import { Copy, CornerUpLeft, Loader2, Pencil, Reply, Trash2, X } from 'lucide-react';
+import { Copy, CornerUpLeft, Flag, Forward, Loader2, Pencil, Reply, Trash2, X } from 'lucide-react';
 import { useBackButton } from '../../hooks/useBackButton';
 
 /**
@@ -111,6 +111,9 @@ export const ReplyQuote: React.FC<{ name: string; preview: string; isMine?: bool
 };
 
 /** Long-press menu: Reply, Copy, Edit (own text, 15 min), Delete. Bottom sheet on phones, small box on desktop. */
+/** The reactions people can add to a message (Facebook-style emoji reactions). */
+export const MESSAGE_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
+
 export const MessageActionSheet: React.FC<{
   preview: string;
   canEdit: boolean;
@@ -120,23 +123,94 @@ export const MessageActionSheet: React.FC<{
   onEdit: () => void;
   onDelete: () => void;
   onClose: () => void;
-}> = ({ preview, canEdit, canCopy, onReply, onCopy, onEdit, onDelete, onClose }) => {
+  /** Reactions row (hidden when the message can't take reactions). */
+  onReact?: (emoji: string | null) => void;
+  myReaction?: string;
+  onForward?: () => void;
+  /** Someone else's message: Report. */
+  onReport?: () => void;
+}> = ({ preview, canEdit, canCopy, onReply, onCopy, onEdit, onDelete, onClose, onReact, myReaction, onForward, onReport }) => {
   useBackButton(true, onClose);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
-  const item = 'flex min-h-12 w-full items-center gap-3 rounded-xl px-4 text-left text-[15px] font-semibold text-slate-800 hover:bg-slate-100';
+  const item = 'flex min-h-12 w-full items-center gap-3 rounded-lg px-4 text-left text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5]';
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose} role="presentation">
-      <div role="menu" aria-label="Message options" onClick={event => event.stopPropagation()} className="w-full max-w-sm rounded-t-3xl bg-white p-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:pb-2">
-        <p className="flex min-w-0 px-4 pb-2 pt-2 text-xs text-slate-500"><PreviewLine text={preview} /></p>
-        <button type="button" role="menuitem" onClick={onReply} className={item}><Reply size={19} className="text-emerald-600" />Reply</button>
-        {canCopy && <button type="button" role="menuitem" onClick={onCopy} className={item}><Copy size={19} className="text-slate-500" />Copy</button>}
-        {canEdit && <button type="button" role="menuitem" onClick={onEdit} className={item}><Pencil size={19} className="text-blue-600" />Edit</button>}
+      <div role="menu" aria-label="Message options" onClick={event => event.stopPropagation()} className="w-full max-w-sm rounded-t-xl bg-white p-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:rounded-xl sm:pb-2">
+        {onReact && <div className="mx-1 mb-1 flex items-center justify-between rounded-full bg-[#F0F2F5] px-2 py-1" aria-label="React">
+          {MESSAGE_REACTIONS.map(emoji => (
+            <button key={emoji} type="button" onClick={() => onReact(myReaction === emoji ? null : emoji)} aria-label={`React ${emoji}`} aria-pressed={myReaction === emoji} data-testid="react-option"
+              className={`grid h-11 w-11 place-items-center rounded-full text-[26px] transition-transform active:scale-90 ${myReaction === emoji ? 'bg-[#D9EDE3]' : 'hover:bg-white'}`}>{emoji}</button>
+          ))}
+        </div>}
+        <p className="flex min-w-0 px-4 pb-2 pt-2 text-xs text-[#65676B]"><PreviewLine text={preview} /></p>
+        <button type="button" role="menuitem" onClick={onReply} className={item}><Reply size={19} className="text-[#0B5C3F]" />Reply</button>
+        {onForward && <button type="button" role="menuitem" onClick={onForward} className={item}><Forward size={19} className="text-[#0B5C3F]" />Forward</button>}
+        {canCopy && <button type="button" role="menuitem" onClick={onCopy} className={item}><Copy size={19} className="text-[#65676B]" />Copy</button>}
+        {canEdit && <button type="button" role="menuitem" onClick={onEdit} className={item}><Pencil size={19} className="text-[#65676B]" />Edit</button>}
+        {onReport && <button type="button" role="menuitem" onClick={onReport} className={item}><Flag size={19} className="text-[#65676B]" />Report</button>}
         <button type="button" role="menuitem" onClick={onDelete} className={`${item} text-red-600`}><Trash2 size={19} />Delete</button>
-        <button type="button" onClick={onClose} className="mt-1 min-h-12 w-full rounded-xl bg-slate-100 text-[15px] font-bold text-slate-700">Cancel</button>
+        <button type="button" onClick={onClose} className="mt-1 min-h-12 w-full rounded-lg bg-[#F0F2F5] text-[15px] font-semibold text-[#1A1A1A]">Cancel</button>
+      </div>
+    </div>
+  );
+};
+
+/** Reactions under a message: each emoji with how many; tap to add / take back yours. */
+export const ReactionChips: React.FC<{ reactions?: Record<string, string>; myId?: string; isMine: boolean; onToggle: (emoji: string) => void }> = ({ reactions, myId, isMine, onToggle }) => {
+  const counts = new Map<string, number>();
+  for (const emoji of Object.values(reactions || {})) counts.set(emoji, (counts.get(emoji) || 0) + 1);
+  if (!counts.size) return null;
+  const mine = myId ? reactions?.[myId] : undefined;
+  return (
+    <div data-testid="reaction-chips" className={`-mt-1.5 flex gap-1 px-1 ${isMine ? 'justify-end' : 'justify-start'}`}>
+      {[...counts.entries()].map(([emoji, count]) => (
+        <button key={emoji} type="button" onClick={() => onToggle(emoji)} aria-label={`${emoji} ${count}${mine === emoji ? ', yours' : ''}`}
+          className={`relative z-[1] flex h-6 items-center gap-0.5 rounded-full bg-white px-1.5 text-[13px] leading-none ring-1 ${mine === emoji ? 'ring-[#0B5C3F]/50' : 'ring-black/10'}`}>
+          <span>{emoji}</span>{count > 1 && <span className="text-[12px] font-semibold text-[#54656F]">{count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+};
+
+/** "Forwarded" line on a forwarded message. */
+export const ForwardedLabel: React.FC<{ isMine: boolean }> = ({ isMine }) => (
+  <span data-testid="forwarded-label" className={`flex items-center gap-1 px-1 pb-0.5 text-[12px] italic text-[#667781] ${isMine ? 'justify-end' : 'justify-start'}`}><Forward size={12} />Forwarded</span>
+);
+
+const REPORT_REASONS = ['Spam or scam', 'Harassment or bullying', 'Hate speech', 'Nudity or sexual content', 'Violence or threats', 'Something else'];
+
+/** Report a message: pick a reason, it goes to the Echat team with what the message said. */
+export const ReportMessageSheet: React.FC<{ name: string; onSend: (reason: string) => Promise<void>; onClose: () => void; onBlock?: () => void }> = ({ name, onSend, onClose, onBlock }) => {
+  useBackButton(true, onClose);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
+  const send = async (reason: string) => {
+    setBusy(reason); setError('');
+    try { await onSend(reason); setDone(true); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Could not send the report.'); }
+    finally { setBusy(''); }
+  };
+  return (
+    <div className="fixed inset-0 z-[125] flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose} role="presentation">
+      <div role="dialog" aria-modal="true" aria-label="Report message" data-testid="report-sheet" onClick={event => event.stopPropagation()} className="w-full max-w-sm rounded-t-xl bg-white p-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:rounded-xl sm:pb-2">
+        {done ? <div className="px-4 py-5 text-center">
+          <p className="text-[17px] font-bold text-[#1A1A1A]">Thanks for reporting</p>
+          <p className="mt-1 text-[14px] text-[#65676B]">The Echat team will look at this message. {name} won't know you reported it.</p>
+          {onBlock && <button type="button" onClick={onBlock} className="mt-4 h-11 w-full rounded-lg bg-[#F0F2F5] text-[15px] font-semibold text-[#C62828]">Block {name}</button>}
+          <button type="button" onClick={onClose} className="mt-2 h-11 w-full rounded-lg bg-[#0B5C3F] text-[15px] font-semibold text-white">Done</button>
+        </div> : <>
+          <p className="px-4 pb-1 pt-3 text-[17px] font-bold text-[#1A1A1A]">Why are you reporting this message?</p>
+          <p className="px-4 pb-2 text-[13px] text-[#65676B]">{name} won't know you reported it.</p>
+          {REPORT_REASONS.map(reason => <button key={reason} type="button" disabled={Boolean(busy)} onClick={() => void send(reason)} data-testid="report-reason" className="flex min-h-12 w-full items-center justify-between rounded-lg px-4 text-left text-[15px] text-[#1A1A1A] hover:bg-[#F0F2F5] disabled:opacity-60">{reason}{busy === reason && <Loader2 size={17} className="animate-spin" />}</button>)}
+          {error && <p role="alert" className="px-4 py-2 text-[13px] text-[#C62828]">{error}</p>}
+          <button type="button" onClick={onClose} className="mt-1 min-h-12 w-full rounded-lg bg-[#F0F2F5] text-[15px] font-semibold text-[#1A1A1A]">Cancel</button>
+        </>}
       </div>
     </div>
   );

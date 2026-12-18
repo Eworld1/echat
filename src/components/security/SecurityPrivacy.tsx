@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import {
-  Bell, ChevronDown, ChevronLeft, ChevronRight, CircleUserRound, Copy, Fingerprint, Flag, Grip, Image as ImageIcon, KeyRound,
+  Bell, CheckCheck, ChevronDown, Clock, ChevronLeft, ChevronRight, CircleUserRound, Copy, Fingerprint, Flag, Grip, Image as ImageIcon, KeyRound,
   Laptop, Loader2, Lock, LogOut, ShieldCheck, Mail, MessageCircleMore, Phone, Smartphone, SquarePlay, User as UserIcon
 } from 'lucide-react';
 import { api, type PrivacyChoice, type SecurityView } from '../../services/api';
@@ -163,7 +163,7 @@ export const SecurityPrivacy: React.FC<{ onBack: () => void }> = ({ onBack }) =>
   const activeCount = view.sessions.length;
   const lock = view.appLock;
 
-  const setPrivacy = (setting: keyof SecurityView['privacy'], value: PrivacyChoice) => void run(`privacy-${setting}`, async () => {
+  const setPrivacy = (setting: keyof SecurityView['privacy'], value: PrivacyChoice | 'on' | 'off') => void run(`privacy-${setting}`, async () => {
     const result = await api.securityCall<{ privacy: SecurityView['privacy']; privacySettings: Record<string, unknown> }>('/privacy', 'PATCH', { setting, value });
     setView(current => current ? { ...current, privacy: result.privacy } : current);
     if (user) updateUser({ ...user, privacySettings: result.privacySettings });
@@ -202,6 +202,10 @@ export const SecurityPrivacy: React.FC<{ onBack: () => void }> = ({ onBack }) =>
         {([['profile', 'Profile', <CircleUserRound key="i" size={24} />], ['posts', 'Posts', <ImageIcon key="i" size={22} />], ['reels', 'Reels', <SquarePlay key="i" size={22} />], ['messages', 'Messages', <MessageCircleMore key="i" size={22} />], ['calls', 'Calls', <Phone key="i" size={21} />]] as const).map(([key, title, icon]) => (
           <Row key={key} icon={icon} title={title} testId={`row-${key}`} right={<ChoiceSelect value={view.privacy[key]} label={`${title}: who can see / reach you`} busy={busy === `privacy-${key}`} onChange={value => setPrivacy(key, value)} />} />
         ))}
+        <Row icon={<Clock size={22} />} title="Last seen and online" hint="Who sees when you are online. If you hide yours, you can't see other people's." testId="row-lastSeen"
+          right={<ChoiceSelect value={view.privacy.lastSeen || 'public'} label="Last seen and online: who can see it" busy={busy === 'privacy-lastSeen'} onChange={value => setPrivacy('lastSeen', value)} />} />
+        <Row icon={<CheckCheck size={22} />} title="Read receipts" hint="If you turn this off, you won't see read receipts from others either." testId="row-readReceipts"
+          right={<Toggle on={view.privacy.readReceipts !== 'off'} label="Read receipts" busy={busy === 'privacy-readReceipts'} onClick={() => setPrivacy('readReceipts', view.privacy.readReceipts === 'off' ? 'on' : 'off')} />} />
       </Card>
 
       <SectionTitle>Block & Safety</SectionTitle>

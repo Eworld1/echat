@@ -148,12 +148,7 @@ export class SocketManager {
             if (set.size === 0) {
               this.userSockets.delete(currentUserId);
               db.setUserOnline(currentUserId, false);
-              this.broadcast({
-                type: 'user_status',
-                userId: currentUserId,
-                isOnline: false,
-                lastSeen: Date.now()
-              });
+              this.broadcastPresence(currentUserId, false);
             }
           }
         }
@@ -404,9 +399,9 @@ export class SocketManager {
     if (!this.userSockets.has(userId)) this.userSockets.set(userId, new Set());
     this.userSockets.get(userId)!.add(ws);
     db.setUserOnline(userId, true);
-    this.broadcast({ type: 'user_status', userId, isOnline: true, lastSeen: Date.now() });
-    // Send current online user IDs
-    ws.send(JSON.stringify({ type: 'online_users_list', userIds: Array.from(this.userSockets.keys()) }));
+    this.broadcastPresence(userId, true);
+    // Who is online now: only people whose online status this person may see (Privacy > Last seen and online).
+    ws.send(JSON.stringify({ type: 'online_users_list', userIds: this.visibleOnline(userId) }));
   }
 
   private handleMessage(ws: WebSocket, payload: any, setCurrentUser: (uid: string) => void) {
@@ -479,12 +474,13 @@ export class SocketManager {
       }
 
       case 'message_seen': {
-        const { viewerId, senderId } = payload;
+        // Only the signed-in person of this connection can mark their own chat seen.
+        const viewerId = this.userIdOf(ws);
+        const senderId = typeof payload.senderId === 'string' ? payload.senderId : '';
+        if (!viewerId || !senderId || (payload.viewerId && payload.viewerId !== viewerId)) break;
         db.markConversationSeen(viewerId, senderId);
-        this.sendToUser(senderId, {
-          type: 'messages_seen',
-          viewerId
-        });
+        // Read receipts off (either person): the sender is not told.
+        if (db.receiptsShared(viewerId, senderId)) this.sendToUser(senderId, { type: 'messages_seen', viewerId });
         break;
       }
 
@@ -718,6 +714,24 @@ export class SocketManager {
         ws.send(str);
       }
     });
+  }
+
+  /** Ids of the people online now that `viewerId` may see as online. */
+  private visibleOnline(viewerId: string): string[] {
+    return Array.from(this.userSockets.keys()).filter(id => {
+      const subject = db.getUserById(id);
+      return Boolean(subject && db.canSeePresence(subject, viewerId));
+    });
+  }
+
+  /** Someone came online / went offline: told only to the people allowed to see it (Privacy > Last seen and online). */
+  private broadcastPresence(userId: string, isOnline: boolean) {
+    const subject = db.getUserById(userId);
+    const str = JSON.stringify({ type: 'user_status', userId, isOnline, lastSeen: Date.now() });
+    for (const [viewerId, sockets] of this.userSockets) {
+      if (!subject || !db.canSeePresence(subject, viewerId)) continue;
+      for (const socket of sockets) if (socket.readyState === WebSocket.OPEN) socket.send(str);
+    }
   }
 
   public broadcast(data: any) {

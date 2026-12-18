@@ -195,6 +195,55 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     });
   }
 
+  it('chat: react, forward, report, pin and archive (phone)', async () => {
+    const { page } = phone;
+    const me = await page.evaluate(() => localStorage.getItem('echat_user_id'));
+    const friend = await newAccount('Reaction Friend');
+    const other = await newAccount('Forward Target');
+    const text = `Pin me ${Date.now()}`;
+    const sent = await call(friend, 'POST', `/api/dm/${me}`, { text });
+    await call(other, 'POST', `/api/dm/${me}`, { text: 'Hi, I am the forward target' });
+    await page.goto(`${stack.webUrl}/home`, { waitUntil: 'domcontentloaded' });
+    await sleep(2000);
+    await goTo(page, `/messages?chat=${friend.uid}`);
+    assert.ok(await waitFor(async () => (await bodyText(page)).includes(text), 15000), 'the message shows');
+    await closePrompts(page);
+    const openMenu = () => page.evaluate(t => { const el = [...document.querySelectorAll('[data-testid=chat-messages] *')].filter(n => (n.textContent || '').includes(t)).pop(); el?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); return Boolean(el); }, text);
+    // React ❤️
+    assert.ok(await openMenu(), 'long-press menu');
+    assert.ok(await waitFor(async () => (await page.$$('[data-testid=react-option]')).length === 6, 5000), 'six reactions');
+    await page.evaluate(() => document.querySelector('[data-testid=react-option]').click());
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=reaction-chips]')), 5000), 'reaction shows under the message');
+    assert.ok(await waitFor(async () => (await call(friend, 'GET', `/api/dm/${me}`)).json.find(m => m._id === sent.json._id)?.reactions?.[me] === '❤️', 5000), 'saved: the friend sees ❤️');
+    // Forward
+    await openMenu();
+    await waitFor(async () => Boolean(await page.$('[role=menu][aria-label="Message options"]')), 5000);
+    await clickText(page, /^forward$/);
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=forward-sheet]')), 5000), 'forward sheet');
+    await page.evaluate(() => [...document.querySelectorAll('[data-testid=forward-person]')].find(b => /forward target/i.test(b.textContent || ''))?.click());
+    await page.evaluate(() => document.querySelector('[data-testid=forward-send]').click());
+    assert.ok(await waitFor(async () => (await call(other, 'GET', `/api/dm/${me}`)).json.some(m => m.text === text && m.forwarded), 8000), 'forwarded copy arrived, marked Forwarded');
+    await waitFor(async () => !(await page.$('[data-testid=forward-sheet]')), 5000);
+    // Report
+    await openMenu();
+    await waitFor(async () => Boolean(await page.$('[role=menu][aria-label="Message options"]')), 5000);
+    await clickText(page, /^report$/);
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=report-sheet]')), 5000), 'report sheet');
+    await page.evaluate(() => document.querySelector('[data-testid=report-reason]').click());
+    assert.ok(await waitFor(async () => /thanks for reporting/i.test(await bodyText(page)), 8000), 'report sent');
+    await clickText(page, /^done$/);
+    // Pin, then archive
+    await page.evaluate(() => document.querySelector('[aria-label="Chat options"]').click());
+    await page.evaluate(() => document.querySelector('[data-testid=pin-chat]').click());
+    assert.ok(await waitFor(async () => ((await call(friend, 'GET', `/api/users/${me}`)) && true) && (await page.evaluate(() => Boolean(document.querySelector('[data-testid=list-pinned-icon]')))), 8000), 'pinned (pin icon in the list)');
+    await page.evaluate(() => document.querySelector('[aria-label="Chat options"]').click());
+    await page.evaluate(() => document.querySelector('[data-testid=archive-chat]').click());
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=archived-row]')), 8000), '"Archived" row appears');
+    await page.screenshot({ path: path.join(SHOTS, 'chat-archived-phone.png') });
+    await page.evaluate(() => document.querySelector('[data-testid=archived-row]').click());
+    assert.ok(await waitFor(async () => (await bodyText(page)).includes('Reaction Friend'), 5000), 'the chat is in Archived');
+  });
+
   it('Echat Chat: opens from Echat with no second login, green header, Chats / Calls / Status / Settings', async () => {
     const { page, errors } = phone;
     const before = errors.length;
