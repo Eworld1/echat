@@ -1,6 +1,6 @@
 import { EchatLogo } from './EchatLogo';
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Calendar, Camera, Eye, EyeOff, Loader2, Lock, Mail, Smartphone, User as UserIcon, X } from 'lucide-react';
+import { AlertCircle, Calendar, Camera, Eye, EyeOff, Loader2, Lock, Mail, ShieldCheck, Smartphone, User as UserIcon, X } from 'lucide-react';
 import { useAuth, type SocialProvider } from '../context/AuthContext';
 import { initialsAvatar } from '../utils/avatar';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
@@ -9,8 +9,9 @@ import { AUTH_GREEN, AUTH_LIGHT, CheckEmailStep, SmsCodeStep, authGoldButton, au
 import { friendlyError } from '../services/friendlyError';
 
 /**
- * eChat sign-in: plain grey page with a centred white card, like Facebook.
- * The same card holds "Sign up" and the one-time Google sign-up step. Colours are exact hex values so the
+ * Echat sign-in, built to the owner's mockup: white page, official logo + "by EWORLD", Continue with Google
+ * first, then email + password. Also used by Echat Chat (/messenger). The same screen holds "Sign up", phone
+ * sign-in and the one-time Google sign-up step. No Facebook login, ever. Colours are exact hex values so the
  * app's dark theme never repaints this screen.
  */
 
@@ -21,6 +22,8 @@ interface AuthModalProps {
   onContinueAsGuest?: () => void;
   /** Open straight on "Sign up" (e.g. from the guest preview). */
   initialMode?: 'login' | 'register';
+  /** First name saved on this phone from the last login (Echat Chat): "Hi Ama, log in…". */
+  welcomeName?: string;
 }
 
 type Mode = 'login' | 'register' | 'phone';
@@ -46,7 +49,7 @@ const GoogleIcon = () => (
   <svg viewBox="0 0 48 48" className="h-5 w-5" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" /><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" /></svg>
 );
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinueAsGuest, initialMode = 'login' }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinueAsGuest, initialMode = 'login', welcomeName }) => {
   const { login, startEmailSignup, loginWithProvider, pendingSocialSignup, completeSocialSignup, cancelSocialSignup, pendingVerification, confirmSmsCode, checkEmailVerified, resendVerificationEmail, resendSmsCode, cancelVerification, startPhoneSignIn, clearRecaptcha } = useAuth();
   const [phone, setPhone] = useState('+232 ');
   const [phoneFrom, setPhoneFrom] = useState<'login' | 'register'>('login');
@@ -275,37 +278,42 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinu
     );
   } else if (mode === 'login') {
     content = (
-      <form key="login" onSubmit={handleLogin} className="space-y-4">
+      <form key="login" onSubmit={handleLogin} className="space-y-4" data-testid="login-form">
         <div className="pb-1 text-center">
-          <h1 className="text-2xl font-bold leading-tight text-[#1A1A1A]">Log in to Echat</h1>
-          <p className="mt-1 text-[14px] text-[#65676B]">Chat with friends and family across Sierra Leone.</p>
+          <h1 className="text-[26px] font-bold leading-tight text-[#1A1A1A]">Welcome back</h1>
+          <p className="mx-auto mt-1 max-w-[260px] text-[15px] leading-snug text-[#65676B]">{welcomeName ? `Hi ${welcomeName}, log in` : 'Log in'} to continue chatting with your people.</p>
         </div>
         {resetDone && <p role="status" className="rounded-md bg-[#E7F1EC] px-3 py-2 text-center text-[13px] font-semibold text-[#0B5C3F]">Password changed. Log in with your new password.</p>}
+        {googleButton}
+        {divider('or')}
         {emailField}
         {passwordField('current-password', 'Password')}
-        <div className="flex items-center justify-between gap-2 pt-0.5">
+        <div className="flex items-center justify-between gap-2">
           <label className="flex cursor-pointer select-none items-center gap-2 text-[13px] font-medium text-[#1A1A1A]">
             <input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} style={LIGHT_INPUT} className="h-4 w-4 rounded-sm accent-[#0B5C3F]" />
             Remember me
           </label>
-          <button type="button" onClick={() => setForgotOpen(true)} className={`text-[13px] font-semibold ${GREEN} hover:underline`}>Forgot password?</button>
+          <button type="button" onClick={() => setForgotOpen(true)} className={`text-[14px] font-semibold ${GREEN} hover:underline`}>Forgot password?</button>
         </div>
-        <button type="submit" disabled={Boolean(busy)} className={goldButton}>{busy === 'email' ? spinner('Logging in…') : 'Log in'}</button>
-        <div className="pt-2">{divider('or continue with')}</div>
-        {googleButton}
-        {phoneButton('Continue with phone', 'login')}
-        <div className="border-t border-[#DADDE1] pt-4 text-center">
-          <button type="button" onClick={() => switchMode('register')} className="mx-auto flex h-12 items-center justify-center rounded-md bg-[#E7F1EC] px-6 text-[16px] font-bold text-[#0B5C3F] transition hover:bg-[#CFE3D8]">Create new account</button>
+        <button type="submit" disabled={Boolean(busy)} className={goldButton}>{busy === 'email' ? spinner('Logging in…') : 'Log In'}</button>
+        <button type="button" onClick={() => openPhone('login')} disabled={Boolean(busy)} className="mx-auto flex items-center gap-1.5 text-[14px] font-semibold text-[#1A1A1A] hover:text-[#0B5C3F] disabled:opacity-60">
+          <Smartphone size={16} className="text-[#0B5C3F]" />Log in with phone number
+        </button>
+        <div className="pt-2 text-center text-[14px] text-[#65676B]">
+          Don't have an account?
+          <button type="button" onClick={() => switchMode('register')} data-testid="go-sign-up" className="mx-auto mt-1 block text-[16px] font-bold text-[#0B5C3F] hover:underline">Sign up</button>
         </div>
       </form>
     );
   } else {
     content = (
-      <form key="register" onSubmit={handleRegister} className="space-y-3.5">
+      <form key="register" onSubmit={handleRegister} className="space-y-3.5" data-testid="register-form">
         <div className="pb-1 text-center">
-          <h1 className="text-2xl font-bold leading-tight text-[#1A1A1A]">Create a new account</h1>
-          <p className="mt-1 text-[14px] text-[#65676B]">It’s free and only takes a minute.</p>
+          <h1 className="text-[26px] font-bold leading-tight text-[#1A1A1A]">Create your account</h1>
+          <p className="mt-1 text-[15px] text-[#65676B]">It’s free and only takes a minute.</p>
         </div>
+        {googleButton}
+        {divider('or sign up with email')}
         <div className="flex items-center gap-3">
           <button type="button" onClick={() => avatarInputRef.current?.click()} className="relative h-12 w-12 shrink-0 rounded-full" aria-label="Choose a profile picture">
             <img src={avatarPreview || initialsAvatar(name || '?')} alt="" className="h-12 w-12 rounded-full object-cover border border-[#DADDE1]" />
@@ -320,31 +328,42 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinu
         {termsCheckbox}
         <button type="submit" disabled={Boolean(busy)} className={goldButton}>{busy === 'email' ? spinner('Creating account…') : 'Sign up'}</button>
         <p className="text-center text-[12px] text-[#65676B]">We'll email you a verification link to confirm it's really you.</p>
-        <div className="pt-1">{divider('or sign up with')}</div>
         {phoneButton('Sign up with phone number', 'register')}
-        {googleButton}
-        <div className="pt-2 text-center">
-          <button type="button" onClick={() => switchMode('login')} className={`text-[15px] font-semibold ${GREEN} hover:underline`}>Already have an account? Log in</button>
+        <div className="pt-2 text-center text-[14px] text-[#65676B]">
+          Already have an account?
+          <button type="button" onClick={() => switchMode('login')} className="mx-auto mt-1 block text-[16px] font-bold text-[#0B5C3F] hover:underline">Log in</button>
         </div>
       </form>
     );
   }
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#F0F2F5]" style={{ colorScheme: 'light' }}>
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#ffffff]" style={{ colorScheme: 'light' }}>
 
-      <main className="relative flex min-h-dvh items-center justify-center px-4 py-[calc(env(safe-area-inset-top)+24px)] sm:py-10">
-        <div className="w-full max-w-[400px]">
-          <div className="mb-4 flex flex-col items-center"><EchatLogo size={72} /><p className="mt-2 text-[26px] font-bold leading-none text-[#1A1A1A]">Echat</p></div>
-          <div key={errorKey}
-            className={`rounded-lg border border-[#DADDE1] bg-[#ffffff] px-4 pb-5 pt-6 shadow-[0_2px_4px_rgba(0,0,0,0.08)] sm:px-6 ${error ? 'ec-shake' : ''}`}>
+      <main className="relative flex min-h-dvh flex-col items-center px-6 pb-[calc(env(safe-area-inset-bottom)+16px)] pt-[calc(env(safe-area-inset-top)+32px)] sm:justify-center sm:py-10">
+        <div className="w-full max-w-[380px] sm:rounded-xl sm:border sm:border-[#DADDE1] sm:px-8 sm:py-8">
+          <div className="mb-6 flex flex-col items-center" data-testid="auth-brand">
+            <div className="flex items-center gap-2.5">
+              <EchatLogo size={52} />
+              <p className="text-[34px] font-extrabold leading-none tracking-tight text-[#0B5C3F]">Echat</p>
+            </div>
+            <p className="mt-1.5 text-[13px] tracking-[0.18em] text-[#1A1A1A]">by <b className="font-bold">EWORLD</b></p>
+          </div>
+          <div key={errorKey} className={error ? 'ec-shake' : ''}>
             {content}
           </div>
           {onContinueAsGuest && mode === 'login' && !pendingVerification && !pendingSocialSignup && (
-            <button type="button" onClick={onContinueAsGuest} className="mx-auto mt-4 block text-center text-[14px] font-semibold text-[#0B5C3F] hover:underline">See what's on Echat first</button>
+            <button type="button" onClick={onContinueAsGuest} className="mx-auto mt-4 block text-center text-[14px] font-semibold text-[#65676B] hover:text-[#0B5C3F] hover:underline">See what's on Echat first</button>
           )}
-          <p className="mt-5 text-center text-[12px] text-[#65676B]">from <b className="font-semibold text-[#1A1A1A]">Eworld (LEK GOD)</b></p>
         </div>
+        <footer className="mt-auto flex items-center justify-center gap-1.5 pt-8 text-[12px] text-[#65676B] sm:mt-6" data-testid="auth-footer">
+          <ShieldCheck size={14} strokeWidth={2} className="text-[#65676B]" />
+          <span>Protected by <b className="font-semibold text-[#1A1A1A]">EWORLD</b></span>
+          <span aria-hidden="true">·</span>
+          <a href="/privacy.html" target="_blank" rel="noopener" className="font-semibold text-[#0B5C3F] hover:underline">Privacy</a>
+          <span aria-hidden="true">·</span>
+          <button type="button" onClick={() => setTermsOpen(true)} className="font-semibold text-[#0B5C3F] hover:underline">Terms</button>
+        </footer>
       </main>
 
       {/* Error toast */}

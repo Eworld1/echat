@@ -6,7 +6,7 @@ import { useUnreadCounts } from '../services/unread';
 import { CallsTab, ChatTabBar, EchatChatHeader, HeaderButton, SettingsTab, StatusTab, openEchat, type ChatTab } from './EchatChatParts';
 import { enqueueMessage, newClientId, useOutbox } from '../services/outbox';
 import { OfflineQueueBanner, QueuedBubble } from '../components/chat/OfflineQueue';
-import { AuthProvider, friendlyAuthError, useAuth } from '../context/AuthContext';
+import { AuthProvider, useAuth } from '../context/AuthContext';
 import { SocketProvider } from '../context/SocketContext';
 import { ChatSettingsSync } from '../components/chat/ChatSettingsSync';
 import { TwoStepGate } from '../components/security/TwoStepGate';
@@ -26,8 +26,6 @@ import { messagePreview } from '../../server/messagePreview';
 import type { User } from '../types';
 
 const CONTINUED_KEY = 'echat_messenger_continued';
-/** Profiles, sign-up and settings live in the main eChat app. */
-const openInEchat = (path: string) => window.open(path, '_blank', 'noopener');
 
 const useOnline = () => {
   const [online, setOnline] = useState(() => navigator.onLine);
@@ -48,49 +46,17 @@ const Boot: React.FC<{ label?: string }> = ({ label = 'Echat Chat' }) => (
   </div>
 );
 
-/** Not signed in: same eChat email + password (or Google), no new account. */
+/**
+ * Not signed in: the same Echat login screen as the main app (Google first, then email + password; sign up,
+ * forgot password, phone and email checks all work here). Same account, no second login system.
+ */
+const AuthScreen = React.lazy(() => import('../components/AuthModal').then(module => ({ default: module.AuthModal })));
 const MessengerLogin: React.FC = () => {
-  const { login, loginWithProvider, pendingVerification, pendingSocialSignup } = useAuth();
   const cached = readCachedProfile();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true); setError('');
-    try { await login(email, password, true); }
-    catch (err) { setError(friendlyAuthError(err)); }
-    finally { setBusy(false); }
-  };
-  const google = async () => {
-    setBusy(true); setError('');
-    try { await loginWithProvider('google', true); }
-    catch (err) { setError(friendlyAuthError(err, 'google')); }
-    finally { setBusy(false); }
-  };
-
   return (
-    <main className="ec-human flex min-h-[100dvh] flex-col items-center justify-center bg-white px-6 py-10">
-      <img src="/messenger/icon-192.png" alt="" className="h-20 w-20 rounded-[22px]" />
-      <h1 className="mt-5 text-2xl font-bold text-slate-900">Echat Chat</h1>
-      <p className="mt-1 text-center text-sm text-slate-500">{cached ? `Welcome back, ${cached.name}.` : 'Chat and call your eChat friends.'} Log in with your eChat account.</p>
-      {pendingVerification && <p className="mt-4 w-full max-w-sm rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">Please verify your email first. <button type="button" className="font-bold underline" onClick={() => openInEchat('/home')}>Open eChat</button></p>}
-      {pendingSocialSignup && <p className="mt-4 w-full max-w-sm rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">Finish creating your account in eChat first. <button type="button" className="font-bold underline" onClick={() => openInEchat('/home')}>Open eChat</button></p>}
-      <form onSubmit={submit} className="mt-6 w-full max-w-sm space-y-3">
-        <input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="eChat email" aria-label="eChat email" className="h-12 w-full rounded-xl border border-slate-300 px-4 text-[15px] outline-none focus:border-[#0B5C3F] focus:ring-2 focus:ring-[#0B5C3F]/25" />
-        <input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" aria-label="Password" className="h-12 w-full rounded-xl border border-slate-300 px-4 text-[15px] outline-none focus:border-[#0B5C3F] focus:ring-2 focus:ring-[#0B5C3F]/25" />
-        {error && <p role="alert" className="text-sm font-medium text-red-600">{error}</p>}
-        <button type="submit" disabled={busy} className="h-12 w-full rounded-xl bg-[#0B5C3F] text-[15px] font-bold text-white hover:bg-[#094A33] disabled:opacity-60">{busy ? 'Logging in…' : 'Continue with eChat Account'}</button>
-        <button type="button" disabled={busy} onClick={google} className="h-12 w-full rounded-xl border border-slate-300 text-[15px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60">Continue with Google</button>
-      </form>
-      <div className="mt-6 flex gap-4 text-sm">
-        <button type="button" className="font-semibold text-[#0B5C3F]" onClick={() => openInEchat('/home')}>Forgot password?</button>
-        <button type="button" className="font-semibold text-[#0B5C3F]" onClick={() => openInEchat('/home')}>Create eChat account</button>
-      </div>
-    </main>
+    <React.Suspense fallback={<Boot />}>
+      <AuthScreen isOpen welcomeName={cached?.name?.split(' ')[0] || undefined} />
+    </React.Suspense>
   );
 };
 
@@ -299,6 +265,12 @@ const MessengerApp: React.FC = () => {
   const cached = readCachedProfile();
 
   useEffect(() => { if (user) saveCachedProfile(user); }, [user]);
+  // Logged in on this screen just now: that was the choice, so no extra "Continue as" step after it.
+  const sawLogin = React.useRef(false);
+  useEffect(() => {
+    if (!isLoading && !user) sawLogin.current = true;
+    if (sawLogin.current && user && continued !== user.id) { localStorage.setItem(CONTINUED_KEY, user.id); setContinued(user.id); }
+  }, [isLoading, user, continued]);
   useEffect(() => {
     if (ARRIVED_FROM_ECHAT && user && continued !== user.id) { localStorage.setItem(CONTINUED_KEY, user.id); setContinued(user.id); }
   }, [user, continued]);

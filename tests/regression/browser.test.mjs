@@ -84,7 +84,14 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     const { page } = phone;
     await page.goto(`${stack.webUrl}/home`, { waitUntil: 'domcontentloaded' });
     await sleep(3000);
-    if (!(await page.$('input[type=date]'))) { await clickText(page, /^log ?in$/); await sleep(800); await clickText(page, /^create new account$/); await sleep(800); }
+    if (!(await page.$('input[type=date]'))) {
+      if (!(await page.$('[data-testid=go-sign-up]'))) { await clickText(page, /^log ?in$/); await sleep(800); }
+      await page.waitForSelector('[data-testid=go-sign-up]', { timeout: 20000 });
+      await page.evaluate(() => document.querySelector('[data-testid=go-sign-up]').click());
+      await sleep(800);
+    }
+    // Sign-up screen: Google first, then the email form.
+    assert.ok(await page.evaluate(() => { const form = document.querySelector('[data-testid=register-form]'); const g = [...form.querySelectorAll('button')].find(b => /continue with google/i.test(b.textContent || '')); const mail = form.querySelector('input[type=email]'); return Boolean(g && mail && (g.compareDocumentPosition(mail) & Node.DOCUMENT_POSITION_FOLLOWING)); }), 'sign up: Google button comes before the email form');
     await setValue(page, 'input[placeholder="Full name"]', 'Browser Tester');
     await setValue(page, 'input[type=email]', email);
     await setValue(page, 'input[type=password]', password);
@@ -113,6 +120,31 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       await sleep(3000);
       if (!(await page.$('#echat-login-email'))) await clickText(page, /^log ?in$/);
       await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      // The login screen built to the mockup: logo + "by EWORLD", Welcome back, Google first, then email + password.
+      const screen = await page.evaluate(() => {
+        const form = document.querySelector('[data-testid=login-form]');
+        const g = [...form.querySelectorAll('button')].find(b => /^continue with google$/i.test((b.textContent || '').trim()));
+        const mail = form.querySelector('#echat-login-email');
+        return {
+          googleFirst: Boolean(g && (g.compareDocumentPosition(mail) & Node.DOCUMENT_POSITION_FOLLOWING)),
+          brand: document.querySelector('[data-testid=auth-brand]')?.innerText || '',
+          footer: document.querySelector('[data-testid=auth-footer]')?.innerText || '',
+          text: document.body.innerText,
+          privacy: document.querySelector('[data-testid=auth-footer] a')?.getAttribute('href'),
+        };
+      });
+      assert.ok(screen.googleFirst, 'Continue with Google comes before the email box');
+      assert.match(screen.brand, /Echat[\s\S]*by\s+EWORLD/i);
+      assert.match(screen.text, /Welcome back/);
+      assert.match(screen.text, /Forgot password\?/);
+      assert.match(screen.text, /Don't have an account\?\s*Sign up/);
+      assert.match(screen.text, /Log in with phone number/, 'phone login kept');
+      assert.match(screen.text, /Remember me/, 'remember me kept');
+      assert.match(screen.footer, /Protected by EWORLD.*Privacy.*Terms/s);
+      assert.equal(screen.privacy, '/privacy.html');
+      assert.doesNotMatch(screen.text, /facebook/i, 'no Facebook login');
+      assert.ok((await noOverflow(page)) <= 1, 'login fits the phone screen');
+      await page.screenshot({ path: path.join(SHOTS, 'login-phone.png') });
       await page.type('#echat-login-email', email);
       await page.type('#echat-current-password', 'not-the-password');
       await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
@@ -128,6 +160,29 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       const opened = await waitFor(async () => /what's on your mind/i.test(await bodyText(page)), 20000);
       if (!opened) await page.screenshot({ path: path.join(SHOTS, 'login-again-failed.png') });
       assert.ok(opened, `right password opens eChat (screen: ${(await bodyText(page)).replace(/\s+/g, ' ').slice(0, 160)})`);
+    } finally { await fresh.browser.close(); }
+  });
+
+  it('Echat Chat uses the same login screen and opens the chats straight after', async () => {
+    const fresh = await openBrowser(SIZES.phone);
+    try {
+      const { page } = fresh;
+      await page.goto(`${stack.webUrl}/messenger`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      const text = await bodyText(page);
+      assert.match(text, /Welcome back/);
+      assert.match(text, /Continue with Google/);
+      assert.match(text, /Sign up/, 'can make an account here');
+      await page.evaluate(() => [...document.querySelectorAll('button')].find(b => /forgot password\?/i.test(b.textContent || ''))?.click());
+      assert.ok(await waitFor(async () => /reset|send|email/i.test(await bodyText(page)) && /password/i.test(await bodyText(page)), 5000), 'forgot password opens here');
+      await page.keyboard.press('Escape');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', email);
+      await page.type('#echat-current-password', password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      const opened = await waitFor(async () => !(await page.$('#echat-login-email')) && /chats/i.test(await bodyText(page)) && !/continue as/i.test(await bodyText(page)), 20000);
+      assert.ok(opened, `Echat Chat opens without a "Continue as" step (screen: ${(await bodyText(page)).replace(/\s+/g, ' ').slice(0, 160)})`);
     } finally { await fresh.browser.close(); }
   });
 
