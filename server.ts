@@ -1,5 +1,5 @@
 import { configuredTurnProvider, getIceConfig } from './server/iceServers.js';
-import { gradientCover, initialsAvatar, realAvatar } from './server/avatar.js';
+import { gradientCover, initialsAvatar, realAvatar, sharedAvatar } from './server/avatar.js';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
@@ -8,7 +8,8 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import express, { Request, Response } from 'express';
 import { db, hashPassword, isLegacyPasswordHash, verifyPassword } from './server/db.js';
-import { SocketManager } from './server/socket.js';
+import { SocketManager, privateProfilesFor } from './server/socket.js';
+import { viewerContext } from './server/viewerContext.js';
 import { firebaseProjectId, firestore, getFirebaseAdminAuth } from './server/firebase-admin.js';
 import { cloudinaryDeleteConfigured, destroyCloudinaryImage, removeDuplicateProfilePhotoPosts } from './server/photoCleanup.js';
 import { deleteExpiredStoryViews } from './server/storyViewCleanup.js';
@@ -138,6 +139,17 @@ app.use('/api', async (req: Request, res: Response, next: express.NextFunction) 
     return next();
   }
   return res.status(401).json({ error: 'Please log in again.', code: 'session-expired' });
+});
+// Privacy (profile photo / About): the checked user of this request is the "viewer" for every profile sent back.
+// Every JSON answer also goes through the same check, so copied photos (xxxAvatar next to xxxId) follow it too.
+app.use((req: Request, res: Response, next: express.NextFunction) => {
+  const viewer = () => String(req.headers['x-user-id'] || '');
+  if (req.path.startsWith('/api/')) {
+    const send = res.json.bind(res);
+    // Login / sign-up answers set res.locals.echatViewer: the person who just logged in sees their own profile.
+    res.json = (body: unknown) => send(privateProfilesFor(body, String(res.locals.echatViewer || '') || viewer()));
+  }
+  viewerContext(viewer, next);
 });
 
 // ----------------- STATIC UPLOADS -----------------
@@ -703,7 +715,8 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
     if (existing) {
       // Only the real owner (correct password) may re-enter an existing account.
       if (verifyPassword(password, existing.passwordHash)) {
-        return res.json({ user: db.sanitizeUser(existing), token: existing.id, liveAuthToken: createLiveAuthToken(existing) });
+        res.locals.echatViewer = existing.id;
+        return res.json({ user: db.sanitizeUser(existing, existing.id), token: existing.id, liveAuthToken: createLiveAuthToken(existing) });
       }
       return res.status(409).json({ error: 'An account with this email already exists. Please log in.' });
     }
@@ -737,7 +750,7 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
       });
       // Repairs any "User" copied onto their older posts and comments.
       if (upgraded) void refreshEmbeddedProfile(firestore, upgraded.firebaseUid || upgraded.id, { name: upgraded.name, avatar: upgraded.avatar || '' }).catch(() => {});
-      if (upgraded) return res.json({ user: db.sanitizeUser(upgraded), token: upgraded.id, liveAuthToken: createLiveAuthToken(upgraded) });
+      if (upgraded) { res.locals.echatViewer = upgraded.id; return res.json({ user: db.sanitizeUser(upgraded, upgraded.id), token: upgraded.id, liveAuthToken: createLiveAuthToken(upgraded) }); }
     }
 
     if (typeof req.body.id === 'string' && db.getUserById(req.body.id)) {
@@ -759,6 +772,7 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
       role: isDev ? 'developer' : 'user'
     });
 
+    res.locals.echatViewer = user.id;
     res.json({
       user: db.sanitizeUser(user, user.id),
       token: user.id,
@@ -791,6 +805,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     // Old SHA-256 password: upgrade it to bcrypt now that we know the real password.
     if (isLegacyPasswordHash(user.passwordHash)) db.updateUser(user.id, { passwordHash: hashPassword(password) });
 
+    res.locals.echatViewer = user.id;
     res.json({
       user: db.sanitizeUser(user, user.id),
       token: user.id,
@@ -1137,6 +1152,23 @@ app.get('/api/users', (req: Request, res: Response) => {
   res.json(users);
 });
 
+/**
+ * Name, photo or Privacy > Profile photo changed: rewrite every copy saved in older posts, comments,
+ * stories and reels (Facebook-style). Copies carry the photo only when everyone may see it (sharedAvatar).
+ */
+function refreshProfileCopies(user: User) {
+  const avatar = sharedAvatar(user);
+  db.refreshEmbeddedAuthor(user.id, user.name, avatar);
+  const uid = user.firebaseUid || user.id;
+  const profile = { name: user.name, avatar };
+  void (async () => {
+    // The person's own Firebase profile (only they can read it) always keeps the real photo.
+    if (firestore) await firestore.collection('users').doc(uid).update({ name: user.name, avatar: realAvatar(user.avatar) }).catch(() => {});
+    const count = await refreshEmbeddedProfile(firestore, uid, profile);
+    if (count) console.info(`[profileSync] Updated ${count} older documents for ${uid}.`);
+  })().catch(error => console.warn('[profileSync] refresh failed:', error instanceof Error ? error.message : error));
+}
+
 /** A Firestore uid -> the server's user record (ids are the Firebase uid; older accounts keep it in firebaseUid). */
 function lookupProfileOwner(uid: string) {
   return uid ? db.getUserById(uid) || db.getUsers().find(u => u.firebaseUid === uid) : undefined;
@@ -1147,7 +1179,7 @@ app.get('/api/users-public', (req: Request, res: Response) => {
   const ids = String(req.query.ids || '').split(',').map(id => id.trim()).filter(id => /^[A-Za-z0-9_-]{1,128}$/.test(id)).slice(0, 100);
   const out = ids.map(id => {
     const user = lookupProfileOwner(id);
-    return user ? { ...publicProfile(user), id } : null;
+    return user ? { ...publicProfile(user), avatar: db.sanitizeUser(user).avatar || '', id } : null;
   }).filter(Boolean);
   res.setHeader('Cache-Control', 'no-store');
   res.json(out);
@@ -1295,16 +1327,7 @@ app.put('/api/users/:id', (req: Request, res: Response) => {
   }
 
   // Name or photo changed: refresh every copy saved in older posts/comments/stories/reels (Facebook-style).
-  if (updated.name !== previousName || updated.avatar !== previousAvatar) {
-    db.refreshEmbeddedAuthor(updated.id, updated.name, updated.avatar || '');
-    const uid = updated.firebaseUid || updated.id;
-    const profile = { name: updated.name, avatar: updated.avatar || '' };
-    void (async () => {
-      if (firestore) await firestore.collection('users').doc(uid).update(profile).catch(() => {});
-      const count = await refreshEmbeddedProfile(firestore, uid, profile);
-      if (count) console.info(`[profileSync] Updated ${count} older documents for ${uid}.`);
-    })().catch(error => console.warn('[profileSync] refresh failed:', error instanceof Error ? error.message : error));
-  }
+  if (updated.name !== previousName || updated.avatar !== previousAvatar) refreshProfileCopies(updated);
 
   // Broadcast instant real-time update
   if (isDeveloperUser(updated)) {
@@ -2033,7 +2056,14 @@ app.delete('/api/posts/:id', (req: Request, res: Response) => {
 // ----------------- STORIES (24H STATUS) ROUTES -----------------
 app.get('/api/stories', (req: Request, res: Response) => {
   const me = getAuthUser(req);
-  const stories = db.getActiveStories();
+  // Privacy > Status: friends only (default), or Only Me.
+  const stories = db.getActiveStories().filter(s => {
+    const author = db.getUserById(s.authorId);
+    if (!author || (me && me.id === author.id)) return Boolean(author);
+    if (!me) return false;
+    if (author.privacySettings?.statusVisibility === 'only_me') return false;
+    return author.friends.includes(me.id) && me.friends.includes(author.id);
+  });
   const populated = stories.map(s => {
     const author = db.getUserById(s.authorId);
     // Only the story owner sees who viewed it (names and photos). Everyone else gets just
@@ -2065,7 +2095,8 @@ app.post('/api/stories', (req: Request, res: Response) => {
     author: db.sanitizeUser(authUser)
   };
 
-  socketManager.broadcast({ type: 'story_created', story: populated });
+  const storyAudience = authUser.privacySettings?.statusVisibility === 'only_me' ? [authUser.id] : [authUser.id, ...authUser.friends.filter(id => db.getUserById(id)?.friends.includes(authUser.id))];
+  storyAudience.forEach(uid => socketManager.sendToUser(uid, { type: 'story_created', story: populated }));
   res.json(populated);
 });
 
@@ -2984,7 +3015,7 @@ const securityView = (user: User, req: Request) => {
     sessions: Object.values(security.sessions || {}).filter(item => !item.revokedAt).sort((a, b) => b.lastSeen - a.lastSeen)
       .map(item => ({ id: item.id === device ? 'current' : item.id, name: item.name, country: countryName(item.country), network: maskIp(item.ip), lastSeen: item.lastSeen, createdAt: item.createdAt, current: item.id === device })),
     history: (security.history || []).map(item => ({ at: item.at, kind: item.kind, name: item.name, country: countryName(item.country), network: maskIp(item.ip), current: item.deviceId === device })),
-    privacy: { profile: asChoice(saved.privacy_profile), posts: asChoice(saved.privacy_posts), reels: asChoice(saved.privacy_reels), messages: asChoice(saved.privacy_messages), calls: asChoice(saved.privacy_calls) },
+    privacy: { ...privacyView(user), profile: asChoice(saved.privacy_profile), posts: asChoice(saved.privacy_posts), reels: asChoice(saved.privacy_reels), messages: asChoice(saved.privacy_messages), calls: asChoice(saved.privacy_calls) },
     blockedCount: (JSON.parse(saved.blocked_users || '[]') as string[]).length,
     // The owner's own App Lock (salt + PIN hash made on the phone): needed to unlock offline.
     appLock: security.appLock ? { pinSalt: security.appLock.pinSalt, pinHash: security.appLock.pinHash, fingerprint: security.appLock.fingerprint, autoLockSeconds: security.appLock.autoLockSeconds } : null,
@@ -3009,11 +3040,11 @@ function advancedView(user: User) {
 }
 /** Security & Privacy > Privacy: the five choices as Public / Friends / Only Me. */
 type PrivacyChoice = 'public' | 'friends' | 'only_me';
-function privacyView(user: User): Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls' | 'lastSeen', PrivacyChoice> & { readReceipts: 'on' | 'off' } {
+function privacyView(user: User): Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls' | 'lastSeen' | 'photo' | 'about' | 'status', PrivacyChoice> & { readReceipts: 'on' | 'off' } {
   const p = user.privacySettings || {};
   const fromWho = (value: string | undefined): PrivacyChoice => value === 'friends' ? 'friends' : value === 'nobody' ? 'only_me' : 'public';
   const plain = (value: string | undefined): PrivacyChoice => value === 'friends' || value === 'only_me' ? value : 'public';
-  return { profile: plain(p.profileVisibility), posts: plain(p.postVisibility), reels: plain(p.reelsAudience), messages: fromWho(p.whoCanMessage), calls: fromWho(p.whoCanCallMe), lastSeen: fromWho(p.lastSeenVisibility), readReceipts: p.readReceipts === false ? 'off' : 'on' };
+  return { profile: plain(p.profileVisibility), posts: plain(p.postVisibility), reels: plain(p.reelsAudience), messages: fromWho(p.whoCanMessage), calls: fromWho(p.whoCanCallMe), lastSeen: fromWho(p.lastSeenVisibility), photo: plain(p.profilePhotoVisibility), about: plain(p.aboutVisibility), status: p.statusVisibility === 'only_me' ? 'only_me' : 'friends', readReceipts: p.readReceipts === false ? 'off' : 'on' };
 }
 async function securityUser(req: Request, res: Response, opts: { recentLogin?: boolean } = {}) {
   const authUser = getAuthUser(req);
@@ -3180,13 +3211,19 @@ app.patch('/api/security/privacy', async (req: Request, res: Response) => {
   }
   if (!['public', 'friends', 'only_me'].includes(value)) return res.status(400).json({ error: 'Choose Public, Friends or Only Me.' });
   const toWho = value === 'public' ? 'everyone' : value === 'friends' ? 'friends' : 'nobody';
-  const keys: Record<string, [string, string]> = { profile: ['profileVisibility', value], posts: ['postVisibility', value], reels: ['reelsAudience', value], messages: ['whoCanMessage', toWho], calls: ['whoCanCallMe', toWho], lastSeen: ['lastSeenVisibility', toWho] };
+  // Status (24-hour stories) only goes to friends or to no one: there is no "everyone" for it.
+  if (setting === 'status' && value === 'public') return res.status(400).json({ error: 'Choose Friends or Only Me.' });
+  const keys: Record<string, [string, string]> = { profile: ['profileVisibility', value], posts: ['postVisibility', value], reels: ['reelsAudience', value], messages: ['whoCanMessage', toWho], calls: ['whoCanCallMe', toWho], lastSeen: ['lastSeenVisibility', toWho], photo: ['profilePhotoVisibility', value], about: ['aboutVisibility', value], status: ['statusVisibility', value] };
   const change = keys[setting];
   if (!change) return res.status(400).json({ error: 'Unknown setting.' });
   const updated = db.updateUser(user.id, { privacySettings: { ...(user.privacySettings || {}), [change[0]]: change[1] } });
   if (!updated) return res.status(503).json({ error: 'Could not save. Please try again.' });
   recordSettings(user.id);
   if (setting === 'reels') void applyReelsCeiling(updated).catch(error => console.warn('[Privacy] Could not update reels:', error));
+  if (setting === 'photo' && change[1] !== String(user.privacySettings?.profilePhotoVisibility || 'public')) {
+    refreshProfileCopies(updated);
+    socketManager.broadcast({ type: 'user_updated', user: db.sanitizeUser(updated, null) });
+  }
   res.json({ privacy: privacyView(updated), privacySettings: updated.privacySettings });
 });
 
@@ -3850,7 +3887,7 @@ app.post('/api/market/listings', async (req: Request, res: Response) => {
     currency: 'SLL',
     sellerId: authUser.id,
     sellerName: String(authUser.name || 'eChat member').slice(0, 80),
-    sellerAvatar: typeof authUser.avatar === 'string' && /^https:\/\//i.test(authUser.avatar) && authUser.avatar.length <= 900 ? authUser.avatar : '',
+    sellerAvatar: (() => { const photo = sharedAvatar(authUser); return /^https:\/\//i.test(photo) && photo.length <= 900 ? photo : ''; })(),
     sellerVerified: Boolean(authUser.isVerified),
     sellerJoinedAt: authUser.createdAt || now,
     whatsappEnabled: req.body?.whatsappEnabled === true,
@@ -4001,7 +4038,8 @@ app.post('/api/admin/claim', (req: Request, res: Response) => {
     if (!claimed) return res.status(404).json({ error: 'User not found' });
     console.info(`[Echat] Admin access claimed by user ${authUser.id}`);
     audit(claimed, 'admin.claim', { type: 'user', id: claimed.id, name: claimed.name });
-    res.json({ user: db.sanitizeUser(claimed) });
+    res.locals.echatViewer = claimed.id;
+    res.json({ user: db.sanitizeUser(claimed, claimed.id) });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -4669,7 +4707,7 @@ app.post('/api/live/start', async (req: Request, res: Response) => {
     id: 'live_' + crypto.randomBytes(6).toString('hex'),
     hostId: authUser.id,
     hostName: pageIdentity?.name || authUser.name,
-    hostAvatar: pageIdentity?.avatar || authUser.avatar,
+    hostAvatar: pageIdentity?.avatar || sharedAvatar(authUser),
     hostEmail: authUser.email,
     isHostVerified: authUser.isVerified ?? isDev,
     title: title?.trim() || `${pageIdentity?.name || authUser.name} is Live on EChat!`,
@@ -4683,7 +4721,7 @@ app.post('/api/live/start', async (req: Request, res: Response) => {
         id: 'lc_init',
         userId: authUser.id,
         userName: 'EChat Broadcast',
-        userAvatar: authUser.avatar,
+        userAvatar: sharedAvatar(authUser),
         text: 'Stream started. Live comments are open!',
         createdAt: Date.now()
       }
@@ -4762,7 +4800,7 @@ app.post('/api/live/comment', (req: Request, res: Response) => {
     id: 'lc_' + crypto.randomBytes(4).toString('hex'),
     userId: authUser.id,
     userName: authUser.name,
-    userAvatar: authUser.avatar,
+    userAvatar: sharedAvatar(authUser),
     text: text.trim(),
     createdAt: Date.now()
   };
@@ -5238,7 +5276,7 @@ app.post('/api/live/:streamId/comments', async (req: Request, res: Response) => 
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Please log in to comment.', code: 'login-required' });
   try {
-    const comment = await liveChat.post(String(req.params.streamId), { ids: await liveIdsOf(req, authUser), name: authUser.name, avatar: authUser.avatar || '', isAdmin: isLiveAdmin(authUser) }, (req.body || {}) as Record<string, unknown>);
+    const comment = await liveChat.post(String(req.params.streamId), { ids: await liveIdsOf(req, authUser), name: authUser.name, avatar: sharedAvatar(authUser), isAdmin: isLiveAdmin(authUser) }, (req.body || {}) as Record<string, unknown>);
     res.json({ comment });
   } catch (error) { liveChatFail(req, res, error, authUser.id, 'Could not send your comment. Please try again.'); }
 });
@@ -5595,7 +5633,7 @@ app.post('/api/pages/:id/posts', (req: Request, res: Response) => {
       mediaType,
       images,
       status,
-      ...(pageAdmin ? {} : { authorName: authUser.name, authorAvatar: authUser.avatar })
+      ...(pageAdmin ? {} : { authorName: authUser.name, authorAvatar: sharedAvatar(authUser) })
     });
     if (!newPost) return res.status(404).json({ error: 'Page not found' });
 
@@ -5747,7 +5785,7 @@ app.post('/api/groups/:id/posts', (req: Request, res: Response) => {
     const newPost = db.addGroupPost(req.params.id, {
       authorId: authUser.id,
       authorName: authUser.name,
-      authorAvatar: authUser.avatar,
+      authorAvatar: sharedAvatar(authUser),
       content: content || '',
       mediaUrl,
       mediaType,
@@ -5978,7 +6016,7 @@ app.post('/api/:kind(pages|groups)/:id/posts/:postId/comments', (req: Request, r
   const parentId = typeof req.body?.parentId === 'string' && post.comments.some(comment => comment.id === req.body.parentId && !comment.parentId) ? req.body.parentId : undefined;
   // authorId stays the person (so they can edit / delete it); the name and picture are the Page's when acting as one.
   const acting = actingPageOf(req, authUser);
-  const author = acting ? { id: authUser.id, name: acting.name, avatar: acting.avatar || '', pageId: acting.id } : { id: authUser.id, name: authUser.name, avatar: authUser.avatar || '' };
+  const author = acting ? { id: authUser.id, name: acting.name, avatar: acting.avatar || '', pageId: acting.id } : { id: authUser.id, name: authUser.name, avatar: sharedAvatar(authUser) };
   const comment: Comment = { id: 'pc_' + crypto.randomBytes(6).toString('hex'), postId: post.id, authorId: authUser.id, author, content, createdAt: Date.now(), likes: [], ...(parentId ? { parentId } : {}) };
   post.comments.push(comment);
   db.savePlaceChanges();
@@ -6056,7 +6094,7 @@ app.post('/api/:kind(pages|groups)/:id/posts/:postId/share', (req: Request, res:
     if (to === 'group' && !(target as Group).members.includes(authUser.id) && !canModerate(target, authUser)) return res.status(403).json({ error: 'Join this group to share in it' });
     result = to === 'page'
       ? db.addPagePost(target.id, { authorId: authUser.id, content: text, sharedFrom: shared, status: 'approved' })
-      : db.addGroupPost(target.id, { authorId: authUser.id, authorName: authUser.name, authorAvatar: authUser.avatar, content: text, sharedFrom: shared, status: canModerate(target, authUser) || !approvalOn(target) ? 'approved' : 'pending' });
+      : db.addGroupPost(target.id, { authorId: authUser.id, authorName: authUser.name, authorAvatar: sharedAvatar(authUser), content: text, sharedFrom: shared, status: canModerate(target, authUser) || !approvalOn(target) ? 'approved' : 'pending' });
   } else if (to !== 'chat' && to !== 'link') {
     return res.status(400).json({ error: 'Choose where to share' });
   }

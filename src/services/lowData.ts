@@ -65,6 +65,12 @@ export function isSlowNetwork(): boolean {
   return typeof info.downlink === 'number' && info.downlink > 0 && info.downlink < 1;
 }
 
+/** Wi-Fi (or a cable), or mobile data. Unknown (computers, iPhone) counts as Wi-Fi. */
+export function networkKind(): 'wifi' | 'mobile' {
+  const info = connection();
+  return info?.type === 'cellular' ? 'mobile' : 'wifi';
+}
+
 /** Send smaller photos / videos: slow network or Low data mode is on. */
 export function shouldSendSmall(): boolean {
   return isLowDataMode() || isSlowNetwork();

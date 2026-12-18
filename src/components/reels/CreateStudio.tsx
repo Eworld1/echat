@@ -1,3 +1,4 @@
+import { shareableAvatar } from '../../services/myPrivacy';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { cloudinaryVideoPoster } from '../../services/upload';
 import { ArrowLeft, Bookmark, Check, ImagePlus, Music2, Pause, Play, Plus, Scissors, Smile, Gauge, Trash2, Type, Upload, Users, Wand2, X, Zap } from 'lucide-react';
@@ -292,7 +293,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
         duration: mediaType === 'image' ? IMAGE_SECONDS : Math.max(0, finalEdit.trimEnd - finalEdit.trimStart),
         creatorId: uid,
         creatorName: user.name,
-        creatorAvatar: user.avatar || '',
+        creatorAvatar: shareableAvatar(user.avatar),
         isStoryAlso: alsoStory,
         duetOf,
         remixOf: preset?.remixOf || ''

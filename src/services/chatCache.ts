@@ -1,7 +1,7 @@
 import type { DirectConversation, DirectMessage, GroupConversation } from './api';
 import type { User } from '../types';
 import { clearInlineMedia, keepInlineMedia } from './inlineMediaStore';
-import { cacheEntries, cachePut, clearAccount } from './offlineDb';
+import { cacheDelete, cacheEntries, cachePut, clearAccount } from './offlineDb';
 
 /**
  * Last chats saved on this phone, so eChat Messages and Echat Chat open with old chats when offline.
@@ -59,6 +59,23 @@ export async function clearChatCacheFor(userId: string): Promise<void> {
   for (const name of [...memory.keys()]) if (name.startsWith(`${userId}:`)) { memory.delete(name); window.clearTimeout(pending.get(name)); pending.delete(name); }
   try { for (const name of Object.keys(localStorage)) if (name.startsWith(`echat_chat_cache_${userId}_`)) localStorage.removeItem(name); } catch { /* ignore */ }
   await Promise.all([clearAccount(userId), clearInlineMedia()]);
+}
+
+/** Settings > Storage: the chats saved on this phone for this account, with their size (bytes). */
+export function savedChatSizes(userId: string): { partnerId: string; messages: number; bytes: number }[] {
+  const prefix = key(userId, 'chat_');
+  return [...memory.entries()].filter(([name]) => name.startsWith(prefix)).map(([name, value]) => ({
+    partnerId: name.slice(prefix.length),
+    messages: Array.isArray(value) ? value.length : 0,
+    bytes: JSON.stringify(value ?? null).length
+  })).filter(item => item.messages > 0);
+}
+
+/** Settings > Storage > Clear: remove the saved messages of these chats from this phone (the chats stay on the account). */
+export async function clearSavedChats(userId: string, partnerIds: string[]): Promise<void> {
+  const names = partnerIds.map(id => key(userId, `chat_${id}`));
+  for (const name of names) { memory.delete(name); window.clearTimeout(pending.get(name)); pending.delete(name); }
+  await cacheDelete(names);
 }
 
 /**

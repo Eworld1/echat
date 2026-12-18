@@ -15,6 +15,7 @@ import { EmailReminder } from '../components/email/EmailReminder';
 import { ContentShield } from '../components/security/ContentShield';
 import { PinRequestHost } from '../components/security/PinRequestHost';
 import { CallScreen } from '../components/CallScreen';
+import { MessagePopupHost } from '../components/chat/MessagePopupHost';
 import { UserAvatar } from '../components/UserAvatar';
 import { MessagesPage } from '../pages/MessagesPage';
 import { isStandalone, useInstallPrompt } from '../hooks/useInstallPrompt';
@@ -243,6 +244,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
         </div>
       )}
       <CallScreen />
+      <MessagePopupHost onOpen={() => setTab('chats')} />
       {installOpen && <InstallSheet onClose={() => setInstallOpen(false)} />}
     </div>
   );

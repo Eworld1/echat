@@ -1,3 +1,4 @@
+import { shareableAvatar } from '../services/myPrivacy';
 import React, { useState, useEffect, useRef } from 'react';
 import { LiveSetup, setupPayload, type LiveSetupData } from './live/LiveSetup';
 import { useAuth } from '../context/AuthContext';
@@ -1175,7 +1176,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     if (!commentInput.trim() || !currentSession?.id || !user) return;
     try {
       await addLiveComment(currentSession.id, {
-        userId: user.id, userName: user.name, userAvatar: user.avatar || '', text: commentInput.trim().slice(0, 500), createdAt: Date.now(), isHost: true,
+        userId: user.id, userName: user.name, userAvatar: shareableAvatar(user.avatar), text: commentInput.trim().slice(0, 500), createdAt: Date.now(), isHost: true,
         ...(hostReplyTo ? { replyTo: { id: hostReplyTo.id, userName: hostReplyTo.userName, text: hostReplyTo.text.slice(0, 80) } } : {})
       });
       setCommentInput('');

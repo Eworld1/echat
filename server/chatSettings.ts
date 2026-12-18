@@ -27,7 +27,19 @@ export interface ChatSettings {
   pinned?: string[];
   /** Chats moved to Archived (hidden from the main list). */
   archived?: string[];
+  /** Notifications in the app: tones for chats and for groups, vibration, pop-up banner. */
+  notify?: NotifySettings;
+  /** Photos / videos in chats that download by themselves, on Wi-Fi and on mobile data. */
+  autoDownload?: AutoDownload;
 }
+
+export const MESSAGE_TONES = ['chime', 'pop', 'bell', 'soft', 'none'] as const;
+export type MessageTone = (typeof MESSAGE_TONES)[number];
+export interface NotifySettings { messageTone: MessageTone; groupTone: MessageTone; vibrate: boolean; popup: boolean }
+export const DEFAULT_NOTIFY: NotifySettings = { messageTone: 'chime', groupTone: 'chime', vibrate: true, popup: true };
+export interface MediaChoice { photos: boolean; videos: boolean }
+export interface AutoDownload { wifi: MediaChoice; mobile: MediaChoice }
+export const DEFAULT_AUTO_DOWNLOAD: AutoDownload = { wifi: { photos: true, videos: true }, mobile: { photos: true, videos: false } };
 
 export const MAX_PINNED = 3;
 
@@ -132,6 +144,34 @@ export function applyChatSettingsChange(current: ChatSettings | undefined, body:
     }
     if (archived.length > MAX_CHATS) return { error: 'Too many archived chats.' };
     next.archived = archived;
+    changed = true;
+  }
+  // { notify: { messageTone?, groupTone?, vibrate?, popup? } }: only the parts sent change.
+  if (body.notify !== undefined) {
+    const notify = body.notify as Record<string, unknown> | null;
+    if (!notify || typeof notify !== 'object') return { error: 'Choose a notification setting.' };
+    const merged: NotifySettings = { ...DEFAULT_NOTIFY, ...(next.notify || {}) };
+    for (const key of ['messageTone', 'groupTone'] as const) {
+      if (notify[key] === undefined) continue;
+      if (!MESSAGE_TONES.includes(notify[key] as MessageTone)) return { error: 'Choose a tone.' };
+      merged[key] = notify[key] as MessageTone;
+    }
+    for (const key of ['vibrate', 'popup'] as const) {
+      if (notify[key] === undefined) continue;
+      if (typeof notify[key] !== 'boolean') return { error: 'Choose On or Off.' };
+      merged[key] = notify[key] as boolean;
+    }
+    next.notify = merged;
+    changed = true;
+  }
+  // { autoDownload: { network: 'wifi' | 'mobile', kind: 'photos' | 'videos', on } }
+  if (body.autoDownload !== undefined) {
+    const change = body.autoDownload as Record<string, unknown> | null;
+    const network = change?.network, kind = change?.kind;
+    if ((network !== 'wifi' && network !== 'mobile') || (kind !== 'photos' && kind !== 'videos') || typeof change?.on !== 'boolean') return { error: 'Choose what downloads by itself.' };
+    const merged: AutoDownload = { wifi: { ...DEFAULT_AUTO_DOWNLOAD.wifi, ...(next.autoDownload?.wifi || {}) }, mobile: { ...DEFAULT_AUTO_DOWNLOAD.mobile, ...(next.autoDownload?.mobile || {}) } };
+    merged[network][kind] = change.on;
+    next.autoDownload = merged;
     changed = true;
   }
   if (!changed) return { error: 'Nothing to change.' };

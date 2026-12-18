@@ -708,7 +708,7 @@ export class SocketManager {
   public sendToUser(userId: string, data: any) {
     const sockets = this.userSockets.get(userId);
     if (!sockets) return;
-    const str = JSON.stringify(data);
+    const str = JSON.stringify(privateProfilesFor(data, userId));
     sockets.forEach(ws => {
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(str);
@@ -736,10 +736,62 @@ export class SocketManager {
 
   public broadcast(data: any) {
     const str = JSON.stringify(data);
+    // Someone in it hides their profile photo / About: each person gets the version they may see.
+    if (JSON.stringify(privateProfilesFor(data, '')) !== str) {
+      const sent = new Set<WebSocket>();
+      for (const [viewerId, sockets] of this.userSockets) {
+        const mine = JSON.stringify(privateProfilesFor(data, viewerId));
+        for (const socket of sockets) { sent.add(socket); if (socket.readyState === WebSocket.OPEN) socket.send(mine); }
+      }
+      const stranger = JSON.stringify(privateProfilesFor(data, ''));
+      this.wss.clients.forEach(client => { if (!sent.has(client) && client.readyState === WebSocket.OPEN) client.send(stranger); });
+      return;
+    }
     this.wss.clients.forEach(client => {
       if (client.readyState === WebSocket.OPEN) {
         client.send(str);
       }
     });
   }
+}
+
+/**
+ * Privacy > Profile photo / About on the live connection: a copy of `data` where every person in it
+ * ({ id, avatar, bio } objects, and xxxId + xxxAvatar pairs such as authorId / authorAvatar) shows the
+ * photo and About only if `viewerId` may see them. Returns `data` itself when nothing had to change.
+ */
+export function privateProfilesFor(data: unknown, viewerId: string): unknown {
+  const hidden = (id: unknown, what: 'photo' | 'about') => {
+    if (typeof id !== 'string' || !id) return false;
+    const person = db.getUserById(id);
+    if (!person) return false;
+    const choice = what === 'photo' ? person.privacySettings?.profilePhotoVisibility : person.privacySettings?.aboutVisibility;
+    return !db.canSeePrivate(person, choice, viewerId);
+  };
+  const walk = (value: unknown, depth: number): unknown => {
+    if (!value || typeof value !== 'object' || depth > 8) return value;
+    if (Array.isArray(value)) {
+      let changed = false;
+      const out = value.map(item => { const next = walk(item, depth + 1); if (next !== item) changed = true; return next; });
+      return changed ? out : value;
+    }
+    const source = value as Record<string, unknown>;
+    let out: Record<string, unknown> | null = null;
+    const set = (key: string, next: unknown) => { if (source[key] === next) return; out ||= { ...source }; out[key] = next; };
+    if (typeof source.id === 'string') {
+      if (typeof source.avatar === 'string' && source.avatar && hidden(source.id, 'photo')) set('avatar', '');
+      if (typeof source.bio === 'string' && source.bio && hidden(source.id, 'about')) set('bio', '');
+    }
+    for (const [key, item] of Object.entries(source)) {
+      const pair = /^(.*)Avatar$/.exec(key);
+      if (pair && typeof item === 'string' && item && key !== 'avatar') {
+        const owner = source[`${pair[1]}Id`] ?? (pair[1] === 'user' || pair[1] === 'author' || pair[1] === 'creator' ? source.userId ?? source.authorId ?? source.creatorId : undefined);
+        if (hidden(owner, 'photo')) set(key, '');
+        continue;
+      }
+      if (item && typeof item === 'object') { const next = walk(item, depth + 1); if (next !== item) set(key, next); }
+    }
+    return out || value;
+  };
+  return walk(data, 0);
 }

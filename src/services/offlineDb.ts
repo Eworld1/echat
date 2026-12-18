@@ -62,6 +62,11 @@ export async function cachePut(key: string, value: unknown): Promise<void> {
   try { const db = await openDb(); const tx = db.transaction(CACHE, 'readwrite'); tx.objectStore(CACHE).put(value, key); await done(tx); } catch { /* full or blocked: the cache is optional */ }
 }
 
+export async function cacheDelete(keys: string[]): Promise<void> {
+  if (!keys.length) return;
+  try { const db = await openDb(); const tx = db.transaction(CACHE, 'readwrite'); for (const key of keys) tx.objectStore(CACHE).delete(key); await done(tx); } catch { /* ignore */ }
+}
+
 export async function outboxAll(): Promise<unknown[]> {
   try {
     const db = await openDb();

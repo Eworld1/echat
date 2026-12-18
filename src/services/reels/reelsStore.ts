@@ -1,3 +1,4 @@
+import { shareableAvatar, statusOnlyMe } from '../myPrivacy';
 import { uploadPhoto } from '../photoUpload';
 import {
   collection,
@@ -469,7 +470,7 @@ export async function addReelComment(reelId: string, author: { id: string; name:
   if (!body) throw new Error('Write a comment first.');
   const commentRef = doc(collection(db, 'reelComments'));
   const batch = writeBatch(db);
-  batch.set(commentRef, { reelId, parentId, authorId: author.id, authorName: author.name.slice(0, 120), authorAvatar: author.avatar.slice(0, 1000), text: body, likesCount: 0, createdAt: Date.now() });
+  batch.set(commentRef, { reelId, parentId, authorId: author.id, authorName: author.name.slice(0, 120), authorAvatar: shareableAvatar(author.avatar).slice(0, 1000), text: body, likesCount: 0, createdAt: Date.now() });
   batch.update(doc(db, 'reels', reelId), { commentsCount: increment(1), lastCommentId: commentRef.id });
   await batch.commit();
   return commentRef.id;
@@ -539,7 +540,7 @@ export type NewStory = Omit<Story, 'id' | 'views' | 'createdAt' | 'expiresAt'>;
 export async function createStory(input: NewStory): Promise<string> {
   const ref = doc(collection(db, 'stories'));
   const now = Date.now();
-  await setDoc(ref, clean({ ...input, views: 0, createdAt: now, expiresAt: now + STORY_TTL_MS }));
+  await setDoc(ref, clean({ ...input, userAvatar: shareableAvatar(input.userAvatar), views: 0, createdAt: now, expiresAt: now + STORY_TTL_MS }));
   if (/^(trend|sfx)_\d{2}$/.test(input.soundId)) void bumpSoundUse(input.soundId); // built-in library only
   return ref.id;
 }
@@ -693,7 +694,7 @@ export async function addStoryComment(storyId: string, author: { id: string; nam
   } catch (error) {
     // Until the new firestore.rules are deployed, the server only accepts the older comment shape.
     if ((error as { code?: string })?.code !== 'permission-denied') throw error;
-    return await write({ storyId, authorId: author.id, authorName: author.name.slice(0, 120), authorAvatar: author.avatar.slice(0, 1000), text: body, createdAt: now });
+    return await write({ storyId, authorId: author.id, authorName: author.name.slice(0, 120), authorAvatar: shareableAvatar(author.avatar).slice(0, 1000), text: body, createdAt: now });
   }
 }
 /** Edit my own story comment (only the writer can edit). Same comment, marked edited. Never goes to DM. */
@@ -774,7 +775,7 @@ export async function createVoiceStory(input: NewVoiceStory): Promise<string> {
     trimEnd: duration,
     userId: input.userId,
     userName: input.userName,
-    userAvatar: input.userAvatar,
+    userAvatar: shareableAvatar(input.userAvatar),
     mediaUrl: input.audioUrl,
     mediaType: 'video',
     coverUrl: '',
@@ -819,7 +820,7 @@ export function storyFromReel(reel: Reel, owner: { id: string; name: string; ava
     ...toEdit(reel),
     userId: owner.id,
     userName: owner.name,
-    userAvatar: owner.avatar,
+    userAvatar: shareableAvatar(owner.avatar),
     mediaUrl: reel.duetOf ? reel.mediaUrl : reel.mediaUrl,
     mediaType: reel.mediaType,
     coverUrl: reel.coverUrl,
@@ -828,4 +829,5 @@ export function storyFromReel(reel: Reel, owner: { id: string; name: string; ava
     fromReelId: reel.id
   };
 }
-export const storyViewers = (owner: { id: string; friends: string[] }) => Array.from(new Set([owner.id, ...owner.friends])).slice(0, 2000);
+/** Who sees a new story: my friends, or only me (Privacy > Status: Only Me). */
+export const storyViewers = (owner: { id: string; friends: string[] }) => statusOnlyMe() ? [owner.id] : Array.from(new Set([owner.id, ...owner.friends])).slice(0, 2000);

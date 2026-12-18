@@ -291,7 +291,7 @@ export const GeneralChatSettingsSheet: React.FC<{ uid: string; onClose: () => vo
 );
 
 /** Settings page > Chats: text size, Enter is send, wallpaper for all chats, muted chats (each one real and saved). */
-export const ChatSettingsSection: React.FC<{ uid: string }> = ({ uid }) => {
+export const ChatSettingsSection: React.FC<{ uid: string; showTheme?: boolean; showMuted?: boolean }> = ({ uid, showTheme = false, showMuted = true }) => {
   const settings = useChatSettingsLive(uid);
   const [wallpaperOpen, setWallpaperOpen] = useState(false);
   const [names, setNames] = useState<Record<string, string>>({});
@@ -303,7 +303,9 @@ export const ChatSettingsSection: React.FC<{ uid: string }> = ({ uid }) => {
   useEffect(() => {
     if (!muted.length) return;
     let alive = true;
-    api.getDmConversations(uid).then(list => { if (alive) setNames(Object.fromEntries(list.map(item => [item.user.id, item.user.name]))); }).catch(() => {});
+    // People and groups (a muted group shows its name too).
+    Promise.all([api.getDmConversations(uid).catch(() => []), api.getChatGroups().catch(() => [])])
+      .then(([list, groups]) => { if (alive) setNames({ ...Object.fromEntries(list.map(item => [item.user.id, item.user.name])), ...Object.fromEntries(groups.map(item => [item.group.id, item.group.name])) }); });
     return () => { alive = false; };
   }, [uid, muted.length]);
   const unmute = async (partnerId: string) => {
@@ -315,13 +317,13 @@ export const ChatSettingsSection: React.FC<{ uid: string }> = ({ uid }) => {
   const allLabel = all.kind === 'none' ? 'No wallpaper' : all.kind === 'photo' ? 'Your photo' : all.kind === 'preset' ? (WALLPAPER_PRESETS.find(item => item.id === all.id)?.label || 'eChat') : 'eChat default';
   return (
     <div data-testid="settings-chats" className="-mx-4 text-[#1A1A1A] dark:text-white">
-      <ChatPreferencesControls uid={uid} showTheme={false} />
+      <ChatPreferencesControls uid={uid} showTheme={showTheme} />
       <button type="button" onClick={() => setWallpaperOpen(true)} className="mt-2 flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-[#F0F2F5] dark:hover:bg-white/5">
         <span className="relative h-12 w-9 shrink-0 overflow-hidden rounded-md border border-[#DADDE1]"><ChatWallpaperLayer wallpaper={all} /></span>
         <span className="min-w-0 flex-1"><span className="block text-[15px] font-bold">Chat wallpaper</span><span className="block text-xs text-[#65676B]">{`All chats: ${allLabel}${all.kind !== 'none' && all.dim ? ` · ${all.dim}% dim` : ''}`}</span></span>
         <span className="text-sm font-semibold text-[#0B5C3F]">Change</span>
       </button>
-      <div className="px-4 pt-3">
+      {showMuted && <div className="px-4 pt-3" data-testid="muted-chats">
         <p className="text-[15px] font-bold">Muted chats</p>
         <Problem text={error} />
         {muted.length === 0 ? <p className="py-1 text-xs text-[#65676B]">No muted chats. Mute a chat from its 3-dot menu.</p> : (
@@ -334,7 +336,7 @@ export const ChatSettingsSection: React.FC<{ uid: string }> = ({ uid }) => {
             ))}
           </ul>
         )}
-      </div>
+      </div>}
       {wallpaperOpen && <WallpaperSheet uid={uid} onClose={() => setWallpaperOpen(false)} />}
     </div>
   );

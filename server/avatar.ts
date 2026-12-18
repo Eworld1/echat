@@ -49,6 +49,19 @@ export function isPlaceholderAvatar(url?: string | null): boolean {
 /** The real uploaded photo, or '' (shown as the grey person icon). */
 export const realAvatar = (url?: string | null): string => (isPlaceholderAvatar(url) ? '' : String(url || ''));
 
+/** Privacy > Profile photo: 'public' (everyone), 'friends', or 'only_me' (nobody else). */
+export type PhotoAudience = 'public' | 'friends' | 'only_me';
+export const photoAudience = (user: { privacySettings?: { profilePhotoVisibility?: unknown } | null }): PhotoAudience => {
+  const value = user.privacySettings?.profilePhotoVisibility;
+  return value === 'friends' || value === 'only_me' ? value : 'public';
+};
+/**
+ * The photo to COPY onto things other people see (posts, reels, stories, comments, live chat, listings).
+ * A copy can't check who is looking, so it carries the photo only when everyone may see it.
+ */
+export const sharedAvatar = (user: { avatar?: string | null; privacySettings?: { profilePhotoVisibility?: unknown } | null }): string =>
+  photoAudience(user) === 'public' ? realAvatar(user.avatar) : '';
+
 export function gradientCover(seed: string): string {
   const h = hash(seed || 'echat');
   const a = PALETTE[h % PALETTE.length];

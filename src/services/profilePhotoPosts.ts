@@ -1,3 +1,4 @@
+import { shareableAvatar } from './myPrivacy';
 /**
  * "[Name] updated their profile picture" feed posts, Facebook style.
  *
@@ -175,7 +176,7 @@ export async function addProfilePhotoComment(postId: string, user: { id: string;
   batch.set(doc(collection(firestore, 'posts', postId, 'comments')), {
     userId: user.id,
     userName: String(user.name || 'EChat user').slice(0, 100),
-    userAvatar: /^https?:\/\//i.test(user.avatar || '') ? String(user.avatar).slice(0, 2000) : '',
+    userAvatar: /^https?:\/\//i.test(shareableAvatar(user.avatar)) ? String(user.avatar).slice(0, 2000) : '',
     text: clean,
     createdAt: Date.now()
   });

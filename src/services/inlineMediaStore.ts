@@ -86,3 +86,51 @@ export async function clearInlineMedia(): Promise<void> {
     });
   } catch { /* ignore */ }
 }
+
+export type InlineKind = 'voice' | 'photo';
+const kindOf = (text: string): InlineKind => (/^\[(VOICE|AUDIO)\]/.test(text) ? 'voice' : 'photo');
+
+/** Settings > Storage: how many voice notes / photos this phone keeps, and their size in bytes. */
+export async function inlineMediaSummary(): Promise<Record<InlineKind, { count: number; bytes: number }>> {
+  const out: Record<InlineKind, { count: number; bytes: number }> = { voice: { count: 0, bytes: 0 }, photo: { count: 0, bytes: 0 } };
+  try {
+    const db = await openDb();
+    await new Promise<void>(resolve => {
+      const request = db.transaction(STORE, 'readonly').objectStore(STORE).openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) { resolve(); return; }
+        const text = String((cursor.value as { text?: string })?.text || '');
+        const kind = kindOf(text);
+        out[kind].count += 1;
+        out[kind].bytes += text.length; // base64 text: about the bytes it takes here
+        cursor.continue();
+      };
+      request.onerror = () => resolve();
+    });
+  } catch { /* nothing saved */ }
+  return out;
+}
+
+/** Settings > Storage > Clear: remove the saved voice notes and/or photos (they load again from the server when opened). */
+export async function clearInlineMediaKinds(kinds: InlineKind[]): Promise<void> {
+  if (!kinds.length) return;
+  for (const [id, text] of [...memory]) if (kinds.includes(kindOf(text))) { memory.delete(id); saved.delete(id); }
+  try {
+    const db = await openDb();
+    await new Promise<void>(resolve => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const request = tx.objectStore(STORE).openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        const value = cursor.value as { id: string; text?: string };
+        if (kinds.includes(kindOf(String(value?.text || '')))) { saved.delete(value.id); cursor.delete(); }
+        cursor.continue();
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+  } catch { /* ignore */ }
+}

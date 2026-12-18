@@ -1,3 +1,4 @@
+import { shareableAvatar } from '../../services/myPrivacy';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { Ban, Clock, HelpCircle, Mic, MicOff, Pin, Radio, Reply, Search, Send, Shield, SwitchCamera, Trash2, UserPlus, Users, Video, VideoOff, X } from 'lucide-react';
@@ -128,7 +129,7 @@ export const LiveStudio: React.FC<{
     if (!text) return;
     try {
       await addLiveComment(streamId, {
-        userId: host.id, userName: host.name, userAvatar: host.avatar || '', text: text.slice(0, 500), createdAt: Date.now(), isHost: true,
+        userId: host.id, userName: host.name, userAvatar: shareableAvatar(host.avatar), text: text.slice(0, 500), createdAt: Date.now(), isHost: true,
         ...(replyTo ? { replyTo: { id: replyTo.id, userName: replyTo.userName, text: replyTo.text.slice(0, 80) } } : {})
       });
       setDraft('');

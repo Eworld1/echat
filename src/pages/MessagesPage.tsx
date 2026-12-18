@@ -32,6 +32,7 @@ import { ViewOnceBubble } from '../components/chat/ViewOnce';
 import { setOpenChatPartner, useContentProtection } from '../components/security/ContentShield';
 import { isLockedChatOpen, openLockedChatForNow, requestPin, saveAdvanced, useAdvanced } from '../services/advancedSecurity';
 import { ChatWallpaperLayer, DisappearingSheet, GeneralChatSettingsSheet, MuteSheet, WallpaperSheet, disappearingLabel, muteLabel, saveChatSettings } from '../components/chat/ChatSettingsSheets';
+import { OPEN_CHAT_EVENT } from '../services/messageAlerts';
 
 interface MessagesPageProps {
   initialUserId: string | null;
@@ -737,6 +738,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const wantContacts = createGroupOpen || peopleWanted || showContacts || (Boolean(forwardFor) && contacts.length === 0) || (query.trim().length > 0 && contacts.length === 0);
   useEffect(()=>{ if(!wantContacts) return; let alive=true; setLoadingContacts(true); void api.getUsers().then(u=>{ if(alive) setContacts(u.filter(c=>c.id!==currentUser?.id)); }).catch(()=>{ if(alive) setMediaNotice('Could not load contacts. Please try again.'); }).finally(()=>{ if(alive) setLoadingContacts(false); }); return ()=>{alive=false;}; },[wantContacts, currentUser?.id]);
   useEffect(()=>{ setSelectedUserId(initialUserId); },[initialUserId]);
+  // New-message pop-up tapped (Settings > Notifications > Pop-up): open that chat or group.
+  useEffect(()=>{ const onOpen=(event:Event)=>{ const want=(event as CustomEvent<{userId?:string;groupId?:string}>).detail||{}; if(want.groupId){ setSelectedUserId(null); setSelectedGroupId(want.groupId); setShowContacts(false); } else if(want.userId){ setSelectedGroupId(null); setSelectedUserId(want.userId); setShowContacts(false); } }; window.addEventListener(OPEN_CHAT_EVENT,onOpen); return ()=>window.removeEventListener(OPEN_CHAT_EVENT,onOpen); },[]);
   // Marketplace offer answered: reload the open chat so the new card shows even without the live connection.
   useEffect(()=>{ const onRefresh=(event:Event)=>{ if((event as CustomEvent<string>).detail===selectedUserIdRef.current) setChatReloadKey(key=>key+1); }; window.addEventListener('echat:dm-refresh',onRefresh); return ()=>window.removeEventListener('echat:dm-refresh',onRefresh); },[]);
 

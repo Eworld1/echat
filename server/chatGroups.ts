@@ -156,7 +156,7 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
     };
     await db.insertGroupMessage(message);
     const shown = presentGroupMessage(message);
-    tellMembers(group, () => ({ type: 'chat_group_message', groupId: group.id, message: shown }));
+    tellMembers(group, () => ({ type: 'chat_group_message', groupId: group.id, groupName: group.name, message: shown }));
     return message;
   };
 
@@ -412,7 +412,7 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
       // I have read my own chat up to here.
       const fresh = db.changeChatGroup(group.id, g => { g.lastRead[user.id] = message.createdAt; }) || group;
       const shown = presentGroupMessage(message);
-      tellMembers(fresh, () => ({ type: 'chat_group_message', groupId: group.id, message: shown }));
+      tellMembers(fresh, () => ({ type: 'chat_group_message', groupId: group.id, groupName: group.name, message: shown }));
       const preview = messagePreview(message);
       const listeners = fresh.members.filter(id => id !== user.id);
       for (const id of listeners) deps.syncUnread(id);

@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, ChevronRight, CircleDot, Download, FileText, HelpCircle, Home, Info, LogOut, MessageCircle, MessagesSquare, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Settings as SettingsIcon, Shield, Video } from 'lucide-react';
+import { ChevronRight, CircleDot, Download, FileText, HelpCircle, Home, Info, LogOut, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Settings as SettingsIcon, UserRound, Video } from 'lucide-react';
 import { EchatLogo } from '../components/EchatLogo';
 import { UserAvatar } from '../components/UserAvatar';
 import { api, type CallHistoryItem } from '../services/api';
 import { useSocket } from '../context/SocketContext';
-import { GeneralChatSettingsSheet } from '../components/chat/ChatSettingsSheets';
 import { lazyPage } from '../utils/lazyPage';
 import type { User } from '../types';
 
@@ -149,34 +148,37 @@ const Row: React.FC<{ icon: React.ElementType; title: string; text?: string; onC
   </button>
 );
 
+const SettingsHub = React.lazy(() => import('./ChatSettingsHub').then(module => ({ default: module.SettingsSections })));
+const SettingsHubPages = React.lazy(() => import('./ChatSettingsHub').then(module => ({ default: module.SettingsPages })));
+type HubPageName = import('./ChatSettingsHub').HubPage | 'security-full';
+
 /**
- * Settings tab. Everything here is real: chat settings open here; account, privacy, security and
- * notifications open the matching Echat page (same account, no new login).
+ * Settings tab: profile, then sections A–G (each opens its own page, see ChatSettingsHub), then Open Echat,
+ * Install, support, legal and Log out. Everything here is real and saved on the account.
  */
 export const SettingsTab: React.FC<{ user: User; standalone: boolean; canInstall: boolean; onInstall: () => void; onLogout: () => void; onOpenChat: (user: User) => void }> = ({ user, standalone, canInstall, onInstall, onLogout, onOpenChat }) => {
-  const [chatSettings, setChatSettings] = useState(false);
+  const [page, setPage] = useState<HubPageName | null>(null);
   const [supportNote, setSupportNote] = useState('');
   const contactSupport = () => {
     setSupportNote('');
-    api.getSupportContact().then(onOpenChat).catch(error => setSupportNote(error instanceof Error ? error.message : 'Support is not available right now.'));
+    api.getSupportContact().then(person => { setPage(null); onOpenChat(person); }).catch(error => setSupportNote(error instanceof Error ? error.message : 'Support is not available right now.'));
   };
   const go = (path: string) => openEchat(path, standalone);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto bg-white" data-testid="settings-tab">
-      <button type="button" onClick={() => go(`/profile?user=${encodeURIComponent(user.id)}`)} className="flex w-full items-center gap-4 border-b border-[#E4E6EB] px-4 py-4 text-left hover:bg-[#F0F2F5]">
+      <button type="button" onClick={() => setPage('account')} data-testid="settings-profile" className="flex w-full items-center gap-4 border-b border-[#E4E6EB] px-4 py-4 text-left hover:bg-[#F0F2F5]">
         <UserAvatar src={user.avatar} name={user.name} size={64} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[19px] font-bold text-[#1A1A1A]">{user.name}</span>
-          <span className="block truncate text-[14px] text-[#65676B]">{user.bio || 'View and edit your profile'}</span>
+          <span className="block truncate text-[14px] text-[#65676B]">{user.bio || 'Photo, name and About'}</span>
         </span>
         <ChevronRight size={18} className="text-[#8A8D91]" />
       </button>
-      <div className="py-1">
-        <Row icon={MessagesSquare} title="Chats" text="Wallpaper, font size, Enter to send" onClick={() => setChatSettings(true)} testId="settings-chats" />
-        <Row icon={Shield} title="Privacy and security" text="Who can message or call you, blocked people, App Lock, two-step" onClick={() => go('/settings')} />
-        <Row icon={Bell} title="Notifications" text="Messages, calls and sounds" onClick={() => go('/settings')} />
-      </div>
+      <React.Suspense fallback={<div className="h-[420px]" />}>
+        <SettingsHub onOpen={setPage} />
+      </React.Suspense>
       <div className="border-t border-[#E4E6EB] py-1">
+        <Row icon={UserRound} title="My profile on Echat" text="Posts, photos and friends" onClick={() => go(`/profile?user=${encodeURIComponent(user.id)}`)} />
         <Row icon={Home} title="Open Echat" text="Feed, posts, Marketplace and more. Same account." onClick={() => go('/home')} testId="settings-open-echat" />
         {(canInstall || !standalone) && <Row icon={Download} title="Install Echat Chat" text="Own app icon, opens fast, works offline" onClick={onInstall} />}
       </div>
@@ -190,7 +192,7 @@ export const SettingsTab: React.FC<{ user: User; standalone: boolean; canInstall
         <Row icon={LogOut} title="Log out" onClick={onLogout} danger testId="settings-logout" />
       </div>
       <p className="px-4 pb-6 pt-2 text-center text-[12px] text-[#8A8D91]">Echat Chat · by EWORLD</p>
-      {chatSettings && <GeneralChatSettingsSheet uid={user.id} onClose={() => setChatSettings(false)} />}
+      {page && <React.Suspense fallback={<div className="fixed inset-0 z-[60] bg-white" />}><SettingsHubPages user={user} page={page} onPage={setPage} onSupport={contactSupport} /></React.Suspense>}
     </div>
   );
 };

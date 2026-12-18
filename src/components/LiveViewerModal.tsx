@@ -1,3 +1,4 @@
+import { shareableAvatar } from '../services/myPrivacy';
 import React, { useState, useEffect, useRef } from 'react';
 import { LiveToast } from './live/LiveConfirm';
 import { ChatLine, GiftLayer, GuestInvitePrompt, GuestTiles, PaySheet, PinnedBar, PollCard, ProductPopup, QaSheet, QuestionOverlay, ShopSheet, SuperChatTicker, isPaid, useLiveProducts, type GuestTile } from './live/LiveViewerExtras';
@@ -596,7 +597,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     if (room?.emojiOnly && !isModerator && /[\p{L}\p{N}]/u.test(commentInput)) { setToast('Emoji-only chat: send emojis only'); return; }
     try {
       await addLiveComment(streamId, {
-        userId: user.id, userName: user.name, userAvatar: user.avatar || '', text: commentInput.trim().slice(0, 500), createdAt: Date.now(),
+        userId: user.id, userName: user.name, userAvatar: shareableAvatar(user.avatar), text: commentInput.trim().slice(0, 500), createdAt: Date.now(),
         ...(replyTo ? { replyTo: { id: replyTo.id, userName: replyTo.userName, text: replyTo.text.slice(0, 80) } } : {})
       });
       setCommentInput('');
@@ -609,7 +610,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   };
   const askQuestion = async (text: string) => {
     if (!user) throw new Error('Sign in to ask a question');
-    await addLiveComment(streamId, { userId: user.id, userName: user.name, userAvatar: user.avatar || '', text: text.slice(0, 200), createdAt: Date.now(), kind: 'question' });
+    await addLiveComment(streamId, { userId: user.id, userName: user.name, userAvatar: shareableAvatar(user.avatar), text: text.slice(0, 200), createdAt: Date.now(), kind: 'question' });
   };
   const roomAction = (action: string, data: Record<string, unknown> = {}, done = '') =>
     void api.liveRoomAction(streamId, action, data).then(() => { if (done) setToast(done); }).catch(error => setToast(friendlyError(error, 'Could not update the live')));

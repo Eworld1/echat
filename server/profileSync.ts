@@ -6,6 +6,7 @@
  */
 import type { Firestore, Query, DocumentReference, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import type { User } from './types.js';
+import { sharedAvatar } from './avatar.js';
 
 export interface PublicProfile { id: string; name: string; avatar: string; isVerified: boolean; isOfficialDeveloper: boolean; role: string }
 
@@ -13,7 +14,7 @@ export function publicProfile(user: User): PublicProfile {
   return {
     id: user.id,
     name: user.name || 'EChat user',
-    avatar: user.avatar || '',
+    avatar: sharedAvatar(user), // Privacy > Profile photo: copies carry it only when everyone may see it
     isVerified: user.isVerified === true,
     isOfficialDeveloper: user.isOfficialDeveloper === true,
     role: user.role || 'user'

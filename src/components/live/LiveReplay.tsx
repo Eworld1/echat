@@ -1,3 +1,4 @@
+import { shareableAvatar } from '../../services/myPrivacy';
 import React, { useEffect, useRef, useState } from 'react';
 import { collection, doc, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import { BarChart3, Download, Film, Play, Radio, Trash2, X } from 'lucide-react';
@@ -115,7 +116,7 @@ export const LiveEndSummary: React.FC<{
         mediaType: 'video', mediaUrl: first.url, coverUrl: replayThumb(live!),
         caption: `From my live: ${live?.title || ''}`.slice(0, 2200), hashtags: ['live'], location: '',
         taggedUserIds: [], taggedNames: [], audience: 'public', allowedViewers: Array.from(new Set([host.id, ...(host.friends || [])])).slice(0, 2000),
-        duration: seconds, creatorId: host.id, creatorName: host.name, creatorAvatar: host.avatar || '', isStoryAlso: false, duetOf: null, remixOf: ''
+        duration: seconds, creatorId: host.id, creatorName: host.name, creatorAvatar: shareableAvatar(host.avatar), isStoryAlso: false, duetOf: null, remixOf: ''
       });
       onMessage(`Shared to Reels (first ${seconds} seconds)`);
     } catch (error) { onMessage(friendlyError(error, 'Could not share to Reels')); }

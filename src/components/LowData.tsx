@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Film, Gauge, Image as ImageIcon, Leaf, Play } from 'lucide-react';
-import { countSaving, formatBytes, isUnlocked, lightVideoPoster, unlock, useDataSavedThisWeek, useLowDataMode, useMediaSize } from '../services/lowData';
+import { countSaving, formatBytes, isUnlocked, lightVideoPoster, networkKind, onNetworkChange, unlock, useDataSavedThisWeek, useLowDataMode, useMediaSize } from '../services/lowData';
+import { useAuth } from '../context/AuthContext';
+import { autoDownloadOf, useChatSettings } from '../services/chatSettings';
 
 /** Low Data Mode is switched only from Settings & Privacy → Data & Storage (no feed card, no pop-up). */
 
@@ -61,8 +63,14 @@ export const LowDataVideoCover: React.FC<{ url: string; poster?: string; onPlay:
 /** Chat photo / video in Low Data Mode: "Tap to download (1.2 MB)" until tapped. */
 export const ChatMediaGate: React.FC<{ url: string; kind: 'image' | 'video'; size?: number; name?: string; children: React.ReactNode }> = ({ url, kind, size, name, children }) => {
   const [lowData] = useLowDataMode();
+  const { user } = useAuth();
+  const settings = useChatSettings(user?.id);
+  const [network, setNetwork] = useState(networkKind);
+  useEffect(() => onNetworkChange(() => setNetwork(networkKind())), []);
+  // Echat Chat > Settings > Storage and data > Automatic downloads (saved on the account).
+  const auto = autoDownloadOf(settings)[network][kind === 'image' ? 'photos' : 'videos'];
   const [open, setOpen] = useState(() => isUnlocked(url));
-  const gated = lowData && !open;
+  const gated = (lowData || !auto) && !open;
   const knownSize = useMediaSize(url, gated, size);
   useEffect(() => { if (gated && knownSize) countSaving(url, knownSize); }, [gated, url, knownSize]);
   if (!gated) return <>{children}</>;

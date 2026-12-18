@@ -1,4 +1,5 @@
-import { gradientCover, initialsAvatar, isPlaceholderAvatar, realAvatar } from './avatar.js';
+import { gradientCover, initialsAvatar, isPlaceholderAvatar, photoAudience, realAvatar } from './avatar.js';
+import { currentViewerId } from './viewerContext.js';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -858,7 +859,28 @@ class Database {
     return on(userA) && on(userB);
   }
 
-  sanitizeUser(user: User, viewerId?: string): Omit<User, 'passwordHash'> & { dobMonthDay?: string } {
+  /**
+   * Privacy > Profile photo / About: may this viewer see it? 'public' = everyone, 'friends' = friends on
+   * both sides, 'only_me' = nobody else. The person themself and eChat admins always can.
+   */
+  canSeePrivate(subject: User, choice: unknown, viewerId: string): boolean {
+    if (choice !== 'friends' && choice !== 'only_me') return true;
+    if (!viewerId) return false;
+    if (viewerId === subject.id) return true;
+    const viewer = this.getUserById(viewerId);
+    if (!viewer) return false;
+    if (['developer', 'super_admin', 'admin'].includes(viewer.role) || (viewer as { isAdmin?: boolean }).isAdmin === true) return true;
+    return choice === 'friends' && subject.friends.includes(viewer.id) && viewer.friends.includes(subject.id);
+  }
+
+  /**
+   * A profile as `viewerId` may see it. Email, phone, chat settings and blocks follow `viewerId` only.
+   * Profile photo and About also fall back to the signed-in person of the current request when no
+   * viewerId is given (see viewerContext); `null` = a stranger (for payloads that go to many people).
+   */
+  sanitizeUser(user: User, viewerIdArg?: string | null): Omit<User, 'passwordHash'> & { dobMonthDay?: string } {
+    const viewerId = viewerIdArg ?? undefined;
+    const photoViewer = viewerIdArg === null ? '' : (viewerIdArg ?? currentViewerId());
     const { passwordHash, liveAuthSecret, dob, dobVisibility = 'public', chatClearedAt: _cleared, chatSettings, blockedUsers, security: _security, ...rest } = user;
     void _cleared; void _security; // 2-step secrets, sessions and login history: only through /api/security
     // Never send a stock / generated face: no uploaded photo = '' (the app shows the grey person icon).
@@ -878,6 +900,15 @@ class Database {
     if (!isOwner && !this.canSeePresence(user, viewerId)) {
       delete (safe as { isOnline?: boolean }).isOnline;
       delete (safe as { lastSeen?: number }).lastSeen;
+    }
+    // Privacy > Profile photo and About: the grey person icon / no About for people who may not see them.
+    if (!isOwner) {
+      if (!this.canSeePrivate(user, photoAudience(user), photoViewer)) {
+        safe.avatar = '';
+        const v2 = (safe as { v2?: Record<string, unknown> }).v2;
+        if (v2 && (v2.realAvatar || v2.avatarConfig)) (safe as { v2?: Record<string, unknown> }).v2 = { ...v2, realAvatar: undefined, avatarConfig: undefined, avatarMode: 'photo' };
+      }
+      if (!this.canSeePrivate(user, user.privacySettings?.aboutVisibility, photoViewer)) safe.bio = '';
     }
     const isFriend = Boolean(viewer && user.friends.includes(viewer.id) && viewer.friends.includes(user.id));
     if (!dob || isOwner || dobVisibility === 'public' || (dobVisibility === 'friends' && isFriend)) {

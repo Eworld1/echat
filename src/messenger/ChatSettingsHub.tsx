@@ -1,0 +1,537 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft, Bell, BookOpen, Camera, ChevronDown, ChevronRight, Database, Download, FileText, Flag, HardDrive, HelpCircle,
+  Info, KeyRound, Loader2, Lock, MessagesSquare, Phone, Shield, ShieldCheck, Upload, User as UserIcon, UserX
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { api, type PrivacyChoice, type SecurityView } from '../services/api';
+import { useBackButton } from '../hooks/useBackButton';
+import { UserAvatar } from '../components/UserAvatar';
+import { friendlyError } from '../services/friendlyError';
+import { PHOTO_ACCEPT, photoPickProblem, uploadPhoto } from '../services/photoUpload';
+import { ChatSettingsSection, saveChatSettings } from '../components/chat/ChatSettingsSheets';
+import { MESSAGE_TONES, autoDownloadOf, notifyOf, useChatSettings, type MessageTone } from '../services/chatSettings';
+import { playMessageTone } from '../utils/sounds';
+import { formatBytes, useLowDataMode } from '../services/lowData';
+import { clearSavedChats, savedChatSizes, readCachedConversations } from '../services/chatCache';
+import { clearInlineMediaKinds, inlineMediaSummary, type InlineKind } from '../services/inlineMediaStore';
+import { useOutbox } from '../services/outbox';
+import { backupPasswordProblem, collectBackup, downloadBackup, lockBackup, openBackup, type BackupChat, type BackupData } from '../services/chatBackup';
+import { PushNotificationsCard } from '../components/PushNotifications';
+import type { User } from '../types';
+
+const SecurityPrivacy = React.lazy(() => import('../components/security/SecurityPrivacy').then(module => ({ default: module.SecurityPrivacy })));
+
+/**
+ * Echat Chat > Settings: sections A–G (Account, Privacy, Chats, Notifications, Storage and data, Security,
+ * Help). Every switch here is real: it is saved on the account by the server (or, where it only concerns this
+ * phone, like Data Saver and Storage, it says "on this phone"), and shown as saved only after it was saved.
+ */
+export type HubPage = 'account' | 'privacy' | 'chats' | 'backup' | 'notifications' | 'storage' | 'security' | 'help';
+
+/* ------------------------------------------------------------------ small pieces */
+
+const Panel: React.FC<{ title: string; onBack: () => void; children: React.ReactNode; testId?: string }> = ({ title, onBack, children, testId }) => {
+  useBackButton(true, onBack, `echat-settings-${title}`);
+  return (
+    <div className="fixed inset-0 z-[60] flex flex-col bg-white" data-testid={testId}>
+      <header className="flex shrink-0 items-center gap-2 bg-[#0B5C3F] px-2 pb-3 pt-[max(12px,env(safe-area-inset-top))] text-white">
+        <button type="button" onClick={onBack} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/15"><ArrowLeft size={22} /></button>
+        <h2 className="min-w-0 flex-1 truncate text-[19px] font-bold">{title}</h2>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,env(safe-area-inset-bottom))]">{children}</div>
+    </div>
+  );
+};
+
+const Heading: React.FC<{ children: React.ReactNode }> = ({ children }) => <p className="px-4 pb-1 pt-5 text-[13px] font-bold uppercase tracking-wide text-[#0B5C3F]">{children}</p>;
+const Note: React.FC<{ children: React.ReactNode }> = ({ children }) => <p className="px-4 py-2 text-[13px] leading-snug text-[#65676B]">{children}</p>;
+const Problem: React.FC<{ text: string }> = ({ text }) => text ? <p role="alert" className="mx-4 my-2 rounded-md bg-[#FDECEA] px-3 py-2 text-sm font-semibold text-[#C62828]">{text}</p> : null;
+const Saved: React.FC<{ text: string }> = ({ text }) => text ? <p role="status" className="mx-4 my-2 rounded-md bg-[#E7F1EC] px-3 py-2 text-sm font-semibold text-[#0B5C3F]">{text}</p> : null;
+
+const Row: React.FC<{ icon?: React.ElementType; title: string; text?: string; onClick?: () => void; right?: React.ReactNode; testId?: string; danger?: boolean }> = ({ icon: Icon, title, text, onClick, right, testId, danger }) => {
+  const body = <>
+    {Icon && <Icon size={22} className={danger ? 'text-[#C62828]' : 'text-[#65676B]'} />}
+    <span className="min-w-0 flex-1">
+      <span className={`block text-[16px] ${danger ? 'font-semibold text-[#C62828]' : 'text-[#1A1A1A]'}`}>{title}</span>
+      {text && <span className="block text-[13px] leading-snug text-[#65676B]">{text}</span>}
+    </span>
+    {right ?? (onClick && <ChevronRight size={18} className="text-[#8A8D91]" />)}
+  </>;
+  return onClick
+    ? <button type="button" onClick={onClick} data-testid={testId} className="flex min-h-[60px] w-full items-center gap-4 px-4 py-2 text-left hover:bg-[#F0F2F5]">{body}</button>
+    : <div data-testid={testId} className="flex min-h-[60px] w-full items-center gap-4 px-4 py-2">{body}</div>;
+};
+
+const Switch: React.FC<{ on: boolean; onChange: (on: boolean) => void; label: string; busy?: boolean; testId?: string }> = ({ on, onChange, label, busy, testId }) => (
+  <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={busy} onClick={() => onChange(!on)} data-testid={testId}
+    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-60 ${on ? 'bg-[#0B5C3F]' : 'bg-[#BCC0C4]'}`}>
+    <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition ${on ? 'translate-x-[22px]' : 'translate-x-0.5'}`} />
+  </button>
+);
+
+const SwitchRow: React.FC<{ icon?: React.ElementType; title: string; text?: string; on: boolean; onChange: (on: boolean) => void; busy?: boolean; testId?: string }> = ({ icon, title, text, on, onChange, busy, testId }) => (
+  <Row icon={icon} title={title} text={text} right={<Switch on={on} onChange={onChange} label={title} busy={busy} testId={testId} />} />
+);
+
+/** A row that opens a list of choices underneath it (one choice saved at a time). */
+function ChoiceRow<T extends string>({ icon, title, value, options, onPick, busy, testId }: { icon?: React.ElementType; title: string; value: T; options: { id: T; label: string }[]; onPick: (value: T) => void; busy?: boolean; testId?: string }) {
+  const [open, setOpen] = useState(false);
+  const label = options.find(item => item.id === value)?.label || '';
+  return (
+    <div data-testid={testId}>
+      <Row icon={icon} title={title} text={busy ? 'Saving…' : label} onClick={() => setOpen(current => !current)} right={<ChevronDown size={18} className={`text-[#8A8D91] transition ${open ? 'rotate-180' : ''}`} />} />
+      {open && (
+        <div role="radiogroup" aria-label={title} className="mx-4 mb-2 overflow-hidden rounded-lg border border-[#DADDE1]">
+          {options.map(item => (
+            <button key={item.id} type="button" role="radio" aria-checked={item.id === value} disabled={busy} data-choice={item.id}
+              onClick={() => { setOpen(false); if (item.id !== value) onPick(item.id); }}
+              className="flex min-h-12 w-full items-center gap-3 border-b border-[#E4E6EB] px-4 text-left text-[15px] last:border-b-0 hover:bg-[#F0F2F5] disabled:opacity-60">
+              <span className={`grid h-5 w-5 place-items-center rounded-full border-2 ${item.id === value ? 'border-[#0B5C3F]' : 'border-[#8A8D91]'}`}>{item.id === value && <span className="h-2.5 w-2.5 rounded-full bg-[#0B5C3F]" />}</span>
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Everyone / My friends / Nobody" (saved as public / friends / only_me). */
+const WHO: { id: PrivacyChoice; label: string }[] = [{ id: 'public', label: 'Everyone' }, { id: 'friends', label: 'My friends' }, { id: 'only_me', label: 'Nobody' }];
+const errorText = (error: unknown, fallback: string) => friendlyError(error, fallback);
+
+/** Run one save at a time per key, with an error / saved note. */
+function useSaver() {
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState('');
+  const run = useCallback(async (key: string, job: () => Promise<unknown>, done = '') => {
+    setBusy(key); setError(''); setSaved('');
+    try { await job(); if (done) setSaved(done); return true; }
+    catch (err) { setError(errorText(err, 'Could not save. Please try again.')); return false; }
+    finally { setBusy(''); }
+  }, []);
+  return { busy, error, saved, run, setError, setSaved };
+}
+
+/* ------------------------------------------------------------------ A. Account */
+
+const AccountPage: React.FC<{ user: User; onBack: () => void }> = ({ user, onBack }) => {
+  const { updateCurrentUser } = useAuth();
+  const [name, setName] = useState(user.name);
+  const [bio, setBio] = useState(user.bio || '');
+  const [progress, setProgress] = useState(0);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const { busy, error, saved, run, setError } = useSaver();
+  const changed = name.trim() !== user.name || bio.trim() !== (user.bio || '').trim();
+
+  const pickPhoto = (file: File | undefined) => {
+    if (!file) return;
+    const problem = photoPickProblem(file);
+    if (problem) { setError(problem); return; }
+    void run('photo', async () => {
+      const avatar = await uploadPhoto(file, 'echat/avatars', { onProgress: setProgress });
+      await updateCurrentUser({ avatar }); // the account and its Firebase copy, like Edit profile
+    }, 'Profile photo changed.').finally(() => setProgress(0));
+  };
+  const save = () => {
+    if (!name.trim()) { setError('Please enter your name.'); return; }
+    void run('profile', () => updateCurrentUser({ name: name.trim(), bio: bio.trim() }), 'Saved.');
+  };
+  const joined = user.createdAt ? new Date(user.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  return (
+    <Panel title="Account" onBack={onBack} testId="settings-account">
+      <div className="flex flex-col items-center px-4 pt-6">
+        <button type="button" onClick={() => fileRef.current?.click()} disabled={busy === 'photo'} className="relative rounded-full" aria-label="Change profile photo">
+          <UserAvatar src={user.avatar} name={user.name} size={112} />
+          <span className="absolute bottom-1 right-1 grid h-9 w-9 place-items-center rounded-full bg-[#0B5C3F] text-white ring-4 ring-white">{busy === 'photo' ? <Loader2 size={18} className="animate-spin" /> : <Camera size={18} />}</span>
+        </button>
+        {busy === 'photo' && <p className="mt-2 text-sm text-[#65676B]">Uploading… {progress}%</p>}
+        <input ref={fileRef} type="file" accept={PHOTO_ACCEPT} className="hidden" onChange={event => { pickPhoto(event.target.files?.[0]); event.target.value = ''; }} />
+      </div>
+      <Problem text={error} /><Saved text={saved} />
+      <div className="space-y-4 px-4 pt-4">
+        <label className="block"><span className="text-[13px] font-semibold text-[#65676B]">Name</span>
+          <input value={name} onChange={event => setName(event.target.value)} maxLength={80} data-testid="account-name" className="mt-1 h-12 w-full rounded-md border border-[#DADDE1] px-3 text-[16px] outline-none focus:border-[#0B5C3F]" />
+        </label>
+        <label className="block"><span className="text-[13px] font-semibold text-[#65676B]">About</span>
+          <textarea value={bio} onChange={event => setBio(event.target.value)} maxLength={500} rows={3} data-testid="account-about" placeholder="A few words about you" className="mt-1 w-full resize-none rounded-md border border-[#DADDE1] px-3 py-2 text-[16px] outline-none focus:border-[#0B5C3F]" />
+        </label>
+        <button type="button" onClick={save} disabled={!changed || busy === 'profile'} data-testid="account-save" className="flex h-12 w-full items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[16px] font-bold text-white hover:bg-[#094A33] disabled:opacity-50">{busy === 'profile' ? <><Loader2 size={18} className="animate-spin" />Saving…</> : 'Save'}</button>
+      </div>
+      <Heading>Account information</Heading>
+      <Row icon={Phone} title="Phone number" text={user.phoneNumber || 'Not added. Log in with your phone number to add one.'} />
+      {user.email && !/@echat\.local$/.test(user.email) && <Row icon={UserIcon} title="Email" text={user.email} />}
+      {joined && <Row icon={Info} title="On Echat since" text={joined} />}
+      <Row icon={KeyRound} title="Account ID" text={user.id} />
+      <Note>Your email and phone number are only shown to you. Who can see your photo and About is set in Privacy.</Note>
+    </Panel>
+  );
+};
+
+/* ------------------------------------------------------------------ B. Privacy */
+
+const TIMERS = [{ id: '0', label: 'Off' }, { id: String(24 * 3600), label: '24 hours' }, { id: String(7 * 24 * 3600), label: '7 days' }, { id: String(90 * 24 * 3600), label: '90 days' }];
+
+type PrivacyKey = 'lastSeen' | 'photo' | 'about' | 'status' | 'readReceipts';
+const PrivacyPage: React.FC<{ onBack: () => void; onSecurity: () => void }> = ({ onBack, onSecurity }) => {
+  const { user, updateUser } = useAuth();
+  const [view, setView] = useState<SecurityView | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [blocked, setBlocked] = useState<{ id: string; name: string; avatar: string }[] | null>(null);
+  const [showBlocked, setShowBlocked] = useState(false);
+  const { busy, error, run } = useSaver();
+  const load = useCallback(() => { setLoadError(''); api.getSecurity().then(setView).catch(err => setLoadError(errorText(err, 'Could not load your privacy settings.'))); }, []);
+  useEffect(load, [load]);
+  useEffect(() => { if (showBlocked && !blocked) api.securityCall<{ blocked: { id: string; name: string; avatar: string }[] }>('/blocked', 'GET').then(result => setBlocked(result.blocked)).catch(() => setBlocked([])); }, [showBlocked, blocked]);
+
+  const privacy = (view?.privacy || {}) as Record<string, string>;
+  const set = (setting: PrivacyKey, value: string) => void run(setting, async () => {
+    const result = await api.securityCall<{ privacy: SecurityView['privacy']; privacySettings: Record<string, unknown> }>('/privacy', 'PATCH', { setting, value });
+    setView(current => current ? { ...current, privacy: result.privacy } : current);
+    if (user) updateUser({ ...user, privacySettings: result.privacySettings });
+  });
+  const setTimer = (value: string) => void run('timer', async () => setView(await api.advancedSetting('defaultTimer', Number(value))));
+  const unblock = (id: string) => void run(`unblock-${id}`, async () => { await api.setBlocked(id, false); setBlocked(list => (list || []).filter(item => item.id !== id)); setView(current => current ? { ...current, blockedCount: Math.max(0, current.blockedCount - 1) } : current); });
+
+  return (
+    <Panel title="Privacy" onBack={onBack} testId="settings-privacy">
+      {!view ? <p className="py-10 text-center text-sm text-[#65676B]">{loadError ? <>{loadError} <button type="button" onClick={load} className="font-semibold text-[#0B5C3F] underline">Try again</button></> : <span className="inline-flex items-center gap-2"><Loader2 size={16} className="animate-spin" />Loading…</span>}</p> : <>
+        <Problem text={error} />
+        <Heading>Who can see my personal info</Heading>
+        <ChoiceRow testId="privacy-lastSeen" title="Last seen and online" value={(privacy.lastSeen || 'public') as PrivacyChoice} options={WHO} onPick={value => set('lastSeen', value)} busy={busy === 'lastSeen'} />
+        <ChoiceRow testId="privacy-photo" title="Profile photo" value={(privacy.photo || 'public') as PrivacyChoice} options={WHO} onPick={value => set('photo', value)} busy={busy === 'photo'} />
+        <ChoiceRow testId="privacy-about" title="About" value={(privacy.about || 'public') as PrivacyChoice} options={WHO} onPick={value => set('about', value)} busy={busy === 'about'} />
+        <ChoiceRow testId="privacy-status" title="Status" value={(privacy.status || 'friends') as 'friends' | 'only_me'} options={[{ id: 'friends', label: 'My friends' }, { id: 'only_me', label: 'Only me' }]} onPick={value => set('status', value)} busy={busy === 'status'} />
+        <Note>"My friends" means people who are friends with you on Echat. If you don't share your last seen, you can't see other people's either. Status choices apply to new statuses.</Note>
+        <SwitchRow title="Read receipts" text="Blue ticks. If you turn them off, you won't see other people's either." on={privacy.readReceipts !== 'off'} onChange={on => set('readReceipts', on ? 'on' : 'off')} busy={busy === 'readReceipts'} testId="privacy-readReceipts" />
+        <Heading>Messages</Heading>
+        <ChoiceRow testId="privacy-timer" icon={MessagesSquare} title="Default message timer" value={String(view.advanced?.defaultTimer || 0)} options={TIMERS} onPick={setTimer} busy={busy === 'timer'} />
+        <Note>New chats you start use this disappearing-messages timer. Change it for one chat from that chat's menu.</Note>
+        <Row icon={UserX} title="Blocked contacts" text={view.blockedCount ? `${view.blockedCount} blocked` : 'None'} onClick={() => setShowBlocked(open => !open)} testId="privacy-blocked" right={<ChevronDown size={18} className={`text-[#8A8D91] transition ${showBlocked ? 'rotate-180' : ''}`} />} />
+        {showBlocked && (blocked === null ? <p className="px-4 py-2 text-sm text-[#65676B]">Loading…</p> : blocked.length === 0 ? <Note>You haven't blocked anyone. Block someone from their chat's menu.</Note> : (
+          <ul className="mx-4 mb-2 divide-y divide-[#E4E6EB] rounded-lg border border-[#DADDE1]">
+            {blocked.map(person => (
+              <li key={person.id} className="flex items-center gap-3 px-3 py-2">
+                <UserAvatar src={person.avatar} name={person.name} size={36} />
+                <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{person.name}</span>
+                <button type="button" onClick={() => unblock(person.id)} disabled={busy === `unblock-${person.id}`} className="rounded-md bg-[#E4E6EB] px-3 py-1.5 text-sm font-semibold hover:bg-[#D8DADF] disabled:opacity-60">{busy === `unblock-${person.id}` ? 'Unblocking…' : 'Unblock'}</button>
+              </li>
+            ))}
+          </ul>
+        ))}
+        <Row icon={Lock} title="Chat lock" text={view.appLock ? `PIN is on${view.appLock.fingerprint ? ' · fingerprint' : ''}. Lock a chat from its menu.` : 'Lock Echat and single chats with a PIN or fingerprint.'} onClick={onSecurity} testId="privacy-chat-lock" />
+      </>}
+    </Panel>
+  );
+};
+
+/* ------------------------------------------------------------------ C. Chats + backup */
+
+const ChatsPage: React.FC<{ uid: string; onBack: () => void; onBackup: () => void }> = ({ uid, onBack, onBackup }) => (
+  <Panel title="Chats" onBack={onBack} testId="settings-chats-page">
+    <Heading>Display and conversations</Heading>
+    <ChatSettingsSection uid={uid} showTheme showMuted={false} />
+    <Heading>Chat backup</Heading>
+    <Row icon={Database} title="Chat backup and restore" text="Save your chats to a file locked with your password, or open a backup." onClick={onBackup} testId="settings-backup" />
+  </Panel>
+);
+
+const BackupPage: React.FC<{ user: User; onBack: () => void }> = ({ user, onBack }) => {
+  const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
+  const [progress, setProgress] = useState(-1);
+  const [done, setDone] = useState('');
+  const [error, setError] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [openPassword, setOpenPassword] = useState('');
+  const [opening, setOpening] = useState(false);
+  const [restored, setRestored] = useState<BackupData | null>(null);
+  const [reading, setReading] = useState<BackupChat | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const make = async () => {
+    const problem = backupPasswordProblem(password, again);
+    if (problem) { setError(problem); return; }
+    setError(''); setDone(''); setProgress(0);
+    try {
+      const data = await collectBackup({ id: user.id, name: user.name }, setProgress);
+      const name = downloadBackup(await lockBackup(data, password));
+      const count = data.chats.reduce((sum, chat) => sum + chat.messages.length, 0);
+      setDone(`Saved ${name}: ${data.chats.length} chats, ${count} messages. Keep the password safe: without it the file can't be opened.`);
+      setPassword(''); setAgain('');
+    } catch (err) { setError(errorText(err, 'Could not make the backup. Please try again.')); }
+    finally { setProgress(-1); }
+  };
+  const open = async () => {
+    if (!file) return;
+    setOpening(true); setError('');
+    try { setRestored(await openBackup(await file.text(), openPassword)); setOpenPassword(''); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Could not open this file.'); }
+    finally { setOpening(false); }
+  };
+
+  if (reading) return (
+    <Panel title={reading.name} onBack={() => setReading(null)} testId="backup-reader">
+      <Note>From your backup. Read only.</Note>
+      <ul className="space-y-2 px-3 pb-4">
+        {reading.messages.map(message => (
+          <li key={message.id} className={`max-w-[85%] rounded-lg px-3 py-2 text-[15px] ${message.from === restored?.account.id ? 'ml-auto bg-[#D9F2E3]' : 'bg-[#F0F2F5]'}`}>
+            {reading.kind === 'group' && message.from !== restored?.account.id && <p className="text-[12px] font-bold text-[#0B5C3F]">{message.fromName}</p>}
+            {message.text && <p className="whitespace-pre-wrap break-words">{message.text.replace(/^\[(VOICE|AUDIO|IMAGE)\]data:\S+/, '[Voice note or photo]')}</p>}
+            {message.attachments.map(item => <a key={item.url} href={item.url} target="_blank" rel="noopener noreferrer" className="block truncate text-[13px] font-semibold text-[#0B5C3F] underline">{item.name || 'Attachment'}</a>)}
+            <p className="mt-0.5 text-right text-[11px] text-[#65676B]">{new Date(message.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+
+  return (
+    <Panel title="Chat backup" onBack={onBack} testId="settings-backup-page">
+      <Problem text={error} /><Saved text={done} />
+      <Heading>Back up now</Heading>
+      <Note>Your chats and groups are saved in one file on this phone, locked with a password you choose. The password never leaves your phone and Echat can't open the file without it. The file keeps every message's text and the links to photos, videos and files.</Note>
+      <div className="space-y-3 px-4">
+        <input type="password" value={password} onChange={event => setPassword(event.target.value)} placeholder="Backup password (8+ characters)" autoComplete="new-password" data-testid="backup-password" className="h-12 w-full rounded-md border border-[#DADDE1] px-3 text-[16px] outline-none focus:border-[#0B5C3F]" />
+        <input type="password" value={again} onChange={event => setAgain(event.target.value)} placeholder="Type the password again" autoComplete="new-password" data-testid="backup-password-again" className="h-12 w-full rounded-md border border-[#DADDE1] px-3 text-[16px] outline-none focus:border-[#0B5C3F]" />
+        <button type="button" onClick={() => void make()} disabled={progress >= 0} data-testid="backup-make" className="flex h-12 w-full items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[16px] font-bold text-white hover:bg-[#094A33] disabled:opacity-60">
+          {progress >= 0 ? <><Loader2 size={18} className="animate-spin" />Backing up… {progress}%</> : <><Download size={18} />Back up to a file</>}
+        </button>
+      </div>
+      <Heading>Restore chats</Heading>
+      <Note>Open a backup file with its password to read the chats in it, on any phone.</Note>
+      <div className="space-y-3 px-4">
+        <input ref={fileRef} type="file" accept=".echatbackup,application/octet-stream,application/json" className="hidden" data-testid="backup-file" onChange={event => { setFile(event.target.files?.[0] || null); setRestored(null); event.target.value = ''; }} />
+        <button type="button" onClick={() => fileRef.current?.click()} className="flex h-12 w-full items-center justify-center gap-2 rounded-md border border-[#DADDE1] text-[16px] font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5]"><Upload size={18} />{file ? file.name : 'Choose a backup file'}</button>
+        {file && !restored && <>
+          <input type="password" value={openPassword} onChange={event => setOpenPassword(event.target.value)} placeholder="Backup password" autoComplete="current-password" data-testid="backup-open-password" className="h-12 w-full rounded-md border border-[#DADDE1] px-3 text-[16px] outline-none focus:border-[#0B5C3F]" />
+          <button type="button" onClick={() => void open()} disabled={opening || !openPassword} data-testid="backup-open" className="flex h-12 w-full items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[16px] font-bold text-white disabled:opacity-60">{opening ? <><Loader2 size={18} className="animate-spin" />Opening…</> : 'Open backup'}</button>
+        </>}
+      </div>
+      {restored && <>
+        <Note>Backup of {restored.account.name}, made {new Date(restored.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}.</Note>
+        <ul data-testid="backup-chats">
+          {restored.chats.map(chat => <li key={`${chat.kind}-${chat.id}`}><Row icon={chat.kind === 'group' ? MessagesSquare : UserIcon} title={chat.name} text={`${chat.messages.length} messages`} onClick={() => setReading(chat)} /></li>)}
+        </ul>
+      </>}
+    </Panel>
+  );
+};
+
+/* ------------------------------------------------------------------ D. Notifications */
+
+const NotificationsPage: React.FC<{ uid: string; onBack: () => void }> = ({ uid, onBack }) => {
+  const settings = useChatSettings(uid);
+  const notify = notifyOf(settings);
+  const { busy, error, run } = useSaver();
+  const save = (change: Partial<typeof notify>, key: string) => void run(key, () => saveChatSettings(uid, { notify: change }));
+  const pickTone = (key: 'messageTone' | 'groupTone', tone: MessageTone) => { playMessageTone(tone); save({ [key]: tone }, key); };
+  return (
+    <Panel title="Notifications" onBack={onBack} testId="settings-notifications">
+      <Problem text={error} />
+      <Heading>Messages</Heading>
+      <ChoiceRow testId="notify-messageTone" icon={Bell} title="Notification tone" value={notify.messageTone} options={MESSAGE_TONES} onPick={tone => pickTone('messageTone', tone)} busy={busy === 'messageTone'} />
+      <Heading>Groups</Heading>
+      <ChoiceRow testId="notify-groupTone" icon={MessagesSquare} title="Notification tone" value={notify.groupTone} options={MESSAGE_TONES} onPick={tone => pickTone('groupTone', tone)} busy={busy === 'groupTone'} />
+      <Heading>While Echat is open</Heading>
+      <SwitchRow title="Vibrate" text="Short buzz for a new message (phones that can vibrate)." on={notify.vibrate} onChange={on => save({ vibrate: on }, 'vibrate')} busy={busy === 'vibrate'} testId="notify-vibrate" />
+      <SwitchRow title="Pop-up" text="A banner at the top for a new message from another chat. Locked chats never show the text." on={notify.popup} onChange={on => save({ popup: on }, 'popup')} busy={busy === 'popup'} testId="notify-popup" />
+      <Note>Muted chats and groups make no sound, vibration or pop-up.</Note>
+      <Heading>When Echat is closed</Heading>
+      <div className="px-4"><PushNotificationsCard /></div>
+      <Heading>Muted conversations</Heading>
+      <ChatSettingsSection uid={uid} showMuted />
+    </Panel>
+  );
+};
+
+/* ------------------------------------------------------------------ E. Storage and data */
+
+const StoragePage: React.FC<{ uid: string; onBack: () => void }> = ({ uid, onBack }) => {
+  const settings = useChatSettings(uid);
+  const auto = autoDownloadOf(settings);
+  const [lowData, setLowData] = useLowDataMode();
+  const queued = useOutbox(uid);
+  const [total, setTotal] = useState<{ usage: number; quota: number } | null>(null);
+  const [media, setMedia] = useState<Record<InlineKind, { count: number; bytes: number }> | null>(null);
+  const [chats, setChats] = useState(() => savedChatSizes(uid));
+  const [pickedChats, setPickedChats] = useState<string[]>([]);
+  const [pickedMedia, setPickedMedia] = useState<InlineKind[]>([]);
+  const { busy, error, saved, run } = useSaver();
+  const names = Object.fromEntries(readCachedConversations(uid).map(row => [row.user.id, row.user.name]));
+
+  const refresh = useCallback(() => {
+    setChats(savedChatSizes(uid));
+    void inlineMediaSummary().then(setMedia);
+    void navigator.storage?.estimate?.().then(result => setTotal({ usage: result.usage || 0, quota: result.quota || 0 })).catch(() => setTotal(null));
+  }, [uid]);
+  useEffect(refresh, [refresh]);
+
+  const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter(value => value !== item) : [...list, item]);
+  const clearChats = () => void run('chats', async () => { await clearSavedChats(uid, pickedChats); setPickedChats([]); refresh(); }, 'Cleared from this phone. The chats are still on your account.');
+  const clearMedia = () => void run('media', async () => { await clearInlineMediaKinds(pickedMedia); setPickedMedia([]); refresh(); }, 'Cleared from this phone. They load again from Echat when you open them.');
+  const setAuto = (network: 'wifi' | 'mobile', kind: 'photos' | 'videos', on: boolean) => void run(`${network}-${kind}`, () => saveChatSettings(uid, { autoDownload: { network, kind, on } }));
+  const mediaBytes = (media?.voice.bytes || 0) + (media?.photo.bytes || 0);
+  const chatBytes = chats.reduce((sum, item) => sum + item.bytes, 0);
+
+  return (
+    <Panel title="Storage and data" onBack={onBack} testId="settings-storage">
+      <Problem text={error} /><Saved text={saved} />
+      <Heading>Manage storage</Heading>
+      <Row icon={HardDrive} title="Used by Echat on this phone" text={total ? `${formatBytes(total.usage)}${total.quota ? ` of ${formatBytes(total.quota)} allowed` : ''}` : 'This browser does not say.'} testId="storage-total" />
+      <Row icon={MessagesSquare} title="Saved chats" text={`${chats.length} chats · ${formatBytes(chatBytes)} (for opening without internet)`} />
+      <Row icon={Database} title="Voice notes and photos" text={media ? `${media.voice.count} voice notes · ${media.photo.count} photos · ${formatBytes(mediaBytes)}` : 'Counting…'} />
+      <Row icon={Upload} title="Waiting to send" text={queued.length ? `${queued.length} messages in the offline queue` : 'Nothing waiting'} />
+      <Heading>Clear selected</Heading>
+      <Note>Clearing only removes the copy on this phone. Nothing is deleted from your account.</Note>
+      <div className="px-4">
+        {(['voice', 'photo'] as InlineKind[]).map(kind => (
+          <label key={kind} className="flex min-h-11 items-center gap-3 text-[15px]">
+            <input type="checkbox" checked={pickedMedia.includes(kind)} onChange={() => setPickedMedia(list => toggle(list, kind))} className="h-5 w-5 accent-[#0B5C3F]" data-testid={`storage-pick-${kind}`} />
+            <span className="flex-1">{kind === 'voice' ? 'Voice notes' : 'Camera photos'}</span>
+            <span className="text-[13px] text-[#65676B]">{formatBytes(media?.[kind].bytes || 0)}</span>
+          </label>
+        ))}
+        <button type="button" onClick={clearMedia} disabled={!pickedMedia.length || busy === 'media'} data-testid="storage-clear-media" className="mt-1 h-11 w-full rounded-md bg-[#E4E6EB] text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#D8DADF] disabled:opacity-50">{busy === 'media' ? 'Clearing…' : 'Clear selected media'}</button>
+        {chats.length > 0 && <div className="mt-4">
+          {chats.map(item => (
+            <label key={item.partnerId} className="flex min-h-11 items-center gap-3 text-[15px]">
+              <input type="checkbox" checked={pickedChats.includes(item.partnerId)} onChange={() => setPickedChats(list => toggle(list, item.partnerId))} className="h-5 w-5 accent-[#0B5C3F]" data-testid="storage-pick-chat" />
+              <span className="min-w-0 flex-1 truncate">{names[item.partnerId] || 'Chat'}</span>
+              <span className="text-[13px] text-[#65676B]">{item.messages} msgs · {formatBytes(item.bytes)}</span>
+            </label>
+          ))}
+          <button type="button" onClick={clearChats} disabled={!pickedChats.length || busy === 'chats'} data-testid="storage-clear-chats" className="mt-1 h-11 w-full rounded-md bg-[#E4E6EB] text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#D8DADF] disabled:opacity-50">{busy === 'chats' ? 'Clearing…' : 'Clear selected saved chats'}</button>
+        </div>}
+      </div>
+      <Heading>Automatic downloads</Heading>
+      <Note>Photos and videos in chats that load by themselves. When it's off, tap a photo or video to download it.</Note>
+      <p className="px-4 pt-1 text-[14px] font-bold text-[#1A1A1A]">On Wi-Fi</p>
+      <SwitchRow title="Photos" on={auto.wifi.photos} onChange={on => setAuto('wifi', 'photos', on)} busy={busy === 'wifi-photos'} testId="auto-wifi-photos" />
+      <SwitchRow title="Videos" on={auto.wifi.videos} onChange={on => setAuto('wifi', 'videos', on)} busy={busy === 'wifi-videos'} testId="auto-wifi-videos" />
+      <p className="px-4 pt-1 text-[14px] font-bold text-[#1A1A1A]">On mobile data</p>
+      <SwitchRow title="Photos" on={auto.mobile.photos} onChange={on => setAuto('mobile', 'photos', on)} busy={busy === 'mobile-photos'} testId="auto-mobile-photos" />
+      <SwitchRow title="Videos" on={auto.mobile.videos} onChange={on => setAuto('mobile', 'videos', on)} busy={busy === 'mobile-videos'} testId="auto-mobile-videos" />
+      <Note>Phones that don't say which network they use count as Wi-Fi.</Note>
+      <Heading>Data saver</Heading>
+      <SwitchRow title="Data Saver (this phone)" text="Nothing downloads by itself, videos don't play by themselves, and photos you send are made smaller." on={lowData} onChange={setLowData} testId="storage-data-saver" />
+    </Panel>
+  );
+};
+
+/* ------------------------------------------------------------------ F. Security */
+
+const SecurityPage: React.FC<{ onBack: () => void; onFull: () => void; onBackup: () => void }> = ({ onBack, onFull, onBackup }) => {
+  const [view, setView] = useState<SecurityView | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const { busy, error, run } = useSaver();
+  const load = useCallback(() => { setLoadError(''); api.getSecurity().then(setView).catch(err => setLoadError(errorText(err, 'Could not load your security settings.'))); }, []);
+  useEffect(load, [load]);
+  const twoStep = view && (view.twoFactor.authenticator || view.twoFactor.email);
+  return (
+    <Panel title="Security" onBack={onBack} testId="settings-security">
+      <Problem text={error} />
+      {!view ? <p className="py-10 text-center text-sm text-[#65676B]">{loadError ? <>{loadError} <button type="button" onClick={load} className="font-semibold text-[#0B5C3F] underline">Try again</button></> : <span className="inline-flex items-center gap-2"><Loader2 size={16} className="animate-spin" />Loading…</span>}</p> : <>
+        <Row icon={ShieldCheck} title="Two-step verification" text={twoStep ? 'On' : 'Off. Ask for a code when someone logs in on a new device.'} onClick={onFull} testId="security-two-step" />
+        <Row icon={Phone} title="Active sessions and devices" text={`${view.sessions.length} logged in. See them and log out any device.`} onClick={onFull} testId="security-sessions" />
+        <Row icon={Lock} title="App lock and chat lock" text={view.appLock ? 'PIN is on' : 'Off'} onClick={onFull} />
+        <SwitchRow icon={Bell} title="Security notifications" text="Tell me (bell, and email when possible) when my account logs in on a new device." on={view.loginAlerts} onChange={on => void run('alerts', async () => setView(await api.securityCall('', 'PATCH', { loginAlerts: on })))} busy={busy === 'alerts'} testId="security-alerts" />
+        <Row icon={Database} title="Encrypted backup" text="A backup file locked with your own password." onClick={onBackup} />
+        <Heading>About message security</Heading>
+        <Note>Your messages travel to Echat over an encrypted connection (HTTPS) and are stored on Echat's servers. They are not end-to-end encrypted. Backups you make here are locked with your password on your phone.</Note>
+      </>}
+    </Panel>
+  );
+};
+
+const FullSecurityPage: React.FC<{ onBack: () => void }> = ({ onBack }) => (
+  <Panel title="Security and privacy" onBack={onBack} testId="settings-security-full">
+    <React.Suspense fallback={<p className="py-10 text-center text-sm text-[#65676B]">Loading…</p>}>
+      <div className="px-2"><SecurityPrivacy onBack={onBack} /></div>
+    </React.Suspense>
+  </Panel>
+);
+
+/* ------------------------------------------------------------------ G. Help */
+
+const HELP: { q: string; a: string }[] = [
+  { q: 'How do I start a chat or a group?', a: 'On Chats, tap the green pencil button. Pick a person, or tap "New group", choose people and give the group a name.' },
+  { q: 'Can I use Echat Chat without internet?', a: 'Yes. Chats you opened before are saved on your phone. Messages you write offline wait in the queue and are sent once when you are back online.' },
+  { q: 'Are my messages encrypted?', a: 'They travel over an encrypted connection (HTTPS) and are kept on Echat\'s servers. They are not end-to-end encrypted.' },
+  { q: 'How do I lock a chat?', a: 'Create a PIN in Settings > Security > App lock and chat lock. Then open the chat, tap the menu and choose Lock chat.' },
+  { q: 'Why don\'t photos or videos load by themselves?', a: 'Check Settings > Storage and data > Automatic downloads, and whether Data Saver is on. Tap a photo or video to download it.' },
+  { q: 'How do I back up my chats?', a: 'Settings > Chats > Chat backup and restore. Choose a password and tap "Back up to a file". Keep the password safe.' },
+  { q: 'How do I block or report someone?', a: 'Open the chat, tap the menu and choose Block or Report. To report a single message, long-press it and tap Report.' }
+];
+
+const HelpPage: React.FC<{ onBack: () => void; onSupport: () => void }> = ({ onBack, onSupport }) => {
+  const [open, setOpen] = useState(-1);
+  const [subject, setSubject] = useState('');
+  const [details, setDetails] = useState('');
+  const { busy, error, saved, run } = useSaver();
+  const build = typeof __ECHAT_BUILD__ !== 'undefined' ? __ECHAT_BUILD__ : { version: '1.0.0', builtAt: '', commit: '' };
+  const send = () => void run('report', async () => { await api.securityCall('/reports', 'POST', { type: 'A problem with eChat', subject: subject.trim() || 'Echat Chat', details: details.trim() }); setSubject(''); setDetails(''); }, 'Thank you. The Echat team got your report.');
+  return (
+    <Panel title="Help" onBack={onBack} testId="settings-help">
+      <Heading>Echat Help Center</Heading>
+      <div className="mx-4 divide-y divide-[#E4E6EB] rounded-lg border border-[#DADDE1]" data-testid="help-center">
+        {HELP.map((item, index) => (
+          <div key={item.q}>
+            <button type="button" onClick={() => setOpen(current => current === index ? -1 : index)} aria-expanded={open === index} className="flex min-h-12 w-full items-center gap-3 px-3 text-left text-[15px] font-semibold text-[#1A1A1A]">
+              <span className="flex-1">{item.q}</span><ChevronDown size={18} className={`shrink-0 text-[#8A8D91] transition ${open === index ? 'rotate-180' : ''}`} />
+            </button>
+            {open === index && <p className="px-3 pb-3 text-[14px] leading-snug text-[#65676B]">{item.a}</p>}
+          </div>
+        ))}
+      </div>
+      <Heading>Get help</Heading>
+      <Row icon={HelpCircle} title="Contact support" text="Chat with the Echat team." onClick={onSupport} testId="help-support" />
+      <Heading>Report a problem</Heading>
+      <Problem text={error} /><Saved text={saved} />
+      <div className="space-y-3 px-4">
+        <input value={subject} onChange={event => setSubject(event.target.value)} maxLength={120} placeholder="What's wrong? (short)" data-testid="problem-subject" className="h-12 w-full rounded-md border border-[#DADDE1] px-3 text-[16px] outline-none focus:border-[#0B5C3F]" />
+        <textarea value={details} onChange={event => setDetails(event.target.value)} maxLength={1500} rows={4} placeholder="Tell us what happened and what you expected." data-testid="problem-details" className="w-full resize-none rounded-md border border-[#DADDE1] px-3 py-2 text-[16px] outline-none focus:border-[#0B5C3F]" />
+        <button type="button" onClick={send} disabled={details.trim().length < 5 || busy === 'report'} data-testid="problem-send" className="flex h-12 w-full items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[16px] font-bold text-white disabled:opacity-50"><Flag size={18} />{busy === 'report' ? 'Sending…' : 'Send report'}</button>
+      </div>
+      <Heading>Legal</Heading>
+      <Row icon={Shield} title="Privacy Policy" onClick={() => window.open('/privacy.html', '_blank', 'noopener')} />
+      <Row icon={FileText} title="Terms of Service" onClick={() => window.open('/terms.html', '_blank', 'noopener')} />
+      <Heading>App information</Heading>
+      <Row icon={Info} title="Echat Chat" text={`Version ${build.version}${build.builtAt ? ` · built ${build.builtAt}` : ''}${build.commit ? ` · ${build.commit}` : ''}`} testId="help-app-info" />
+      <p className="px-4 pb-6 pt-2 text-center text-[12px] text-[#8A8D91]">Echat Chat · by EWORLD</p>
+    </Panel>
+  );
+};
+
+/* ------------------------------------------------------------------ hub list + page switch */
+
+export const SettingsSections: React.FC<{ onOpen: (page: HubPage) => void }> = ({ onOpen }) => (
+  <div className="py-1" data-testid="settings-sections">
+    <Row icon={UserIcon} title="Account" text="Profile photo, name, About, phone number" onClick={() => onOpen('account')} testId="settings-open-account" />
+    <Row icon={Lock} title="Privacy" text="Last seen, profile photo, About, Status, read receipts, blocked" onClick={() => onOpen('privacy')} testId="settings-open-privacy" />
+    <Row icon={MessagesSquare} title="Chats" text="Wallpaper, font size, theme, backup and restore" onClick={() => onOpen('chats')} testId="settings-chats" />
+    <Row icon={Bell} title="Notifications" text="Message and group tones, vibration, pop-up, muted" onClick={() => onOpen('notifications')} testId="settings-open-notifications" />
+    <Row icon={HardDrive} title="Storage and data" text="Manage storage, automatic downloads, Data Saver" onClick={() => onOpen('storage')} testId="settings-open-storage" />
+    <Row icon={Shield} title="Security" text="Two-step, sessions and devices, security notifications" onClick={() => onOpen('security')} testId="settings-open-security" />
+    <Row icon={BookOpen} title="Help" text="Help Center, contact support, report a problem, app info" onClick={() => onOpen('help')} testId="settings-open-help" />
+  </div>
+);
+
+export const SettingsPages: React.FC<{ user: User; page: HubPage | 'security-full' | null; onPage: (page: HubPage | 'security-full' | null) => void; onSupport: () => void }> = ({ user, page, onPage, onSupport }) => {
+  const back = (to: HubPage | null = null) => () => onPage(to);
+  switch (page) {
+    case 'account': return <AccountPage user={user} onBack={back()} />;
+    case 'privacy': return <PrivacyPage onBack={back()} onSecurity={() => onPage('security-full')} />;
+    case 'chats': return <ChatsPage uid={user.id} onBack={back()} onBackup={() => onPage('backup')} />;
+    case 'backup': return <BackupPage user={user} onBack={back('chats')} />;
+    case 'notifications': return <NotificationsPage uid={user.id} onBack={back()} />;
+    case 'storage': return <StoragePage uid={user.id} onBack={back()} />;
+    case 'security': return <SecurityPage onBack={back()} onFull={() => onPage('security-full')} onBackup={() => onPage('backup')} />;
+    case 'security-full': return <FullSecurityPage onBack={back('security')} />;
+    case 'help': return <HelpPage onBack={back()} onSupport={onSupport} />;
+    default: return null;
+  }
+};
+

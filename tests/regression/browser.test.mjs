@@ -379,11 +379,11 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     await page.evaluate(() => document.querySelector('[data-testid=chat-tab-status]').click());
     assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=status-tab]')), 5000), 'Status tab');
     await page.evaluate(() => document.querySelector('[data-testid=chat-tab-settings]').click());
-    assert.ok(await waitFor(async () => /contact support/i.test(await bodyText(page)) && /privacy and security/i.test(await bodyText(page)), 5000), 'Settings tab');
-    await page.evaluate(() => document.querySelector('[data-testid=settings-chats]').click());
-    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=chat-settings-sheet]')), 5000), 'Chat settings open inside Echat Chat');
+    assert.ok(await waitFor(async () => /contact support/i.test(await bodyText(page)) && Boolean(await page.$('[data-testid=settings-sections]')), 8000), 'Settings tab');
     await page.screenshot({ path: path.join(SHOTS, 'echat-chat-settings-phone.png') });
-    await page.goBack(); // phone Back closes the sheet
+    await page.evaluate(() => document.querySelector('[data-testid=settings-chats]').click());
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=settings-chats-page]')) && /font size|text size/i.test(await bodyText(page)), 8000), 'Chat settings open inside Echat Chat');
+    await page.goBack(); // phone Back closes the page
     await sleep(500);
     await page.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]')?.click());
     assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=new-chat-fab]')), 5000), 'Chats tab with the New chat button');
@@ -395,6 +395,125 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     await page.evaluate(() => document.querySelector('[data-testid=open-echat]')?.click());
     // (the page changes here, so a read during the switch is just tried again)
     assert.ok(await waitFor(async () => /what's on your mind/i.test(await bodyText(page).catch(() => '')), 20000), 'Open Echat goes to the Home feed, still logged in');
+  });
+
+  it('Echat Chat Settings A–G: account, privacy, tones, storage, backup and restore, help (phone)', async () => {
+    const { page, errors } = phone;
+    const before = errors.length;
+    const open = async (testId, pageId) => {
+      await page.evaluate(id => document.querySelector(`[data-testid=${id}]`).click(), testId);
+      assert.ok(await waitFor(async () => Boolean(await page.$(`[data-testid=${pageId}]`)), 10000), `${pageId} opens`);
+    };
+    const back = async pageId => {
+      await page.evaluate(id => document.querySelector(`[data-testid=${id}] [aria-label=Back]`).click(), pageId);
+      assert.ok(await waitFor(async () => !(await page.$(`[data-testid=${pageId}]`)), 5000), `${pageId} closes`);
+    };
+    const choose = async (rowId, value) => {
+      await page.evaluate(id => document.querySelector(`[data-testid=${id}] button`).click(), rowId);
+      await page.waitForSelector(`[data-testid=${rowId}] [data-choice=${value}]`, { timeout: 5000 });
+      await page.evaluate((id, v) => document.querySelector(`[data-testid=${id}] [data-choice=${v}]`).click(), rowId, value);
+    };
+    await page.goto(`${stack.webUrl}/messenger?from=echat`, { waitUntil: 'domcontentloaded' });
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=chat-tab-settings]')), 20000));
+    await page.evaluate(() => document.querySelector('[data-testid=chat-tab-settings]').click());
+    await page.waitForSelector('[data-testid=settings-sections]', { timeout: 10000 });
+    for (const word of ['Account', 'Privacy', 'Chats', 'Notifications', 'Storage and data', 'Security', 'Help', 'Log out', 'Open Echat']) assert.match(await bodyText(page), new RegExp(word), `${word} is in Settings`);
+
+    // A. Account: About saved on the account.
+    await open('settings-open-account', 'settings-account');
+    const about = `About me ${Date.now()}`;
+    await setValue(page, '[data-testid=account-about]', about);
+    await page.evaluate(() => document.querySelector('[data-testid=account-save]').click());
+    assert.ok(await waitFor(async () => /saved\./i.test(await bodyText(page)), 10000), 'About saved');
+    assert.match(await bodyText(page), /Account ID/);
+    await back('settings-account');
+
+    // B. Privacy: profile photo -> My friends, saved and shown after reopening.
+    await open('settings-open-privacy', 'settings-privacy');
+    await page.waitForSelector('[data-testid=privacy-photo]', { timeout: 10000 });
+    await choose('privacy-photo', 'friends');
+    assert.ok(await waitFor(async () => /My friends/.test(await page.$eval('[data-testid=privacy-photo]', el => el.innerText)), 8000), 'photo privacy saved');
+    await choose('privacy-status', 'only_me');
+    assert.ok(await waitFor(async () => /Only me/.test(await page.$eval('[data-testid=privacy-status]', el => el.innerText)), 8000), 'status privacy saved');
+    await back('settings-privacy');
+    await open('settings-open-privacy', 'settings-privacy');
+    await page.waitForSelector('[data-testid=privacy-photo]', { timeout: 10000 });
+    assert.match(await page.$eval('[data-testid=privacy-photo]', el => el.innerText), /My friends/, 'still My friends after reopening');
+    await choose('privacy-photo', 'public');
+    assert.ok(await waitFor(async () => /Everyone/.test(await page.$eval('[data-testid=privacy-photo]', el => el.innerText)), 8000));
+    await back('settings-privacy');
+
+    // D. Notifications: group tone -> Bell, pop-up off; kept after a reload (saved on the account).
+    await open('settings-open-notifications', 'settings-notifications');
+    await choose('notify-groupTone', 'bell');
+    assert.ok(await waitFor(async () => /Bell/.test(await page.$eval('[data-testid=notify-groupTone]', el => el.innerText)), 8000), 'group tone saved');
+    await page.evaluate(() => document.querySelector('[data-testid=notify-popup]').click());
+    assert.ok(await waitFor(async () => (await page.$eval('[data-testid=notify-popup]', el => el.getAttribute('aria-checked'))) === 'false', 8000), 'pop-up off');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-testid=chat-tab-settings]', { timeout: 20000 });
+    await page.evaluate(() => document.querySelector('[data-testid=chat-tab-settings]').click());
+    await page.waitForSelector('[data-testid=settings-sections]', { timeout: 10000 });
+    assert.ok(await waitFor(async () => (await bodyText(page)).includes(about), 10000), 'About kept after a reload');
+    await open('settings-open-notifications', 'settings-notifications');
+    assert.ok(await waitFor(async () => /Bell/.test(await page.$eval('[data-testid=notify-groupTone]', el => el.innerText)) && (await page.$eval('[data-testid=notify-popup]', el => el.getAttribute('aria-checked'))) === 'false', 10000), 'tone and pop-up kept after reload');
+    await page.evaluate(() => document.querySelector('[data-testid=notify-popup]').click());
+    await back('settings-notifications');
+
+    // E. Storage: usage shown, auto-download mobile videos on.
+    await open('settings-open-storage', 'settings-storage');
+    assert.match(await bodyText(page), /Saved chats/i);
+    assert.match(await bodyText(page), /Automatic downloads/i);
+    await page.evaluate(() => document.querySelector('[data-testid=auto-mobile-videos]').click());
+    assert.ok(await waitFor(async () => (await page.$eval('[data-testid=auto-mobile-videos]', el => el.getAttribute('aria-checked'))) === 'true', 8000), 'mobile videos auto-download on');
+    await page.screenshot({ path: path.join(SHOTS, 'echat-chat-storage-phone.png') });
+    await back('settings-storage');
+
+    // C. Chats > Backup: make a locked file, then open it with the password (wrong password refused).
+    const downloads = path.join(SHOTS, `backup-${Date.now()}`);
+    fs.mkdirSync(downloads, { recursive: true });
+    const cdp = await page.createCDPSession();
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+    await open('settings-chats', 'settings-chats-page');
+    await open('settings-backup', 'settings-backup-page');
+    await setValue(page, '[data-testid=backup-password]', 'Backup-pass-1');
+    await setValue(page, '[data-testid=backup-password-again]', 'Backup-pass-1');
+    await page.evaluate(() => document.querySelector('[data-testid=backup-make]').click());
+    assert.ok(await waitFor(async () => /Saved echat-chat-backup-/.test(await bodyText(page)), 30000), 'backup made');
+    assert.ok(await waitFor(() => fs.readdirSync(downloads).some(name => name.endsWith('.echatbackup')), 10000), 'file downloaded');
+    const fileName = fs.readdirSync(downloads).find(name => name.endsWith('.echatbackup'));
+    const locked = JSON.parse(fs.readFileSync(path.join(downloads, fileName), 'utf8'));
+    assert.equal(locked.format, 'echat-chat-backup');
+    assert.equal(locked.cipher.name, 'AES-GCM');
+    assert.ok(!JSON.stringify(locked).includes('Hello') && !JSON.stringify(locked).includes(about), 'the file is locked (no readable text)');
+    const input = await page.$('[data-testid=backup-file]');
+    await input.uploadFile(path.join(downloads, fileName));
+    await page.waitForSelector('[data-testid=backup-open-password]', { timeout: 5000 });
+    await setValue(page, '[data-testid=backup-open-password]', 'wrong-password');
+    await page.evaluate(() => document.querySelector('[data-testid=backup-open]').click());
+    assert.ok(await waitFor(async () => /wrong password/i.test(await bodyText(page)), 15000), 'wrong password refused');
+    await setValue(page, '[data-testid=backup-open-password]', 'Backup-pass-1');
+    await page.evaluate(() => document.querySelector('[data-testid=backup-open]').click());
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=backup-chats]')), 15000), 'backup opens with the right password');
+    assert.ok((await page.$$('[data-testid=backup-chats] li')).length >= 1, 'it lists the chats');
+    await back('settings-backup-page');
+    await back('settings-chats-page');
+
+    // F. Security: honest wording, security notifications switch.
+    await open('settings-open-security', 'settings-security');
+    assert.ok(await waitFor(async () => /not end-to-end encrypted/i.test(await bodyText(page)), 10000), 'says it is not end-to-end encrypted');
+    await back('settings-security');
+
+    // G. Help: help center answers, report a problem, app info.
+    await open('settings-open-help', 'settings-help');
+    assert.ok((await page.$$('[data-testid=help-center] button')).length >= 5, 'help center questions');
+    assert.match(await page.$eval('[data-testid=help-app-info]', el => el.innerText), /Version/);
+    await setValue(page, '[data-testid=problem-details]', 'Browser test report: everything fine.');
+    await page.evaluate(() => document.querySelector('[data-testid=problem-send]').click());
+    assert.ok(await waitFor(async () => /got your report/i.test(await bodyText(page)), 10000), 'report sent');
+    assert.ok(await noOverflow(page) <= 1, 'settings fit the phone');
+    await back('settings-help');
+    const crashes = errors.slice(before).filter(message => !/^Failed to fetch$/.test(message));
+    assert.deepEqual(crashes, [], crashes.join(' | '));
   });
 
   it('logging out removes this account\'s saved chats and queue from the phone', async () => {

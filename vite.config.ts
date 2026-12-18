@@ -9,6 +9,10 @@ const siteUrlInHtml = (): Plugin => ({ name: 'echat-site-url', transformIndexHtm
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), siteUrlInHtml()],
+  // Settings > Help > App information: which build this is (date + Vercel commit, never secrets).
+  define: {
+    __ECHAT_BUILD__: JSON.stringify({ version: process.env.npm_package_version || '1.0.0', builtAt: new Date().toISOString().slice(0, 10), commit: String(process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7) }),
+  },
   // NEXT_PUBLIC_* too, so the Cloudinary settings already in Vercel (NEXT_PUBLIC_CLOUDINARY_*) reach the app.
   envPrefix: ['VITE_', 'NEXT_PUBLIC_'],
   resolve: {

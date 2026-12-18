@@ -24,7 +24,23 @@ export interface ChatSettingsData {
   pinned?: string[];
   /** Chats moved to Archived. */
   archived?: string[];
+  notify?: NotifySettings;
+  autoDownload?: AutoDownload;
 }
+
+export type MessageTone = 'chime' | 'pop' | 'bell' | 'soft' | 'none';
+export const MESSAGE_TONES: { id: MessageTone; label: string }[] = [
+  { id: 'chime', label: 'Chime' }, { id: 'pop', label: 'Pop' }, { id: 'bell', label: 'Bell' }, { id: 'soft', label: 'Soft' }, { id: 'none', label: 'None' }
+];
+export interface NotifySettings { messageTone: MessageTone; groupTone: MessageTone; vibrate: boolean; popup: boolean }
+export const DEFAULT_NOTIFY: NotifySettings = { messageTone: 'chime', groupTone: 'chime', vibrate: true, popup: true };
+export interface AutoDownload { wifi: { photos: boolean; videos: boolean }; mobile: { photos: boolean; videos: boolean } }
+export const DEFAULT_AUTO_DOWNLOAD: AutoDownload = { wifi: { photos: true, videos: true }, mobile: { photos: true, videos: false } };
+export const notifyOf = (settings: ChatSettingsData): NotifySettings => ({ ...DEFAULT_NOTIFY, ...(settings.notify || {}) });
+export const autoDownloadOf = (settings: ChatSettingsData): AutoDownload => ({
+  wifi: { ...DEFAULT_AUTO_DOWNLOAD.wifi, ...(settings.autoDownload?.wifi || {}) },
+  mobile: { ...DEFAULT_AUTO_DOWNLOAD.mobile, ...(settings.autoDownload?.mobile || {}) }
+});
 
 export const CHAT_SETTINGS_EVENT = 'echat:chat-settings';
 const KEY = 'echat_chat_settings';

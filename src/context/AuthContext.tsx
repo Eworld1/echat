@@ -1,3 +1,4 @@
+import { rememberMyPrivacy, shareableAvatar } from '../services/myPrivacy';
 import { clearChatCacheFor } from '../services/chatCache';
 import { forgetOutbox, startOutbox } from '../services/outbox';
 import { compressImage } from '../utils/image';
@@ -280,6 +281,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (saved) startedFromSaved.current = true;
     return saved;
   });
+  useEffect(() => { rememberMyPrivacy(user); }, [user]);
   const [isLoading, setIsLoading] = useState(() => !startedFromSaved.current);
   const [devKey, setDevKeyState] = useState<string | null>(() => localStorage.getItem('echat_dev_key'));
   const [myPages, setMyPages] = useState<Page[]>([]);
@@ -976,7 +978,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(updated);
       publishProfile(updated);
       // Facebook-style "[Name] updated their profile picture" post in the main feed.
-      if (typeof updates.avatar === 'string' && updates.avatar && updates.avatar !== previous.avatar) {
+      // Not when Privacy > Profile photo hides the photo from some people (the post would show it to them).
+      if (typeof updates.avatar === 'string' && updates.avatar && updates.avatar !== previous.avatar && shareableAvatar(updates.avatar)) {
         void onProfilePictureChanged({ id: updated.id, name: updated.name }, updates.avatar, previous.avatar || '')
           .catch(error => console.warn('Could not create the profile picture post:', error));
       }

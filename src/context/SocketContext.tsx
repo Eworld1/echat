@@ -7,6 +7,8 @@ import { Message, Post, Story, LiveStream, LiveComment, Notification as AppNotif
 import { auth, firestore } from '../services/firebase';
 import { registerActivitySocket } from '../services/chatActivity';
 import { playSound } from '../utils/sounds';
+import { alertNewMessage } from '../services/messageAlerts';
+import { messagePreview } from '../../server/messagePreview';
 import { CHAT_SETTINGS_EVENT, getChatSettings, isChatMuted } from '../services/chatSettings';
 
 let lastNotificationChime = 0;
@@ -801,7 +803,9 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             break;
           case 'chat_group_message':
             // New group message: sound unless it is mine, the group is open, or the group is muted.
-            if (data.message?.senderId !== user?.id && !data.message?.system && localStorage.getItem('echat_active_chat') !== data.groupId && !isChatMuted(getChatSettings(user?.id), String(data.groupId || ''))) playSound('message_in');
+            if (data.message?.senderId !== user?.id && !data.message?.system && localStorage.getItem('echat_active_chat') !== data.groupId && !isChatMuted(getChatSettings(user?.id), String(data.groupId || ''))) {
+              alertNewMessage(user?.id, 'group', { chatId: String(data.groupId || ''), group: true, title: String(data.groupName || 'Group'), sender: String(data.message?.senderName || ''), text: messagePreview(data.message) });
+            }
             window.dispatchEvent(new CustomEvent('echat:chat-group', { detail: data }));
             break;
           case 'chat_group_message_updated':
@@ -829,7 +833,9 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
           case 'direct_message':
             // Muted chat: no sound (the message still arrives).
-            if (data.message?.senderId !== user?.id && localStorage.getItem('echat_active_chat') !== data.message?.senderId && !isChatMuted(getChatSettings(user?.id), String(data.message?.senderId || ''))) playSound('message_in');
+            if (data.message?.senderId !== user?.id && localStorage.getItem('echat_active_chat') !== data.message?.senderId && !isChatMuted(getChatSettings(user?.id), String(data.message?.senderId || ''))) {
+              alertNewMessage(user?.id, 'chat', { chatId: String(data.message?.senderId || ''), group: false, title: String(data.partner?.name || 'New message'), sender: '', text: messagePreview(data.message), avatar: String(data.partner?.avatar || '') });
+            }
             directMessageListeners.current.forEach(cb => cb({ message: data.message, partner: data.partner }));
             break;
 

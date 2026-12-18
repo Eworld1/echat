@@ -76,6 +76,25 @@ function chimeNote(context: AudioContext, frequency: number, at: number, loudnes
   });
 }
 
+/**
+ * Echat Chat > Settings > Notifications: the tone for a new chat / group message (saved on the account).
+ * Same on/off rules as playSound('message_in').
+ */
+export function playMessageTone(tone: 'chime' | 'pop' | 'bell' | 'soft' | 'none' = 'chime') {
+  if (tone === 'none') return;
+  if (tone === 'chime') { playSound('message_in'); return; }
+  if (!soundsEnabled()) return;
+  try { if (localStorage.getItem('echat_chat_sound') === 'false') return; } catch { /* storage blocked */ }
+  const context = getContext();
+  if (!context) return;
+  const now = context.currentTime + 0.005;
+  const level = Math.max(0.05, volume);
+  if (tone === 'pop') { pop(context, now, 0.14 * level); pop(context, now + 0.11, 0.1 * level); return; }
+  if (tone === 'bell') { chimeNote(context, 1568, now, 0.08 * level, 0.9); return; } // G6, long ring
+  chimeNote(context, 523.25, now, 0.06 * level, 0.35); // soft: C5 then E5, low and quiet
+  chimeNote(context, 659.25, now + 0.12, 0.05 * level, 0.5);
+}
+
 export function playSound(sound: ChatSound) {
   if (!soundsEnabled()) return;
   if ((sound === 'message_in' || sound === 'message_out' || sound === 'typing') && (() => { try { return localStorage.getItem('echat_chat_sound') === 'false'; } catch { return false; } })()) return;
