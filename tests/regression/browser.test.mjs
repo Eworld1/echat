@@ -533,6 +533,71 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     assert.deepEqual(crashes, [], crashes.join(' | '));
   });
 
+  it('password recovery: Forgot password sends the reset, the new password works and the old one does not', async () => {
+    const person = await newAccount('Reset Person');
+    const fresh = await openBrowser(SIZES.phone);
+    try {
+      const { page } = fresh;
+      await page.goto(`${stack.webUrl}/home`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.evaluate(() => [...document.querySelectorAll('button')].find(b => /forgot password\?/i.test(b.textContent || ''))?.click());
+      await page.waitForSelector('input[placeholder="Email or phone number"]', { timeout: 5000 });
+      await setValue(page, 'input[placeholder="Email or phone number"]', person.email);
+      await page.evaluate(() => document.querySelector('input[placeholder="Email or phone number"]').closest('form').requestSubmit());
+      let code = null;
+      assert.ok(await waitFor(async () => {
+        for (const project of ['demo-echat', 'echat-studio-6e215']) {
+          const res = await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${project}/oobCodes`).catch(() => null);
+          const item = (res?.ok ? (await res.json()).oobCodes || [] : []).filter(c => c.email === person.email && c.requestType === 'PASSWORD_RESET').pop();
+          if (item) { code = item.oobCode; return true; }
+        }
+        return false;
+      }, 15000), 'the reset email was sent');
+      assert.match(await bodyText(page), /check your email|sent|link/i, 'the screen says the link was sent');
+      const reset = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:resetPassword?key=test-key', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ oobCode: code, newPassword: 'Brand-new-pass-9' }) });
+      assert.equal(reset.status, 200, 'the link sets a new password');
+      await page.goto(`${stack.webUrl}/home`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', person.email);
+      await page.type('#echat-current-password', person.password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      assert.ok(await waitFor(async () => /password|try again|wrong/i.test(await bodyText(page)) && !!(await page.$('#echat-login-email')), 10000), 'the old password no longer works');
+      await sleep(1500);
+      await page.click('#echat-current-password', { clickCount: 3 }); await page.keyboard.press('Backspace');
+      await page.type('#echat-current-password', 'Brand-new-pass-9');
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      assert.ok(await waitFor(async () => /what's on your mind/i.test(await bodyText(page)), 20000), 'the new password logs in');
+    } finally { await fresh.browser.close(); }
+  });
+
+  it('account switching on one phone: log out, log in as someone else, no chats of the first account show', async () => {
+    const first = await newAccount('Switch First');
+    const second = await newAccount('Switch Second');
+    const firstFriend = await newAccount('First Only Friend');
+    assert.equal((await call(firstFriend, 'POST', `/api/dm/${first.uid}`, { text: 'Secret for first only' })).status, 201);
+    const fresh = await openBrowser(SIZES.phone);
+    try {
+      const { page } = fresh;
+      assert.ok(await loginAs(page, first.email, first.password), 'first account logs in');
+      await page.goto(`${stack.webUrl}/messenger?from=echat`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => /Secret for first only/.test(await bodyText(page)), 20000), 'first account sees its chat');
+      await page.evaluate(() => document.querySelector('[data-testid=chat-tab-settings]').click());
+      await page.waitForSelector('[data-testid=settings-logout]', { timeout: 10000 });
+      await page.evaluate(() => document.querySelector('[data-testid=settings-logout]').click());
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', second.email);
+      await page.type('#echat-current-password', second.password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      assert.ok(await waitFor(async () => !(await page.$('#echat-login-email')) && Boolean(await page.$('[data-testid=chat-tab-chats]')), 20000), 'second account is in Echat Chat');
+      await page.evaluate(() => document.querySelector('[data-testid=chat-tab-settings]')?.click());
+      assert.ok(await waitFor(async () => /Switch Second/.test(await bodyText(page)), 10000), 'Settings shows the second account');
+      await page.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]')?.click());
+      await sleep(2000);
+      assert.doesNotMatch(await bodyText(page), /Secret for first only|First Only Friend/, 'nothing from the first account');
+      assert.equal(await page.evaluate(() => localStorage.getItem('echat_user_id')), second.uid);
+    } finally { await fresh.browser.close(); }
+  });
+
   it('logging out removes this account\'s saved chats and queue from the phone', async () => {
     const fresh = await openBrowser(SIZES.phone);
     try {
