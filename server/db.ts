@@ -1917,27 +1917,50 @@ class Database {
   }
 
   // ----- Call history (Echat Chat > Calls) -----
-  private static readonly CALL_LOG_DAYS = 90;
-
-  /** A new 1-to-1 call starts ringing. Older than 90 days: dropped. */
+  /** A new 1-to-1 call starts ringing (older live-connection path). */
   addCallLog(entry: Omit<CallLog, 'id' | 'status' | 'startedAt'>): CallLog {
     const log: CallLog = { ...entry, id: 'call_' + crypto.randomBytes(8).toString('hex'), status: 'ringing', startedAt: Date.now() };
-    const cutoff = Date.now() - Database.CALL_LOG_DAYS * 24 * 60 * 60 * 1000;
-    this.data.callLogs = [log, ...(this.data.callLogs || []).filter(item => item.startedAt > cutoff)].slice(0, 20000);
+    this.data.callLogs = [log, ...(this.data.callLogs || [])];
     this.save();
     return log;
   }
 
-  updateCallLog(id: string, patch: Partial<Pick<CallLog, 'status' | 'answeredAt' | 'endedAt'>>): void {
+  updateCallLog(id: string, patch: Partial<Pick<CallLog, 'status' | 'answeredAt' | 'endedAt' | 'duration'>>): void {
     const log = (this.data.callLogs || []).find(item => item.id === id);
     if (!log) return;
     Object.assign(log, patch);
     this.save();
   }
 
+  getCallLog(id: string): CallLog | undefined {
+    return (this.data.callLogs || []).find(item => item.id === id);
+  }
+
+  /**
+   * Save one call by its id: a new row, or the same row updated (never a second row for one call).
+   * Returns true when something changed.
+   */
+  upsertCallLog(log: CallLog): boolean {
+    const list = this.data.callLogs || (this.data.callLogs = []);
+    const index = list.findIndex(item => item.id === log.id);
+    if (index >= 0) {
+      const fields: (keyof CallLog)[] = ['callerId', 'receiverId', 'callType', 'startedAt', 'status', 'answeredAt', 'endedAt', 'duration', 'reason', 'callerName', 'receiverName'];
+      if (fields.every(field => list[index][field] === log[field])) return false;
+      list[index] = { ...log, updatedAt: Date.now() };
+    } else {
+      list.push({ ...log, updatedAt: Date.now() });
+    }
+    list.sort((a, b) => b.startedAt - a.startedAt);
+    this.save();
+    return true;
+  }
+
   /** This person's calls, newest first (callers and receivers only, never anyone else). */
-  callLogsFor(userId: string, limit = 100): CallLog[] {
-    return (this.data.callLogs || []).filter(item => item.callerId === userId || item.receiverId === userId).slice(0, limit);
+  callLogsFor(userId: string, limit = 100, before?: number): CallLog[] {
+    return (this.data.callLogs || [])
+      .filter(item => (item.callerId === userId || item.receiverId === userId) && (before === undefined || item.startedAt < before))
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .slice(0, limit);
   }
 
   // ----- Echat Chat groups -----

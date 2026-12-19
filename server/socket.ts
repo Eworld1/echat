@@ -45,7 +45,7 @@ export class SocketManager {
     }
     if (patch.end) {
       // Hung up: an answered call keeps "answered" (with its length); otherwise the given status.
-      db.updateCallLog(entry.id, entry.answeredAt ? { endedAt: now } : { status: patch.status || 'cancelled', endedAt: now });
+      db.updateCallLog(entry.id, entry.answeredAt ? { endedAt: now, duration: Math.max(0, Math.round((now - entry.answeredAt) / 1000)) } : { status: patch.status || 'cancelled', endedAt: now });
       this.callLogs.delete(key);
     }
   }

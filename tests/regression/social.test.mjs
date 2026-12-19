@@ -131,7 +131,7 @@ describe('private messages', () => {
       assert.ok(calls, 'B sees 3 calls');
       const [missed, declined, answered] = calls; // newest first
       assert.equal(missed.status, 'missed'); assert.equal(missed.direction, 'incoming');
-      assert.equal(declined.status, 'declined'); assert.equal(declined.callType, 'audio');
+      assert.equal(declined.status, 'rejected'); assert.equal(declined.callType, 'audio');
       assert.equal(answered.status, 'answered'); assert.equal(answered.callType, 'video'); assert.equal(answered.partner.id, a.uid);
       assert.ok(answered.duration >= 1, 'answered call has its length');
       const mine = (await call(a, 'GET', '/api/calls')).json.calls;

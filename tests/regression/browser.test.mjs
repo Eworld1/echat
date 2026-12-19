@@ -13,8 +13,9 @@ const SHOTS = path.join(RUN, 'screens');
 fs.mkdirSync(SHOTS, { recursive: true });
 const SIZES = { phone: { width: 390, height: 844, isMobile: true, hasTouch: true }, tablet: { width: 820, height: 1180, isMobile: true, hasTouch: true }, desktop: { width: 1366, height: 900 } };
 
-async function openBrowser(viewport, { learningOff = false } = {}) {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+async function openBrowser(viewport, { learningOff = false, fakeMedia = false } = {}) {
+  // fakeMedia: a pretend camera and microphone, allowed without a prompt (for real calls between two browsers).
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', ...(fakeMedia ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] : [])] });
   const page = await browser.newPage();
   await page.setViewport(viewport);
   const errors = [];
@@ -583,6 +584,71 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     } finally {
       await first.browser.close();
       if (second) await second.browser.close();
+    }
+  });
+
+  it('real calls between two phones land in Calls for both: rejected, cancelled (missed for the receiver) and answered with its length', async () => {
+    const caller = await newAccount('Calls Tab Caller');
+    const receiver = await newAccount('Calls Tab Receiver');
+    await call(caller, 'POST', `/api/dm/${receiver.uid}`, { text: 'Calling you' });
+    const one = await openBrowser(SIZES.phone, { fakeMedia: true });
+    const two = await openBrowser(SIZES.phone, { fakeMedia: true });
+    const logIn = async (page, account, path) => {
+      await page.goto(`${stack.webUrl}${path}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', account.email);
+      await page.type('#echat-current-password', account.password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      await page.waitForSelector('[data-testid=chat-tab-chats]', { timeout: 20000 });
+    };
+    const click = (page, selector) => page.evaluate(s => { const el = [...document.querySelectorAll(s)].find(e => e.offsetParent !== null) || document.querySelector(s); if (!el) return false; el.click(); return true; }, selector);
+    const a = one.page; const b = two.page;
+    try {
+      await logIn(b, receiver, '/chat?from=echat');
+      await logIn(a, caller, `/chat?from=echat&chat=${receiver.uid}`);
+      await a.waitForSelector('[aria-label="Voice call"]', { timeout: 20000 });
+      const rings = () => waitFor(() => b.evaluate(() => Boolean(document.querySelector('[aria-label="Accept call"]'))), 20000);
+      const idle = () => waitFor(() => a.evaluate(() => !document.querySelector('[aria-label="End call"], [aria-label="End"]')), 15000);
+      const histories = async () => [(await call(caller, 'GET', '/api/calls')).json.calls, (await call(receiver, 'GET', '/api/calls')).json.calls];
+
+      // 1) Voice call, the receiver rejects it.
+      assert.ok(await click(a, '[aria-label="Voice call"]'));
+      assert.ok(await rings(), 'the receiver\'s phone rings');
+      assert.ok(await click(b, '[aria-label="Decline"]'));
+      assert.ok(await idle(), 'the call closes on the caller\'s phone');
+      assert.ok(await waitFor(async () => (await histories()).every(list => list.length === 1 && list[0].status === 'rejected'), 15000), `rejected for both (${JSON.stringify(await histories())})`);
+
+      // 2) Voice call, the caller hangs up before an answer: cancelled for the caller, missed for the receiver.
+      await a.evaluate(() => document.querySelector('[aria-label="Dismiss"]')?.click());
+      assert.ok(await click(a, '[aria-label="Voice call"]'));
+      assert.ok(await rings());
+      assert.ok(await click(a, '[aria-label="End"], [aria-label="End call"]'));
+      assert.ok(await waitFor(() => b.evaluate(() => !document.querySelector('[aria-label="Accept call"]')), 15000), 'stops ringing');
+      assert.ok(await waitFor(async () => { const [mine, theirs] = await histories(); return mine.length === 2 && mine[0].status === 'cancelled' && theirs[0].status === 'cancelled' && theirs[0].direction === 'incoming'; }, 15000), `cancelled saved (${JSON.stringify(await histories())})`);
+
+      // 3) Video call, answered, talk a few seconds, the caller hangs up: answered, with its real length.
+      await a.evaluate(() => document.querySelector('[aria-label="Dismiss"]')?.click());
+      assert.ok(await click(a, '[aria-label="Video call"]'));
+      assert.ok(await rings());
+      assert.ok(await click(b, '[aria-label="Accept call"]'));
+      assert.ok(await waitFor(async () => (await histories())[0][0]?.status === 'answered', 15000), 'answered is saved while the call is on');
+      assert.ok(await waitFor(() => a.evaluate(() => /\b0:0[1-9]\b|\b00:0[1-9]\b/.test(document.body.innerText)), 25000), `connected on the caller's phone (${await a.evaluate(() => document.body.innerText.slice(0, 300))})`);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      assert.ok(await click(a, '[aria-label="End"], [aria-label="End call"]'));
+      assert.ok(await idle());
+      let last = null;
+      assert.ok(await waitFor(async () => { const [mine, theirs] = await histories(); last = [mine[0], theirs[0]]; return mine.length === 3 && theirs.length === 3 && [mine[0], theirs[0]].every(c => c.status === 'answered' && c.callType === 'video' && c.duration >= 2); }, 15000), `answered with a length for both (${JSON.stringify(last)})`);
+
+      // The Calls tab on the receiver's phone lists all three, newest first, the cancelled one as Missed.
+      await b.evaluate(() => document.querySelector('[data-testid=chat-tab-calls]').click());
+      assert.ok(await waitFor(async () => (await b.$$('[data-testid=call-row]')).length === 3, 15000), 'three calls in the Calls tab');
+      const rows = await b.$$eval('[data-testid=call-row]', items => items.map(item => item.innerText));
+      assert.match(rows[0], /Calls Tab Caller/); assert.match(rows[0], /Video/);
+      assert.match(rows[1], /Missed/i, 'cancelled by the caller = missed for me');
+      assert.match(rows[2], /Rejected/i);
+    } finally {
+      await one.browser.close();
+      await two.browser.close();
     }
   });
 

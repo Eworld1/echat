@@ -8,6 +8,8 @@ export interface User {
   paymentInfo?: { orangeMoney?: string; name?: string; other?: string };
   /** Clear chat (only for me): partnerId -> time; older messages in that chat are hidden for this user. */
   chatClearedAt?: Record<string, number>;
+  /** Past calls were copied into Calls history once (from the calls the phones saved in Firestore). */
+  callHistoryImportedAt?: number;
   /** Chat settings (wallpaper, text size, Enter is Send, theme, muted chats, disappearing messages). Only the owner sees them. */
   chatSettings?: ChatSettings;
   /** Login security (2-step, sessions, login history, alerts). Never sent to the app as-is: see /api/security. */
@@ -236,17 +238,32 @@ export interface ReelItem { id: string; videoUrl: string; caption: string; owner
 export interface SiteConfig { welcomeTitle?: string; welcomeSubtitle?: string; welcomeBgImage?: string; welcomeLogo?: string; primaryButtonText?: string; secondaryText?: string; bannerEnabled?: boolean; bannerText?: string; maintenanceMode?: boolean; appName?: string; themeColor?: string; updatedAt?: number; welcomePage?: any; liveAccessMode?: LiveAccessMode; }
 export interface DeviceSession { id: string; deviceName: string; browser: string; os: string; location: string; isCurrent: boolean; lastActive: number; }
 
-/** One 1-to-1 call (Echat Chat > Calls). Kept 90 days, written by the live-connection server. */
+/**
+ * One 1-to-1 call (Echat Chat > Calls). One row per call, keyed by the call's own id (the Firestore
+ * calls/{id} document the phones use to connect), so the same call is never saved twice. Never pruned.
+ */
 export interface CallLog {
   id: string;
   callerId: string;
   receiverId: string;
   callType: 'audio' | 'video';
+  /** When the call was started (rang). */
   startedAt: number;
-  /** ringing → answered / declined / missed (nobody answered) / cancelled (caller hung up before an answer). */
-  status: 'ringing' | 'answered' | 'declined' | 'missed' | 'cancelled';
+  /**
+   * ringing → answered / rejected (receiver said no) / missed (nobody answered) / cancelled (caller hung up
+   * before an answer) / failed (could not be set up or connected). "declined": older rows, read as rejected.
+   */
+  status: 'ringing' | 'answered' | 'rejected' | 'declined' | 'missed' | 'cancelled' | 'failed';
   answeredAt?: number;
   endedAt?: number;
+  /** Seconds the call was connected (answered calls that ended), else absent: never guessed. */
+  duration?: number;
+  /** Why it ended without an answer, as the phones recorded it (no_answer, unavailable, busy, …). */
+  reason?: string;
+  /** Names as the phones saw them at call time: shown only when the person has no profile on this server. */
+  callerName?: string;
+  receiverName?: string;
+  updatedAt?: number;
 }
 
 /** Echat Chat group conversation (WhatsApp-style). Messages live in their own store (GroupMessageRecord). */

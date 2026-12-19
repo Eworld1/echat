@@ -70,6 +70,10 @@ async function buildWeb(apiUrl) {
   const tailwind = (await import('@tailwindcss/vite')).default;
   process.env.VITE_API_URL = apiUrl;
   process.env.VITE_SOCKET_URL = apiUrl;
+  // The same Firebase project and database as the test server (as in production, where both use the real
+  // project): what the app writes in Firestore (calls, profiles) is what the server reads.
+  process.env.VITE_FIREBASE_PROJECT_ID = 'demo-echat';
+  process.env.VITE_FIREBASE_DATABASE_ID = '(default)';
   await build({
     root: ROOT, configFile: false, logLevel: 'warn', cacheDir: path.join(RUN, 'vite-cache'),
     build: { outDir, emptyOutDir: true, minify: false, rollupOptions: { input: { main: path.join(ROOT, 'index.html'), messenger: path.join(ROOT, 'messenger.html'), chat: path.join(ROOT, 'chat.html') } } },

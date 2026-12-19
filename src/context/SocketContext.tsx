@@ -41,6 +41,7 @@ import {
 import { callDiagnostics, describeIceServers, explainIceError, testTurnRelay } from '../services/callDiagnostics';
 import { createWsAudioRelay, TYPE_ECHO, type WsAudioRelay } from '../services/wsAudioRelay';
 import { GroupMesh, type GroupSignal } from '../services/groupCall';
+import { CALL_HISTORY_EVENT, recordCall, startCallHistorySync } from '../services/callHistory';
 import { createVideoReceiver, startVideoSender, TYPE_VIDEO, type VideoReceiver } from '../services/wsVideoRelay';
 
 export interface GroupMemberState { id: string; name: string; avatar: string; muted: boolean; video: boolean; away?: boolean }
@@ -657,6 +658,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
    */
   useEffect(() => {
     if (!user?.id) return;
+    startCallHistorySync();
     const callsQuery = query(collection(firestore, 'calls'), where('receiverId', '==', user.id), where('status', '==', 'ringing'));
     // A call that arrives while this listener is live always rings, whatever the two phones' clocks
     // say (a phone set a few minutes fast made every call look "too old" and it never rang).
@@ -684,9 +686,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (item.id === incomingCallRef.current?.id || item.id === activeCallRef.current?.id) continue;
         const busy = Boolean(activeCallRef.current || incomingCallRef.current);
         if (busy) {
-          updateDoc(doc(firestore, 'calls', item.id), { status: 'missed', reason: 'busy', endedAt: Date.now() }).catch(() => {});
+          updateDoc(doc(firestore, 'calls', item.id), { status: 'missed', reason: 'busy', endedAt: Date.now() }).then(() => recordCall(item.id)).catch(() => {});
           continue;
         }
+        recordCall(item.id); // the receiver's phone saves it too (in case the caller's phone goes away)
         showIncomingCall({
           id: item.id,
           callerId: item.callerId,
@@ -889,6 +892,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
           case 'unread_counts':
             window.dispatchEvent(new CustomEvent('echat:unread', { detail: { messages: Number(data.messages) || 0, notifications: Number(data.notifications) || 0 } }));
+            break;
+          case 'call_history_changed':
+            // A call of mine was saved (from any of my phones, or the other person's): Calls refreshes.
+            window.dispatchEvent(new CustomEvent(CALL_HISTORY_EVENT, { detail: { callId: data.callId } }));
             break;
           case 'new_notification':
             if (data.notification) {
@@ -1170,6 +1177,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         if (data.endedAt || data.status === 'declined' || data.status === 'missed') {
           const byMe = data.endedBy === user?.id;
+          if (!byMe) recordCall(callId);
           // Group call: the 1-to-1 partner left, but other people are still in the call.
           if (!byMe && groupRef.current?.members.some(member => member.id !== user?.id && member.id !== current.partnerId)) {
             setCallNotice(`${current.partnerName} left the call.`);
@@ -1236,6 +1244,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? { status: 'missed', reason: missedReason || 'cancelled', endedAt: now, endedBy: user.id, duration: 0 }
         : { endedAt: now, endedBy: user.id, duration: 0 };
     await updateDoc(doc(firestore, 'calls', callId), update).catch(error => console.warn('Could not save call end:', error));
+    recordCall(callId);
     if (call.isCaller && !connectedAt && call.status !== 'connecting') logMissedCall(call);
   }, [user?.id, cleanUpCallMedia, logMissedCall]);
   const hangUpRef = useRef(hangUp);
@@ -1908,20 +1917,21 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       try {
         await setDoc(callRef, base);
         markDocReady();
+        recordCall(callRef.id);
       } catch (error) {
         markDocFailed(error);
         throw error;
       }
       if (activeCallRef.current?.id !== callRef.id) {
         // Cancelled while the call was being created.
-        updateDoc(callRef, { status: 'missed', reason: 'cancelled', endedAt: Date.now(), endedBy: user.id }).catch(() => {});
+        updateDoc(callRef, { status: 'missed', reason: 'cancelled', endedAt: Date.now(), endedBy: user.id }).then(() => recordCall(callRef.id)).catch(() => {});
         return;
       }
       watchCallDoc(callRef.id, 'caller');
     } catch (err) {
       logCallSetupError(stage, err);
       setCallNotice(stage === 'getUserMedia' ? callMediaErrorMessage(err, callType, 'start') : 'Could not start the call. Check your internet connection and try again.');
-      if (stage !== 'getUserMedia') updateDoc(callRef, { status: 'missed', reason: 'failed', endedAt: Date.now(), endedBy: user.id }).catch(() => {});
+      if (stage !== 'getUserMedia') updateDoc(callRef, { status: 'missed', reason: 'failed', endedAt: Date.now(), endedBy: user.id }).then(() => recordCall(callRef.id)).catch(() => {});
       cleanUpCallMedia();
     } finally {
       isSettingUpCallRef.current = false;
@@ -1948,7 +1958,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       media = await getCallMedia(call.callType);
     } catch (err) {
       setCallNotice(callMediaErrorMessage(err, call.callType, 'accept'));
-      updateDoc(callRef, { status: 'declined', reason: 'no_permission', endedAt: Date.now(), endedBy: user.id }).catch(() => {});
+      updateDoc(callRef, { status: 'declined', reason: 'no_permission', endedAt: Date.now(), endedBy: user.id }).then(() => recordCall(call.id)).catch(() => {});
       cleanUpCallMedia();
       return;
     }
@@ -1973,10 +1983,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await pc.setLocalDescription(answer);
       watchCallDoc(call.id, 'receiver');
       await updateDoc(callRef, { status: 'answered', answer: { type: answer.type, sdp: answer.sdp }, answeredAt: Date.now() });
+      recordCall(call.id);
     } catch (err) {
       console.error('Failed to answer call:', err);
       setCallNotice('Could not connect the call. Check your internet connection and try again.');
-      updateDoc(callRef, { endedAt: Date.now(), endedBy: user.id }).catch(() => {});
+      updateDoc(callRef, { endedAt: Date.now(), endedBy: user.id }).then(() => recordCall(call.id)).catch(() => {});
       cleanUpCallMedia();
     }
   };
@@ -1986,7 +1997,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     stopRingtoneRef.current = null;
     const call = incomingCallRef.current;
     showIncomingCall(null);
-    if (call && user) await updateDoc(doc(firestore, 'calls', call.id), { status: 'declined', reason: 'declined', endedAt: Date.now(), endedBy: user.id }).catch(() => {});
+    if (call && user) {
+      await updateDoc(doc(firestore, 'calls', call.id), { status: 'declined', reason: 'declined', endedAt: Date.now(), endedBy: user.id }).catch(() => {});
+      recordCall(call.id);
+    }
   };
 
   const endCall = () => hangUp();

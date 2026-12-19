@@ -86,11 +86,16 @@ export interface CallHistoryItem {
   partner: User;
   direction: 'outgoing' | 'incoming';
   callType: 'audio' | 'video';
-  status: 'ringing' | 'answered' | 'declined' | 'missed' | 'cancelled';
+  /** rejected = the receiver said no; cancelled = the caller hung up before an answer; failed = never connected. */
+  status: 'ringing' | 'answered' | 'rejected' | 'missed' | 'cancelled' | 'failed';
   startedAt: number;
-  /** Seconds, for answered calls that ended. */
+  answeredAt: number | null;
+  endedAt: number | null;
+  /** Seconds, for answered calls that ended (never guessed). */
   duration: number | null;
 }
+
+export interface CallHistoryPage { calls: CallHistoryItem[]; hasMore: boolean; unavailable: boolean }
 
 export interface DirectMessage {
   _id: string;
@@ -718,10 +723,18 @@ export const api = {
     await api.groupCall(`/${encodeURIComponent(id)}/clear`, 'POST', {}, 'Could not clear this chat.');
   },
   /** My 1-to-1 calls, newest first (Echat Chat > Calls). */
-  async getCallHistory(): Promise<CallHistoryItem[]> {
-    const res = await fetch(apiUrl('/api/calls'), { headers: await privateHeaders(), cache: 'no-store' });
-    const data = await readResponse<{ calls: CallHistoryItem[] }>(res, 'Could not load your calls');
-    return Array.isArray(data.calls) ? data.calls : [];
+  /** My calls, newest first (30 a page; `before` = the oldest startedAt already shown). */
+  async getCallHistory(before?: number): Promise<CallHistoryPage> {
+    const query = before ? `?before=${before}` : '';
+    const res = await fetch(apiUrl(`/api/calls${query}`), { headers: await privateHeaders(), cache: 'no-store' });
+    const data = await readResponse<{ calls: CallHistoryItem[]; hasMore?: boolean; warnings?: string[] }>(res, 'Could not load your calls');
+    return { calls: Array.isArray(data.calls) ? data.calls : [], hasMore: data.hasMore === true, unavailable: Boolean(data.warnings?.includes('unavailable')) };
+  },
+  /** Tell the server these calls changed: it reads them itself and saves them in call history. */
+  async syncCalls(ids: string[]): Promise<Record<string, string>> {
+    const res = await fetch(apiUrl('/api/calls/sync'), { method: 'POST', headers: await privateHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ ids }) });
+    const data = await readResponse<{ results?: Record<string, string> }>(res, 'Could not save the call');
+    return data.results || {};
   },
   async getDmConversations(authUserId?: string): Promise<DirectConversation[]> {
     return cachedApiRead('dm:conversations', async () => {

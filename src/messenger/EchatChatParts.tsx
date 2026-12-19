@@ -3,6 +3,7 @@ import { ChevronRight, CircleDot, Download, FileText, HelpCircle, Home, Info, Lo
 import { CHAT_LOGO } from './chatBase';
 import { UserAvatar } from '../components/UserAvatar';
 import { api, type CallHistoryItem } from '../services/api';
+import { CALL_HISTORY_EVENT, flushCallHistory } from '../services/callHistory';
 import { useSocket } from '../context/SocketContext';
 import { lazyPage } from '../utils/lazyPage';
 import type { User } from '../types';
@@ -74,7 +75,9 @@ const length = (seconds: number) => `${Math.floor(seconds / 60)}:${String(second
 export function callLine(call: CallHistoryItem): { label: string; missed: boolean; icon: React.ElementType } {
   const incoming = call.direction === 'incoming';
   if (call.status === 'answered') return { label: `${incoming ? 'Incoming' : 'Outgoing'}${call.duration ? ` · ${length(call.duration)}` : ''}`, missed: false, icon: incoming ? PhoneIncoming : PhoneOutgoing };
-  if (call.status === 'declined') return { label: 'Declined', missed: incoming, icon: incoming ? PhoneIncoming : PhoneOutgoing };
+  if (call.status === 'rejected') return { label: incoming ? 'Rejected' : 'Rejected by them', missed: false, icon: incoming ? PhoneIncoming : PhoneOutgoing };
+  if (call.status === 'failed') return { label: 'Call failed', missed: false, icon: incoming ? PhoneIncoming : PhoneOutgoing };
+  if (call.status === 'cancelled' && !incoming) return { label: 'Cancelled', missed: false, icon: PhoneOutgoing };
   if (call.status === 'ringing') return { label: incoming ? 'Incoming' : 'Calling', missed: false, icon: incoming ? PhoneIncoming : PhoneOutgoing };
   return incoming ? { label: 'Missed', missed: true, icon: PhoneMissed } : { label: 'No answer', missed: false, icon: PhoneOutgoing };
 }
@@ -86,7 +89,7 @@ export const CallsTab: React.FC<{ onOpenChat: (user: User) => void }> = ({ onOpe
   const [error, setError] = useState('');
   const load = useCallback(() => {
     setError('');
-    api.getCallHistory().then(setCalls).catch(() => { setError(navigator.onLine ? 'Could not load your calls.' : 'You are offline. Your calls will show when you are back online.'); setCalls(current => current || []); });
+    void flushCallHistory().finally(() => api.getCallHistory().then(page => setCalls(page.calls)).catch(() => { setError(navigator.onLine ? 'Could not load your calls.' : 'You are offline. Your calls will show when you are back online.'); setCalls(current => current || []); }));
   }, []);
   useEffect(() => {
     load();
@@ -94,7 +97,8 @@ export const CallsTab: React.FC<{ onOpenChat: (user: User) => void }> = ({ onOpe
     const onVisible = () => { if (!document.hidden) load(); };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', load);
-    return () => { document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('online', load); };
+    window.addEventListener(CALL_HISTORY_EVENT, load);
+    return () => { document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('online', load); window.removeEventListener(CALL_HISTORY_EVENT, load); };
   }, [load]);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-testid="calls-tab">

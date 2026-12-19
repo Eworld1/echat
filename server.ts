@@ -18,7 +18,7 @@ import { verifyFirebaseIdToken } from './server/firebase-token.js';
 import { cleanNotificationText, formatLe, isStoryReactionText, marketCardOf, messagePreview } from './server/messagePreview.js';
 import { canManage, canModerateLevel, canPostAsPage, contentProblem, deviceName, isOwner, isShutOut, levelOf, logActivity, mutedUntil } from './server/placeRules.js';
 import type { DirectMessageRecord } from './server/persistence.js';
-import type { Comment, Group, GroupPost, Message, Page, PagePost, User } from './server/types.js';
+import type { CallLog, Comment, Group, GroupPost, Message, Page, PagePost, User } from './server/types.js';
 import { isValidPushToken, pushReady, removePushToken, savePushToken, sendPush, type PushPayload } from './server/push.js';
 import { emailConfigured, sendPlainEmail } from './server/verification.js';
 import { RESPONSE_TIMING, VerificationError, accountEmail, completeReset, completeSignup, confirmAccountEmail, keepSignedInToken, normalizeEmail, pendingAccountEmail, sendAccountEmailCode, sendResetCode, sendSignupCode, verificationStatus } from './server/verification.js';
@@ -34,6 +34,7 @@ import { createClassVideoService } from './server/learning/video.js';
 import { LiveChatError, createLiveChat, describe, limitsFromEnv } from './server/liveChat.js';
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './server/chatSettings.js';
 import { registerChatGroupRoutes } from './server/chatGroups.js';
+import { callLogFromDoc, callStillOpen, missedCallsFromChat, publicCallStatus, type FirestoreCallDoc } from './server/callHistory.js';
 import { LOCKDOWN_MS, addHistory, checkEnrolmentEmailCode, lockdownActive, pinHashOf, type AdvancedSecurity, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
 
@@ -2741,25 +2742,120 @@ groupUnread = registerChatGroupRoutes(app, {
 }).unreadFor;
 
 // ----- Call history (Echat Chat > Calls): my own 1-to-1 calls only, newest first -----
-app.get('/api/calls', (req: Request, res: Response) => {
+// The phones connect calls through Firestore calls/{id}. They tell the server "call X changed" and the server
+// reads that document itself and saves one row per call (server/callHistory.ts). MongoDB keeps the rows.
+const CALL_PAGE = 30;
+const CALL_SYNC_MAX = 20;
+type CallSyncResult = 'saved' | 'unchanged' | 'not_found' | 'not_yours' | 'invalid' | 'unavailable';
+
+/** Read calls/{id} with Firebase Admin and save it, when the asking person is its caller or receiver. */
+async function syncCallFromFirestore(callId: string, userId: string): Promise<CallSyncResult> {
+  if (!firestore) return 'unavailable';
+  const snapshot = await firestore.collection('calls').doc(callId).get();
+  if (!snapshot.exists) return 'not_found';
+  const data = snapshot.data() as FirestoreCallDoc;
+  if (data.callerId !== userId && data.receiverId !== userId) return 'not_yours';
+  const log = callLogFromDoc(callId, data);
+  if (!log) return 'invalid';
+  if (!db.upsertCallLog(log)) return 'unchanged';
+  // Every phone of both people refreshes its Calls list (same history on all devices).
+  for (const person of [log.callerId, log.receiverId]) socketManager.sendToUser(person, { type: 'call_history_changed', callId });
+  return 'saved';
+}
+
+/**
+ * Once per person: copy their past calls in from Firestore (every call the phones ever made is kept there,
+ * the rules never delete one). Only their own calls (caller or receiver). Same ids, so never twice.
+ */
+const callImports = new Map<string, Promise<void>>();
+function importPastCalls(userId: string): Promise<void> {
+  const user = db.getUserById(userId);
+  if (!firestore || !user || user.callHistoryImportedAt) return Promise.resolve();
+  const running = callImports.get(userId);
+  if (running) return running;
+  const store = firestore;
+  const job = (async () => {
+    const [asCaller, asReceiver] = await Promise.all([
+      store.collection('calls').where('callerId', '==', userId).limit(1000).get(),
+      store.collection('calls').where('receiverId', '==', userId).limit(1000).get()
+    ]);
+    let saved = 0;
+    for (const doc of [...asCaller.docs, ...asReceiver.docs]) {
+      const log = callLogFromDoc(doc.id, doc.data() as FirestoreCallDoc);
+      if (log && db.upsertCallLog(log)) saved += 1;
+    }
+    // Safety net: "Missed … call" chat items with no call behind them (never a second row for one call).
+    for (const log of missedCallsFromChat(db.listLegacyMessagesForUser(userId), db.callLogsFor(userId, 100000))) {
+      if (!db.getCallLog(log.id) && db.upsertCallLog(log)) saved += 1;
+    }
+    db.updateUser(userId, { callHistoryImportedAt: Date.now() });
+    console.info(`[Calls] past calls imported for one account: ${saved} saved`);
+  })().catch(error => { console.warn('[Calls] past calls import failed (will try again):', error instanceof Error ? error.message : error); })
+    .finally(() => { callImports.delete(userId); });
+  callImports.set(userId, job);
+  return job;
+}
+
+/** How the other person is shown: their profile (with their photo privacy), else the name saved with the call. */
+function callPartner(log: CallLog, viewerId: string) {
+  const outgoing = log.callerId === viewerId;
+  const partnerId = outgoing ? log.receiverId : log.callerId;
+  const partner = db.getUserById(partnerId);
+  if (partner) return db.sanitizeUser(partner, viewerId);
+  return { id: partnerId, name: (outgoing ? log.receiverName : log.callerName) || 'Echat user', avatar: '' };
+}
+
+app.get('/api/calls', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
-  const calls = db.callLogsFor(authUser.id, 100).flatMap(log => {
-    const outgoing = log.callerId === authUser.id;
-    const partner = db.getUserById(outgoing ? log.receiverId : log.callerId);
-    if (!partner) return [];
-    return [{
-      id: log.id,
-      partner: db.sanitizeUser(partner, authUser.id),
-      direction: outgoing ? 'outgoing' : 'incoming',
-      callType: log.callType,
-      status: log.status,
-      startedAt: log.startedAt,
-      duration: log.answeredAt && log.endedAt ? Math.max(0, Math.round((log.endedAt - log.answeredAt) / 1000)) : null
-    }];
-  });
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ calls });
+  const limit = Math.min(Math.max(Number(req.query.limit) || CALL_PAGE, 1), 100);
+  const before = Number(req.query.before) > 0 ? Number(req.query.before) : undefined;
+  const warnings: string[] = [];
+  if (!firestore) warnings.push('unavailable');
+  try {
+    // First visit: bring in the calls made before call history was saved. Waits at most 8 s.
+    if (!before) await Promise.race([importPastCalls(authUser.id), new Promise(resolve => setTimeout(resolve, 8000))]);
+    let rows = db.callLogsFor(authUser.id, limit + 1, before);
+    // Calls that may have ended since they were saved (a phone lost its connection): read again, max 5.
+    const open = rows.filter(callStillOpen).slice(0, 5);
+    if (open.length && firestore) {
+      await Promise.all(open.map(log => syncCallFromFirestore(log.id, authUser.id).catch(() => 'unavailable')));
+      rows = db.callLogsFor(authUser.id, limit + 1, before);
+    }
+    const hasMore = rows.length > limit;
+    const calls = rows.slice(0, limit).map(log => ({
+      id: log.id,
+      partner: callPartner(log, authUser.id),
+      direction: log.callerId === authUser.id ? 'outgoing' : 'incoming',
+      callType: log.callType,
+      status: publicCallStatus(log.status),
+      startedAt: log.startedAt,
+      answeredAt: log.answeredAt ?? null,
+      endedAt: log.endedAt ?? null,
+      duration: log.status === 'answered' && typeof log.duration === 'number' ? log.duration : null
+    }));
+    res.json({ calls, hasMore, ...(warnings.length ? { warnings } : {}) });
+  } catch (error) {
+    console.error('[Calls] list failed:', error instanceof Error ? error.message : error);
+    res.status(500).json({ error: 'Could not load your calls. Please try again.' });
+  }
+});
+
+/** The phone saw call(s) change: the server reads each one from Firestore and saves it (ids only, max 20). */
+app.post('/api/calls/sync', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const ids: unknown[] = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  const valid = [...new Set(ids.filter((id): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{6,64}$/.test(id)))].slice(0, CALL_SYNC_MAX);
+  if (!valid.length) return res.status(400).json({ error: 'No calls to save.' });
+  if (!firestore) return res.status(503).json({ error: 'Call history is not available right now.', code: 'call-history-unavailable' });
+  const results: Record<string, CallSyncResult | 'error'> = {};
+  await Promise.all(valid.map(async id => {
+    try { results[id] = await syncCallFromFirestore(id, authUser.id); }
+    catch (error) { results[id] = 'error'; console.warn('[Calls] sync failed:', error instanceof Error ? error.message : error); }
+  }));
+  res.json({ results });
 });
 
 // ----- Chat settings (WhatsApp style): saved on the account, so they come back on every phone -----
