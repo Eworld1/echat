@@ -1,0 +1,26 @@
+{
+  "name": "Echat Chat",
+  "short_name": "Echat Chat",
+  "description": "Chats, groups, voice and video calls with your Echat friends. By EWORLD.",
+  "id": "/chat",
+  "start_url": "/chat?source=pwa",
+  "scope": "/chat",
+  "display": "standalone",
+  "display_override": ["standalone"],
+  "orientation": "portrait-primary",
+  "background_color": "#FFFFFF",
+  "theme_color": "#0B5C3F",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["social", "communication"],
+  "icons": [
+    { "src": "/chat/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/chat/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/chat/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/chat/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Calls", "url": "/chat?tab=calls&source=shortcut", "icons": [{ "src": "/chat/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Status", "url": "/chat?tab=status&source=shortcut", "icons": [{ "src": "/chat/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
+  ]
+}

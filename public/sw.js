@@ -1,12 +1,14 @@
 /* Echat service worker: makes the app installable and fast, never touches live data. */
-const VERSION = 'echat-v9';
+const VERSION = 'echat-v10';
 const STATIC_CACHE = `${VERSION}-static`;
 const OFFLINE_URL = '/offline.html';
 const PRECACHE = [OFFLINE_URL, '/echat-logo.png', '/echat-logo-256.png', '/echat-logo-192.png', '/logo-mark-blue.svg', '/logo-blue.svg', '/logo-192.png', '/logo-512.png', '/apple-touch-icon.png', '/favicon.svg', '/manifest.webmanifest'];
 
-// Echat Chat (/messenger) opens with no internet: its page and the build files it loads are kept here too,
-// so "Open saved chats" works offline even on a phone that never opened /messenger before.
-const CHAT_SHELL = '/messenger.html';
+// Echat Chat (/chat, and the older /messenger) opens with no internet: its page and the build files it loads
+// are kept here too, so "Open saved chats" works offline even on a phone that never opened Echat Chat before.
+// (Once Echat Chat is opened, its own worker, /chat-sw.js with scope /chat, takes over that address.)
+const CHAT_SHELL = '/chat.html';
+const OLD_CHAT_SHELL = '/messenger.html';
 let chatShellSavedAt = 0;
 const saveChatShell = async () => {
   if (Date.now() - chatShellSavedAt < 30 * 60 * 1000) return;
@@ -32,7 +34,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k))))
+      // Only Echat's own older caches: Echat Chat's caches (echat-chat-*, echat-messenger-*) belong to its worker.
+      .then((keys) => Promise.all(keys.filter((k) => /^echat-v\d+-/.test(k) && !k.startsWith(`${VERSION}-`)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -48,11 +51,12 @@ self.addEventListener('fetch', (event) => {
 
   // Page loads: network first. Offline: Echat Chat opens with its saved chats; other pages show the offline page.
   if (req.mode === 'navigate') {
-    const isChat = url.pathname === '/messenger' || url.pathname.startsWith('/messenger/') || url.pathname === CHAT_SHELL;
+    const isChat = url.pathname === '/chat' || url.pathname.startsWith('/chat/') || url.pathname === CHAT_SHELL;
+    const isOldChat = url.pathname === '/messenger' || url.pathname.startsWith('/messenger/') || url.pathname === OLD_CHAT_SHELL;
     event.respondWith(
       fetch(req)
         .then((res) => { if (res.ok) event.waitUntil(saveChatShell().catch(() => {})); return res; })
-        .catch(() => (isChat ? caches.match(CHAT_SHELL).then((hit) => hit || caches.match(OFFLINE_URL)) : caches.match(OFFLINE_URL)))
+        .catch(() => (isChat || isOldChat ? caches.match(CHAT_SHELL).then((hit) => hit || caches.match(OFFLINE_URL)) : caches.match(OFFLINE_URL)))
     );
     return;
   }

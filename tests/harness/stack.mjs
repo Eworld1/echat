@@ -72,7 +72,7 @@ async function buildWeb(apiUrl) {
   process.env.VITE_SOCKET_URL = apiUrl;
   await build({
     root: ROOT, configFile: false, logLevel: 'warn', cacheDir: path.join(RUN, 'vite-cache'),
-    build: { outDir, emptyOutDir: true, minify: false, rollupOptions: { input: { main: path.join(ROOT, 'index.html'), messenger: path.join(ROOT, 'messenger.html') } } },
+    build: { outDir, emptyOutDir: true, minify: false, rollupOptions: { input: { main: path.join(ROOT, 'index.html'), messenger: path.join(ROOT, 'messenger.html'), chat: path.join(ROOT, 'chat.html') } } },
     plugins: [react(), tailwind(), {
       name: 'echat-test-emulators', enforce: 'pre',
       // The test website signs in to the emulators, never to the real Firebase project.
@@ -90,7 +90,7 @@ function serveStatic(dir, port) {
   const server = http.createServer((req, res) => {
     const clean = decodeURIComponent((req.url || '/').split('?')[0]);
     let file = path.join(dir, clean);
-    if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dir, clean.startsWith('/messenger') ? 'messenger.html' : 'index.html');
+    if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dir, clean === '/chat' || clean.startsWith('/chat/') ? 'chat.html' : clean.startsWith('/messenger') ? 'messenger.html' : 'index.html');
     res.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream' });
     fs.createReadStream(file).pipe(res);
   });

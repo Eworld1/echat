@@ -7,15 +7,18 @@ import '../index.css';
 import { installAvatarFallback } from '../utils/avatar';
 import { UpdateToast } from '../components/UpdateToast.tsx';
 import { startUpdateChecks } from '../services/appUpdate';
+import { CHAT_BASE } from './chatBase';
 
 installAvatarFallback();
 // A new version is out -> small "New update available · Refresh" toast (never a forced reload).
 startUpdateChecks();
 
-// Own worker for /messenger: opens offline with the last saved chats. Production only.
+// Echat Chat's own worker, only for its own address (/chat, or /messenger for older installs): keeps the app
+// and its saved chats opening offline, and never touches the main Echat app's worker or caches. Production only.
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/messenger-sw.js', { scope: '/messenger' }).catch(err => console.warn('Messenger service worker not registered:', err));
+    const [script, scope] = CHAT_BASE === '/chat' ? ['/chat-sw.js', '/chat'] : ['/messenger-sw.js', '/messenger'];
+    navigator.serviceWorker.register(script, { scope }).catch(err => console.warn('Echat Chat service worker not registered:', err));
   });
 }
 

@@ -167,7 +167,7 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     const fresh = await openBrowser(SIZES.phone);
     try {
       const { page } = fresh;
-      await page.goto(`${stack.webUrl}/messenger`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${stack.webUrl}/chat`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('#echat-login-email', { timeout: 20000 });
       const text = await bodyText(page);
       assert.match(text, /Welcome back/);
@@ -384,10 +384,45 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     assert.deepEqual(crashes, [], `no crashes: ${crashes.slice(0, 3).join(' | ')}`);
   });
 
+  it('two separate apps: Echat at / and Echat Chat at /chat, each with its own manifest, icon, worker and caches', async () => {
+    const { page } = phone;
+    const get = async (url) => { const res = await fetch(`${stack.webUrl}${url}`); return { status: res.status, type: res.headers.get('content-type') || '', text: await res.text() }; };
+    const chat = JSON.parse((await get('/chat/manifest.webmanifest')).text);
+    assert.equal(chat.name, 'Echat Chat'); assert.equal(chat.short_name, 'Echat Chat');
+    assert.equal(chat.id, '/chat'); assert.equal(chat.scope, '/chat'); assert.match(chat.start_url, /^\/chat(\?|$)/);
+    assert.equal(chat.display, 'standalone');
+    assert.ok(chat.icons.some(i => i.purpose === 'maskable' && i.sizes === '512x512') && chat.icons.some(i => i.purpose === 'any' && i.sizes === '192x192'), 'normal and shape-safe icons');
+    for (const icon of chat.icons) { const res = await fetch(`${stack.webUrl}${icon.src}`); assert.equal(res.status, 200, icon.src); assert.match(res.headers.get('content-type') || '', /image\/png/); }
+    const main = JSON.parse((await get('/manifest.webmanifest')).text);
+    assert.equal(main.name, 'Echat'); assert.equal(main.id, '/'); assert.equal(main.scope, '/'); assert.notEqual(main.id, chat.id, 'different app identities');
+    // Each page links its own manifest.
+    await page.goto(`${stack.webUrl}/chat`, { waitUntil: 'domcontentloaded' });
+    assert.equal(await page.evaluate(() => document.querySelector('link[rel=manifest]').getAttribute('href')), '/chat/manifest.webmanifest');
+    assert.equal(await page.evaluate(() => document.querySelector('link[rel=apple-touch-icon]').getAttribute('href')), '/chat/apple-touch-icon.png');
+    // Signed in on Echat already: one tap "Continue as …" (no password), then Chats.
+    assert.ok(await waitFor(async () => (await clickText(page, /^continue as /)) || Boolean(await page.$('[data-testid=chat-tab-chats]')), 20000), 'same account, no new login');
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=chat-tab-chats]')), 20000), 'Echat Chat opens on Chats');
+    assert.match(await page.evaluate(() => document.querySelector('header img')?.getAttribute('src') || ''), /^\/chat\/icon-192\.png$/, 'its own logo in the header');
+    // Its own worker, only for /chat; the main worker stays at /.
+    assert.ok(await waitFor(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).some(r => new URL(r.scope).pathname === '/chat' && r.active)), 15000), 'Echat Chat worker for /chat');
+    await page.goto(`${stack.webUrl}/home`, { waitUntil: 'domcontentloaded' });
+    assert.equal(await page.evaluate(() => document.querySelector('link[rel=manifest]').getAttribute('href')), '/manifest.webmanifest', 'Echat keeps its own manifest');
+    assert.ok(await waitFor(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).some(r => new URL(r.scope).pathname === '/' && r.active)), 15000), 'Echat worker for /');
+    const scopes = await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map(r => new URL(r.scope).pathname));
+    assert.equal(new Set(scopes).size, scopes.length, `no duplicate workers (${scopes.join(', ')})`);
+    // Updating the main app's worker never deletes Echat Chat's saved app.
+    assert.ok(await waitFor(() => page.evaluate(async () => (await caches.keys()).some(k => k.startsWith('echat-chat-'))), 10000), 'Echat Chat cache present');
+    const keys = await page.evaluate(async () => caches.keys());
+    assert.ok(keys.some(k => /^echat-v\d+-static$/.test(k)) && keys.some(k => k.startsWith('echat-chat-')), `both caches live side by side (${keys.join(', ')})`);
+    // The older address keeps working for people who installed it before.
+    await page.goto(`${stack.webUrl}/messenger?from=echat`, { waitUntil: 'domcontentloaded' });
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=chat-tab-chats]')), 20000), '/messenger still opens Echat Chat');
+  });
+
   it('Echat Chat: opens from Echat with no second login, green header, Chats / Calls / Status / Settings', async () => {
     const { page, errors } = phone;
     const before = errors.length;
-    await page.goto(`${stack.webUrl}/messenger?from=echat`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${stack.webUrl}/chat?from=echat`, { waitUntil: 'domcontentloaded' });
     assert.ok(await waitFor(async () => /by EWORLD/.test(await bodyText(page)) && Boolean(await page.$('[data-testid=chat-tab-chats]')), 20000), 'Echat Chat opens straight away (no "Continue as")');
     assert.equal(await page.evaluate(() => document.title), 'Echat Chat');
     await page.evaluate(() => document.querySelector('[data-testid=chat-tab-calls]').click());
@@ -430,7 +465,7 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       await page.waitForSelector(`[data-testid=${rowId}] [data-choice=${value}]`, { timeout: 5000 });
       await page.evaluate((id, v) => document.querySelector(`[data-testid=${id}] [data-choice=${v}]`).click(), rowId, value);
     };
-    await page.goto(`${stack.webUrl}/messenger?from=echat`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${stack.webUrl}/chat?from=echat`, { waitUntil: 'domcontentloaded' });
     assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=chat-tab-settings]')), 20000));
     await page.evaluate(() => document.querySelector('[data-testid=chat-tab-settings]').click());
     await page.waitForSelector('[data-testid=settings-sections]', { timeout: 10000 });
@@ -579,7 +614,7 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     try {
       const { page } = fresh;
       assert.ok(await loginAs(page, first.email, first.password), 'first account logs in');
-      await page.goto(`${stack.webUrl}/messenger?from=echat`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${stack.webUrl}/chat?from=echat`, { waitUntil: 'domcontentloaded' });
       assert.ok(await waitFor(async () => /Secret for first only/.test(await bodyText(page)), 20000), 'first account sees its chat');
       await page.evaluate(() => document.querySelector('[data-testid=chat-tab-settings]').click());
       await page.waitForSelector('[data-testid=settings-logout]', { timeout: 10000 });

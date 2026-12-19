@@ -36,6 +36,8 @@ export default defineConfig({
       input: {
         main: path.resolve(import.meta.dirname, 'index.html'),
         messenger: path.resolve(import.meta.dirname, 'messenger.html'),
+        // Echat Chat as its own installable app at /chat (its own manifest, icon and worker).
+        chat: path.resolve(import.meta.dirname, 'chat.html'),
       },
       output: {
         manualChunks(id: string) {

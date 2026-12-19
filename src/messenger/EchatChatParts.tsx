@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ChevronRight, CircleDot, Download, FileText, HelpCircle, Home, Info, LogOut, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Settings as SettingsIcon, UserRound, Video } from 'lucide-react';
-import { EchatLogo } from '../components/EchatLogo';
+import { CHAT_LOGO } from './chatBase';
 import { UserAvatar } from '../components/UserAvatar';
 import { api, type CallHistoryItem } from '../services/api';
 import { useSocket } from '../context/SocketContext';
@@ -17,12 +17,12 @@ export const openEchat = (path = '/home', standalone = false) => {
   else window.location.assign(path);
 };
 
-/** Green Echat Chat bar: official logo, "Echat" + "by EWORLD", and the buttons on the right. */
+/** Green Echat Chat bar: the official Echat Chat logo, "Echat Chat" + "by EWORLD", and the buttons on the right. */
 export const EchatChatHeader: React.FC<{ title?: string; right?: React.ReactNode }> = ({ title, right }) => (
   <header className="flex shrink-0 items-center gap-2.5 bg-[#0B5C3F] px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] text-white">
-    <EchatLogo size={34} className="rounded-[9px] bg-white" />
+    <img src={CHAT_LOGO} alt="Echat Chat" width={36} height={36} className="h-9 w-9 shrink-0 rounded-[10px] ring-1 ring-white/60" />
     <div className="min-w-0 flex-1 leading-none">
-      <p className="text-[22px] font-bold">{title || 'Echat'}</p>
+      <p className="truncate text-[21px] font-bold">{title || 'Echat Chat'}</p>
       <p className="mt-1 text-[10.5px] font-semibold tracking-[0.14em] text-white/80">by EWORLD</p>
     </div>
     {right}

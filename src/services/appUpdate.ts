@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react';
  * person refreshes or opens the app again, so a chat in progress is never interrupted.
  */
 const CHECK_EVERY_MS = 5 * 60 * 1000;
-const ENTRY = /\/assets\/(main|index|messenger)-[A-Za-z0-9_-]+\.js/;
+const ENTRY = /\/assets\/(main|index|messenger|chat)-[A-Za-z0-9_-]+\.js/;
 
 let available = false;
 let started = false;
@@ -40,8 +40,8 @@ export async function checkForUpdate(): Promise<boolean> {
   if (!current || checking || available) return available;
   checking = true;
   try {
-    // The page this app was opened from: /messenger for Messenger, the main app otherwise.
-    const page = current.includes('/messenger-') ? '/messenger' : '/home';
+    // The page this app was opened from: Echat Chat (/chat, older /messenger) or the main app.
+    const page = current.includes('/chat-') ? '/chat' : current.includes('/messenger-') ? '/messenger' : '/home';
     const res = await fetch(page, { cache: 'no-store', credentials: 'same-origin' });
     if (!res.ok) return available;
     const live = (await res.text()).match(ENTRY)?.[0] || '';

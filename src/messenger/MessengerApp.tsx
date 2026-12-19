@@ -15,6 +15,7 @@ import { EmailReminder } from '../components/email/EmailReminder';
 import { ContentShield } from '../components/security/ContentShield';
 import { PinRequestHost } from '../components/security/PinRequestHost';
 import { CallScreen } from '../components/CallScreen';
+import { CHAT_BASE, CHAT_LOGO } from './chatBase';
 import { MessagePopupHost } from '../components/chat/MessagePopupHost';
 import { UserAvatar } from '../components/UserAvatar';
 import { MessagesPage } from '../pages/MessagesPage';
@@ -41,7 +42,7 @@ const useOnline = () => {
 
 const Boot: React.FC<{ label?: string }> = ({ label = 'Echat Chat' }) => (
   <div className="fixed inset-0 flex flex-col items-center justify-center gap-3 bg-white">
-    <img src="/messenger/icon-192.png" alt="" className="h-20 w-20 rounded-[22px]" />
+    <img src={CHAT_LOGO} alt="" className="h-24 w-24" />
     <p className="text-[15px] font-semibold text-slate-800">{label}</p>
     <p className="text-xs text-slate-500">by EWORLD</p>
   </div>
@@ -56,7 +57,7 @@ const MessengerLogin: React.FC = () => {
   const cached = readCachedProfile();
   return (
     <React.Suspense fallback={<Boot />}>
-      <AuthScreen isOpen welcomeName={cached?.name?.split(' ')[0] || undefined} />
+      <AuthScreen isOpen brand="chat" welcomeName={cached?.name?.split(' ')[0] || undefined} />
     </React.Suspense>
   );
 };
@@ -66,7 +67,7 @@ const ContinueAs: React.FC<{ user: User; onContinue: () => void }> = ({ user, on
   const { logout } = useAuth();
   return (
     <main className="ec-human flex min-h-[100dvh] flex-col items-center justify-center bg-white px-6 py-10 text-center">
-      <img src="/messenger/icon-192.png" alt="" className="h-16 w-16 rounded-[18px]" />
+      <img src={CHAT_LOGO} alt="Echat Chat" className="h-16 w-16" />
       <h1 className="mt-4 text-xl font-bold text-slate-900">Echat Chat</h1>
       <div className="mt-8 flex flex-col items-center">
         <UserAvatar src={user.avatar} name={user.name || 'eChat user'} size={96} />
@@ -152,7 +153,7 @@ const InstallSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/50 p-4 sm:items-center" onClick={onClose}>
       <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-md" onClick={event => event.stopPropagation()}>
         <div className="flex items-start gap-3">
-          <img src="/messenger/icon-192.png" alt="" className="h-14 w-14 rounded-lg" />
+          <img src={CHAT_LOGO} alt="" className="h-14 w-14" />
           <div className="min-w-0 flex-1"><p className="text-lg font-bold text-slate-900">Install Echat Chat</p><p className="text-xs text-slate-500">Own app icon, opens fast, works offline with your saved chats.</p></div>
           <button type="button" onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-700"><X size={20} /></button>
         </div>
@@ -176,8 +177,9 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
   const standalone = isStandalone();
   const unread = useUnreadCounts(user.id).messages;
   const [tab, setTabState] = useState<ChatTab>(() => {
-    const saved = sessionStorage.getItem(TAB_KEY);
-    return saved === 'calls' || saved === 'status' || saved === 'settings' ? saved : 'chats';
+    // App icon shortcuts (long-press: Calls / Status) open that tab; otherwise the last tab of this visit, else Chats.
+    const wanted = new URLSearchParams(window.location.search).get('tab') || sessionStorage.getItem(TAB_KEY);
+    return wanted === 'calls' || wanted === 'status' || wanted === 'settings' ? wanted : 'chats';
   });
   const setTab = (next: ChatTab) => { setTabState(next); try { sessionStorage.setItem(TAB_KEY, next); } catch { /* blocked */ } };
   const [openUserId, setOpenUserId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('chat'));
@@ -192,11 +194,11 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
   };
 
   // Clean the URL (?install=1, ?chat=…, ?from=echat) so a refresh doesn't repeat them.
-  useEffect(() => { if (window.location.search) window.history.replaceState(null, '', '/messenger'); }, []);
+  useEffect(() => { if (window.location.search) window.history.replaceState(null, '', CHAT_BASE); }, []);
   // Phone Back / swipe-back like WhatsApp: each chat or sheet that opens adds one history entry and Back
   // closes the top one (chat -> chat list; Calls / Status / Settings -> Chats). On Chats, Back leaves as usual.
   useEffect(() => {
-    const stopListening = onBackActionOpened(() => window.history.pushState({ echatMessengerBack: true }, '', '/messenger'));
+    const stopListening = onBackActionOpened(() => window.history.pushState({ echatMessengerBack: true }, '', CHAT_BASE));
     const onPop = () => {
       if (runTopBackAction()) return;
       // Nothing open (the chat was closed with the on-screen arrow): skip the leftover entry.

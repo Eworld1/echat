@@ -396,7 +396,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
       {/* Get Echat Chat (separate chat app, same account) */}
       <div className="flex items-center gap-3 rounded-lg border border-[#DADDE1] bg-white p-4">
-        <img src="/messenger/icon-192.png" alt="" className="h-12 w-12 shrink-0 rounded-lg" />
+        <img src="/chat/icon-192.png" alt="" className="h-12 w-12 shrink-0" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold text-slate-900">Get Echat Chat</p>
           <p className="text-xs text-slate-500">Faster, low-data chats and calls. Same account, same chats.</p>
