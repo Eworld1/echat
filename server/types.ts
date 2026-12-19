@@ -264,6 +264,22 @@ export interface CallLog {
   callerName?: string;
   receiverName?: string;
   updatedAt?: number;
+  /**
+   * Group call (a 1-to-1 call someone added people to). callerId = who started it; receiverId is empty.
+   * Everyone invited is listed, with what happened for them, as the live-call server saw it.
+   */
+  group?: { participants: GroupCallParticipant[] };
+}
+
+/** One person in a group call: invited (still ringing), joined, didn't answer, declined, or busy in another call. */
+export interface GroupCallParticipant {
+  id: string;
+  outcome: 'invited' | 'joined' | 'no_answer' | 'declined' | 'busy';
+  invitedBy?: string;
+  invitedAt?: number;
+  /** First time they joined, and when they last left (server clock). */
+  joinedAt?: number;
+  leftAt?: number;
 }
 
 /** Echat Chat group conversation (WhatsApp-style). Messages live in their own store (GroupMessageRecord). */

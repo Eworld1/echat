@@ -1,6 +1,8 @@
 import { Server as HttpServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
+import crypto from 'crypto';
 import { db } from './db.js';
+import type { CallLog, GroupCallParticipant } from './types.js';
 
 interface GroupMember { id: string; name: string; avatar: string; muted: boolean; video: boolean; ws: WebSocket | null; awayTimer?: ReturnType<typeof setTimeout> }
 interface GroupRoom {
@@ -11,6 +13,8 @@ interface GroupRoom {
   members: Map<string, GroupMember>;
   /** Invited and still ringing: userId -> { inviterId, timer }. */
   pending: Map<string, { inviterId: string; timer: ReturnType<typeof setTimeout> }>;
+  /** Call history row of this group call (its id is made here, never by a phone). */
+  log: { id: string; creatorId: string; callType: 'audio' | 'video'; startedAt: number; endedAt?: number; people: Map<string, GroupCallParticipant> };
 }
 
 interface ClientConnection {
@@ -110,6 +114,12 @@ export class SocketManager {
     this.setupListeners();
   }
 
+  /** Is this group call (call history id) still going on this server? */
+  public isGroupCallLive(logId: string): boolean {
+    for (const room of this.rooms.values()) if (room.log.id === logId) return true;
+    return false;
+  }
+
   public getActiveCount(): number {
     return this.wss.clients.size;
   }
@@ -207,6 +217,34 @@ export class SocketManager {
     for (const room of this.rooms.values()) if (room.members.has(userId)) return room;
     return undefined;
   }
+  /** What happened for one person in this group call (only ever moves forward: joined stays joined). */
+  private groupPerson(room: GroupRoom, userId: string, patch: Partial<GroupCallParticipant>) {
+    const person = room.log.people.get(userId) || { id: userId, outcome: 'invited' as const };
+    if (person.joinedAt && patch.outcome && patch.outcome !== 'joined') delete patch.outcome; // joined before: keep "joined"
+    room.log.people.set(userId, { ...person, ...patch });
+  }
+  /** Save the group call in call history; every person in it refreshes their Calls list. */
+  private saveGroupLog(room: GroupRoom) {
+    const people = [...room.log.people.values()];
+    const joinedOthers = people.some(person => person.id !== room.log.creatorId && person.joinedAt);
+    const log: CallLog = {
+      id: room.log.id,
+      callerId: room.log.creatorId,
+      receiverId: '',
+      callType: room.log.callType,
+      startedAt: room.log.startedAt,
+      status: joinedOthers ? 'answered' : room.log.endedAt ? 'missed' : 'ringing',
+      ...(room.log.endedAt ? { endedAt: room.log.endedAt } : {}),
+      group: { participants: people.map(person => ({ ...person })) }
+    };
+    try {
+      if (!db.upsertCallLog(log)) return;
+    } catch (error) {
+      console.warn('[Calls] group call not saved:', error instanceof Error ? error.message : error);
+      return;
+    }
+    for (const person of people) this.sendToUser(person.id, { type: 'call_history_changed', callId: log.id });
+  }
   private makeMember(userId: string, ws: WebSocket | null, state?: { muted?: unknown; video?: unknown }): GroupMember {
     const user = db.getUserById(userId);
     return { id: userId, name: user?.name || 'Echat user', avatar: user?.avatar || '', muted: state?.muted === true, video: state?.video === true, ws };
@@ -225,6 +263,13 @@ export class SocketManager {
     return room.members.size + room.pending.size + partnerJoining;
   }
   private endRoom(room: GroupRoom, reason: string) {
+    const now = Date.now();
+    room.log.endedAt = now;
+    for (const userId of room.pending.keys()) this.groupPerson(room, userId, { outcome: 'no_answer' });
+    for (const userId of room.members.keys()) this.groupPerson(room, userId, { leftAt: now });
+    // The 1-to-1 partner who never came into the group part: not answered.
+    for (const person of room.log.people.values()) if (person.outcome === 'invited') this.groupPerson(room, person.id, { outcome: 'no_answer' });
+    this.saveGroupLog(room);
     for (const p of room.pending.values()) clearTimeout(p.timer);
     for (const userId of room.pending.keys()) this.sendToUser(userId, { type: 'conf_invite_cancelled', roomId: room.id });
     for (const member of room.members.values()) {
@@ -238,10 +283,12 @@ export class SocketManager {
     if (!member) return;
     if (member.awayTimer) clearTimeout(member.awayTimer);
     room.members.delete(userId);
+    this.groupPerson(room, userId, { leftAt: Date.now() });
     if (why === 'removed' && member.ws?.readyState === WebSocket.OPEN) member.ws.send(JSON.stringify({ type: 'conf_removed', roomId: room.id }));
     // The call only ends when the last person leaves (or the host ends it).
     if (room.members.size === 0 || (room.members.size === 1 && room.pending.size === 0)) { this.endRoom(room, 'everyone_left'); return; }
     if (room.hostId === userId) room.hostId = room.members.keys().next().value as string;
+    this.saveGroupLog(room);
     this.sendRoom(room, { event: why === 'removed' ? 'removed' : 'left', userId, name: member.name });
   }
   /** Connection dropped: keep the seat for 20s so a phone that reconnects stays in the call. */
@@ -267,9 +314,16 @@ export class SocketManager {
       case 'conf_create': {
         const partnerId = typeof payload.partnerId === 'string' ? payload.partnerId : '';
         if (!roomId || this.rooms.has(roomId) || this.roomOfUser(userId)) { reply({ type: 'conf_error', roomId, error: 'Already in a group call.' }); return; }
-        const room: GroupRoom = { id: roomId, hostId: userId, linked: partnerId && partnerId !== userId ? [userId, partnerId] : null, members: new Map(), pending: new Map() };
+        const now = Date.now();
+        const room: GroupRoom = {
+          id: roomId, hostId: userId, linked: partnerId && partnerId !== userId ? [userId, partnerId] : null, members: new Map(), pending: new Map(),
+          log: { id: `group_${crypto.randomBytes(9).toString('hex')}`, creatorId: userId, callType: payload.video === true ? 'video' : 'audio', startedAt: now, people: new Map() }
+        };
         room.members.set(userId, this.makeMember(userId, ws, payload));
         this.rooms.set(roomId, room);
+        this.groupPerson(room, userId, { outcome: 'joined', joinedAt: now });
+        if (room.linked) this.groupPerson(room, partnerId, { outcome: 'invited', invitedBy: userId, invitedAt: now });
+        this.saveGroupLog(room);
         // The 1-to-1 partner joins the room straight away (no ringing: they are already in the call).
         if (room.linked) this.sendToUser(partnerId, { type: 'conf_started', roomId, hostId: userId });
         reply({ type: 'conf_joined', ...this.roomOut(room) });
@@ -288,17 +342,21 @@ export class SocketManager {
           if (this.roomOfUser(targetId)) { reply({ type: 'conf_invite_failed', roomId, userId: targetId, reason: 'busy' }); continue; }
           const timer = setTimeout(() => {
             if (!room.pending.delete(targetId)) return;
+            this.groupPerson(room, targetId, { outcome: 'no_answer' });
+            if (this.rooms.has(roomId)) this.saveGroupLog(room);
             this.sendToUser(targetId, { type: 'conf_invite_cancelled', roomId });
             if (this.rooms.has(roomId)) this.sendRoom(room, { event: 'no_answer', userId: targetId, name: db.getUserById(targetId)?.name || '' });
           }, SocketManager.RING_TIMEOUT_MS);
           (timer as { unref?: () => void }).unref?.();
           room.pending.set(targetId, { inviterId: userId, timer });
+          this.groupPerson(room, targetId, { outcome: 'invited', invitedBy: userId, invitedAt: Date.now(), leftAt: undefined });
           const host = room.members.get(room.hostId);
           this.sendToUser(targetId, {
             type: 'conf_invite', roomId, fromId: userId, fromName: inviter.name, fromAvatar: inviter.avatar,
             hostName: host?.name || inviter.name, members: [...room.members.values()].map(m => ({ id: m.id, name: m.name, avatar: m.avatar }))
           });
         }
+        this.saveGroupLog(room);
         this.sendRoom(room);
         break;
       }
@@ -322,6 +380,9 @@ export class SocketManager {
         const others = this.roomOfUser(userId);
         if (others && others !== room) this.removeMember(others, userId, 'left');
         room.members.set(userId, this.makeMember(userId, ws, payload));
+        const joinedAt = Date.now();
+        this.groupPerson(room, userId, { outcome: 'joined', joinedAt: room.log.people.get(userId)?.joinedAt ?? joinedAt, leftAt: undefined });
+        this.saveGroupLog(room);
         reply({ type: 'conf_joined', ...this.roomOut(room) });
         this.sendRoom(room, { event: 'joined', userId, name: room.members.get(userId)!.name });
         break;
@@ -332,6 +393,8 @@ export class SocketManager {
         if (!room || !invited) return;
         clearTimeout(invited.timer);
         room.pending.delete(userId);
+        this.groupPerson(room, userId, { outcome: payload.busy ? 'busy' : 'declined' });
+        if (room.members.size > 1 || room.pending.size > 0) this.saveGroupLog(room);
         this.sendRoom(room, { event: payload.busy ? 'busy' : 'declined', userId, name: db.getUserById(userId)?.name || '' });
         if (room.members.size <= 1 && room.pending.size === 0) this.endRoom(room, 'everyone_left');
         break;

@@ -91,8 +91,10 @@ export interface CallHistoryItem {
   startedAt: number;
   answeredAt: number | null;
   endedAt: number | null;
-  /** Seconds, for answered calls that ended (never guessed). */
+  /** Seconds, for answered calls that ended (never guessed). Group calls: my own time in the call. */
   duration: number | null;
+  /** Group call: everyone else in it and what happened for them (partner = who started it, or the first person). */
+  group?: { people: { user: User; outcome: 'joined' | 'invited' | 'no_answer' | 'declined' | 'busy'; started: boolean }[] };
 }
 
 export interface CallHistoryPage { calls: CallHistoryItem[]; hasMore: boolean; unavailable: boolean }

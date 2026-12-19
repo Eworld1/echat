@@ -34,7 +34,7 @@ import { createClassVideoService } from './server/learning/video.js';
 import { LiveChatError, createLiveChat, describe, limitsFromEnv } from './server/liveChat.js';
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './server/chatSettings.js';
 import { registerChatGroupRoutes } from './server/chatGroups.js';
-import { callLogFromDoc, callStillOpen, missedCallsFromChat, publicCallStatus, type FirestoreCallDoc } from './server/callHistory.js';
+import { callLogFromDoc, callStillOpen, groupCallFor, missedCallsFromChat, publicCallStatus, type FirestoreCallDoc } from './server/callHistory.js';
 import { LOCKDOWN_MS, addHistory, checkEnrolmentEmailCode, lockdownActive, pinHashOf, type AdvancedSecurity, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
 
@@ -2824,7 +2824,32 @@ app.get('/api/calls', async (req: Request, res: Response) => {
       rows = db.callLogsFor(authUser.id, limit + 1, before);
     }
     const hasMore = rows.length > limit;
-    const calls = rows.slice(0, limit).map(log => ({
+    const calls = rows.slice(0, limit).map(log => {
+      if (log.group) {
+        const live = socketManager.isGroupCallLive(log.id);
+        const mine = groupCallFor(log, authUser.id, live);
+        const people = log.group.participants.filter(person => person.id !== authUser.id).map(person => {
+          const user = db.getUserById(person.id);
+          return {
+            user: user ? db.sanitizeUser(user, authUser.id) : { id: person.id, name: 'Echat user', avatar: '' },
+            outcome: person.joinedAt ? 'joined' : person.outcome === 'invited' && !live ? 'no_answer' : person.outcome,
+            started: person.id === log.callerId
+          };
+        });
+        return {
+          id: log.id,
+          partner: people.find(person => person.started)?.user || people[0]?.user || { id: '', name: 'Group call', avatar: '' },
+          group: { people },
+          direction: log.callerId === authUser.id ? 'outgoing' : 'incoming',
+          callType: log.callType,
+          status: mine?.status || 'missed',
+          startedAt: log.startedAt,
+          answeredAt: null,
+          endedAt: log.endedAt ?? null,
+          duration: mine?.duration ?? null
+        };
+      }
+      return {
       id: log.id,
       partner: callPartner(log, authUser.id),
       direction: log.callerId === authUser.id ? 'outgoing' : 'incoming',
@@ -2834,7 +2859,8 @@ app.get('/api/calls', async (req: Request, res: Response) => {
       answeredAt: log.answeredAt ?? null,
       endedAt: log.endedAt ?? null,
       duration: log.status === 'answered' && typeof log.duration === 'number' ? log.duration : null
-    }));
+    };
+    });
     res.json({ calls, hasMore, ...(warnings.length ? { warnings } : {}) });
   } catch (error) {
     console.error('[Calls] list failed:', error instanceof Error ? error.message : error);

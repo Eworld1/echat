@@ -147,4 +147,66 @@ describe('call history', () => {
       assert.equal(healed.status, 'rejected', 'brought up to date without a new report');
     } finally { sb.close(); }
   });
+
+  it('group calls: one row for everyone in it, joined with their own time, declined, no answer; nobody else sees it', async () => {
+    const host = await newAccount('Group Host');
+    const partner = await newAccount('Group Partner');
+    const joiner = await newAccount('Group Joiner');
+    const decliner = await newAccount('Group Decliner');
+    const ringer = await newAccount('Group Ringer');
+    const outsider = await newAccount('Group Outsider');
+    const sockets = {};
+    for (const [key, account] of Object.entries({ host, partner, joiner, decliner, ringer })) sockets[key] = await openSocket(account);
+    const send = (key, data) => sockets[key].ws.send(JSON.stringify(data));
+    const seen = (key, test) => waitFor(() => sockets[key].received.find(test), 5000);
+    try {
+      const roomId = `gc_test_${Date.now().toString(36)}`;
+      // A 1-to-1 video call between host and partner becomes a group call; the host invites three people.
+      send('host', { type: 'conf_create', roomId, partnerId: partner.uid, video: true });
+      assert.ok(await seen('host', m => m.type === 'conf_joined'));
+      send('partner', { type: 'conf_join', roomId });
+      assert.ok(await seen('partner', m => m.type === 'conf_joined'));
+      send('host', { type: 'conf_invite', roomId, userIds: [joiner.uid, decliner.uid, ringer.uid] });
+      for (const key of ['joiner', 'decliner', 'ringer']) assert.ok(await seen(key, m => m.type === 'conf_invite' && m.roomId === roomId), `${key} rings`);
+      send('decliner', { type: 'conf_decline', roomId });
+      send('joiner', { type: 'conf_join', roomId });
+      assert.ok(await seen('joiner', m => m.type === 'conf_joined'));
+      // While it is on, the person still ringing sees it as ringing.
+      const during = (await call(ringer, 'GET', '/api/calls')).json.calls;
+      assert.equal(during.length, 1); assert.equal(during[0].status, 'ringing'); assert.ok(during[0].group);
+      await new Promise(resolve => setTimeout(resolve, 2100));
+      send('joiner', { type: 'conf_leave', roomId });
+      assert.ok(await seen('host', m => m.type === 'conf_room' && m.event === 'left'));
+      await new Promise(resolve => setTimeout(resolve, 1100));
+      send('host', { type: 'conf_end', roomId });
+      assert.ok(await seen('partner', m => m.type === 'conf_ended'));
+      // Everyone's phones are told to refresh Calls.
+      for (const key of ['host', 'partner', 'joiner', 'decliner', 'ringer']) assert.ok(await seen(key, m => m.type === 'call_history_changed'), `${key} told`);
+
+      const rowFor = async account => {
+        const list = (await call(account, 'GET', '/api/calls')).json.calls.filter(c => c.group);
+        assert.equal(list.length, 1, `one group row for ${account.name || account.uid}`);
+        return list[0];
+      };
+      const forHost = await rowFor(host);
+      assert.equal(forHost.direction, 'outgoing'); assert.equal(forHost.status, 'answered'); assert.equal(forHost.callType, 'video');
+      assert.ok(forHost.duration >= 3, `host's own time (${forHost.duration})`);
+      const outcomes = Object.fromEntries(forHost.group.people.map(p => [p.user.id, p.outcome]));
+      assert.deepEqual(outcomes, { [partner.uid]: 'joined', [joiner.uid]: 'joined', [decliner.uid]: 'declined', [ringer.uid]: 'no_answer' });
+      assert.equal(forHost.group.people.some(p => p.user.id === host.uid), false, 'not listed as one of the others');
+
+      const forJoiner = await rowFor(joiner);
+      assert.equal(forJoiner.direction, 'incoming'); assert.equal(forJoiner.status, 'answered');
+      assert.ok(forJoiner.duration >= 2 && forJoiner.duration < forHost.duration, `joiner's own time (${forJoiner.duration} < ${forHost.duration})`);
+      assert.equal(forJoiner.partner.id, host.uid, 'who started it');
+      assert.equal(forJoiner.group.people.find(p => p.user.id === host.uid).started, true);
+      assert.equal((await rowFor(decliner)).status, 'rejected');
+      const forRinger = await rowFor(ringer);
+      assert.equal(forRinger.status, 'missed'); assert.equal(forRinger.duration, null);
+      assert.equal((await rowFor(partner)).status, 'answered');
+      assert.equal((await call(outsider, 'GET', '/api/calls')).json.calls.filter(c => c.group).length, 0, 'nobody else sees it');
+      // Its id was made by the server, never the room name a phone chose.
+      assert.match(forHost.id, /^group_[0-9a-f]{18}$/);
+    } finally { for (const socket of Object.values(sockets)) socket.close(); }
+  });
 });

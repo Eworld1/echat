@@ -92,7 +92,7 @@ export function callLogFromDoc(id: string, data: FirestoreCallDoc, now = Date.no
 export const publicCallStatus = (status: CallLog['status']): Exclude<CallLog['status'], 'declined'> => (status === 'declined' ? 'rejected' : status);
 
 /** A row that may still change (ringing, or answered and not ended yet): worth reading again. */
-export const callStillOpen = (log: CallLog): boolean => log.status === 'ringing' || (log.status === 'answered' && !log.endedAt);
+export const callStillOpen = (log: CallLog): boolean => !log.group && (log.status === 'ringing' || (log.status === 'answered' && !log.endedAt));
 
 /** Chat item the caller's phone adds when nobody answered ("Missed video call" in the chat). */
 const MISSED_CHAT_TEXT = /^__echat_missed_call__:(audio|video)$/;
@@ -120,4 +120,20 @@ export function missedCallsFromChat(
     found.push({ id: `chatmissed_${message.id}`, callerId: message.senderId, receiverId: message.receiverId, callType, startedAt: message.createdAt, status: 'missed', reason: 'from_chat' });
   }
   return found;
+}
+
+/**
+ * A group call as one person sees it: did I join (and for how long), miss it, or decline it?
+ * `live` = the call is still going on the server. Times come from the live-call server only.
+ */
+export function groupCallFor(log: CallLog, viewerId: string, live: boolean): { status: Exclude<CallLog['status'], 'declined'>; duration: number | null } | null {
+  const me = log.group?.participants.find(person => person.id === viewerId);
+  if (!me) return null;
+  if (me.joinedAt) {
+    const end = me.leftAt || log.endedAt;
+    return { status: 'answered', duration: end && end >= me.joinedAt ? Math.round((end - me.joinedAt) / 1000) : null };
+  }
+  if (me.outcome === 'declined') return { status: 'rejected', duration: null };
+  if (me.outcome === 'invited' && live) return { status: 'ringing', duration: null };
+  return { status: 'missed', duration: null }; // no answer, busy, or the call ended while it rang
 }

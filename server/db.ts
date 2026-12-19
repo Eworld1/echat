@@ -1945,7 +1945,7 @@ class Database {
     const index = list.findIndex(item => item.id === log.id);
     if (index >= 0) {
       const fields: (keyof CallLog)[] = ['callerId', 'receiverId', 'callType', 'startedAt', 'status', 'answeredAt', 'endedAt', 'duration', 'reason', 'callerName', 'receiverName'];
-      if (fields.every(field => list[index][field] === log[field])) return false;
+      if (fields.every(field => list[index][field] === log[field]) && JSON.stringify(list[index].group ?? null) === JSON.stringify(log.group ?? null)) return false;
       list[index] = { ...log, updatedAt: Date.now() };
     } else {
       list.push({ ...log, updatedAt: Date.now() });
@@ -1955,10 +1955,10 @@ class Database {
     return true;
   }
 
-  /** This person's calls, newest first (callers and receivers only, never anyone else). */
+  /** This person's calls, newest first (callers, receivers and group call participants only, never anyone else). */
   callLogsFor(userId: string, limit = 100, before?: number): CallLog[] {
     return (this.data.callLogs || [])
-      .filter(item => (item.callerId === userId || item.receiverId === userId) && (before === undefined || item.startedAt < before))
+      .filter(item => (item.callerId === userId || item.receiverId === userId || Boolean(item.group?.participants.some(person => person.id === userId))) && (before === undefined || item.startedAt < before))
       .sort((a, b) => b.startedAt - a.startedAt)
       .slice(0, limit);
   }

@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, CircleDot, Download, FileText, HelpCircle, Home, Info, LogOut, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Settings as SettingsIcon, UserRound, Video } from 'lucide-react';
+import { ChevronRight, CircleDot, Download, FileText, HelpCircle, Home, Info, LogOut, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Settings as SettingsIcon, UserRound, Users, Video, X } from 'lucide-react';
 import { CHAT_LOGO } from './chatBase';
 import { UserAvatar } from '../components/UserAvatar';
 import { api, type CallHistoryItem } from '../services/api';
 import { CALL_HISTORY_EVENT, flushCallHistory } from '../services/callHistory';
 import { useSocket } from '../context/SocketContext';
 import { lazyPage } from '../utils/lazyPage';
+import { useBackButton } from '../hooks/useBackButton';
 import type { User } from '../types';
 
 const StoriesBar = lazyPage(() => import('../components/StoriesBar').then(module => ({ default: module.StoriesBar })));
@@ -82,7 +83,7 @@ export const callLength = (seconds: number) => {
 /** How one call reads for me: "Missed video call", "Outgoing voice call", "Rejected"… and which arrow. */
 export function callLine(call: CallHistoryItem): { label: string; missed: boolean; icon: React.ElementType } {
   const incoming = call.direction === 'incoming';
-  const kind = call.callType === 'video' ? 'video call' : 'voice call';
+  const kind = `${call.group ? 'group ' : ''}${call.callType === 'video' ? 'video call' : 'voice call'}`;
   const arrow = incoming ? PhoneIncoming : PhoneOutgoing;
   switch (call.status) {
     case 'answered': return { label: `${incoming ? 'Incoming' : 'Outgoing'} ${kind}`, missed: false, icon: arrow };
@@ -95,6 +96,63 @@ export function callLine(call: CallHistoryItem): { label: string; missed: boolea
 }
 
 type CallFilter = 'all' | 'missed';
+
+/** "Ana, Ben +2": the other people of a group call. */
+const groupNames = (call: CallHistoryItem) => {
+  const names = (call.group?.people || []).map(person => person.user.name.split(' ')[0] || person.user.name);
+  return names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ') || 'Group call';
+};
+const GROUP_OUTCOME: Record<string, string> = { joined: 'Joined', invited: 'Ringing', no_answer: "Didn't answer", declined: 'Declined', busy: 'Busy in another call' };
+
+/** Two faces of a group call, one over the other. */
+const GroupFaces: React.FC<{ call: CallHistoryItem }> = ({ call }) => {
+  const [first, second] = call.group?.people || [];
+  if (!second) return <UserAvatar src={first?.user.avatar} name={first?.user.name || 'Group call'} size={48} />;
+  return (
+    <span className="relative block h-12 w-12 shrink-0">
+      <span className="absolute left-0 top-0"><UserAvatar src={first.user.avatar} name={first.user.name} size={34} /></span>
+      <span className="absolute bottom-0 right-0 rounded-full ring-2 ring-white"><UserAvatar src={second.user.avatar} name={second.user.name} size={34} /></span>
+    </span>
+  );
+};
+
+/** A group call opened from Calls: who was in it, and a message or call button for each of them. */
+const GroupCallSheet: React.FC<{ call: CallHistoryItem; onClose: () => void; onOpenChat: (user: User) => void }> = ({ call, onClose, onOpenChat }) => {
+  const { startCall } = useSocket();
+  useBackButton(true, onClose, 'group-call-sheet');
+  const line = callLine(call);
+  return (
+    <div className="fixed inset-0 z-[140] flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="group-call-title" data-testid="group-call-sheet">
+      <div className="max-h-[85dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white pb-[max(12px,env(safe-area-inset-bottom))] sm:rounded-2xl" onClick={event => event.stopPropagation()}>
+        <div className="flex items-start gap-3 px-4 pb-2 pt-4">
+          <div className="min-w-0 flex-1">
+            <p id="group-call-title" className="text-[17px] font-bold text-[#1A1A1A]">Group call</p>
+            <p className={`mt-0.5 flex items-center gap-1 text-[13px] ${line.missed ? 'text-[#C62828]' : 'text-[#65676B]'}`}>
+              <line.icon size={14} aria-hidden="true" />{line.label} · {callDay(call.startedAt)}, {clock(call.startedAt)}{call.duration !== null ? ` · ${callLength(call.duration)}` : ''}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full text-[#65676B] hover:bg-[#F0F2F5]"><X size={20} /></button>
+        </div>
+        <ul>
+          {(call.group?.people || []).map(person => (
+            <li key={person.user.id || person.user.name} className="flex items-center gap-3 px-4 py-2" data-testid="group-call-person">
+              <UserAvatar src={person.user.avatar} name={person.user.name} size={44} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-semibold text-[#1A1A1A]">{person.user.name}</span>
+                <span className="block text-[13px] text-[#65676B]">{person.started ? 'Started the call' : GROUP_OUTCOME[person.outcome] || ''}</span>
+              </span>
+              {person.user.id && <>
+                <button type="button" onClick={() => { onClose(); onOpenChat(person.user); }} aria-label={`Message ${person.user.name}`} className="grid h-10 w-10 place-items-center rounded-full text-[#0B5C3F] hover:bg-[#E7F1EC]"><MessageCircle size={20} /></button>
+                <button type="button" onClick={() => { onClose(); void startCall(person.user.id, person.user.name, person.user.avatar, call.callType); }} aria-label={`${call.callType === 'video' ? 'Video call' : 'Voice call'} ${person.user.name}`} className="grid h-10 w-10 place-items-center rounded-full text-[#0B5C3F] hover:bg-[#E7F1EC]">{call.callType === 'video' ? <Video size={20} /> : <Phone size={19} />}</button>
+              </>}
+            </li>
+          ))}
+        </ul>
+        <p className="px-4 pb-2 pt-1 text-[12px] text-[#65676B]">To call the group again, call one person, then tap Add person.</p>
+      </div>
+    </div>
+  );
+};
 const isMissed = (call: CallHistoryItem) => callLine(call).missed;
 /** Newer page first; one row per call (a refresh replaces rows, never doubles them). */
 const mergeCalls = (fresh: CallHistoryItem[], older: CallHistoryItem[]) => {
@@ -115,6 +173,7 @@ export const CallsTab: React.FC<{ onOpenChat: (user: User) => void }> = ({ onOpe
   const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<CallFilter>('all');
+  const [openGroup, setOpenGroup] = useState<CallHistoryItem | null>(null);
   /** Older pages were loaded: a refresh of the newest page must not hide "Load older calls" state. */
   const olderLoaded = useRef(false);
   const offlineText = 'You are offline. Your calls will show when you are back online.';
@@ -203,11 +262,11 @@ export const CallsTab: React.FC<{ onOpenChat: (user: User) => void }> = ({ onOpe
           return (
             <React.Fragment key={call.id}>
               {heading && <li className="px-4 pb-1 pt-3 text-[13px] font-semibold text-[#65676B]" data-testid="calls-day">{heading}</li>}
-              <li data-testid="call-row" data-status={call.status} data-direction={call.direction} className="flex items-center gap-3 px-2 hover:bg-[#F0F2F5]">
-                <button type="button" onClick={() => onOpenChat(call.partner)} aria-label={`Open chat with ${call.partner.name}`} className="flex min-w-0 flex-1 items-center gap-3 py-2 pl-2 text-left">
-                  <UserAvatar src={call.partner.avatar} name={call.partner.name} size={48} />
+              <li data-testid="call-row" data-status={call.status} data-direction={call.direction} data-group={call.group ? 'yes' : undefined} className="flex items-center gap-3 px-2 hover:bg-[#F0F2F5]">
+                <button type="button" onClick={() => (call.group ? setOpenGroup(call) : onOpenChat(call.partner))} aria-label={call.group ? `Group call with ${groupNames(call)}` : `Open chat with ${call.partner.name}`} className="flex min-w-0 flex-1 items-center gap-3 py-2 pl-2 text-left">
+                  {call.group ? <GroupFaces call={call} /> : <UserAvatar src={call.partner.avatar} name={call.partner.name} size={48} />}
                   <span className="min-w-0 flex-1">
-                    <span className={`block truncate text-[16px] font-semibold ${red || 'text-[#1A1A1A]'}`}>{call.partner.name}</span>
+                    <span className={`block truncate text-[16px] font-semibold ${red || 'text-[#1A1A1A]'}`}>{call.group ? groupNames(call) : call.partner.name}</span>
                     <span className={`flex min-w-0 items-center gap-1 text-[13px] ${red || 'text-[#65676B]'}`}>
                       <line.icon size={14} className={`shrink-0 ${line.missed ? '' : call.status === 'answered' ? 'text-[#0B5C3F]' : ''}`} aria-hidden="true" />
                       <span className="truncate">{line.label}</span>
@@ -218,15 +277,19 @@ export const CallsTab: React.FC<{ onOpenChat: (user: User) => void }> = ({ onOpe
                     {call.duration !== null && <span className="mt-0.5 block" aria-label={`Length ${callLength(call.duration)}`}>{callLength(call.duration)}</span>}
                   </span>
                 </button>
-                <button type="button" onClick={() => void startCall(call.partner.id, call.partner.name, call.partner.avatar, call.callType)} aria-label={`${call.callType === 'video' ? 'Video call' : 'Voice call'} ${call.partner.name}`}
-                  className="mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-[#0B5C3F] hover:bg-[#E7F1EC]" data-testid="call-back">
-                  {call.callType === 'video' ? <Video size={21} /> : <Phone size={20} />}
-                </button>
+                {call.group
+                  ? <button type="button" onClick={() => setOpenGroup(call)} aria-label={`People in the group call with ${groupNames(call)}`}
+                    className="mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-[#0B5C3F] hover:bg-[#E7F1EC]" data-testid="call-people"><Users size={21} /></button>
+                  : <button type="button" onClick={() => void startCall(call.partner.id, call.partner.name, call.partner.avatar, call.callType)} aria-label={`${call.callType === 'video' ? 'Video call' : 'Voice call'} ${call.partner.name}`}
+                    className="mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-[#0B5C3F] hover:bg-[#E7F1EC]" data-testid="call-back">
+                    {call.callType === 'video' ? <Video size={21} /> : <Phone size={20} />}
+                  </button>}
               </li>
             </React.Fragment>
           );
         })}
       </ul>
+      {openGroup && <GroupCallSheet call={openGroup} onClose={() => setOpenGroup(null)} onOpenChat={onOpenChat} />}
       {hasMore && calls !== null && (
         <div className="px-4 pb-6 pt-1">
           <button type="button" onClick={() => void loadOlder()} disabled={loadingOlder} data-testid="calls-load-older"

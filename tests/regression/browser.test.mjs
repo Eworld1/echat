@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { RUN } from '../harness/stack.mjs';
-import { call, newAccount, resign, sleep, stack, waitFor } from '../harness/client.mjs';
+import { call, newAccount, openSocket, resign, sleep, stack, waitFor } from '../harness/client.mjs';
 
 const CHROME = process.env.CHROME_PATH || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(file => fs.existsSync(file));
 const SHOTS = path.join(RUN, 'screens');
@@ -668,6 +668,23 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       const res = await fetch(`${FS}/calls/uitest${now.toString(36)}${i}`, { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' }, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, val(v)])) }) });
       assert.equal(res.status, 200);
     }
+    // A group call today: the friend started it from a call with me and added a third person, who declined.
+    const third = await newAccount('Calls Tab Third');
+    const sockets = { me: await openSocket(me), friend: await openSocket(friend), third: await openSocket(third) };
+    const roomId = `gc_ui_${now.toString(36)}`;
+    const said = (key, test) => waitFor(() => sockets[key].received.find(test), 5000);
+    sockets.friend.ws.send(JSON.stringify({ type: 'conf_create', roomId, partnerId: me.uid, video: true }));
+    assert.ok(await said('friend', m => m.type === 'conf_joined'));
+    sockets.me.ws.send(JSON.stringify({ type: 'conf_join', roomId }));
+    assert.ok(await said('me', m => m.type === 'conf_joined'));
+    sockets.friend.ws.send(JSON.stringify({ type: 'conf_invite', roomId, userIds: [third.uid] }));
+    assert.ok(await said('third', m => m.type === 'conf_invite'));
+    sockets.third.ws.send(JSON.stringify({ type: 'conf_decline', roomId }));
+    await sleep(1200);
+    sockets.friend.ws.send(JSON.stringify({ type: 'conf_end', roomId }));
+    assert.ok(await said('me', m => m.type === 'conf_ended'));
+    Object.values(sockets).forEach(socket => socket.close());
+
     const fresh = await openBrowser(SIZES.phone);
     const { page } = fresh;
     try {
@@ -680,11 +697,11 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       await page.evaluate(() => document.querySelector('[data-testid=chat-tab-calls]').click());
       assert.ok(await waitFor(async () => (await page.$$('[data-testid=call-row]')).length === 30, 20000), `first 30 calls (got ${(await page.$$('[data-testid=call-row]')).length})`);
       const rows = await page.$$eval('[data-testid=call-row]', items => items.map(item => ({ text: item.innerText, status: item.getAttribute('data-status'), direction: item.getAttribute('data-direction'), red: Boolean(item.querySelector('.text-\\[\\#C62828\\]')), back: item.querySelector('[data-testid=call-back]')?.getAttribute('aria-label') || '' })));
-      const missedRow = rows.find(row => row.status === 'missed');
+      const missedRow = rows.find(row => row.status === 'missed' && !/group/.test(row.text));
       assert.match(missedRow.text, /Calls Tab Friend/); assert.match(missedRow.text, /Missed video call/);
       assert.ok(missedRow.red, 'missed calls in red');
       assert.equal(missedRow.back, 'Video call Calls Tab Friend', 'call back with the same kind of call');
-      const answered = rows.find(row => row.status === 'answered');
+      const answered = rows.find(row => row.status === 'answered' && !/group/.test(row.text));
       assert.match(answered.text, /Outgoing voice call/); assert.match(answered.text, /1:05/, 'the real length');
       assert.match(answered.text, /\d{1,2}:\d{2}/, 'the time'); assert.ok(!answered.red);
       assert.equal(answered.back, 'Voice call Calls Tab Friend');
@@ -692,9 +709,24 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       assert.ok(days.length >= 3 && days.includes('Yesterday'), `day headings (${days.join(', ')})`);
       assert.equal(new Set(days).size, days.length, 'each day once');
 
-      // Load older calls: the last 5, no repeats, then the button goes.
+      // The group call (newest): both faces, the names, "group video call", my own time; tap -> who was in it.
+      const group = rows[0];
+      assert.match(group.text, /Calls/); assert.match(group.text, /Incoming group video call/);
+      await page.evaluate(() => document.querySelector('[data-testid=call-row][data-group=yes] button').click());
+      await page.waitForSelector('[data-testid=group-call-sheet]', { timeout: 5000 });
+      const people = await page.$$eval('[data-testid=group-call-person]', items => items.map(item => item.innerText));
+      assert.equal(people.length, 2, 'the two other people');
+      assert.ok(people.some(text => /Calls Tab Friend/.test(text) && /Started the call/.test(text)), people.join(' | '));
+      assert.ok(people.some(text => /Calls Tab Third/.test(text) && /Declined/.test(text)), people.join(' | '));
+      assert.ok(await page.$('[data-testid=group-call-sheet] button[aria-label="Message Calls Tab Third"]'), 'message each person');
+      assert.ok(await page.$('[data-testid=group-call-sheet] button[aria-label="Video call Calls Tab Third"]'), 'call each person');
+      await page.goBack();
+      assert.ok(await waitFor(async () => !(await page.$('[data-testid=group-call-sheet]')), 5000), 'phone Back closes it');
+      assert.ok(await page.$('[data-testid=calls-tab]'), 'still on Calls');
+
+      // Load older calls: the last 6, no repeats, then the button goes.
       await page.evaluate(() => document.querySelector('[data-testid=calls-load-older]').click());
-      assert.ok(await waitFor(async () => (await page.$$('[data-testid=call-row]')).length === 35, 10000), 'all 35 after Load older');
+      assert.ok(await waitFor(async () => (await page.$$('[data-testid=call-row]')).length === 36, 10000), 'all 36 after Load older');
       assert.ok(await waitFor(async () => !(await page.$('[data-testid=calls-load-older]')), 5000), 'nothing older');
 
       // Missed filter: only the 12 missed calls.
@@ -1281,7 +1313,7 @@ describe('eChat Learning in the browser', { skip: !CHROME && 'Chrome not found (
       await waitFor(async () => !!(await page.$('[data-testid=lesson-done]')), 10000);
       await page.$eval('[data-testid=lesson-done]', el => { el.scrollIntoView({ block: 'center' }); el.click(); });
       assert.ok(await waitFor(async () => /Completed/.test(await page.$eval('[data-testid=course-progress]', el => el.innerText).catch(() => '')), 10000), 'everything done: Completed');
-      assert.equal(await page.$eval('[data-testid=lesson-done]', el => el.getAttribute('aria-pressed')), 'true');
+      assert.ok(await waitFor(async () => (await page.$eval('[data-testid=lesson-done]', el => el.getAttribute('aria-pressed')).catch(() => '')) === 'true', 5000), 'the lesson button shows done');
       await page.screenshot({ path: path.join(SHOTS, 'phone-course-progress.png'), fullPage: true });
       await goTo(page, '/learning');
       assert.ok(await waitFor(async () => /100%/.test(await page.$eval('[data-testid=course-card-progress]', el => el.innerText).catch(() => '')), 15000), 'progress bar on the dashboard');
