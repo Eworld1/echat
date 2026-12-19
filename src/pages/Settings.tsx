@@ -6,7 +6,8 @@ import { LANGUAGES, type LanguageName } from '../i18n/translations';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
-import { isMessengerInstalled, openOrInstallMessenger } from '../components/OpenMessengerPrompt';
+import { openOrInstallMessenger } from '../components/OpenMessengerPrompt';
+import { useChatInstalled } from '../services/chatInstall';
 import { openMyVerification } from '../utils/verificationNav';
 import { setChatSoundVolume } from '../utils/sounds';
 import { listenBlockIds, unblockLiveUser } from '../services/liveDiscovery';
@@ -46,6 +47,7 @@ interface SettingsProps {
 
 export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
   const { user, updateUser, updateCurrentUser, logout } = useAuth();
+  const chatInstalled = useChatInstalled();
   const [activeTab, setActiveTab] = useState<'security' | 'privacy' | 'settings' | 'profile' | 'payments'>(() => (typeof window !== 'undefined' && window.location.hash === '#data-storage' ? 'settings' : typeof window !== 'undefined' && window.location.hash === '#payment-settings' ? 'payments' : typeof window !== 'undefined' && (window.location.hash === '#security' || new URLSearchParams(window.location.search).get('tab') === 'security') ? 'security' : typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'profile' ? 'profile' : 'privacy'));
 
   // Tab 1: Privacy State
@@ -394,14 +396,14 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
         <span className="shrink-0 rounded-md bg-[#0B5C3F] px-3.5 py-2 text-xs font-bold text-white">Open</span>
       </button>
 
-      {/* Get Echat Chat (separate chat app, same account) */}
-      <div className="flex items-center gap-3 rounded-lg border border-[#DADDE1] bg-white p-4">
+      {/* Echat Chat (separate chat app, same account): "Get" only where it is not installed on this device */}
+      <div className="flex items-center gap-3 rounded-lg border border-[#DADDE1] bg-white p-4" data-testid="settings-echat-chat" data-installed={chatInstalled ? 'yes' : 'no'}>
         <img src="/chat/icon-192.png" alt="" className="h-12 w-12 shrink-0" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold text-slate-900">Get Echat Chat</p>
-          <p className="text-xs text-slate-500">Faster, low-data chats and calls. Same account, same chats.</p>
+          <p className="text-sm font-bold text-slate-900">{chatInstalled ? 'Echat Chat' : 'Get Echat Chat'}</p>
+          <p className="text-xs text-slate-500">{chatInstalled ? 'Installed on this device. Same account, same chats.' : 'Faster, low-data chats and calls. Same account, same chats.'}</p>
         </div>
-        <button type="button" onClick={openOrInstallMessenger} className="shrink-0 rounded-md bg-[#0B5C3F] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#094A33]">{isMessengerInstalled() ? 'Open Echat Chat' : 'Get Echat Chat'}</button>
+        <button type="button" onClick={openOrInstallMessenger} className="shrink-0 rounded-md bg-[#0B5C3F] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#094A33]">{chatInstalled ? 'Open Echat Chat' : 'Get Echat Chat'}</button>
       </div>
 
       {/* TAB 1: PRIVACY */}

@@ -502,6 +502,90 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     } finally { await browser.close(); }
   });
 
+  it('installed on this device: every Install promotion is gone (Echat Chat header, menu, Settings, Echat prompt and Settings); another device still sees it', async () => {
+    const first = await openBrowser(SIZES.phone);
+    let second = null;
+    try {
+      const { page } = first;
+      // A phone where Echat Chat is installed: Chrome does not offer to install it again (no real prompt here).
+      await page.evaluateOnNewDocument(() => {
+        window.addEventListener('beforeinstallprompt', event => { if (event.isTrusted) event.stopImmediatePropagation(); }, true);
+        const real = window.matchMedia.bind(window);
+        window.matchMedia = query => (/display-mode:\s*standalone/.test(query) && sessionStorage.getItem('test_standalone') === '1') ? { matches: true, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false } : real(query);
+      });
+      const has = selector => page.evaluate(s => Boolean(document.querySelector(s)), selector);
+      const openMenu = () => page.evaluate(() => document.querySelector('header button[aria-label="More"]').click());
+      const chatPromos = async () => {
+        await page.waitForSelector('[data-testid=chat-tab-chats]', { timeout: 20000 });
+        const header = await has('[data-testid=header-install]');
+        await openMenu();
+        await page.waitForSelector('[role=menu]', { timeout: 5000 });
+        const menu = await has('[data-testid=menu-install]');
+        await openMenu();
+        await page.evaluate(() => document.querySelector('[data-testid=chat-tab-settings]').click());
+        await page.waitForSelector('[data-testid=settings-sections]', { timeout: 10000 });
+        const settings = await has('[data-testid=settings-install]');
+        await page.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]').click());
+        return { header, menu, settings };
+      };
+      const user = await newAccount('Install Promo User');
+      await page.goto(`${stack.webUrl}/chat?from=echat`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', user.email);
+      await page.type('#echat-current-password', user.password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+
+      // Not installed (browser tab): the install option is offered in all three places.
+      assert.deepEqual(await chatPromos(), { header: true, menu: true, settings: true }, 'not installed: Install offered');
+
+      // Installed (the device confirmed it): gone from the header, the menu and Settings, also in a browser tab.
+      await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+      assert.ok(await waitFor(async () => !(await has('[data-testid=header-install]')), 5000), 'Install button leaves at once');
+      assert.equal(await page.evaluate(() => localStorage.getItem('echat_chat_app_installed')), '1');
+      await page.goto(`${stack.webUrl}/chat`, { waitUntil: 'domcontentloaded' });
+      assert.deepEqual(await chatPromos(), { header: false, menu: false, settings: false }, 'installed: no Install anywhere');
+
+      // The installed app opened from a link (no ?source=pwa, new window): it is the app, still no Install.
+      await page.evaluate(() => { sessionStorage.clear(); sessionStorage.setItem('test_standalone', '1'); });
+      await page.goto(`${stack.webUrl}/chat?from=echat&install=1`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(() => page.evaluate(() => document.querySelector('[data-install-state]')?.getAttribute('data-install-state') === 'running'), 15000), 'recognised as the installed app');
+      await page.evaluate(() => document.querySelector('[data-testid=install-sheet] button[aria-label="Close"]')?.click());
+      assert.deepEqual(await chatPromos(), { header: false, menu: false, settings: false }, 'installed app: no Install anywhere');
+      await page.evaluate(() => sessionStorage.removeItem('test_standalone'));
+
+      // Main Echat on the same device: the "Open in Echat Chat?" prompt and Settings stop promoting the install.
+      const mainPromos = async () => {
+        await page.goto(`${stack.webUrl}/settings`, { waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('[data-testid=settings-echat-chat]', { timeout: 20000 });
+        const settings = await page.$eval('[data-testid=settings-echat-chat]', el => el.getAttribute('data-installed'));
+        await page.evaluate(() => sessionStorage.removeItem('echat_messenger_stay'));
+        await page.evaluate(() => document.querySelector('button[aria-label^="Messages"]').click());
+        await page.waitForSelector('#open-messenger-title', { timeout: 10000 });
+        return { settings, promptInstall: await has('[data-testid=prompt-install]') };
+      };
+      assert.deepEqual(await mainPromos(), { settings: 'yes', promptInstall: false }, 'main Echat: no install promotion');
+      await page.evaluate(() => localStorage.removeItem('echat_chat_app_installed'));
+      assert.deepEqual(await mainPromos(), { settings: 'no', promptInstall: true }, 'main Echat: offered again when not installed');
+      await page.evaluate(() => localStorage.setItem('echat_chat_app_installed', '1'));
+
+      // Another device (its own browser storage), same account: still offered there.
+      second = await openBrowser(SIZES.phone);
+      const other = second.page;
+      await other.evaluateOnNewDocument(() => window.addEventListener('beforeinstallprompt', event => { if (event.isTrusted) event.stopImmediatePropagation(); }, true));
+      await other.goto(`${stack.webUrl}/chat?from=echat`, { waitUntil: 'domcontentloaded' });
+      await other.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await other.type('#echat-login-email', user.email);
+      await other.type('#echat-current-password', user.password);
+      await other.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      await other.waitForSelector('[data-testid=chat-tab-chats]', { timeout: 20000 });
+      assert.ok(await waitFor(() => other.evaluate(() => Boolean(document.querySelector('[data-testid=header-install]'))), 5000), 'the other device still offers Install');
+      assert.equal(await other.evaluate(() => localStorage.getItem('echat_chat_app_installed')), null);
+    } finally {
+      await first.browser.close();
+      if (second) await second.browser.close();
+    }
+  });
+
   it('Echat Chat: opens from Echat with no second login, green header, Chats / Calls / Status / Settings', async () => {
     const { page, errors } = phone;
     const before = errors.length;

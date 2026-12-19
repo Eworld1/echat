@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Copy, Download, ExternalLink, Loader2, MoreVertical, PlusSquare, Share, X } from 'lucide-react';
 import { useInstallPrompt } from '../hooks/useInstallPrompt';
-import { CHAT_INSTALL_EVENT, chatAppUrl, chromeInstallLink, installRoute, isAndroidDevice, isChatInstalled, runningAsChatApp } from '../services/chatInstall';
+import { CHAT_INSTALL_EVENT, chatAppUrl, chromeInstallLink, installRoute, isAndroidDevice, isChatInstalled } from '../services/chatInstall';
 import { CHAT_LOGO } from './chatBase';
 
 /**
@@ -134,4 +134,5 @@ export const InstallChatSheet: React.FC<{ onClose: () => void }> = ({ onClose })
 };
 
 /** Show "Install" buttons? Not inside the installed Echat Chat itself. */
-export const showInstallChat = (): boolean => !runningAsChatApp();
+/** Offer "Install Echat Chat" only where it is not installed on this device yet. */
+export const showInstallChat = (): boolean => !isChatInstalled();

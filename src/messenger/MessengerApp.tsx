@@ -20,8 +20,8 @@ import { MessagePopupHost } from '../components/chat/MessagePopupHost';
 import { UserAvatar } from '../components/UserAvatar';
 import { MessagesPage } from '../pages/MessagesPage';
 import { isStandalone } from '../hooks/useInstallPrompt';
-import { watchChatInstall } from '../services/chatInstall';
-import { InstallChatSheet, showInstallChat } from './InstallChatSheet';
+import { useChatInstalled, watchChatInstall } from '../services/chatInstall';
+import { InstallChatSheet } from './InstallChatSheet';
 import { OPEN_PROFILE_EVENT } from '../utils/profileNav';
 import { onBackActionOpened, runTopBackAction } from '../hooks/useBackButton';
 import { readCachedConversations, readCachedMessages, readCachedProfile, saveCachedProfile, type CachedProfile } from '../services/chatCache';
@@ -144,7 +144,8 @@ const TAB_KEY = 'echat_chat_tab';
 
 const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
   const { logout } = useAuth();
-  const canInstall = showInstallChat();
+  // Installed on this device (or this IS the app): no Install button, menu item or Settings row at all.
+  const canInstall = !useChatInstalled();
   const standalone = isStandalone();
   const unread = useUnreadCounts(user.id).messages;
   const [tab, setTabState] = useState<ChatTab>(() => {
@@ -186,7 +187,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
   }, [standalone]);
 
   const headerButtons = <>
-    {canInstall && <button type="button" onClick={() => setInstallOpen(true)} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/15 px-3 text-xs font-bold text-white hover:bg-white/25"><Download size={15} /> Install</button>}
+    {canInstall && <button type="button" onClick={() => setInstallOpen(true)} data-testid="header-install" className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white/15 px-3 text-xs font-bold text-white hover:bg-white/25"><Download size={15} /> Install</button>}
     <HeaderButton label="Open Echat" onClick={() => openEchat('/home', standalone)} testId="open-echat"><Home size={21} /></HeaderButton>
     <div className="relative">
       <HeaderButton label="More" onClick={() => setMenuOpen(open => !open)}><MoreVertical size={21} /></HeaderButton>
@@ -194,7 +195,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
         <p className="truncate px-3 py-2 text-sm font-bold">{user.name}</p>
         <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); openEchat('/home', standalone); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Home size={18} /> Open Echat</button>
         <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab('settings'); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><SettingsIcon size={18} /> Settings</button>
-        <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setInstallOpen(true); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Download size={18} /> Install Echat Chat</button>
+        {canInstall && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setInstallOpen(true); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]" data-testid="menu-install"><Download size={18} /> Install Echat Chat</button>}
         <button type="button" role="menuitem" onClick={doLogout} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"><LogOut size={18} /> Log out</button>
       </div>}
     </div>

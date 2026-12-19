@@ -1,6 +1,6 @@
 import React from 'react';
 import { Download, MessageSquare, X } from 'lucide-react';
-import { isChatInstalled } from '../services/chatInstall';
+import { isChatInstalled, useChatInstalled } from '../services/chatInstall';
 
 const STAY_KEY = 'echat_messenger_stay';
 
@@ -11,6 +11,8 @@ export const shouldAskOpenMessenger = () => {
 
 /** Messages tab tapped: offer Echat Chat (same account, same chats). */
 export const OpenMessengerPrompt: React.FC<{ onStay: () => void; onClose: () => void }> = ({ onStay, onClose }) => {
+  // Echat Chat already installed on this device: no install button at all.
+  const installed = useChatInstalled();
   const stay = () => {
     try { sessionStorage.setItem(STAY_KEY, '1'); } catch { /* private mode */ }
     onStay();
@@ -29,7 +31,7 @@ export const OpenMessengerPrompt: React.FC<{ onStay: () => void; onClose: () => 
         <div className="mt-4 space-y-2">
           <button type="button" onClick={() => { window.location.href = '/chat?from=echat'; }} className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[15px] font-semibold text-white hover:bg-[#094A33]"><MessageSquare size={18} /> Open Echat Chat</button>
           <button type="button" onClick={stay} className="h-10 w-full rounded-md bg-[#E4E6EB] text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#D8DADF]">Stay Here</button>
-          <button type="button" onClick={openOrInstallMessenger} className="flex h-10 w-full items-center justify-center gap-2 rounded-md border border-[#DADDE1] text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5]"><Download size={18} /> Install Echat Chat</button>
+          {!installed && <button type="button" onClick={openOrInstallMessenger} data-testid="prompt-install" className="flex h-10 w-full items-center justify-center gap-2 rounded-md border border-[#DADDE1] text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5]"><Download size={18} /> Install Echat Chat</button>}
         </div>
       </div>
     </div>

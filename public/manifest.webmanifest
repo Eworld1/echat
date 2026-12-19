@@ -17,5 +17,9 @@
   ],
   "shortcuts": [
     { "name": "Messages", "short_name": "Messages", "url": "/?source=shortcut", "icons": [{ "src": "/logo-mark-blue.svg", "sizes": "any", "type": "image/svg+xml" }] }
-  ]
+  ],
+  "related_applications": [
+    { "platform": "webapp", "url": "https://echat-ivory.vercel.app/chat/manifest.webmanifest" }
+  ],
+  "prefer_related_applications": false
 }
