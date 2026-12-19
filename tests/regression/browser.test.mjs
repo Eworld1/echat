@@ -740,6 +740,105 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     } finally { await fresh.browser.close(); }
   });
 
+  it('Channels on the Updates tab: create, post, edit, follow, live update, react, report, info, Back (phone + desktop)', async () => {
+    const owner = await newAccount('Channel UI Owner');
+    const fan = await newAccount('Channel UI Fan');
+    const signIn = async (page, person) => {
+      await page.goto(`${stack.webUrl}/chat?from=echat&tab=updates`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', person.email);
+      await page.type('#echat-current-password', person.password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      await page.waitForSelector('[data-testid=updates-tab]', { timeout: 20000 });
+      await page.waitForSelector('[data-testid=channels-section]', { timeout: 15000 });
+    };
+    const ownerApp = await openBrowser(SIZES.phone);
+    const fanApp = await openBrowser(SIZES.desktop);
+    try {
+      // Owner: the Updates tab has Status on top and Channels below; make a channel.
+      const { page } = ownerApp;
+      await signIn(page, owner);
+      const order = await page.evaluate(() => { const s = document.querySelector('[data-testid=status-tab]'); const c = document.querySelector('[data-testid=channels-section]'); return Boolean(s.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); });
+      assert.ok(order, 'Status first, Channels below');
+      assert.match(await page.$eval('[data-testid=chat-tab-updates]', el => el.innerText), /Updates/);
+      await page.evaluate(() => document.querySelector('[data-testid=channels-create]').click());
+      await page.waitForSelector('[data-testid=channel-create]', { timeout: 8000 });
+      await page.type('[data-testid=channel-name]', 'Bo Market Prices');
+      await page.type('[data-testid=channel-description]', 'Rice and palm oil prices every morning');
+      await page.evaluate(() => document.querySelector('[data-testid=channel-submit]').click());
+      await page.waitForSelector('[data-testid=channel-composer]', { timeout: 10000 });
+      assert.match(await page.$eval('[data-testid=channel-header]', el => el.innerText), /Bo Market Prices[\s\S]*1 follower/);
+
+      // Post an update from the composer.
+      await page.type('[data-testid=channel-text]', 'Rice: Le 450 a cup today');
+      await page.evaluate(() => document.querySelector('[data-testid=channel-send]').click());
+      assert.ok(await waitFor(async () => /Rice: Le 450 a cup today/.test(await page.$eval('[data-testid=channel-posts]', el => el.innerText)), 10000), 'the update shows');
+      assert.equal((await page.$$('[data-testid=channel-post]')).length, 1);
+      // Edit it.
+      await page.evaluate(() => document.querySelector('[data-testid=channel-post-menu]').click());
+      await page.evaluate(() => document.querySelector('[data-testid=channel-post-edit]').click());
+      await setValue(page, '[data-testid=channel-text]', 'Rice: Le 425 a cup today');
+      await page.evaluate(() => document.querySelector('[data-testid=channel-send]').click());
+      assert.ok(await waitFor(async () => { const t = await page.$eval('[data-testid=channel-posts]', el => el.innerText); return /Le 425/.test(t) && /Edited/.test(t); }, 8000), 'edited, marked Edited');
+      await page.screenshot({ path: path.join(SHOTS, 'echat-chat-channel-owner-phone.png') });
+      const channelId = (await call(owner, 'GET', '/api/channels/mine')).json.channels.find(c => c.name === 'Bo Market Prices').id;
+
+      // Fan (desktop): find it, follow, open; the owner's next update arrives live; react; report an update.
+      const fp = fanApp.page;
+      await signIn(fp, fan);
+      await fp.evaluate(() => document.querySelector('[data-testid=channels-find]').click());
+      await fp.waitForSelector('[data-testid=channels-search]', { timeout: 8000 });
+      await fp.type('[data-testid=channels-search]', 'bo market');
+      assert.ok(await waitFor(async () => (await fp.$$(`[data-testid=channels-discover] [data-channel-id="${channelId}"]`)).length === 1, 10000), 'found by search');
+      await fp.evaluate(id => document.querySelector(`[data-testid=channels-discover] [data-channel-id="${id}"] [data-testid=channel-follow]`).click(), channelId);
+      assert.ok(await waitFor(() => fp.evaluate(id => /Following/.test(document.querySelector(`[data-testid=channels-discover] [data-channel-id="${id}"]`).innerText), channelId), 8000), 'Following');
+      await fp.evaluate(id => document.querySelector(`[data-testid=channels-discover] [data-channel-id="${id}"]`).click(), channelId);
+      await fp.waitForSelector('[data-testid=channel-screen] [data-testid=channel-post]', { timeout: 10000 });
+      assert.ok(!(await fp.$('[data-testid=channel-composer]')), 'followers can\'t post');
+      assert.ok(await fp.$('[data-testid=channel-mute]'), 'followers can mute');
+      assert.match(await fp.$eval('[data-testid=channel-header]', el => el.innerText), /2 followers/);
+      const live = await call(owner, 'POST', `/api/channels/${channelId}/posts`, { text: 'Palm oil: Le 30,000 a gallon', media: [{ url: '/uploads/prices.pdf', kind: 'document', name: 'Prices.pdf', size: 52000 }] });
+      assert.equal(live.status, 201);
+      assert.ok(await waitFor(async () => /Palm oil/.test(await fp.$eval('[data-testid=channel-posts]', el => el.innerText)), 10000), 'the new update arrives live');
+      assert.ok(await fp.$('[data-testid=channel-document]'), 'the document shows');
+      await fp.evaluate(() => [...document.querySelectorAll('[data-testid=channel-post]')].pop().querySelector('[data-testid=channel-react]').click());
+      await fp.evaluate(() => document.querySelector('[data-testid=channel-react-choice]').click());
+      assert.ok(await waitFor(async () => (await fp.$$('[data-testid=channel-reaction][aria-pressed=true]')).length === 1, 8000), 'my reaction shows');
+      await fp.evaluate(() => document.querySelector('[data-testid=channel-post-menu]').click());
+      assert.ok(!(await fp.$('[data-testid=channel-post-edit]')) && !(await fp.$('[data-testid=channel-post-delete]')), 'followers can\'t edit or delete');
+      await fp.evaluate(() => document.querySelector('[data-testid=channel-post-report]').click());
+      await fp.waitForSelector('[data-testid=channel-report-sheet]', { timeout: 5000 });
+      await fp.evaluate(() => document.querySelector('input[name=channel-report-reason][value=spam]').click());
+      await fp.evaluate(() => document.querySelector('[data-testid=channel-report-send]').click());
+      assert.ok(await waitFor(async () => Boolean(await fp.$('[data-testid=channel-report-done]')), 8000), 'report sent');
+      await fp.screenshot({ path: path.join(SHOTS, 'echat-chat-channel-follower-desktop.png') });
+      assert.ok(await noOverflow(fp) <= 1, 'fits the desktop');
+
+      // Unread dot on the Updates tab: the fan is on Chats when a new update comes.
+      await fp.goBack(); await fp.goBack(); await sleep(400);
+      await fp.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]').click());
+      await call(owner, 'POST', `/api/channels/${channelId}/posts`, { text: 'Fish: Le 60 a pound' });
+      assert.ok(await waitFor(async () => Boolean(await fp.$('[data-testid=updates-dot]')), 10000), 'a dot on Updates');
+
+      // Owner: channel info shows the admins section; phone Back closes info, then the channel.
+      await page.evaluate(() => document.querySelector('[data-testid=channel-info-open]').click());
+      await page.waitForSelector('[data-testid=channel-info]', { timeout: 5000 });
+      assert.ok(await page.$('[data-testid=channel-admins]'), 'owner sees owner and admins');
+      assert.ok(await page.$('[data-testid=channel-delete]'), 'owner can delete');
+      assert.match(await page.$eval('[data-testid=channel-info-followers]', el => el.innerText), /2 followers/);
+      await page.goBack();
+      assert.ok(await waitFor(async () => !(await page.$('[data-testid=channel-info]')), 5000), 'Back closes info');
+      await page.goBack();
+      assert.ok(await waitFor(async () => !(await page.$('[data-testid=channel-screen]')), 5000), 'Back closes the channel');
+      assert.ok(await waitFor(async () => (await page.$$('[data-testid=channels-section] [data-testid=channel-row]')).length === 1, 8000), 'the channel is in my list');
+      assert.ok(await noOverflow(page) <= 1, 'fits the phone');
+      for (const app of [ownerApp, fanApp]) {
+        const crashes = app.errors.filter(message => !/^Failed to fetch$|Failed to load resource|net::ERR/.test(message));
+        assert.deepEqual(crashes, [], crashes.join(' | '));
+      }
+    } finally { await ownerApp.browser.close(); await fanApp.browser.close(); }
+  });
+
   it('Echat Chat: opens from Echat with no second login, green header, Chats / Calls / Status / Settings', async () => {
     const { page, errors } = phone;
     const before = errors.length;
@@ -749,7 +848,7 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     await page.evaluate(() => document.querySelector('[data-testid=chat-tab-calls]').click());
     assert.ok(await waitFor(async () => /recent calls/i.test(await bodyText(page)) && Boolean(await page.$('[data-testid=calls-tab]')), 8000), 'Calls tab');
     assert.ok(await waitFor(async () => /no calls yet/i.test(await bodyText(page)) || (await page.$$('[data-testid=call-row]')).length > 0, 8000), 'call history loaded');
-    await page.evaluate(() => document.querySelector('[data-testid=chat-tab-status]').click());
+    await page.evaluate(() => document.querySelector('[data-testid=chat-tab-updates]').click());
     assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=status-tab]')), 5000), 'Status tab');
     await page.evaluate(() => document.querySelector('[data-testid=chat-tab-settings]').click());
     assert.ok(await waitFor(async () => /contact support/i.test(await bodyText(page)) && Boolean(await page.$('[data-testid=settings-sections]')), 8000), 'Settings tab');

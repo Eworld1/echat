@@ -144,6 +144,9 @@ describe('channels', () => {
     const channel = await newChannel(owner);
     assert.equal((await call(owner, 'POST', `/api/channels/${channel.id}/admins`, { userId: helper.uid })).status, 400, 'must follow first');
     await call(helper, 'POST', `/api/channels/${channel.id}/follow`);
+    const search = await call(owner, 'GET', `/api/channels/${channel.id}/followers?q=edit adm`);
+    assert.deepEqual(search.json.people.map(p => p.id), [helper.uid], 'the owner finds a follower by name');
+    assert.equal((await call(helper, 'GET', `/api/channels/${channel.id}/followers`)).status, 403, 'nobody else sees followers');
     const promoted = await call(owner, 'POST', `/api/channels/${channel.id}/admins`, { userId: helper.uid });
     assert.equal(promoted.status, 200, JSON.stringify(promoted.json));
     assert.deepEqual(promoted.json.channel.admins.map(a => a.id), [helper.uid]);

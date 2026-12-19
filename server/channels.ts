@@ -512,6 +512,24 @@ export function registerChannelRoutes(app: Express, deps: ChannelDeps) {
     res.json({ channel: await present(fresh, user) });
   }));
 
+  /** Owner only: find a follower by name (to make them an admin). Other people never see who follows. */
+  app.get('/api/channels/:id/followers', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    needRole(channel, user, ['owner'], 'Only the channel owner can see followers.');
+    const q = cleanLine(req.query.q, 60).toLowerCase();
+    const list = await follows().find({ channelId: channel.id }, { sort: { field: 'createdAt', direction: -1 }, limit: 5000 });
+    const people = [];
+    for (const f of list) {
+      if (f.userId === channel.ownerId || channel.admins.includes(f.userId)) continue;
+      const u = db.getUserById(f.userId);
+      if (!u || u.isBlocked || db.isBlockedBetween(user.id, u.id)) continue;
+      if (q && !String(u.name || '').toLowerCase().includes(q)) continue;
+      people.push(person(u.id));
+      if (people.length >= 30) break;
+    }
+    res.json({ people });
+  }));
+
   app.delete('/api/channels/:id/admins/:userId', route(async (req, res, user) => {
     const channel = await visibleChannel(req.params.id, user);
     const targetId = String(req.params.userId || '');

@@ -57,7 +57,11 @@ self.addEventListener('notificationclick', (event) => {
   const url = new URL((event.notification.data && event.notification.data.url) || '/home', self.location.origin).href;
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-      const client = list.find((c) => c.url.startsWith(self.location.origin) && 'focus' in c);
+      // Echat Chat links (/chat…, e.g. a channel update) go to an open Echat Chat window, never the main app.
+      const forChat = new URL(url).pathname.startsWith('/chat');
+      const client = forChat
+        ? list.find((c) => c.url.startsWith(self.location.origin + '/chat') && 'focus' in c)
+        : list.find((c) => c.url.startsWith(self.location.origin) && 'focus' in c);
       if (client) {
         client.postMessage({ type: 'echat:open', url });
         return client.focus();

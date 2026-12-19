@@ -893,6 +893,15 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           case 'unread_counts':
             window.dispatchEvent(new CustomEvent('echat:unread', { detail: { messages: Number(data.messages) || 0, notifications: Number(data.notifications) || 0 } }));
             break;
+          case 'channel_post':
+          case 'channel_post_updated':
+          case 'channel_post_deleted':
+          case 'channel_post_reactions':
+          case 'channel_updated':
+          case 'channel_deleted':
+            // Echat Channels (Echat Chat > Updates): open channel screens update themselves.
+            window.dispatchEvent(new CustomEvent('echat:channel-event', { detail: data }));
+            break;
           case 'call_history_changed':
             // A call of mine was saved (from any of my phones, or the other person's): Calls refreshes.
             window.dispatchEvent(new CustomEvent(CALL_HISTORY_EVENT, { detail: { callId: data.callId } }));

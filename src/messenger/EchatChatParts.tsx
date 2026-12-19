@@ -7,11 +7,13 @@ import { CALL_HISTORY_EVENT, flushCallHistory } from '../services/callHistory';
 import { useSocket } from '../context/SocketContext';
 import { lazyPage } from '../utils/lazyPage';
 import { useBackButton } from '../hooks/useBackButton';
+import { CHANNEL_EVENT, channelsApi } from '../services/channels';
 import type { User } from '../types';
 
 const StoriesBar = lazyPage(() => import('../components/StoriesBar').then(module => ({ default: module.StoriesBar })));
 
-export type ChatTab = 'chats' | 'calls' | 'status' | 'settings';
+/** 'updates' = WhatsApp-style Updates: Status on top, Channels below (it was the Status tab). */
+export type ChatTab = 'chats' | 'calls' | 'updates' | 'settings';
 
 /** Echat Chat → main Echat (Home feed, posts, Marketplace…): same tab in the browser, beside it in the installed app. */
 export const openEchat = (path = '/home', standalone = false) => {
@@ -38,12 +40,12 @@ export const HeaderButton: React.FC<{ label: string; onClick: () => void; childr
 const TABS: { id: ChatTab; label: string; icon: React.ElementType }[] = [
   { id: 'chats', label: 'Chats', icon: MessageCircle },
   { id: 'calls', label: 'Calls', icon: Phone },
-  { id: 'status', label: 'Status', icon: CircleDot },
+  { id: 'updates', label: 'Updates', icon: CircleDot },
   { id: 'settings', label: 'Settings', icon: SettingsIcon }
 ];
 
 /** Bottom tabs: Chats · Calls · Status · Settings. The open tab is green with a bolder icon. */
-export const ChatTabBar: React.FC<{ tab: ChatTab; onTab: (tab: ChatTab) => void; unread?: number }> = ({ tab, onTab, unread = 0 }) => (
+export const ChatTabBar: React.FC<{ tab: ChatTab; onTab: (tab: ChatTab) => void; unread?: number; updatesUnread?: number }> = ({ tab, onTab, unread = 0, updatesUnread = 0 }) => (
   <nav aria-label="Echat Chat" className="grid h-[calc(60px+env(safe-area-inset-bottom))] shrink-0 grid-cols-4 border-t border-[#DADDE1] bg-white pb-[env(safe-area-inset-bottom)]">
     {TABS.map(({ id, label, icon: Icon }) => {
       const active = tab === id;
@@ -52,6 +54,7 @@ export const ChatTabBar: React.FC<{ tab: ChatTab; onTab: (tab: ChatTab) => void;
           className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[12px] font-semibold active:bg-[#F0F2F5] ${active ? 'text-[#0B5C3F]' : 'text-[#65676B]'}`}>
           <span className="relative">
             <Icon size={23} strokeWidth={active ? 2.6 : 2} />
+            {id === 'updates' && updatesUnread > 0 && <span data-testid="updates-dot" aria-label="New channel updates" className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full bg-[#0B5C3F] ring-2 ring-white" />}
             {id === 'chats' && unread > 0 && <span className="absolute -right-2.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{unread > 99 ? '99+' : unread}</span>}
           </span>
           {label}
@@ -302,13 +305,35 @@ export const CallsTab: React.FC<{ onOpenChat: (user: User) => void }> = ({ onOpe
   );
 };
 
-/** Status tab: Echat Stories (24 hours), the same stories as on the Echat Home feed. */
-export const StatusTab: React.FC<{ onOpenChat: (user: User) => void }> = ({ onOpenChat }) => (
-  <div className="min-h-0 flex-1 overflow-y-auto" data-testid="status-tab">
-    <h2 className="px-4 pb-1 pt-3 text-[17px] font-bold text-[#1A1A1A]">Status</h2>
-    <p className="px-4 pb-2 text-[14px] text-[#65676B]">Photos and videos your friends share for 24 hours. Tap a status to view it, or add your own.</p>
-    <React.Suspense fallback={<div className="h-[170px]" />}>
-      <div className="px-3 pt-1"><StoriesBar onOpenChatWithUser={onOpenChat} /></div>
+/** New channel updates I haven't seen (not muted ones), for the dot on the Updates tab. Refreshed live. */
+export function useChannelsUnread(): [number, (count: number) => void] {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let timer = 0;
+    const load = () => { void channelsApi.mine().then(list => setCount(list.reduce((sum, c) => sum + (c.notify === 'muted' ? 0 : c.unread), 0))).catch(() => {}); };
+    const later = () => { window.clearTimeout(timer); timer = window.setTimeout(load, 600); };
+    load();
+    window.addEventListener(CHANNEL_EVENT, later);
+    window.addEventListener('online', later);
+    return () => { window.clearTimeout(timer); window.removeEventListener(CHANNEL_EVENT, later); window.removeEventListener('online', later); };
+  }, []);
+  return [count, setCount];
+}
+
+const ChannelsSection = lazyPage(() => import('./channels/Channels').then(module => ({ default: module.ChannelsSection })));
+
+/** Updates tab (like WhatsApp): Status (Echat Stories, 24 hours) on top, Channels below. */
+export const UpdatesTab: React.FC<{ onOpenChat: (user: User) => void; openChannelId?: string | null; onChannelsUnread?: (count: number) => void }> = ({ onOpenChat, openChannelId, onChannelsUnread }) => (
+  <div className="min-h-0 flex-1 overflow-y-auto" data-testid="updates-tab">
+    <div data-testid="status-tab">
+      <h2 className="px-4 pb-1 pt-3 text-[17px] font-bold text-[#1A1A1A]">Status</h2>
+      <p className="px-4 pb-2 text-[14px] text-[#65676B]">Photos and videos your friends share for 24 hours. Tap a status to view it, or add your own.</p>
+      <React.Suspense fallback={<div className="h-[170px]" />}>
+        <div className="px-3 pt-1"><StoriesBar onOpenChatWithUser={onOpenChat} /></div>
+      </React.Suspense>
+    </div>
+    <React.Suspense fallback={<div className="h-40" />}>
+      <ChannelsSection openChannelId={openChannelId} onUnread={onChannelsUnread} />
     </React.Suspense>
   </div>
 );

@@ -1,0 +1,88 @@
+/**
+ * Echat Channels (Echat Chat > Updates). Talks to the server routes in server/channels.ts.
+ * Only Echat Chat uses this; the main Echat app has no Channels.
+ */
+import { apiUrl } from './apiBase';
+import { privateHeaders, readResponse } from './api';
+
+export const CHANNEL_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'] as const;
+/** Live channel changes from the server (socket) are passed on as this window event. */
+export const CHANNEL_EVENT = 'echat:channel-event';
+
+export interface ChannelPerson { id: string; name: string; avatar: string }
+export interface Channel {
+  id: string; name: string; description: string; photo: string;
+  followerCount: number; postCount: number; lastPostAt: number; lastPostPreview: string; createdAt: number;
+  status: 'active' | 'suspended';
+  role: 'owner' | 'admin' | null; following: boolean; notify: 'all' | 'muted'; unread: number;
+  owner?: ChannelPerson; admins?: ChannelPerson[];
+}
+export interface ChannelMedia { url: string; kind: 'image' | 'video' | 'document'; name?: string; mimeType?: string; size?: number }
+export interface ChannelPost {
+  id: string; channelId: string; text: string; media: ChannelMedia[];
+  reactions: Record<string, number>; myReaction: string | null; createdAt: number; editedAt?: number;
+  author?: ChannelPerson; canEdit?: boolean; canDelete?: boolean;
+}
+export interface ChannelEventDetail {
+  type: 'channel_post' | 'channel_post_updated' | 'channel_post_deleted' | 'channel_post_reactions' | 'channel_updated' | 'channel_deleted';
+  channelId: string; post?: ChannelPost; postId?: string; reactions?: Record<string, number>;
+}
+export const REPORT_REASONS: { id: string; label: string }[] = [
+  { id: 'spam', label: 'Spam' },
+  { id: 'scam', label: 'Scam or fraud' },
+  { id: 'violence', label: 'Violence or threats' },
+  { id: 'hate', label: 'Hate speech' },
+  { id: 'nudity', label: 'Nudity or sexual content' },
+  { id: 'false_information', label: 'False information' },
+  { id: 'impersonation', label: 'Pretending to be someone else' },
+  { id: 'other', label: 'Something else' }
+];
+
+async function channelCall<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', body?: Record<string, unknown>, fallback = 'Could not load channels. Please try again.'): Promise<T> {
+  const res = await fetch(apiUrl(`/api/channels${path}`), { method, headers: await privateHeaders(), cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}) });
+  return readResponse<T>(res, fallback);
+}
+const at = (id: string) => `/${encodeURIComponent(id)}`;
+
+export const channelsApi = {
+  async mine(): Promise<Channel[]> { return (await channelCall<{ channels: Channel[] }>('/mine')).channels || []; },
+  async discover(q = ''): Promise<Channel[]> { return (await channelCall<{ channels: Channel[] }>(`/discover${q ? `?q=${encodeURIComponent(q)}` : ''}`)).channels || []; },
+  async get(id: string): Promise<Channel> { return (await channelCall<{ channel: Channel }>(at(id))).channel; },
+  async create(input: { name: string; description: string; photo?: string }): Promise<Channel> {
+    return (await channelCall<{ channel: Channel }>('', 'POST', input, 'Could not make the channel. Please try again.')).channel;
+  },
+  async update(id: string, change: Partial<Pick<Channel, 'name' | 'description' | 'photo'>>): Promise<Channel> {
+    return (await channelCall<{ channel: Channel }>(at(id), 'PATCH', change, 'Could not save. Please try again.')).channel;
+  },
+  async remove(id: string): Promise<void> { await channelCall(at(id), 'DELETE', undefined, 'Could not delete the channel. Please try again.'); },
+  async follow(id: string): Promise<Channel> { return (await channelCall<{ channel: Channel }>(`${at(id)}/follow`, 'POST', {}, 'Could not follow. Please try again.')).channel; },
+  async unfollow(id: string): Promise<Channel> { return (await channelCall<{ channel: Channel }>(`${at(id)}/follow`, 'DELETE', undefined, 'Could not unfollow. Please try again.')).channel; },
+  async setNotify(id: string, notify: 'all' | 'muted'): Promise<Channel> {
+    return (await channelCall<{ channel: Channel }>(`${at(id)}/notifications`, 'PATCH', { notify }, 'Could not save. Please try again.')).channel;
+  },
+  async seen(id: string): Promise<void> { await channelCall(`${at(id)}/seen`, 'POST', {}); },
+  async posts(id: string, before?: number): Promise<{ posts: ChannelPost[]; hasMore: boolean; suspended?: boolean }> {
+    const data = await channelCall<{ posts: ChannelPost[]; hasMore?: boolean; suspended?: boolean }>(`${at(id)}/posts${before ? `?before=${before}` : ''}`, 'GET', undefined, 'Could not load updates. Please try again.');
+    return { posts: data.posts || [], hasMore: data.hasMore === true, suspended: data.suspended === true };
+  },
+  async post(id: string, input: { text: string; media: ChannelMedia[]; clientId: string }): Promise<ChannelPost> {
+    return (await channelCall<{ post: ChannelPost }>(`${at(id)}/posts`, 'POST', input as unknown as Record<string, unknown>, 'Could not post the update. Please try again.')).post;
+  },
+  async editPost(id: string, postId: string, text: string): Promise<ChannelPost> {
+    return (await channelCall<{ post: ChannelPost }>(`${at(id)}/posts${at(postId)}`, 'PATCH', { text }, 'Could not save the change. Please try again.')).post;
+  },
+  async deletePost(id: string, postId: string): Promise<void> { await channelCall(`${at(id)}/posts${at(postId)}`, 'DELETE', undefined, 'Could not delete the update. Please try again.'); },
+  async react(id: string, postId: string, emoji: string | null): Promise<{ reactions: Record<string, number>; myReaction: string | null }> {
+    return channelCall(`${at(id)}/posts${at(postId)}/react`, 'POST', { emoji }, 'Could not react. Please try again.');
+  },
+  async followers(id: string, q: string): Promise<ChannelPerson[]> {
+    return (await channelCall<{ people: ChannelPerson[] }>(`${at(id)}/followers?q=${encodeURIComponent(q)}`)).people || [];
+  },
+  async addAdmin(id: string, userId: string): Promise<Channel> { return (await channelCall<{ channel: Channel }>(`${at(id)}/admins`, 'POST', { userId }, 'Could not add the admin. Please try again.')).channel; },
+  async removeAdmin(id: string, userId: string): Promise<Channel> { return (await channelCall<{ channel: Channel }>(`${at(id)}/admins${at(userId)}`, 'DELETE', undefined, 'Could not remove the admin. Please try again.')).channel; },
+  async report(id: string, reason: string, note: string, postId?: string): Promise<{ already?: boolean }> {
+    return channelCall(`${at(id)}/report`, 'POST', { reason, note, ...(postId ? { postId } : {}) }, 'Could not send the report. Please try again.');
+  }
+};
+
+export const newChannelClientId = () => `ch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;

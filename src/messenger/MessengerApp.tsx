@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Download, Home, LogOut, MoreVertical, SendHorizontal, Settings as SettingsIcon } from 'lucide-react';
 import { useBackButton } from '../hooks/useBackButton';
 import { useUnreadCounts } from '../services/unread';
-import { CallsTab, ChatTabBar, EchatChatHeader, HeaderButton, SettingsTab, StatusTab, openEchat, type ChatTab } from './EchatChatParts';
+import { CallsTab, ChatTabBar, EchatChatHeader, HeaderButton, SettingsTab, UpdatesTab, openEchat, useChannelsUnread, type ChatTab } from './EchatChatParts';
 import { enqueueMessage, newClientId, useOutbox } from '../services/outbox';
 import { OfflineQueueBanner, QueuedBubble } from '../components/chat/OfflineQueue';
 import { AuthProvider, useAuth } from '../context/AuthContext';
@@ -149,10 +149,30 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
   const standalone = isStandalone();
   const unread = useUnreadCounts(user.id).messages;
   const [tab, setTabState] = useState<ChatTab>(() => {
-    // App icon shortcuts (long-press: Calls / Status) open that tab; otherwise the last tab of this visit, else Chats.
+    // App icon shortcuts (long-press: Calls / Updates) and channel notifications open that tab; otherwise the
+    // last tab of this visit, else Chats. 'status' is the old name of Updates (older shortcuts still use it).
     const wanted = new URLSearchParams(window.location.search).get('tab') || sessionStorage.getItem(TAB_KEY);
-    return wanted === 'calls' || wanted === 'status' || wanted === 'settings' ? wanted : 'chats';
+    if (wanted === 'status') return 'updates';
+    return wanted === 'calls' || wanted === 'updates' || wanted === 'settings' ? wanted : 'chats';
   });
+  // A channel notification (?channel=<id>) opens that channel on the Updates tab.
+  const [openChannelId, setOpenChannelId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('channel'));
+  // Tapping a channel notification while Echat Chat is already open: the service worker sends the link here.
+  useEffect(() => {
+    const onWorkerMessage = (event: MessageEvent) => {
+      if (event.data?.type !== 'echat:open' || typeof event.data.url !== 'string') return;
+      const target = new URL(event.data.url, window.location.origin);
+      if (target.origin !== window.location.origin || !target.pathname.startsWith('/chat')) return;
+      const channel = target.searchParams.get('channel');
+      if (!channel) return;
+      setTabState('updates');
+      setOpenChannelId(null);
+      window.requestAnimationFrame(() => setOpenChannelId(channel));
+    };
+    navigator.serviceWorker?.addEventListener('message', onWorkerMessage);
+    return () => navigator.serviceWorker?.removeEventListener('message', onWorkerMessage);
+  }, []);
+  const [channelsUnread, setChannelsUnread] = useChannelsUnread();
   const setTab = (next: ChatTab) => { setTabState(next); try { sessionStorage.setItem(TAB_KEY, next); } catch { /* blocked */ } };
   const [openUserId, setOpenUserId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('chat'));
   const [installOpen, setInstallOpen] = useState(false);
@@ -200,7 +220,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
       </div>}
     </div>
   </>;
-  const tabBar = <ChatTabBar tab={tab} onTab={setTab} unread={unread} />;
+  const tabBar = <ChatTabBar tab={tab} onTab={setTab} unread={unread} updatesUnread={channelsUnread} />;
 
   return (
     <div className="ec-human min-h-[100dvh] bg-white">
@@ -210,9 +230,9 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
       </div>
       {tab !== 'chats' && (
         <div className="flex h-[100dvh] flex-col">
-          <EchatChatHeader title={tab === 'calls' ? 'Calls' : tab === 'status' ? 'Status' : 'Settings'} right={headerButtons} />
+          <EchatChatHeader title={tab === 'calls' ? 'Calls' : tab === 'updates' ? 'Updates' : 'Settings'} right={headerButtons} />
           {tab === 'calls' && <CallsTab onOpenChat={openChat} />}
-          {tab === 'status' && <StatusTab onOpenChat={openChat} />}
+          {tab === 'updates' && <UpdatesTab onOpenChat={openChat} openChannelId={openChannelId} onChannelsUnread={setChannelsUnread} />}
           {tab === 'settings' && <SettingsTab user={user} standalone={standalone} canInstall={canInstall} onInstall={() => setInstallOpen(true)} onLogout={doLogout} onOpenChat={openChat} />}
           {tabBar}
         </div>
