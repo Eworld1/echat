@@ -27,7 +27,7 @@ if (firebaseAdminApp) {
 
 export const pushReady = () => Boolean(messaging && firestore);
 
-export type PushKind = 'message' | 'friend_request' | 'friend_accept' | 'group_post' | 'activity';
+export type PushKind = 'message' | 'friend_request' | 'friend_accept' | 'group_post' | 'activity' | 'channel';
 
 export interface PushPayload {
   kind: PushKind;

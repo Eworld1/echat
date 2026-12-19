@@ -1,0 +1,603 @@
+/**
+ * Echat Channels (Echat Chat > Updates): one-way broadcast channels, like WhatsApp Channels.
+ *
+ * - Any signed-in person can make a channel (name, description, photo) and becomes its owner.
+ * - Everyone signed in can find public channels, open them, read updates, and follow / unfollow.
+ * - Only the owner and the admins the owner picks can post updates (text, photos, videos, documents).
+ *   The author edits an update; the author or the owner deletes it. Owner + admins edit channel info.
+ *   Only the owner adds / removes admins and deletes the channel. An admin can step down.
+ * - Followers react (one reaction each per update), choose notifications (all / muted) and report.
+ * - The Echat team (platform admins) sees reports and can suspend a channel or hide an update.
+ * - Follower lists are private: people only see the follower count.
+ * Storage: its own MongoDB collections (echat_channels, echat_channelFollows, echat_channelPosts,
+ * echat_channelReactions, echat_channelReports) with indexes, never the in-memory snapshot.
+ * Without MONGO_URI (development / tests) the same API runs on JSON files.
+ */
+import crypto from 'node:crypto';
+import type { Express, Request, Response } from 'express';
+import { db } from './db.js';
+import { realAvatar } from './avatar.js';
+import { createStoreFactory, LearningConflictError, LearningStorageError, newId, type LearnDoc, type StorageInfo } from './learning/store.js';
+import type { PushPayload } from './push.js';
+import type { User } from './types.js';
+
+export const CHANNEL_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'] as const;
+export const REPORT_REASONS = ['spam', 'scam', 'violence', 'hate', 'nudity', 'false_information', 'impersonation', 'other'] as const;
+const MAX_NAME = 60;
+const MIN_NAME = 3;
+const MAX_DESCRIPTION = 500;
+const MAX_POST = 4000;
+const MAX_MEDIA = 10;
+const MAX_ADMINS = 10;
+const MAX_OWNED = 10;
+const MAX_FOLLOWING = 500;
+const PAGE = 30;
+const ID_PATTERN = /^[\w-]{1,80}$/;
+const CLIENT_ID = /^[\w-]{6,64}$/;
+const DAY = 24 * 3600_000;
+const HOUR = 3600_000;
+
+export interface ChannelMedia { url: string; kind: 'image' | 'video' | 'document'; name?: string; mimeType?: string; size?: number }
+export interface ChannelDoc extends LearnDoc {
+  name: string; nameLower: string; description: string; photo: string;
+  ownerId: string; admins: string[];
+  status: 'active' | 'suspended' | 'deleted';
+  followerCount: number; postCount: number; lastPostAt: number; lastPostPreview: string;
+  suspendedReason?: string; deletedAt?: number;
+}
+export interface FollowDoc extends LearnDoc { channelId: string; userId: string; notify: 'all' | 'muted'; lastSeenAt: number }
+export interface PostDoc extends LearnDoc {
+  channelId: string; authorId: string; text: string; media: ChannelMedia[];
+  reactions: Record<string, number>;
+  state: 'live' | 'deleted' | 'hidden';
+  editedAt?: number; deletedAt?: number; hiddenAt?: number;
+}
+export interface ReactionDoc extends LearnDoc { postId: string; channelId: string; userId: string; emoji: string; postCreatedAt: number }
+export interface ReportDoc extends LearnDoc {
+  channelId: string; postId: string; reporterId: string; reason: string; note: string;
+  /** What the channel / update said when it was reported (kept even if it is deleted later). */
+  snapshot: string;
+  status: 'open' | 'closed'; closedBy?: string;
+}
+
+const CHANNEL_COLLECTIONS = {
+  channels: [{ key: { status: 1, followerCount: -1 } }, { key: { ownerId: 1, status: 1 } }],
+  channelFollows: [{ key: { userId: 1, createdAt: -1 } }, { key: { channelId: 1 } }],
+  channelPosts: [{ key: { channelId: 1, state: 1, createdAt: -1 } }],
+  channelReactions: [{ key: { postId: 1, emoji: 1 } }, { key: { channelId: 1, userId: 1, postCreatedAt: -1 } }],
+  channelReports: [{ key: { status: 1, createdAt: -1 } }, { key: { channelId: 1 } }]
+} satisfies Record<string, { key: Record<string, 1 | -1>; unique?: boolean }[]>;
+type ChannelCollection = keyof typeof CHANNEL_COLLECTIONS;
+
+export interface ChannelDeps {
+  getAuthUser(req: Request): User | null | undefined;
+  storage(): StorageInfo;
+  sendToUser(userId: string, data: Record<string, unknown>): void;
+  pushTo(userIds: string[], payload: Omit<PushPayload, 'badge'>): void;
+  /** Platform admins (Echat team). */
+  isAdminUser(user: User): boolean;
+  /** Tell the Echat team about a report. */
+  notifyTeam(reporter: User, message: string, targetId: string): void;
+}
+
+// ---------- cleaning input ----------
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g;
+/** One line (names): no control characters, spaces collapsed. */
+export const cleanLine = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(CONTROL, '').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+/** A block of text (descriptions, updates): keeps line breaks, at most one empty line in a row. */
+export const cleanBlock = (value: unknown, max: number) => (typeof value === 'string'
+  ? value.replace(/\r\n?/g, '\n').replace(CONTROL, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, max)
+  : '');
+const cleanPhoto = (value: unknown) => (typeof value === 'string' && value.length <= 1000 && (/^https:\/\/[^\s"'<>]+$/i.test(value) || /^\/uploads\/[\w./-]+$/.test(value)) ? value : '');
+const LINK = /(https?:\/\/|www\.|\.(com|net|org|io|app|me|ly)\b)/i;
+const RESERVED = /\b(e-?chat|eworld)\b/i;
+
+/** Why a channel name can't be used ('' = fine). Team accounts may use Echat / EWORLD. */
+export function nameProblem(name: string, isTeam: boolean): string {
+  if (name.length < MIN_NAME) return `Give the channel a name (at least ${MIN_NAME} letters).`;
+  if (LINK.test(name)) return 'Channel names can\'t contain links.';
+  if (!isTeam && RESERVED.test(name)) return 'Only the Echat team can use "Echat" or "EWORLD" in a channel name.';
+  return '';
+}
+
+/** Photos, videos and documents the app uploaded: https or /uploads/ links only. null = not valid. */
+export function cleanMedia(raw: unknown): ChannelMedia[] | null {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_MEDIA) return null;
+  const out: ChannelMedia[] = [];
+  for (const value of raw) {
+    if (!value || typeof value !== 'object') return null;
+    const { url, kind, name, mimeType, size } = value as Record<string, unknown>;
+    if (typeof url !== 'string' || url.length > 2000 || !(/^https:\/\/[^\s"'<>]+$/i.test(url) || /^\/uploads\/[\w./-]+$/.test(url))) return null;
+    if (kind !== 'image' && kind !== 'video' && kind !== 'document') return null;
+    if (size !== undefined && (typeof size !== 'number' || !Number.isFinite(size) || size < 0)) return null;
+    const item: ChannelMedia = { url, kind };
+    const cleanName = cleanLine(name, 180);
+    if (kind === 'document' && !cleanName) return null;
+    if (cleanName) item.name = cleanName;
+    if (typeof mimeType === 'string' && /^[\w.+-]+\/[\w.+-]+$/.test(mimeType)) item.mimeType = mimeType.slice(0, 120);
+    if (typeof size === 'number') item.size = Math.round(size);
+    out.push(item);
+  }
+  return out;
+}
+
+const previewOf = (text: string, media: ChannelMedia[]) => {
+  if (text) return text.replace(/\s+/g, ' ').slice(0, 120);
+  const first = media[0];
+  if (!first) return '';
+  return first.kind === 'image' ? 'Photo' : first.kind === 'video' ? 'Video' : `Document: ${first.name || 'file'}`;
+};
+
+export type ChannelRole = 'owner' | 'admin' | null;
+export const roleOf = (channel: ChannelDoc, userId: string): ChannelRole =>
+  channel.ownerId === userId ? 'owner' : channel.admins.includes(userId) ? 'admin' : null;
+
+class HttpError extends Error { constructor(readonly status: number, message: string) { super(message); } }
+
+export function registerChannelRoutes(app: Express, deps: ChannelDeps) {
+  const storeFor = createStoreFactory(CHANNEL_COLLECTIONS, 'echat_', 'channels');
+  const col = <T extends LearnDoc>(name: ChannelCollection) => storeFor(deps.storage()).collection<T>(name);
+  const channels = () => col<ChannelDoc>('channels');
+  const follows = () => col<FollowDoc>('channelFollows');
+  const posts = () => col<PostDoc>('channelPosts');
+  const reactions = () => col<ReactionDoc>('channelReactions');
+  const reports = () => col<ReportDoc>('channelReports');
+
+  // ---------- rate limits (per person, in memory) ----------
+  const hits = new Map<string, number[]>();
+  const tooMany = (key: string, max: number, windowMs: number) => {
+    const now = Date.now();
+    if (hits.size > 50_000) for (const [k, list] of hits) if (!list.some(t => now - t < DAY)) hits.delete(k);
+    const list = (hits.get(key) || []).filter(t => now - t < windowMs);
+    if (list.length >= max) { hits.set(key, list); return true; }
+    list.push(now); hits.set(key, list);
+    return false;
+  };
+  const limit = (key: string, max: number, windowMs: number, message: string) => { if (tooMany(key, max, windowMs)) throw new HttpError(429, message); };
+
+  /** Every route: signed in, errors turned into simple messages. */
+  const route = (handler: (req: Request, res: Response, user: User) => Promise<unknown>) => async (req: Request, res: Response) => {
+    const user = deps.getAuthUser(req);
+    if (!user) return res.status(401).json({ error: 'Please log in again.' });
+    try { await handler(req, res, user); }
+    catch (error) {
+      if (res.headersSent) return;
+      if (error instanceof HttpError) return res.status(error.status).json({ error: error.message });
+      if (error instanceof LearningStorageError) return res.status(503).json({ error: 'Channels are not available right now. Please try again in a moment.' });
+      console.error('[Channels]', error instanceof Error ? error.message : error);
+      res.status(500).json({ error: 'Something went wrong. Please try again.' });
+    }
+  };
+  const team = (user: User) => deps.isAdminUser(user);
+
+  /** A channel this person may see (blocked owners and deleted channels look like "not found"). */
+  const visibleChannel = async (rawId: unknown, user: User): Promise<ChannelDoc> => {
+    const id = String(rawId || '');
+    const channel = ID_PATTERN.test(id) ? await channels().get(id) : null;
+    if (!channel || channel.status === 'deleted') throw new HttpError(404, 'Channel not found');
+    if (!roleOf(channel, user.id) && !team(user) && db.isBlockedBetween(user.id, channel.ownerId)) throw new HttpError(404, 'Channel not found');
+    return channel;
+  };
+  const followOf = (channelId: string, userId: string) => follows().get(`f_${channelId}_${userId}`);
+  const needRole = (channel: ChannelDoc, user: User, roles: ChannelRole[], message: string) => {
+    if (!roles.includes(roleOf(channel, user.id))) throw new HttpError(403, message);
+  };
+  const needActive = (channel: ChannelDoc) => {
+    if (channel.status === 'suspended') throw new HttpError(423, 'This channel was suspended by Echat for breaking the rules.');
+  };
+
+  const person = (id: string) => { const u = db.getUserById(id); return { id, name: u?.name || 'Echat user', avatar: realAvatar(u?.avatar) }; };
+  const unreadFor = async (channel: ChannelDoc, follow: FollowDoc | null) => {
+    if (!follow || channel.status !== 'active' || channel.lastPostAt <= follow.lastSeenAt) return 0;
+    return posts().count({ channelId: channel.id, state: 'live' }, { field: 'createdAt', gt: follow.lastSeenAt });
+  };
+  /** The channel as this person sees it. Owners and admins also get the admin list. */
+  const present = async (channel: ChannelDoc, user: User, follow?: FollowDoc | null) => {
+    const myFollow = follow === undefined ? await followOf(channel.id, user.id) : follow;
+    const role = roleOf(channel, user.id);
+    return {
+      id: channel.id, name: channel.name, description: channel.description, photo: channel.photo,
+      followerCount: channel.followerCount, postCount: channel.postCount,
+      lastPostAt: channel.lastPostAt, lastPostPreview: channel.status === 'active' ? channel.lastPostPreview : '',
+      createdAt: channel.createdAt, status: channel.status === 'suspended' ? 'suspended' : 'active',
+      role, following: Boolean(myFollow), notify: myFollow?.notify || 'all',
+      unread: await unreadFor(channel, myFollow || null),
+      ...(role ? { owner: person(channel.ownerId), admins: channel.admins.map(person) } : {})
+    };
+  };
+  const presentPost = (post: PostDoc, myReaction: string | null, role: ChannelRole) => ({
+    id: post.id, channelId: post.channelId, text: post.text, media: post.media,
+    reactions: Object.fromEntries(Object.entries(post.reactions || {}).filter(([, n]) => n > 0)),
+    myReaction, createdAt: post.createdAt, ...(post.editedAt ? { editedAt: post.editedAt } : {}),
+    // Followers don't see which admin wrote an update; the owner and admins do.
+    ...(role ? { author: person(post.authorId), canEdit: false } : {})
+  });
+  const withRights = (out: ReturnType<typeof presentPost>, post: PostDoc, channel: ChannelDoc, user: User) => {
+    const role = roleOf(channel, user.id);
+    if (!role) return out;
+    return { ...out, canEdit: post.authorId === user.id, canDelete: post.authorId === user.id || role === 'owner' };
+  };
+
+  const recountFollowers = async (channel: ChannelDoc) => {
+    const followerCount = await follows().count({ channelId: channel.id });
+    return channels().update(channel.id, { followerCount });
+  };
+  /** After a post is added / removed: count, newest time and preview. */
+  const refreshLastPost = async (channelId: string) => {
+    const [latest] = await posts().find({ channelId, state: 'live' }, { sort: { field: 'createdAt', direction: -1 }, limit: 1 });
+    const postCount = await posts().count({ channelId, state: 'live' });
+    return channels().update(channelId, { postCount, lastPostAt: latest?.createdAt || 0, lastPostPreview: latest ? previewOf(latest.text, latest.media) : '' });
+  };
+  /** Live update to every follower (and owner / admins) of a channel. */
+  const tellFollowers = async (channel: ChannelDoc, data: Record<string, unknown>) => {
+    const list = await follows().find({ channelId: channel.id });
+    const ids = new Set([...list.map(f => f.userId), channel.ownerId, ...channel.admins]);
+    for (const id of ids) deps.sendToUser(id, { ...data, channelId: channel.id });
+    return list;
+  };
+
+  // ---------- my channels, discover / search ----------
+  app.get('/api/channels/mine', route(async (_req, res, user) => {
+    const list = await follows().find({ userId: user.id }, { sort: { field: 'createdAt', direction: -1 }, limit: MAX_FOLLOWING });
+    const found = await Promise.all(list.map(async f => ({ follow: f, channel: await channels().get(f.channelId) })));
+    const owned = await channels().find({ ownerId: user.id, status: 'active' }, { limit: MAX_OWNED * 2 });
+    const suspendedOwned = await channels().find({ ownerId: user.id, status: 'suspended' }, { limit: MAX_OWNED * 2 });
+    const seen = new Set<string>();
+    const out = [];
+    for (const { follow, channel } of found) {
+      if (!channel || channel.status === 'deleted' || seen.has(channel.id)) continue;
+      if (!roleOf(channel, user.id) && db.isBlockedBetween(user.id, channel.ownerId)) continue;
+      seen.add(channel.id);
+      out.push(await present(channel, user, follow));
+    }
+    for (const channel of [...owned, ...suspendedOwned]) if (!seen.has(channel.id)) { seen.add(channel.id); out.push(await present(channel, user, null)); }
+    out.sort((a, b) => (b.lastPostAt || b.createdAt) - (a.lastPostAt || a.createdAt));
+    res.json({ channels: out });
+  }));
+
+  app.get('/api/channels/discover', route(async (req, res, user) => {
+    const q = cleanLine(req.query.q, 60).toLowerCase();
+    const list = await channels().find({ status: 'active' }, {
+      sort: { field: 'followerCount', direction: -1 }, limit: q ? 60 : 40,
+      ...(q ? { contains: { field: 'nameLower', text: q } } : {})
+    });
+    const out = [];
+    for (const channel of list) {
+      if (!roleOf(channel, user.id) && db.isBlockedBetween(user.id, channel.ownerId)) continue;
+      out.push(await present(channel, user));
+      if (out.length >= 30) break;
+    }
+    res.json({ channels: out });
+  }));
+
+  // ---------- create, open, edit, delete ----------
+  app.post('/api/channels', route(async (req, res, user) => {
+    const name = cleanLine(req.body?.name, MAX_NAME);
+    const problem = nameProblem(name, team(user));
+    if (problem) throw new HttpError(400, problem);
+    const description = cleanBlock(req.body?.description, MAX_DESCRIPTION);
+    const photo = cleanPhoto(req.body?.photo);
+    if (req.body?.photo && !photo) throw new HttpError(400, 'That photo can\'t be used. Please upload it again.');
+    if (await channels().count({ ownerId: user.id, status: 'active' }) >= MAX_OWNED) throw new HttpError(400, `You can own up to ${MAX_OWNED} channels.`);
+    limit(`create:${user.id}`, 3, DAY, 'You made 3 channels today. Please try again tomorrow.');
+    const now = Date.now();
+    const channel: ChannelDoc = {
+      id: newId('ch'), createdAt: now, updatedAt: now, name, nameLower: name.toLowerCase(), description, photo,
+      ownerId: user.id, admins: [], status: 'active', followerCount: 1, postCount: 0, lastPostAt: 0, lastPostPreview: ''
+    };
+    await channels().insert(channel);
+    // The owner follows their own channel (and can't unfollow it).
+    const follow: FollowDoc = { id: `f_${channel.id}_${user.id}`, createdAt: now, updatedAt: now, channelId: channel.id, userId: user.id, notify: 'all', lastSeenAt: now };
+    await follows().insert(follow);
+    res.status(201).json({ channel: await present(channel, user, follow) });
+  }));
+
+  app.get('/api/channels/:id', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    res.json({ channel: await present(channel, user) });
+  }));
+
+  app.patch('/api/channels/:id', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    needRole(channel, user, ['owner', 'admin'], 'Only the channel owner and admins can change channel info.');
+    needActive(channel);
+    const changes: Partial<ChannelDoc> = {};
+    if (req.body?.name !== undefined) {
+      const name = cleanLine(req.body.name, MAX_NAME);
+      const problem = nameProblem(name, team(user));
+      if (problem) throw new HttpError(400, problem);
+      changes.name = name; changes.nameLower = name.toLowerCase();
+    }
+    if (req.body?.description !== undefined) changes.description = cleanBlock(req.body.description, MAX_DESCRIPTION);
+    if (req.body?.photo !== undefined) {
+      const photo = cleanPhoto(req.body.photo);
+      if (req.body.photo && !photo) throw new HttpError(400, 'That photo can\'t be used. Please upload it again.');
+      changes.photo = photo;
+    }
+    if (!Object.keys(changes).length) throw new HttpError(400, 'Nothing to change.');
+    limit(`edit:${channel.id}`, 30, HOUR, 'Too many changes. Please wait a little.');
+    const fresh = (await channels().update(channel.id, changes))!;
+    void tellFollowers(fresh, { type: 'channel_updated' }).catch(() => {});
+    res.json({ channel: await present(fresh, user) });
+  }));
+
+  app.delete('/api/channels/:id', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    if (roleOf(channel, user.id) !== 'owner' && !team(user)) throw new HttpError(403, 'Only the channel owner can delete the channel.');
+    await channels().update(channel.id, { status: 'deleted', deletedAt: Date.now() });
+    void tellFollowers(channel, { type: 'channel_deleted' }).catch(() => {});
+    res.json({ ok: true });
+  }));
+
+  // ---------- follow, notifications, seen ----------
+  app.post('/api/channels/:id/follow', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    needActive(channel);
+    limit(`follow:${user.id}`, 60, HOUR, 'Too many follows. Please wait a little.');
+    if (!(await followOf(channel.id, user.id))) {
+      if (await follows().count({ userId: user.id }) >= MAX_FOLLOWING) throw new HttpError(400, `You can follow up to ${MAX_FOLLOWING} channels.`);
+      const now = Date.now();
+      try { await follows().insert({ id: `f_${channel.id}_${user.id}`, createdAt: now, updatedAt: now, channelId: channel.id, userId: user.id, notify: 'all', lastSeenAt: now }); }
+      catch (error) { if (!(error instanceof LearningConflictError)) throw error; }
+    }
+    const fresh = (await recountFollowers(channel))!;
+    res.json({ channel: await present(fresh, user) });
+  }));
+
+  app.delete('/api/channels/:id/follow', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    if (roleOf(channel, user.id) === 'owner') throw new HttpError(400, 'You own this channel, so you always follow it.');
+    await follows().remove(`f_${channel.id}_${user.id}`);
+    const fresh = (await recountFollowers(channel))!;
+    res.json({ channel: await present(fresh, user, null) });
+  }));
+
+  app.patch('/api/channels/:id/notifications', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    const notify = req.body?.notify;
+    if (notify !== 'all' && notify !== 'muted') throw new HttpError(400, 'Choose "all" or "muted".');
+    const follow = await followOf(channel.id, user.id);
+    if (!follow) throw new HttpError(400, 'Follow the channel first.');
+    const fresh = await follows().update(follow.id, { notify });
+    res.json({ channel: await present(channel, user, fresh) });
+  }));
+
+  app.post('/api/channels/:id/seen', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    const follow = await followOf(channel.id, user.id);
+    if (follow) await follows().update(follow.id, { lastSeenAt: Date.now() });
+    res.json({ ok: true });
+  }));
+
+  // ---------- updates (posts) ----------
+  app.get('/api/channels/:id/posts', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    const role = roleOf(channel, user.id);
+    if (channel.status === 'suspended' && !role && !team(user)) return res.json({ posts: [], hasMore: false, suspended: true });
+    const before = Number(req.query.before) || 0;
+    const page = await posts().find({ channelId: channel.id, state: 'live' }, {
+      sort: { field: 'createdAt', direction: -1 }, limit: PAGE + 1, ...(before > 0 ? { range: { field: 'createdAt', lt: before } } : {})
+    });
+    const list = page.slice(0, PAGE);
+    const mine = new Map<string, string>();
+    if (list.length) {
+      const mineList = await reactions().find({ channelId: channel.id, userId: user.id }, { range: { field: 'postCreatedAt', gt: list[list.length - 1].createdAt - 1, lt: list[0].createdAt + 1 } });
+      for (const r of mineList) mine.set(r.postId, r.emoji);
+    }
+    res.json({
+      posts: list.map(post => withRights(presentPost(post, mine.get(post.id) || null, role), post, channel, user)),
+      hasMore: page.length > PAGE, ...(channel.status === 'suspended' ? { suspended: true } : {})
+    });
+  }));
+
+  app.post('/api/channels/:id/posts', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    needRole(channel, user, ['owner', 'admin'], 'Only the channel owner and admins can post updates.');
+    needActive(channel);
+    const text = cleanBlock(req.body?.text, MAX_POST);
+    const media = cleanMedia(req.body?.media);
+    if (!media) throw new HttpError(400, 'One of the files can\'t be used. Please upload it again.');
+    if (!text && !media.length) throw new HttpError(400, 'Write something or add a photo, video or document.');
+    const clientId = typeof req.body?.clientId === 'string' && CLIENT_ID.test(req.body.clientId) ? req.body.clientId : '';
+    const id = clientId ? `cp_${crypto.createHash('sha256').update(`${channel.id}:${user.id}:${clientId}`).digest('hex').slice(0, 24)}` : newId('cp');
+    if (clientId) {
+      const existing = await posts().get(id);
+      if (existing) return res.status(200).json({ post: withRights(presentPost(existing, null, roleOf(channel, user.id)), existing, channel, user) });
+    }
+    limit(`post:${channel.id}`, 50, DAY, 'This channel posted 50 updates today. Please try again tomorrow.');
+    limit(`postburst:${user.id}`, 20, 60_000, 'You are posting very fast. Please wait a minute.');
+    if (text) {
+      const recent = await posts().find({ channelId: channel.id, state: 'live' }, { sort: { field: 'createdAt', direction: -1 }, limit: 3 });
+      if (recent.some(p => p.text === text && Date.now() - p.createdAt < 10 * 60_000)) throw new HttpError(409, 'You just posted this update.');
+    }
+    const now = Date.now();
+    const post: PostDoc = { id, createdAt: now, updatedAt: now, channelId: channel.id, authorId: user.id, text, media, reactions: {}, state: 'live' };
+    try { await posts().insert(post); }
+    catch (error) {
+      if (!(error instanceof LearningConflictError)) throw error;
+      const existing = (await posts().get(id))!;
+      return res.status(200).json({ post: withRights(presentPost(existing, null, roleOf(channel, user.id)), existing, channel, user) });
+    }
+    const fresh = (await refreshLastPost(channel.id))!;
+    res.status(201).json({ post: withRights(presentPost(post, null, roleOf(channel, user.id)), post, channel, user) });
+    // Live to everyone following; a phone notification to followers who didn't mute it.
+    void (async () => {
+      const list = await tellFollowers(fresh, { type: 'channel_post', post: presentPost(post, null, null) });
+      const toPush = list.filter(f => f.notify === 'all' && f.userId !== user.id && !db.isBlockedBetween(f.userId, fresh.ownerId)).map(f => f.userId);
+      if (toPush.length) deps.pushTo(toPush, {
+        kind: 'channel', title: fresh.name, body: previewOf(text, media) || 'New update',
+        url: `/chat?tab=updates&channel=${encodeURIComponent(fresh.id)}`, tag: `channel-${fresh.id}`,
+        ...(/^https:\/\//.test(fresh.photo) ? { icon: fresh.photo } : {})
+      });
+    })().catch(error => console.warn('[Channels] notify failed:', error instanceof Error ? error.message : error));
+  }));
+
+  const postOf = async (channel: ChannelDoc, rawId: unknown) => {
+    const id = String(rawId || '');
+    const post = ID_PATTERN.test(id) ? await posts().get(id) : null;
+    if (!post || post.channelId !== channel.id || post.state !== 'live') throw new HttpError(404, 'Update not found');
+    return post;
+  };
+
+  app.patch('/api/channels/:id/posts/:postId', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    needRole(channel, user, ['owner', 'admin'], 'Only the channel owner and admins can edit updates.');
+    needActive(channel);
+    const post = await postOf(channel, req.params.postId);
+    if (post.authorId !== user.id) throw new HttpError(403, 'You can only edit updates you posted.');
+    const text = cleanBlock(req.body?.text, MAX_POST);
+    if (!text && !post.media.length) throw new HttpError(400, 'An update can\'t be empty.');
+    if (text === post.text) throw new HttpError(400, 'Nothing changed.');
+    const fresh = (await posts().update(post.id, { text, editedAt: Date.now() }))!;
+    await refreshLastPost(channel.id);
+    void tellFollowers(channel, { type: 'channel_post_updated', post: presentPost(fresh, null, null) }).catch(() => {});
+    res.json({ post: withRights(presentPost(fresh, null, roleOf(channel, user.id)), fresh, channel, user) });
+  }));
+
+  app.delete('/api/channels/:id/posts/:postId', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    needRole(channel, user, ['owner', 'admin'], 'Only the channel owner and admins can delete updates.');
+    const post = await postOf(channel, req.params.postId);
+    if (post.authorId !== user.id && roleOf(channel, user.id) !== 'owner') throw new HttpError(403, 'Only the owner can delete updates posted by other admins.');
+    // Deleted for everyone: the words and files are cleared, only the record that it existed stays.
+    await posts().update(post.id, { state: 'deleted', deletedAt: Date.now(), text: '', media: [] });
+    await refreshLastPost(channel.id);
+    void tellFollowers(channel, { type: 'channel_post_deleted', postId: post.id }).catch(() => {});
+    res.json({ ok: true });
+  }));
+
+  app.post('/api/channels/:id/posts/:postId/react', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    needActive(channel);
+    const post = await postOf(channel, req.params.postId);
+    const emoji = req.body?.emoji ?? null;
+    if (emoji !== null && !(CHANNEL_REACTIONS as readonly string[]).includes(emoji)) throw new HttpError(400, 'Choose one of the reactions.');
+    if (!roleOf(channel, user.id) && !(await followOf(channel.id, user.id))) throw new HttpError(403, 'Follow the channel to react.');
+    limit(`react:${user.id}`, 120, 60_000, 'Too many reactions. Please wait a little.');
+    const id = `r_${post.id}_${user.id}`;
+    const existing = await reactions().get(id);
+    let mine: string | null = null;
+    if (emoji === null || existing?.emoji === emoji) { if (existing) await reactions().remove(id); }
+    else if (existing) { await reactions().update(id, { emoji }); mine = emoji; }
+    else {
+      const now = Date.now();
+      try { await reactions().insert({ id, createdAt: now, updatedAt: now, postId: post.id, channelId: channel.id, userId: user.id, emoji, postCreatedAt: post.createdAt }); }
+      catch (error) { if (!(error instanceof LearningConflictError)) throw error; await reactions().update(id, { emoji }); }
+      mine = emoji;
+    }
+    const counts: Record<string, number> = {};
+    for (const e of CHANNEL_REACTIONS) { const n = await reactions().count({ postId: post.id, emoji: e }); if (n) counts[e] = n; }
+    await posts().update(post.id, { reactions: counts });
+    void tellFollowers(channel, { type: 'channel_post_reactions', postId: post.id, reactions: counts }).catch(() => {});
+    res.json({ reactions: counts, myReaction: mine });
+  }));
+
+  // ---------- admins ----------
+  app.post('/api/channels/:id/admins', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    needRole(channel, user, ['owner'], 'Only the channel owner can add admins.');
+    needActive(channel);
+    const targetId = String(req.body?.userId || '');
+    const target = ID_PATTERN.test(targetId) ? db.getUserById(targetId) : undefined;
+    if (!target || target.isBlocked) throw new HttpError(404, 'Person not found');
+    if (target.id === user.id) throw new HttpError(400, 'You already own this channel.');
+    if (channel.admins.includes(target.id)) throw new HttpError(400, 'They are already an admin.');
+    if (channel.admins.length >= MAX_ADMINS) throw new HttpError(400, `A channel can have up to ${MAX_ADMINS} admins.`);
+    if (db.isBlockedBetween(user.id, target.id)) throw new HttpError(400, 'You can\'t add this person.');
+    if (!(await followOf(channel.id, target.id))) throw new HttpError(400, 'They need to follow the channel before you can make them an admin.');
+    const fresh = (await channels().update(channel.id, { admins: [...channel.admins, target.id] }))!;
+    deps.sendToUser(target.id, { type: 'channel_updated', channelId: channel.id });
+    res.json({ channel: await present(fresh, user) });
+  }));
+
+  app.delete('/api/channels/:id/admins/:userId', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    const targetId = String(req.params.userId || '');
+    const self = targetId === user.id;
+    if (!self) needRole(channel, user, ['owner'], 'Only the channel owner can remove admins.');
+    if (!channel.admins.includes(targetId)) throw new HttpError(400, 'They are not an admin.');
+    const fresh = (await channels().update(channel.id, { admins: channel.admins.filter(id => id !== targetId) }))!;
+    deps.sendToUser(targetId, { type: 'channel_updated', channelId: channel.id });
+    res.json({ channel: await present(fresh, user) });
+  }));
+
+  // ---------- reports and moderation ----------
+  app.post('/api/channels/:id/report', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    if (roleOf(channel, user.id)) throw new HttpError(400, 'You can\'t report your own channel.');
+    const reason = String(req.body?.reason || '');
+    if (!(REPORT_REASONS as readonly string[]).includes(reason)) throw new HttpError(400, 'Choose why you are reporting this.');
+    const note = cleanBlock(req.body?.note, 500);
+    const postId = req.body?.postId ? String(req.body.postId) : '';
+    const post = postId ? await postOf(channel, postId) : null;
+    limit(`report:${user.id}`, 10, HOUR, 'You sent many reports this hour. Please wait a little.');
+    const now = Date.now();
+    const snapshot = post ? `${post.text}${post.media.length ? ` [${post.media.map(m => m.kind).join(', ')}]` : ''}`.slice(0, 1000) : `${channel.name} — ${channel.description}`.slice(0, 1000);
+    const report: ReportDoc = { id: `rep_${channel.id}_${post?.id || 'c'}_${user.id}`, createdAt: now, updatedAt: now, channelId: channel.id, postId: post?.id || '', reporterId: user.id, reason, note, snapshot, status: 'open' };
+    try { await reports().insert(report); }
+    catch (error) {
+      if (!(error instanceof LearningConflictError)) throw error;
+      return res.json({ ok: true, already: true });
+    }
+    deps.notifyTeam(user, `Channel report (${reason}) · ${channel.name}${post ? ' · an update' : ''}${note ? ` · ${note}` : ''}`.slice(0, 700), channel.id);
+    res.status(201).json({ ok: true });
+  }));
+
+  const requireTeam = (user: User) => { if (!team(user)) throw new HttpError(403, 'Only the Echat team can do this.'); };
+
+  app.get('/api/admin/channels/reports', route(async (req, res, user) => {
+    requireTeam(user);
+    const status = req.query.status === 'closed' ? 'closed' : 'open';
+    const list = await reports().find({ status }, { sort: { field: 'createdAt', direction: -1 }, limit: 200 });
+    const names = new Map<string, ChannelDoc | null>();
+    for (const r of list) if (!names.has(r.channelId)) names.set(r.channelId, await channels().get(r.channelId));
+    res.json({
+      reports: list.map(r => {
+        const channel = names.get(r.channelId);
+        return { ...r, channelName: channel?.name || 'Deleted channel', channelStatus: channel?.status || 'deleted', reporter: person(r.reporterId) };
+      })
+    });
+  }));
+
+  app.post('/api/admin/channels/reports/:reportId/close', route(async (req, res, user) => {
+    requireTeam(user);
+    const id = String(req.params.reportId || '');
+    const report = /^[\w-]{1,200}$/.test(id) ? await reports().get(id) : null;
+    if (!report) throw new HttpError(404, 'Report not found');
+    await reports().update(report.id, { status: 'closed', closedBy: user.id });
+    res.json({ ok: true });
+  }));
+
+  app.post('/api/admin/channels/:id/moderate', route(async (req, res, user) => {
+    requireTeam(user);
+    const id = String(req.params.id || '');
+    const channel = ID_PATTERN.test(id) ? await channels().get(id) : null;
+    if (!channel || channel.status === 'deleted') throw new HttpError(404, 'Channel not found');
+    const action = req.body?.action;
+    if (action !== 'suspend' && action !== 'restore') throw new HttpError(400, 'Choose suspend or restore.');
+    const fresh = (await channels().update(channel.id, action === 'suspend'
+      ? { status: 'suspended', suspendedReason: cleanLine(req.body?.reason, 200) }
+      : { status: 'active', suspendedReason: '' }))!;
+    void tellFollowers(fresh, { type: 'channel_updated' }).catch(() => {});
+    res.json({ ok: true, status: fresh.status });
+  }));
+
+  app.post('/api/admin/channels/:id/posts/:postId/moderate', route(async (req, res, user) => {
+    requireTeam(user);
+    const id = String(req.params.id || '');
+    const channel = ID_PATTERN.test(id) ? await channels().get(id) : null;
+    if (!channel || channel.status === 'deleted') throw new HttpError(404, 'Channel not found');
+    const postId = String(req.params.postId || '');
+    const post = ID_PATTERN.test(postId) ? await posts().get(postId) : null;
+    if (!post || post.channelId !== channel.id || post.state === 'deleted') throw new HttpError(404, 'Update not found');
+    const action = req.body?.action;
+    if (action !== 'hide' && action !== 'restore') throw new HttpError(400, 'Choose hide or restore.');
+    // Hidden updates keep their content so the team can restore them.
+    await posts().update(post.id, action === 'hide' ? { state: 'hidden', hiddenAt: Date.now() } : { state: 'live' });
+    await refreshLastPost(channel.id);
+    void tellFollowers(channel, action === 'hide' ? { type: 'channel_post_deleted', postId: post.id } : { type: 'channel_updated' }).catch(() => {});
+    res.json({ ok: true });
+  }));
+}

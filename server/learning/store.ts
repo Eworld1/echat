@@ -14,13 +14,15 @@ import type { Db } from 'mongodb';
  */
 export interface LearnDoc { id: string; createdAt: number; updatedAt: number }
 export type Filter = Record<string, string | number | boolean | null>;
-export interface FindOptions { sort?: { field: string; direction: 1 | -1 }; limit?: number; /** Case-insensitive "contains" on one text field (search). */ contains?: { field: string; text: string } }
+/** Number range on one field: gt / lt are exclusive ("newer than", "older than"). */
+export interface Range { field: string; gt?: number; lt?: number }
+export interface FindOptions { sort?: { field: string; direction: 1 | -1 }; limit?: number; /** Case-insensitive "contains" on one text field (search). */ contains?: { field: string; text: string }; range?: Range }
 
 export interface LearnCollection<T extends LearnDoc> {
   get(id: string): Promise<T | null>;
   findOne(filter: Filter): Promise<T | null>;
   find(filter: Filter, options?: FindOptions): Promise<T[]>;
-  count(filter: Filter): Promise<number>;
+  count(filter: Filter, range?: Range): Promise<number>;
   /** Fails with LearningConflictError when the id already exists. */
   insert(doc: T): Promise<T>;
   update(id: string, changes: Partial<Omit<T, 'id' | 'createdAt'>>): Promise<T | null>;
@@ -55,11 +57,18 @@ export const LEARNING_COLLECTIONS: Record<string, { key: Record<string, 1 | -1>;
   notifications: [{ key: { userId: 1, createdAt: -1 } }, { key: { userId: 1, read: 1 } }]
 };
 
+const mongoRange = (range: Range) => ({ [range.field]: { ...(range.gt !== undefined ? { $gt: range.gt } : {}), ...(range.lt !== undefined ? { $lt: range.lt } : {}) } });
+const inRange = (item: unknown, range?: Range) => {
+  if (!range) return true;
+  const value = Number((item as Record<string, unknown>)[range.field]);
+  return (range.gt === undefined || value > range.gt) && (range.lt === undefined || value < range.lt);
+};
+
 class MongoCollection<T extends LearnDoc> implements LearnCollection<T> {
   constructor(private readonly db: () => Db, private readonly name: string, private readonly ready: () => Promise<void>) {}
   private async col() {
     await this.ready();
-    return this.db().collection(`learn_${this.name}`);
+    return this.db().collection(this.name);
   }
   private out(doc: Record<string, unknown> | null): T | null {
     if (!doc) return null;
@@ -71,12 +80,13 @@ class MongoCollection<T extends LearnDoc> implements LearnCollection<T> {
   async find(filter: Filter, options: FindOptions = {}) {
     const query: Record<string, unknown> = { ...filter };
     if (options.contains?.text) query[options.contains.field] = { $regex: options.contains.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+    if (options.range) Object.assign(query, mongoRange(options.range));
     let cursor = (await this.col()).find(query);
     if (options.sort) cursor = cursor.sort({ [options.sort.field]: options.sort.direction });
     if (options.limit) cursor = cursor.limit(options.limit);
     return (await cursor.toArray()).map(doc => this.out(doc)!) as T[];
   }
-  async count(filter: Filter) { return (await this.col()).countDocuments(filter); }
+  async count(filter: Filter, range?: Range) { return (await this.col()).countDocuments(range ? { ...filter, ...mongoRange(range) } : filter); }
   async insert(doc: T) {
     const { id, ...rest } = doc;
     try { await (await this.col()).insertOne({ _id: id as never, ...rest }); }
@@ -112,12 +122,12 @@ class FileCollection<T extends LearnDoc> implements LearnCollection<T> {
   async findOne(filter: Filter) { return this.copy([...this.items.values()].find(item => this.matches(item, filter))); }
   async find(filter: Filter, options: FindOptions = {}) {
     const needle = options.contains?.text?.toLowerCase() || '';
-    let list = [...this.items.values()].filter(item => this.matches(item, filter) && (!needle || String((item as unknown as Record<string, unknown>)[options.contains!.field] || '').toLowerCase().includes(needle)));
+    let list = [...this.items.values()].filter(item => this.matches(item, filter) && inRange(item, options.range) && (!needle || String((item as unknown as Record<string, unknown>)[options.contains!.field] || '').toLowerCase().includes(needle)));
     if (options.sort) { const { field, direction } = options.sort; list.sort((a, b) => { const x = (a as unknown as Record<string, number>)[field]; const y = (b as unknown as Record<string, number>)[field]; return (x > y ? 1 : x < y ? -1 : 0) * direction; }); }
     if (options.limit) list = list.slice(0, options.limit);
     return list.map(item => structuredClone(item));
   }
-  async count(filter: Filter) { return [...this.items.values()].filter(item => this.matches(item, filter)).length; }
+  async count(filter: Filter, range?: Range) { return [...this.items.values()].filter(item => this.matches(item, filter) && inRange(item, range)).length; }
   async insert(doc: T) {
     if (this.items.has(doc.id)) throw new LearningConflictError('already exists');
     this.items.set(doc.id, structuredClone(doc)); this.save(); return doc;
@@ -144,29 +154,36 @@ export interface LearningStore {
   mode: StorageInfo['mode'];
   collection<T extends LearnDoc>(name: keyof typeof LEARNING_COLLECTIONS): LearnCollection<T>;
 }
+/** The same store for another module (Echat Channels): its own collections, name prefix and folder. */
+export interface ModuleStore<Name extends string> {
+  mode: StorageInfo['mode'];
+  collection<T extends LearnDoc>(name: Name): LearnCollection<T>;
+}
 
 /** The store for the current storage state (asked again on every request: MongoDB may connect later). */
 // One copy per file for the whole server, so every part of Learning sees the same data.
 const fileCollections = new Map<string, FileCollection<LearnDoc>>();
 
-export function createStoreFactory() {
+export function createStoreFactory(): (info: StorageInfo) => LearningStore;
+export function createStoreFactory<Name extends string>(collections: Record<Name, { key: Record<string, 1 | -1>; unique?: boolean }[]>, prefix: string, folder: string): (info: StorageInfo) => ModuleStore<Name>;
+export function createStoreFactory(collections: Record<string, { key: Record<string, 1 | -1>; unique?: boolean }[]> = LEARNING_COLLECTIONS, prefix = 'learn_', folder = 'learning') {
   let indexes: Promise<void> | null = null;
-  return (info: StorageInfo): LearningStore => ({
+  return (info: StorageInfo): ModuleStore<string> => ({
     mode: info.mode,
-    collection<T extends LearnDoc>(name: keyof typeof LEARNING_COLLECTIONS): LearnCollection<T> {
+    collection<T extends LearnDoc>(name: string): LearnCollection<T> {
       if (info.mode === 'unavailable') return unavailable as unknown as LearnCollection<T>;
       if (info.mode === 'local-file') {
-        const file = path.join(info.dataDir, 'learning', `${String(name)}.json`);
+        const file = path.join(info.dataDir, folder, `${String(name)}.json`);
         if (!fileCollections.has(file)) fileCollections.set(file, new FileCollection(file));
         return fileCollections.get(file) as unknown as LearnCollection<T>;
       }
       const ready = () => {
-        indexes ||= Promise.all(Object.entries(LEARNING_COLLECTIONS).flatMap(([collection, list]) =>
-          list.map(index => info.database().collection(`learn_${collection}`).createIndex(index.key, { unique: Boolean(index.unique) }))
-        )).then(() => undefined).catch(error => { indexes = null; throw new LearningStorageError(`could not prepare Learning collections: ${(error as Error).message}`); });
+        indexes ||= Promise.all(Object.entries(collections).flatMap(([collection, list]) =>
+          list.map(index => info.database().collection(`${prefix}${collection}`).createIndex(index.key, { unique: Boolean(index.unique) }))
+        )).then(() => undefined).catch(error => { indexes = null; throw new LearningStorageError(`could not prepare ${folder} collections: ${(error as Error).message}`); });
         return indexes;
       };
-      return new MongoCollection<T>(info.database, String(name), ready);
+      return new MongoCollection<T>(info.database, `${prefix}${String(name)}`, ready);
     }
   });
 }
