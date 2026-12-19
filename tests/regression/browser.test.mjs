@@ -419,6 +419,81 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=chat-tab-chats]')), 20000), '/messenger still opens Echat Chat');
   });
 
+  it('installing Echat Chat: real proof only, the right steps inside the Android app, the main app and the browser', async () => {
+    const fresh = await openBrowser(SIZES.phone);
+    const { page, browser } = fresh;
+    try {
+      const stateOf = () => page.evaluate(() => document.querySelector('[data-testid=install-sheet] [data-install-state]')?.getAttribute('data-install-state') || '');
+      const flag = () => page.evaluate(() => localStorage.getItem('echat_chat_app_installed'));
+      // Chrome itself: /chat is installable as its own app (id /chat), and so is the main app (id /).
+      const cdp = await page.createCDPSession();
+      await page.goto(`${stack.webUrl}/chat`, { waitUntil: 'load' });
+      assert.ok(await waitFor(() => page.evaluate(async () => Boolean((await navigator.serviceWorker.getRegistrations()).find(r => new URL(r.scope).pathname === '/chat')?.active)), 15000));
+      const chatManifest = await cdp.send('Page.getAppManifest');
+      assert.match(chatManifest.url, /\/chat\/manifest\.webmanifest$/);
+      assert.deepEqual(chatManifest.errors, [], 'manifest has no errors');
+      const errors = (await cdp.send('Page.getInstallabilityErrors')).installabilityErrors.map(e => e.errorId);
+      assert.deepEqual(errors.filter(id => id !== 'not-from-secure-origin'), [], `Chrome can install Echat Chat (${errors.join(', ')})`);
+      const ids = await cdp.send('Page.getAppId').catch(() => null);
+      if (ids?.appId) assert.match(ids.appId, /\/chat$/, 'its app id is /chat');
+
+      // 1) The old bug: inside the installed MAIN Echat app, /chat must not claim Echat Chat is installed.
+      await page.evaluateOnNewDocument(() => {
+        const real = window.matchMedia.bind(window);
+        window.matchMedia = query => (/display-mode:\s*standalone/.test(query) && sessionStorage.getItem('test_standalone') === '1') ? { matches: true, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false } : real(query);
+      });
+      await page.evaluate(() => { sessionStorage.setItem('test_standalone', '1'); localStorage.removeItem('echat_chat_app_installed'); });
+      await page.goto(`${stack.webUrl}/chat?install=1&from=echat`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => (await stateOf()) === 'other-app', 15000), `inside the Echat app: "install from your browser" (got ${await stateOf()})`);
+      assert.equal(await flag(), null, 'nothing recorded as installed');
+
+      // 2) Inside the Echat Android app: "Open in Chrome" with a Chrome link to /chat.
+      await page.evaluate(() => { sessionStorage.removeItem('test_standalone'); sessionStorage.setItem('echat_launch', 'android-app'); });
+      await page.goto(`${stack.webUrl}/chat?install=1&from=echat`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => (await stateOf()) === 'android-app', 15000), `Android app: open Chrome (got ${await stateOf()})`);
+      const href = await page.$eval('[data-testid=install-open-chrome]', a => a.getAttribute('href'));
+      assert.match(href, /^intent:\/\/[^/]+\/chat\?install=1#Intent;scheme=https;package=com\.android\.chrome;/);
+      assert.equal(await flag(), null);
+
+      // 3) A browser with its own install prompt: "installed" only after the device confirms it.
+      await page.evaluate(() => sessionStorage.removeItem('echat_launch'));
+      await page.evaluateOnNewDocument(() => {
+        // Chrome's real prompt can't open in a headless browser: keep only the stand-in below.
+        window.addEventListener('beforeinstallprompt', event => { if (event.isTrusted) event.stopImmediatePropagation(); }, true);
+        window.addEventListener('load', () => setTimeout(() => {
+          const event = new Event('beforeinstallprompt');
+          event.prompt = async () => { window.__prompted = true; };
+          event.userChoice = Promise.resolve({ outcome: 'accepted' });
+          window.dispatchEvent(event);
+        }, 300));
+      });
+      await page.goto(`${stack.webUrl}/chat?install=1&from=echat`, { waitUntil: 'load' });
+      assert.ok(await waitFor(async () => (await stateOf()) === 'prompt', 15000), `browser prompt offered (got ${await stateOf()})`);
+      await page.evaluate(() => document.querySelector('[data-testid=install-now]').click());
+      assert.ok(await waitFor(() => page.evaluate(() => window.__prompted === true), 5000), `the browser's own prompt opens (sheet: ${await page.evaluate(() => document.querySelector('[data-testid=install-sheet]')?.innerText || 'none')}; buttons: ${await page.evaluate(() => document.querySelectorAll('[data-testid=install-now]').length)})`);
+      assert.ok(await waitFor(async () => (await stateOf()) === 'waiting', 5000), 'waits for the device');
+      assert.equal(await flag(), null, 'accepting is not yet "installed"');
+      await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+      assert.ok(await waitFor(async () => (await stateOf()) === 'installed', 5000), 'installed once the device says so');
+      assert.equal(await flag(), '1');
+
+      // 4) Opened from its own icon (/chat?source=pwa, as an app): no Install buttons at all.
+      await page.evaluate(() => { sessionStorage.setItem('test_standalone', '1'); localStorage.removeItem('echat_chat_app_installed'); });
+      await page.goto(`${stack.webUrl}/chat?source=pwa`, { waitUntil: 'domcontentloaded' });
+      const appUser = await newAccount('Installed App User');
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', appUser.email);
+      await page.type('#echat-current-password', appUser.password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=chat-tab-chats]')), 20000), 'opens straight into Chats');
+      assert.equal(await flag(), '1', 'opening the installed app proves it is installed');
+      assert.ok(!(await page.evaluate(() => [...document.querySelectorAll('header button')].some(b => /install/i.test(b.textContent || '')))), 'no Install button inside the installed app');
+      await page.evaluate(() => document.querySelector('[data-testid=chat-tab-settings]').click());
+      await page.waitForSelector('[data-testid=settings-sections]', { timeout: 10000 });
+      assert.equal(await page.$('[data-testid=settings-install]'), null, 'no Install row in its Settings');
+    } finally { await browser.close(); }
+  });
+
   it('Echat Chat: opens from Echat with no second login, green header, Chats / Calls / Status / Settings', async () => {
     const { page, errors } = phone;
     const before = errors.length;

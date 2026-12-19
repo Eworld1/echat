@@ -1,6 +1,6 @@
 import { PreviewLine } from '../components/chat/ChatIcons';
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Download, Home, LogOut, MoreVertical, SendHorizontal, Settings as SettingsIcon, Share, X } from 'lucide-react';
+import { ArrowLeft, Download, Home, LogOut, MoreVertical, SendHorizontal, Settings as SettingsIcon } from 'lucide-react';
 import { useBackButton } from '../hooks/useBackButton';
 import { useUnreadCounts } from '../services/unread';
 import { CallsTab, ChatTabBar, EchatChatHeader, HeaderButton, SettingsTab, StatusTab, openEchat, type ChatTab } from './EchatChatParts';
@@ -19,8 +19,9 @@ import { CHAT_BASE, CHAT_LOGO } from './chatBase';
 import { MessagePopupHost } from '../components/chat/MessagePopupHost';
 import { UserAvatar } from '../components/UserAvatar';
 import { MessagesPage } from '../pages/MessagesPage';
-import { isStandalone, useInstallPrompt } from '../hooks/useInstallPrompt';
-import { MESSENGER_INSTALLED_KEY } from '../components/OpenMessengerPrompt';
+import { isStandalone } from '../hooks/useInstallPrompt';
+import { watchChatInstall } from '../services/chatInstall';
+import { InstallChatSheet, showInstallChat } from './InstallChatSheet';
 import { OPEN_PROFILE_EVENT } from '../utils/profileNav';
 import { onBackActionOpened, runTopBackAction } from '../hooks/useBackButton';
 import { readCachedConversations, readCachedMessages, readCachedProfile, saveCachedProfile, type CachedProfile } from '../services/chatCache';
@@ -139,41 +140,11 @@ const OfflineChats: React.FC<{ profile: CachedProfile }> = ({ profile }) => {
   );
 };
 
-const InstallSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const { canInstall, installed, ios, install } = useInstallPrompt();
-  const [iosHelp, setIosHelp] = useState(false);
-  const [note, setNote] = useState('');
-  const run = async () => {
-    const result = await install();
-    if (result === 'ios') setIosHelp(true);
-    else if (result === 'accepted') onClose();
-    else if (result === 'unavailable') setNote('Open your browser menu (⋮) and tap “Install app” or “Add to Home screen”.');
-  };
-  return (
-    <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/50 p-4 sm:items-center" onClick={onClose}>
-      <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-md" onClick={event => event.stopPropagation()}>
-        <div className="flex items-start gap-3">
-          <img src={CHAT_LOGO} alt="" className="h-14 w-14" />
-          <div className="min-w-0 flex-1"><p className="text-lg font-bold text-slate-900">Install Echat Chat</p><p className="text-xs text-slate-500">Own app icon, opens fast, works offline with your saved chats.</p></div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-700"><X size={20} /></button>
-        </div>
-        {installed ? <p className="mt-5 text-sm font-semibold text-[#0B5C3F]">Echat Chat is installed on this device.</p>
-          : iosHelp || (ios && !canInstall) ? <ol className="mt-5 space-y-2 text-sm text-slate-700">
-            <li>1. Open this page in <strong>Safari</strong> and tap <Share size={14} className="-mt-1 inline" /> <strong>Share</strong>.</li>
-            <li>2. Tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
-          </ol>
-          : <button type="button" onClick={run} className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0B5C3F] text-[15px] font-bold text-white hover:bg-[#094A33]"><Download size={18} /> Install Echat Chat</button>}
-        {note && <p className="mt-3 text-sm text-slate-600">{note}</p>}
-      </div>
-    </div>
-  );
-};
-
 const TAB_KEY = 'echat_chat_tab';
 
 const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
   const { logout } = useAuth();
-  const { canInstall } = useInstallPrompt();
+  const canInstall = showInstallChat();
   const standalone = isStandalone();
   const unread = useUnreadCounts(user.id).messages;
   const [tab, setTabState] = useState<ChatTab>(() => {
@@ -183,7 +154,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
   });
   const setTab = (next: ChatTab) => { setTabState(next); try { sessionStorage.setItem(TAB_KEY, next); } catch { /* blocked */ } };
   const [openUserId, setOpenUserId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('chat'));
-  const [installOpen, setInstallOpen] = useState(() => new URLSearchParams(window.location.search).get('install') === '1');
+  const [installOpen, setInstallOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const doLogout = () => { setMenuOpen(false); localStorage.removeItem(CONTINUED_KEY); void logout(); };
   /** Open a chat from Calls / Status / Settings (Contact support): switch to Chats with that person open. */
@@ -247,17 +218,13 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
       )}
       <CallScreen />
       <MessagePopupHost onOpen={() => setTab('chats')} />
-      {installOpen && <InstallSheet onClose={() => setInstallOpen(false)} />}
+      {installOpen && <InstallChatSheet onClose={() => setInstallOpen(false)} />}
     </div>
   );
 };
 
-// Tell eChat (same site, same storage) that Messenger is installed, so "Download Messenger" opens it instead.
-const markInstalled = () => { try { localStorage.setItem(MESSENGER_INSTALLED_KEY, '1'); } catch { /* blocked */ } };
-if (typeof window !== 'undefined') {
-  if (isStandalone()) markInstalled();
-  window.addEventListener('appinstalled', markInstalled);
-}
+// Is Echat Chat really installed? Only real proof counts (services/chatInstall.ts).
+watchChatInstall();
 
 /** Opened from Echat (Menu → Echat Chat, "Open Echat Chat"): same login, so no "Continue as" step. */
 const ARRIVED_FROM_ECHAT = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('from') === 'echat';
@@ -267,6 +234,7 @@ const MessengerApp: React.FC = () => {
   const online = useOnline();
   const [continued, setContinued] = useState(() => localStorage.getItem(CONTINUED_KEY) || '');
   const cached = readCachedProfile();
+  const [installFromLink, setInstallFromLink] = useState(() => new URLSearchParams(window.location.search).get('install') === '1');
 
   useEffect(() => { if (user) saveCachedProfile(user); }, [user]);
   // Logged in on this screen just now: that was the choice, so no extra "Continue as" step after it.
@@ -279,13 +247,15 @@ const MessengerApp: React.FC = () => {
     if (ARRIVED_FROM_ECHAT && user && continued !== user.id) { localStorage.setItem(CONTINUED_KEY, user.id); setContinued(user.id); }
   }, [user, continued]);
 
+  // ?install=1 (from Echat, or "Open in Chrome"): the install sheet shows on any screen, logged in or not.
+  const installSheet = installFromLink && <InstallChatSheet onClose={() => setInstallFromLink(false)} />;
   if ((isLoading || !user) && !online && cached) return <OfflineChats profile={cached} />;
-  if (isLoading) return <Boot />;
-  if (!user) return <MessengerLogin />;
+  if (isLoading) return <><Boot />{installSheet}</>;
+  if (!user) return <><MessengerLogin />{installSheet}</>;
   if (continued !== user.id && !ARRIVED_FROM_ECHAT) {
-    return <ContinueAs user={user} onContinue={() => { localStorage.setItem(CONTINUED_KEY, user.id); setContinued(user.id); }} />;
+    return <><ContinueAs user={user} onContinue={() => { localStorage.setItem(CONTINUED_KEY, user.id); setContinued(user.id); }} />{installSheet}</>;
   }
-  return <MessengerHome user={user} />;
+  return <><MessengerHome user={user} />{installSheet}</>;
 };
 
 export const MessengerRoot: React.FC = () => (

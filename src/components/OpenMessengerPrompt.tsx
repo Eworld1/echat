@@ -1,5 +1,6 @@
 import React from 'react';
 import { Download, MessageSquare, X } from 'lucide-react';
+import { isChatInstalled } from '../services/chatInstall';
 
 const STAY_KEY = 'echat_messenger_stay';
 
@@ -35,11 +36,8 @@ export const OpenMessengerPrompt: React.FC<{ onStay: () => void; onClose: () => 
   );
 };
 
-/** Messenger marks itself installed (same site, same storage) when it runs as an installed app. */
-export const MESSENGER_INSTALLED_KEY = 'echat_messenger_installed';
-export const isMessengerInstalled = () => {
-  try { return localStorage.getItem(MESSENGER_INSTALLED_KEY) === '1'; } catch { return false; }
-};
+/** Echat Chat (the separate app at /chat) was really installed on this device: see services/chatInstall.ts. */
+export const isMessengerInstalled = isChatInstalled;
 /** Installed → open it; not installed → Messenger with the install sheet open. */
 export const openOrInstallMessenger = () => {
   window.location.href = isMessengerInstalled() ? '/chat?from=echat' : '/chat?install=1';

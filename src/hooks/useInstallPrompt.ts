@@ -70,5 +70,6 @@ export function useInstallPrompt() {
     return ios ? 'ios' : 'unavailable';
   };
 
-  return { canInstall, installed, ios, install };
+  /** canPrompt: the browser has its own install prompt ready for THIS page's app (never on iPhone). */
+  return { canInstall, installed, ios, install, canPrompt: canPromptNatively };
 }

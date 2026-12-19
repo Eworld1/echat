@@ -180,7 +180,7 @@ export const SettingsTab: React.FC<{ user: User; standalone: boolean; canInstall
       <div className="border-t border-[#E4E6EB] py-1">
         <Row icon={UserRound} title="My profile on Echat" text="Posts, photos and friends" onClick={() => go(`/profile?user=${encodeURIComponent(user.id)}`)} />
         <Row icon={Home} title="Open Echat" text="Feed, posts, Marketplace and more. Same account." onClick={() => go('/home')} testId="settings-open-echat" />
-        {(canInstall || !standalone) && <Row icon={Download} title="Install Echat Chat" text="Own app icon, opens fast, works offline" onClick={onInstall} />}
+        {canInstall && <Row icon={Download} title="Install Echat Chat" text="Its own app with the green icon. Same account." onClick={onInstall} testId="settings-install" />}
       </div>
       <div className="border-t border-[#E4E6EB] py-1">
         <Row icon={HelpCircle} title="Contact support" text="Chat with the Echat team (E-Chat Assistant answers at once)" onClick={contactSupport} testId="settings-support" />

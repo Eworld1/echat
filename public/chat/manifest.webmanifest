@@ -6,21 +6,73 @@
   "start_url": "/chat?source=pwa",
   "scope": "/chat",
   "display": "standalone",
-  "display_override": ["standalone"],
+  "display_override": [
+    "standalone"
+  ],
   "orientation": "portrait-primary",
   "background_color": "#FFFFFF",
   "theme_color": "#0B5C3F",
   "lang": "en",
   "dir": "ltr",
-  "categories": ["social", "communication"],
+  "categories": [
+    "social",
+    "communication"
+  ],
   "icons": [
-    { "src": "/chat/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/chat/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/chat/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
-    { "src": "/chat/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/chat/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/chat/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/chat/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/chat/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "shortcuts": [
-    { "name": "Calls", "url": "/chat?tab=calls&source=shortcut", "icons": [{ "src": "/chat/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
-    { "name": "Status", "url": "/chat?tab=status&source=shortcut", "icons": [{ "src": "/chat/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
-  ]
+    {
+      "name": "Calls",
+      "url": "/chat?tab=calls&source=shortcut",
+      "icons": [
+        {
+          "src": "/chat/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Status",
+      "url": "/chat?tab=status&source=shortcut",
+      "icons": [
+        {
+          "src": "/chat/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://echat-ivory.vercel.app/chat/manifest.webmanifest"
+    }
+  ],
+  "prefer_related_applications": false
 }
