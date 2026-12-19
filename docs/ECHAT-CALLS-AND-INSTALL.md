@@ -7,6 +7,7 @@ Spec of 2026-12-19: "PWA installation detection & complete call history fix". Th
 | 1 | Install promotions disappear once Echat Chat is installed on the device | `744862a` |
 | 2 | Every 1-to-1 call is saved in call history (server + MongoDB) | `0fbd7b2` |
 | 3 | WhatsApp-style Calls tab | `e88f94a` |
+| + | Group calls in call history | `30c714d` |
 
 ## 1. The two problems
 
@@ -176,5 +177,33 @@ All three are saved for both people with the right status and length, and show i
 - **iPhone / iPad:** a home-screen app has its own storage, separate from Safari. Inside the app there is no Install, but Safari can't know the app is there. Safari has no `appinstalled` event and no `getInstalledRelatedApps()`.
 - **Uninstalling:** Chrome on Android can report it (Install comes back). Other browsers can't. There, Install comes back only when the browser offers the install again.
 - **Echat Android app (Play):** a Trusted Web Activity shares Chrome's storage, so an install recorded in Chrome or in Echat Chat counts there too.
-- **Group calls** are not in Calls history. They use a different connection (rooms over the live socket), and this spec covered 1-to-1 calls.
 - **Very old calls:** if a missed call has neither a Firestore record nor a chat item, nothing is invented for it.
+
+## 10. Group calls (added after the spec, `30c714d`)
+
+A group call starts when someone in a 1-to-1 call taps **Add person**. The live-call server runs the room (`server/socket.ts`), so it records the call itself, with no report from a phone:
+- **One row per group call** in `callLogs`, with an id the server makes (`group_<random>`), never the room name a phone chose. `callerId` is who started it and `receiverId` is empty.
+- `group.participants` lists everyone invited, each with `outcome` (`invited`, `joined`, `no_answer`, `declined`, `busy`), `invitedBy`, `invitedAt`, `joinedAt` (first join) and `leftAt`.
+- It is saved when the call starts, when someone is invited, joins, declines, stops ringing or leaves, and when the call ends. Each time, everyone in it gets `call_history_changed`.
+
+**What each person sees in `GET /api/calls`**
+- Fields: `group.people` (everyone else, with their outcome and who started it), `direction`, and `status` for them.
+
+  | For me | Status |
+  |---|---|
+  | I joined | answered, with my own time from first join to last leave |
+  | I declined | rejected |
+  | No answer, busy, or the call ended while ringing | missed |
+  | Still ringing | ringing |
+- Only people in the call see the row.
+
+**Calls tab**
+- Two faces, the first names ("Ana, Ben +2"), and "Incoming / Outgoing group voice / video call".
+- Tapping the row (or the people button) opens a sheet listing everyone, each with what happened, a **Message** button and a **Call** button. The phone's Back button closes the sheet.
+- To call the group again: call one person, then tap Add person. That is the only way to start a group call today.
+
+**Tests**
+- `callhistory.test.mjs` uses five real socket connections: a host, the 1-to-1 partner, someone who joins and leaves, someone who declines, and someone still ringing when the call ends. It also checks that an outsider sees nothing.
+- The browser Calls tab test checks the group row, the people sheet, and Back closing it.
+
+**Limit:** group calls that took place before `30c714d` were not saved anywhere, so they can't be recovered.
