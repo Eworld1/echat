@@ -40,8 +40,10 @@ export async function checkForUpdate(): Promise<boolean> {
   if (!current || checking || available) return available;
   checking = true;
   try {
-    // The page this app was opened from: Echat Chat (/chat, older /messenger) or the main app.
-    const page = current.includes('/chat-') ? '/chat' : current.includes('/messenger-') ? '/messenger' : '/home';
+    // Compare with the same app's live page: Echat Chat (/chat, older /messenger) or the main app. Decided by the
+    // address (both apps' build files can be called main-….js, so the file name can't tell them apart).
+    const path = window.location.pathname;
+    const page = /^\/chat(\/|$)/.test(path) ? '/chat' : /^\/messenger(\/|$)/.test(path) ? '/messenger' : '/home';
     const res = await fetch(page, { cache: 'no-store', credentials: 'same-origin' });
     if (!res.ok) return available;
     const live = (await res.text()).match(ENTRY)?.[0] || '';

@@ -403,10 +403,18 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     assert.ok(await waitFor(async () => (await clickText(page, /^continue as /)) || Boolean(await page.$('[data-testid=chat-tab-chats]')), 20000), 'same account, no new login');
     assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=chat-tab-chats]')), 20000), 'Echat Chat opens on Chats');
     assert.match(await page.evaluate(() => document.querySelector('header img')?.getAttribute('src') || ''), /^\/chat\/icon-192\.png$/, 'its own logo in the header');
+    // Same build on the server: the update check must not say "New update available" (it compares /chat with /chat).
+    const noFalseUpdate = async where => {
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await sleep(3000);
+      assert.equal(await page.$('[data-testid=update-toast]'), null, `no false "New update available" in ${where}`);
+    };
+    await noFalseUpdate('Echat Chat');
     // Its own worker, only for /chat; the main worker stays at /.
     assert.ok(await waitFor(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).some(r => new URL(r.scope).pathname === '/chat' && r.active)), 15000), 'Echat Chat worker for /chat');
     await page.goto(`${stack.webUrl}/home`, { waitUntil: 'domcontentloaded' });
     assert.equal(await page.evaluate(() => document.querySelector('link[rel=manifest]').getAttribute('href')), '/manifest.webmanifest', 'Echat keeps its own manifest');
+    await noFalseUpdate('Echat');
     assert.ok(await waitFor(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).some(r => new URL(r.scope).pathname === '/' && r.active)), 15000), 'Echat worker for /');
     const scopes = await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map(r => new URL(r.scope).pathname));
     assert.equal(new Set(scopes).size, scopes.length, `no duplicate workers (${scopes.join(', ')})`);
