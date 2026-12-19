@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronRight, CircleDot, Download, FileText, HelpCircle, Home, Info, LogOut, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Settings as SettingsIcon, UserRound, Video } from 'lucide-react';
 import { CHAT_LOGO } from './chatBase';
 import { UserAvatar } from '../components/UserAvatar';
@@ -60,72 +60,181 @@ export const ChatTabBar: React.FC<{ tab: ChatTab; onTab: (tab: ChatTab) => void;
   </nav>
 );
 
-const when = (time: number) => {
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+/** Day heading above a group of calls: Today, Yesterday, Monday…, then 12 Dec 2026. */
+export const callDay = (time: number, now = new Date()) => {
   const date = new Date(time);
-  const today = new Date();
-  const yesterday = new Date(); yesterday.setDate(today.getDate() - 1);
-  if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  if (today.getTime() - time < 6 * 86_400_000) return date.toLocaleDateString([], { weekday: 'long' });
-  return date.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
+  if (sameDay(date, now)) return 'Today';
+  if (sameDay(date, yesterday)) return 'Yesterday';
+  if (now.getTime() - time < 6 * 86_400_000) return date.toLocaleDateString([], { weekday: 'long' });
+  return date.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
 };
-const length = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+const clock = (time: number) => new Date(time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+/** Call length like WhatsApp: 0:42, 12:05, 1:02:09. */
+export const callLength = (seconds: number) => {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+};
 
-/** How one call reads for me: "Missed", "Outgoing · 2:05", "No answer"… */
+/** How one call reads for me: "Missed video call", "Outgoing voice call", "Rejected"… and which arrow. */
 export function callLine(call: CallHistoryItem): { label: string; missed: boolean; icon: React.ElementType } {
   const incoming = call.direction === 'incoming';
-  if (call.status === 'answered') return { label: `${incoming ? 'Incoming' : 'Outgoing'}${call.duration ? ` · ${length(call.duration)}` : ''}`, missed: false, icon: incoming ? PhoneIncoming : PhoneOutgoing };
-  if (call.status === 'rejected') return { label: incoming ? 'Rejected' : 'Rejected by them', missed: false, icon: incoming ? PhoneIncoming : PhoneOutgoing };
-  if (call.status === 'failed') return { label: 'Call failed', missed: false, icon: incoming ? PhoneIncoming : PhoneOutgoing };
-  if (call.status === 'cancelled' && !incoming) return { label: 'Cancelled', missed: false, icon: PhoneOutgoing };
-  if (call.status === 'ringing') return { label: incoming ? 'Incoming' : 'Calling', missed: false, icon: incoming ? PhoneIncoming : PhoneOutgoing };
-  return incoming ? { label: 'Missed', missed: true, icon: PhoneMissed } : { label: 'No answer', missed: false, icon: PhoneOutgoing };
+  const kind = call.callType === 'video' ? 'video call' : 'voice call';
+  const arrow = incoming ? PhoneIncoming : PhoneOutgoing;
+  switch (call.status) {
+    case 'answered': return { label: `${incoming ? 'Incoming' : 'Outgoing'} ${kind}`, missed: false, icon: arrow };
+    case 'ringing': return { label: incoming ? `Incoming ${kind}` : `Calling · ${kind}`, missed: false, icon: arrow };
+    case 'rejected': return { label: incoming ? `Rejected · ${kind}` : `Rejected by them · ${kind}`, missed: false, icon: arrow };
+    case 'failed': return { label: `Call failed · ${kind}`, missed: false, icon: arrow };
+    case 'cancelled': return incoming ? { label: `Missed ${kind}`, missed: true, icon: PhoneMissed } : { label: `Cancelled · ${kind}`, missed: false, icon: PhoneOutgoing };
+    default: return incoming ? { label: `Missed ${kind}`, missed: true, icon: PhoneMissed } : { label: `Not answered · ${kind}`, missed: false, icon: PhoneOutgoing };
+  }
 }
 
-/** Calls tab: my real 1-to-1 call history (from the server), call back with one tap. */
+type CallFilter = 'all' | 'missed';
+const isMissed = (call: CallHistoryItem) => callLine(call).missed;
+/** Newer page first; one row per call (a refresh replaces rows, never doubles them). */
+const mergeCalls = (fresh: CallHistoryItem[], older: CallHistoryItem[]) => {
+  const ids = new Set(fresh.map(call => call.id));
+  const oldestFresh = fresh.length ? fresh[fresh.length - 1].startedAt : Infinity;
+  return [...fresh, ...older.filter(call => !ids.has(call.id) && call.startedAt < oldestFresh)];
+};
+
+/**
+ * Calls tab (WhatsApp style): my real 1-to-1 call history from the server, the same on every phone of mine.
+ * Tap a call → that chat. The phone / camera button calls back with the same kind of call.
+ */
 export const CallsTab: React.FC<{ onOpenChat: (user: User) => void }> = ({ onOpenChat }) => {
   const { startCall } = useSocket();
   const [calls, setCalls] = useState<CallHistoryItem[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState('');
+  const [filter, setFilter] = useState<CallFilter>('all');
+  /** Older pages were loaded: a refresh of the newest page must not hide "Load older calls" state. */
+  const olderLoaded = useRef(false);
+  const offlineText = 'You are offline. Your calls will show when you are back online.';
+
+  /** Newest page (on open, back to the front, a call saved): keeps the older pages already loaded. */
   const load = useCallback(() => {
     setError('');
-    void flushCallHistory().finally(() => api.getCallHistory().then(page => setCalls(page.calls)).catch(() => { setError(navigator.onLine ? 'Could not load your calls.' : 'You are offline. Your calls will show when you are back online.'); setCalls(current => current || []); }));
+    void flushCallHistory().finally(() => api.getCallHistory().then(page => {
+      setCalls(current => (current ? mergeCalls(page.calls, current) : page.calls));
+      if (!olderLoaded.current) setHasMore(page.hasMore);
+      setUnavailable(page.unavailable);
+    }).catch(() => {
+      setError(navigator.onLine ? 'Could not load your calls.' : offlineText);
+      setCalls(current => current || []);
+    }));
   }, []);
+  const loadOlder = async () => {
+    if (!calls?.length || loadingOlder) return;
+    setLoadingOlder(true);
+    setError('');
+    try {
+      const page = await api.getCallHistory(calls[calls.length - 1].startedAt);
+      setCalls(current => {
+        const list = current || [];
+        const ids = new Set(list.map(call => call.id));
+        return [...list, ...page.calls.filter(call => !ids.has(call.id))];
+      });
+      olderLoaded.current = true;
+      setHasMore(page.hasMore);
+    } catch {
+      setError(navigator.onLine ? 'Could not load older calls.' : offlineText);
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
   useEffect(() => {
     load();
-    // A call just ended (or the app came back to the front): refresh.
+    // A call of mine was saved (any of my phones), the app came back to the front, or the network came back.
     const onVisible = () => { if (!document.hidden) load(); };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', load);
     window.addEventListener(CALL_HISTORY_EVENT, load);
     return () => { document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('online', load); window.removeEventListener(CALL_HISTORY_EVENT, load); };
   }, [load]);
+
+  const shown = (calls || []).filter(call => filter === 'all' || isMissed(call));
+  let lastDay = '';
+  const chip = (id: CallFilter, label: string) => (
+    <button type="button" onClick={() => setFilter(id)} aria-pressed={filter === id} data-testid={`calls-filter-${id}`}
+      className={`h-8 rounded-full px-3.5 text-[14px] font-semibold ${filter === id ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#F0F2F5] text-[#54656F] hover:bg-[#E4E6EB]'}`}>{label}</button>
+  );
+
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-testid="calls-tab">
-      <h2 className="px-4 pb-1 pt-3 text-[17px] font-bold text-[#1A1A1A]">Recent calls</h2>
+      <div className="flex items-center gap-2 px-4 pb-1 pt-3">
+        <h2 className="flex-1 text-[17px] font-bold text-[#1A1A1A]">Recent calls</h2>
+        {chip('all', 'All')}
+        {chip('missed', 'Missed')}
+      </div>
+      {unavailable && <p role="status" className="mx-3 my-2 rounded-lg bg-[#FFF4E5] px-3 py-2 text-[13px] text-[#7A4B00]" data-testid="calls-unavailable">New calls can't be saved right now. Your calls still work. Please try again later.</p>}
       {error && <p role="status" className="mx-3 my-2 rounded-lg bg-[#FDECEC] px-3 py-2 text-[13px] text-[#8A1C1C]">{error} {navigator.onLine && <button type="button" onClick={load} className="font-semibold underline">Try again</button>}</p>}
-      {calls === null && <p className="px-4 py-8 text-center text-[15px] text-[#65676B]">Loading calls…</p>}
-      {calls?.length === 0 && !error && <div className="px-6 py-12 text-center"><Phone size={36} className="mx-auto text-[#65676B]" /><p className="mt-2 text-[16px] font-semibold text-[#1A1A1A]">No calls yet</p><p className="mt-1 text-[14px] text-[#65676B]">Open a chat and tap the phone or video button to call.</p></div>}
-      <ul className="px-2">
-        {calls?.map(call => {
+      {calls === null && (
+        <div aria-label="Loading calls" data-testid="calls-loading">
+          {[0, 1, 2, 3].map(i => (
+            <div key={i} className="flex items-center gap-3 px-4 py-2.5">
+              <span className="h-12 w-12 shrink-0 animate-pulse rounded-full bg-[#F0F2F5]" />
+              <span className="flex-1 space-y-2"><span className="block h-3.5 w-2/5 animate-pulse rounded bg-[#F0F2F5]" /><span className="block h-3 w-3/5 animate-pulse rounded bg-[#F0F2F5]" /></span>
+            </div>
+          ))}
+        </div>
+      )}
+      {calls !== null && shown.length === 0 && !error && (
+        <div className="px-6 py-12 text-center">
+          <Phone size={36} className="mx-auto text-[#65676B]" />
+          <p className="mt-2 text-[16px] font-semibold text-[#1A1A1A]">{filter === 'missed' && calls.length ? 'No missed calls' : 'No calls yet'}</p>
+          <p className="mt-1 text-[14px] text-[#65676B]">Open a chat and tap the phone or video button to call.</p>
+        </div>
+      )}
+      <ul className="pb-2">
+        {shown.map(call => {
           const line = callLine(call);
+          const day = callDay(call.startedAt);
+          const heading = day !== lastDay ? day : '';
+          lastDay = day;
+          const red = line.missed ? 'text-[#C62828]' : '';
           return (
-            <li key={call.id} data-testid="call-row" className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-[#F0F2F5]">
-              <button type="button" onClick={() => onOpenChat(call.partner)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                <UserAvatar src={call.partner.avatar} name={call.partner.name} size={48} />
-                <span className="min-w-0 flex-1">
-                  <span className={`block truncate text-[16px] font-semibold ${line.missed ? 'text-[#C62828]' : 'text-[#1A1A1A]'}`}>{call.partner.name}</span>
-                  <span className={`flex items-center gap-1 text-[13px] ${line.missed ? 'text-[#C62828]' : 'text-[#65676B]'}`}><line.icon size={14} />{call.callType === 'video' ? 'Video · ' : ''}{line.label} · {when(call.startedAt)}</span>
-                </span>
-              </button>
-              <button type="button" onClick={() => void startCall(call.partner.id, call.partner.name, call.partner.avatar, call.callType)} aria-label={`${call.callType === 'video' ? 'Video call' : 'Call'} ${call.partner.name}`}
-                className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[#0B5C3F] hover:bg-[#E7F1EC]">
-                {call.callType === 'video' ? <Video size={21} /> : <Phone size={20} />}
-              </button>
-            </li>
+            <React.Fragment key={call.id}>
+              {heading && <li className="px-4 pb-1 pt-3 text-[13px] font-semibold text-[#65676B]" data-testid="calls-day">{heading}</li>}
+              <li data-testid="call-row" data-status={call.status} data-direction={call.direction} className="flex items-center gap-3 px-2 hover:bg-[#F0F2F5]">
+                <button type="button" onClick={() => onOpenChat(call.partner)} aria-label={`Open chat with ${call.partner.name}`} className="flex min-w-0 flex-1 items-center gap-3 py-2 pl-2 text-left">
+                  <UserAvatar src={call.partner.avatar} name={call.partner.name} size={48} />
+                  <span className="min-w-0 flex-1">
+                    <span className={`block truncate text-[16px] font-semibold ${red || 'text-[#1A1A1A]'}`}>{call.partner.name}</span>
+                    <span className={`flex min-w-0 items-center gap-1 text-[13px] ${red || 'text-[#65676B]'}`}>
+                      <line.icon size={14} className={`shrink-0 ${line.missed ? '' : call.status === 'answered' ? 'text-[#0B5C3F]' : ''}`} aria-hidden="true" />
+                      <span className="truncate">{line.label}</span>
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right text-[12px] leading-tight text-[#65676B]">
+                    <span className="block">{clock(call.startedAt)}</span>
+                    {call.duration !== null && <span className="mt-0.5 block" aria-label={`Length ${callLength(call.duration)}`}>{callLength(call.duration)}</span>}
+                  </span>
+                </button>
+                <button type="button" onClick={() => void startCall(call.partner.id, call.partner.name, call.partner.avatar, call.callType)} aria-label={`${call.callType === 'video' ? 'Video call' : 'Voice call'} ${call.partner.name}`}
+                  className="mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-[#0B5C3F] hover:bg-[#E7F1EC]" data-testid="call-back">
+                  {call.callType === 'video' ? <Video size={21} /> : <Phone size={20} />}
+                </button>
+              </li>
+            </React.Fragment>
           );
         })}
       </ul>
+      {hasMore && calls !== null && (
+        <div className="px-4 pb-6 pt-1">
+          <button type="button" onClick={() => void loadOlder()} disabled={loadingOlder} data-testid="calls-load-older"
+            className="h-10 w-full rounded-md border border-[#DADDE1] text-[15px] font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5] disabled:opacity-60">
+            {loadingOlder ? 'Loading…' : 'Load older calls'}
+          </button>
+        </div>
+      )}
     </div>
   );
 };

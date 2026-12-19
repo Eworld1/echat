@@ -643,13 +643,69 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       await b.evaluate(() => document.querySelector('[data-testid=chat-tab-calls]').click());
       assert.ok(await waitFor(async () => (await b.$$('[data-testid=call-row]')).length === 3, 15000), 'three calls in the Calls tab');
       const rows = await b.$$eval('[data-testid=call-row]', items => items.map(item => item.innerText));
-      assert.match(rows[0], /Calls Tab Caller/); assert.match(rows[0], /Video/);
+      assert.match(rows[0], /Calls Tab Caller/); assert.match(rows[0], /video call/i); assert.match(rows[0], /0:0[2-9]/, 'its length');
       assert.match(rows[1], /Missed/i, 'cancelled by the caller = missed for me');
       assert.match(rows[2], /Rejected/i);
     } finally {
       await one.browser.close();
       await two.browser.close();
     }
+  });
+
+  it('Calls tab (WhatsApp style): photo, name, arrows, day, time and length, missed in red, Missed filter, Load older, tap opens the chat, call back', async () => {
+    const me = await newAccount('Calls Tab Owner');
+    const friend = await newAccount('Calls Tab Friend');
+    const FS = 'http://127.0.0.1:8085/v1/projects/demo-echat/databases/(default)/documents';
+    const val = v => (typeof v === 'number' ? { integerValue: String(v) } : { stringValue: String(v) });
+    const now = Date.now();
+    // 35 past calls (before the first visit): every 3rd one a missed incoming video call, the rest answered voice calls of 65 s.
+    for (let i = 0; i < 35; i++) {
+      const createdAt = now - (i + 1) * 3 * 60 * 60 * 1000;
+      const missed = i % 3 === 0;
+      const data = missed
+        ? { callerId: friend.uid, callerName: 'Calls Tab Friend', receiverId: me.uid, receiverName: 'Calls Tab Owner', type: 'video', callType: 'video', status: 'missed', reason: 'no_answer', createdAt, endedAt: createdAt + 45000, duration: 0 }
+        : { callerId: me.uid, callerName: 'Calls Tab Owner', receiverId: friend.uid, receiverName: 'Calls Tab Friend', type: 'audio', callType: 'audio', status: 'answered', createdAt, answeredAt: createdAt + 3000, endedAt: createdAt + 68000, duration: 65 };
+      const res = await fetch(`${FS}/calls/uitest${now.toString(36)}${i}`, { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' }, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, val(v)])) }) });
+      assert.equal(res.status, 200);
+    }
+    const fresh = await openBrowser(SIZES.phone);
+    const { page } = fresh;
+    try {
+      await page.goto(`${stack.webUrl}/chat?from=echat&tab=calls`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', me.email);
+      await page.type('#echat-current-password', me.password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      await page.waitForSelector('[data-testid=chat-tab-calls]', { timeout: 20000 });
+      await page.evaluate(() => document.querySelector('[data-testid=chat-tab-calls]').click());
+      assert.ok(await waitFor(async () => (await page.$$('[data-testid=call-row]')).length === 30, 20000), `first 30 calls (got ${(await page.$$('[data-testid=call-row]')).length})`);
+      const rows = await page.$$eval('[data-testid=call-row]', items => items.map(item => ({ text: item.innerText, status: item.getAttribute('data-status'), direction: item.getAttribute('data-direction'), red: Boolean(item.querySelector('.text-\\[\\#C62828\\]')), back: item.querySelector('[data-testid=call-back]')?.getAttribute('aria-label') || '' })));
+      const missedRow = rows.find(row => row.status === 'missed');
+      assert.match(missedRow.text, /Calls Tab Friend/); assert.match(missedRow.text, /Missed video call/);
+      assert.ok(missedRow.red, 'missed calls in red');
+      assert.equal(missedRow.back, 'Video call Calls Tab Friend', 'call back with the same kind of call');
+      const answered = rows.find(row => row.status === 'answered');
+      assert.match(answered.text, /Outgoing voice call/); assert.match(answered.text, /1:05/, 'the real length');
+      assert.match(answered.text, /\d{1,2}:\d{2}/, 'the time'); assert.ok(!answered.red);
+      assert.equal(answered.back, 'Voice call Calls Tab Friend');
+      const days = await page.$$eval('[data-testid=calls-day]', items => items.map(item => item.innerText));
+      assert.ok(days.length >= 3 && days.includes('Yesterday'), `day headings (${days.join(', ')})`);
+      assert.equal(new Set(days).size, days.length, 'each day once');
+
+      // Load older calls: the last 5, no repeats, then the button goes.
+      await page.evaluate(() => document.querySelector('[data-testid=calls-load-older]').click());
+      assert.ok(await waitFor(async () => (await page.$$('[data-testid=call-row]')).length === 35, 10000), 'all 35 after Load older');
+      assert.ok(await waitFor(async () => !(await page.$('[data-testid=calls-load-older]')), 5000), 'nothing older');
+
+      // Missed filter: only the 12 missed calls.
+      await page.evaluate(() => document.querySelector('[data-testid=calls-filter-missed]').click());
+      assert.ok(await waitFor(async () => { const s = await page.$$eval('[data-testid=call-row]', items => items.map(i => i.getAttribute('data-status'))); return s.length === 12 && s.every(x => x === 'missed'); }, 5000), 'Missed shows only missed calls');
+      await page.evaluate(() => document.querySelector('[data-testid=calls-filter-all]').click());
+
+      // Tap a call: that person's chat opens.
+      await page.evaluate(() => document.querySelector('[data-testid=call-row] button[aria-label^="Open chat with"]').click());
+      assert.ok(await waitFor(() => page.evaluate(() => Boolean(document.querySelector('[aria-label="Voice call"]')) && /Calls Tab Friend/.test(document.body.innerText)), 15000), 'the chat with that person opens');
+    } finally { await fresh.browser.close(); }
   });
 
   it('Echat Chat: opens from Echat with no second login, green header, Chats / Calls / Status / Settings', async () => {
