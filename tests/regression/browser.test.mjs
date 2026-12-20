@@ -19,7 +19,9 @@ async function openBrowser(viewport, { learningOff = false, fakeMedia = false } 
   const page = await browser.newPage();
   await page.setViewport(viewport);
   const errors = [];
+  const failedRequests = [];
   page.on('pageerror', error => errors.push(error.message));
+  page.on('requestfailed', request => failedRequests.push(`${request.method()} ${request.url().slice(0, 140)} (${request.failure()?.errorText || 'failed'})`));
   // The emulator's login tokens are unsigned: re-sign them the way the test server expects (requests + socket).
   await page.exposeFunction('__resign', token => (token ? resign(token) : token));
   await page.evaluateOnNewDocument(() => {
@@ -44,7 +46,7 @@ async function openBrowser(viewport, { learningOff = false, fakeMedia = false } 
     if (headers['x-firebase-id-token']) headers['x-firebase-id-token'] = resign(headers['x-firebase-id-token']);
     request.continue({ headers });
   });
-  return { browser, page, errors };
+  return { browser, page, errors, failedRequests };
 }
 const clickText = (page, pattern) => page.evaluate(source => { const re = new RegExp(source, 'i'); const el = [...document.querySelectorAll('button,a')].find(item => re.test(item.innerText.trim()) && item.offsetParent); el?.click(); return Boolean(el); }, pattern.source);
 const setValue = (page, selector, value) => page.$eval(selector, (input, v) => { const proto = input.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); }, value);
@@ -740,7 +742,8 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     } finally { await fresh.browser.close(); }
   });
 
-  it('Channels on the Updates tab: create, post, edit, follow, live update, react, report, info, Back (phone + desktop)', async () => {
+  it('Channels on the Updates tab: create, post, edit, follow, live update, translate, react, report, info, Back (phone + desktop)', async () => {
+    const postsOfChannel = async (person, id) => (await call(person, 'GET', `/api/channels/${id}/posts`)).json.posts;
     const owner = await newAccount('Channel UI Owner');
     const fan = await newAccount('Channel UI Fan');
     const signIn = async (page, person) => {
@@ -800,6 +803,19 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       const live = await call(owner, 'POST', `/api/channels/${channelId}/posts`, { text: 'Palm oil: Le 30,000 a gallon', media: [{ url: '/uploads/prices.pdf', kind: 'document', name: 'Prices.pdf', size: 52000 }] });
       assert.equal(live.status, 201);
       assert.ok(await waitFor(async () => /Palm oil/.test(await fp.$eval('[data-testid=channel-posts]', el => el.innerText)), 10000), 'the new update arrives live');
+      // Translate an update: hold it (right-click on a computer), tap Translate, then Show original.
+      const frenchPost = (await call(owner, 'POST', `/api/channels/${channelId}/posts`, { text: 'Bonjour, le riz est moins cher aujourd\'hui' })).json.post;
+      assert.ok(frenchPost?.id, 'French update posted');
+      assert.ok(await waitFor(async () => /moins cher/.test(await fp.$eval('[data-testid=channel-posts]', el => el.innerText)), 10000), 'French update arrives');
+      await fp.evaluate(id => document.querySelector(`[data-post-id="${id}"] p`).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })), frenchPost.id);
+      await fp.waitForSelector(`[data-post-id="${frenchPost.id}"] [data-testid=channel-post-translate]`, { timeout: 5000 });
+      await fp.evaluate(id => document.querySelector(`[data-post-id="${id}"] [data-testid=channel-post-translate]`).click(), frenchPost.id);
+      assert.ok(await waitFor(async () => (await fp.$eval(`[data-post-id="${frenchPost.id}"]`, el => el.innerText)).includes('[en] Bonjour, le riz'), 10000), 'translated in the channel');
+      assert.match(await fp.$eval(`[data-post-id="${frenchPost.id}"]`, el => el.innerText), /Translated from French/);
+      await fp.screenshot({ path: path.join(SHOTS, 'channel-translate-desktop.png') });
+      await fp.evaluate(id => document.querySelector(`[data-post-id="${id}"] [data-testid=translate-show-original]`).click(), frenchPost.id);
+      assert.ok(await waitFor(async () => !(await fp.$eval(`[data-post-id="${frenchPost.id}"]`, el => el.innerText)).includes('[en]'), 5000), 'original again');
+      assert.equal((await postsOfChannel(owner, channelId)).find(p => p.id === frenchPost.id).text, 'Bonjour, le riz est moins cher aujourd\'hui', 'the update itself never changed');
       assert.ok(await fp.$('[data-testid=channel-document]'), 'the document shows');
       await fp.evaluate(() => [...document.querySelectorAll('[data-testid=channel-post]')].pop().querySelector('[data-testid=channel-react]').click());
       await fp.evaluate(() => document.querySelector('[data-testid=channel-react-choice]').click());
@@ -890,6 +906,17 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       assert.ok(await waitFor(async () => (await call(writer, 'GET', `/api/dm/${reader.uid}`)).json.some(m => m.text === `[es] Good morning ${stamp}`), 10000), 'sent as translated');
       assert.ok(await waitFor(async () => !(await page.$('[data-testid=draft-translate]')), 5000), 'the panel closed after sending');
 
+      // Arabic: shown right to left in the preview.
+      await page.type('textarea[aria-label="Type a message"]', `See you tomorrow ${stamp}`);
+      await page.evaluate(() => document.querySelector('[data-testid=composer-translate]').click());
+      await page.waitForSelector('[data-testid=draft-translate] [data-language=ar]', { timeout: 5000 });
+      await page.evaluate(() => document.querySelector('[data-testid=draft-translate] [data-language=ar]').click());
+      assert.ok(await waitFor(async () => (await page.$eval('[data-testid=draft-translate-result]', el => el.innerText).catch(() => '')).startsWith('[ar]'), 10000), 'Arabic preview');
+      assert.equal(await page.$eval('[data-testid=draft-translate-result]', el => getComputedStyle(el).direction), 'rtl', 'Arabic is right to left');
+      await page.evaluate(() => document.querySelector('[data-testid=draft-translate-use]').click());
+      assert.equal(await page.$eval('textarea[aria-label="Type a message"]', el => el.getAttribute('dir')), 'auto', 'the box follows the text direction');
+      await setValue(page, 'textarea[aria-label="Type a message"]', '');
+
       // Settings > Translation: language list, auto-translate saved on the account.
       await page.evaluate(() => [...document.querySelectorAll('button[aria-label="Back to chats"],button[aria-label="Back"]')].find(b => b.offsetParent)?.click());
       await page.waitForSelector('[data-testid=chat-tab-settings]', { timeout: 8000 });
@@ -922,6 +949,27 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       assert.ok(await waitFor(async () => (await bodyText(page)).includes(`[en] ${groupText}`), 15000), 'auto-translated in the group');
       await page.screenshot({ path: path.join(SHOTS, 'translate-group-phone.png') });
 
+      // Every service down: a small grey note with Retry (no big red box), and my own message still sends.
+      const stuck = `FAIL_BUSY CLAUDE_DOWN my words ${stamp}`;
+      await page.type('textarea[aria-label="Type a message"]', stuck);
+      await page.evaluate(() => document.querySelector('[data-testid=composer-translate]').click());
+      await page.waitForSelector('[data-testid=draft-translate] [data-language=fr]', { timeout: 5000 });
+      await page.evaluate(() => document.querySelector('[data-testid=draft-translate] [data-language=fr]').click());
+      await page.waitForSelector('[data-testid=draft-translate-error]', { timeout: 15000 });
+      const note = await page.$eval('[data-testid=draft-translate-error]', el => ({ text: el.innerText, color: getComputedStyle(el).color, bg: getComputedStyle(el).backgroundColor }));
+      assert.match(note.text, /unavailable right now/i);
+      assert.match(note.text, /still send your own message/i);
+      assert.notEqual(note.color, 'rgb(198, 40, 40)', 'not red');
+      assert.equal(note.bg, 'rgba(0, 0, 0, 0)', 'no red box');
+      const callsBefore = (await (await fetch(`${process.env.FAKE_TRANSLATE_URL}/__calls`)).json()).calls.length;
+      await sleep(1700); // a provider that kept failing rests 1.5 s on the test server
+      await page.evaluate(() => document.querySelector('[data-testid=draft-translate-retry]').click());
+      assert.ok(await waitFor(async () => (await (await fetch(`${process.env.FAKE_TRANSLATE_URL}/__calls`)).json()).calls.length > callsBefore, 10000), 'Retry asks again');
+      await page.waitForSelector('[data-testid=draft-translate-error]', { timeout: 15000 });
+      await page.screenshot({ path: path.join(SHOTS, 'translate-unavailable-phone.png') });
+      await page.evaluate(() => document.querySelector('button[aria-label="Send message"]').click());
+      assert.ok(await waitFor(async () => ((await call(writer, 'GET', `/api/chat-groups/${group.id}/messages`)).json.messages || []).some(m => m.text === stuck), 10000), 'my original message is sent even though translation failed (in the group)');
+
       // The main Echat app: no Translate anywhere.
       await loginAs(web.page, reader.email, reader.password);
       await goTo(web.page, `/messages?chat=${writer.uid}`);
@@ -938,6 +986,121 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     } finally {
       await app.browser.close();
       await web.browser.close();
+    }
+  });
+
+  it('Stage 5, everything together on two phones: chat, live translation, voice call + Calls tab, group, Status, channel + translate, Back, no app errors', async () => {
+    const stamp = Date.now().toString(36);
+    const ama = await newAccount('Ama Together');
+    const binta = await newAccount('Binta Together');
+    // Friends (Status is for friends), Binta reads in English and translates automatically.
+    assert.ok((await call(ama, 'POST', '/api/friends/request', { toUserId: binta.uid })).status < 300);
+    assert.ok((await call(binta, 'POST', '/api/friends/accept', { fromUserId: ama.uid })).status < 300);
+    assert.equal((await call(binta, 'PATCH', '/api/me/chat-settings', { translate: { language: 'en', auto: true } })).status, 200);
+    assert.ok((await call(ama, 'POST', '/api/stories', { type: 'text', text: `Ama status ${stamp}`, backgroundGradient: 'plain' })).status < 300, 'Ama posts a status');
+    const group = (await call(ama, 'POST', '/api/chat-groups', { name: `Together ${stamp}`, memberIds: [ama.uid, binta.uid] })).json.group;
+    const channel = (await call(ama, 'POST', '/api/channels', { name: `Together News ${stamp}` })).json.channel;
+    assert.equal((await call(binta, 'POST', `/api/channels/${channel.id}/follow`)).status < 300, true, 'Binta follows Ama\'s channel');
+
+    const one = await openBrowser(SIZES.phone, { fakeMedia: true });
+    const two = await openBrowser(SIZES.phone, { fakeMedia: true });
+    const a = one.page; const b = two.page;
+    const logIn = async (page, account, where) => {
+      await page.goto(`${stack.webUrl}${where}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', account.email);
+      await page.type('#echat-current-password', account.password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      await page.waitForSelector('[data-testid=chat-tab-chats]', { timeout: 20000 });
+    };
+    const click = (page, selector) => page.evaluate(s => { const el = [...document.querySelectorAll(s)].find(e => e.offsetParent !== null) || document.querySelector(s); if (!el) return false; el.click(); return true; }, selector);
+    const typeAndSend = async (page, text) => {
+      await page.waitForSelector('textarea[aria-label="Type a message"]', { timeout: 10000 });
+      await page.type('textarea[aria-label="Type a message"]', text);
+      await click(page, 'button[aria-label="Send message"]');
+    };
+    const has = (page, text, ms = 15000) => waitFor(async () => (await bodyText(page)).includes(text), ms);
+    try {
+      await logIn(b, binta, '/chat?from=echat');
+      await logIn(a, ama, `/chat?from=echat&chat=${binta.uid}`);
+      await closePrompts(a); await closePrompts(b);
+
+      // 1) Chat: Ama writes, Binta's chat list shows it live; Binta opens it.
+      await typeAndSend(a, `Hello Binta ${stamp}`);
+      assert.ok(await has(b, `Hello Binta ${stamp}`), 'live in Binta\'s chat list');
+      await b.evaluate(id => window.dispatchEvent(new CustomEvent('echat:open-chat', { detail: { userId: id } })), ama.uid);
+      assert.ok(await waitFor(() => b.evaluate(() => Boolean(document.querySelector('textarea[aria-label="Type a message"]'))), 10000), 'chat opens');
+
+      // 2) Live translation: a French message arrives already in English for Binta; Ama sees her own words.
+      await typeAndSend(a, `Bonjour Binta ${stamp}`);
+      assert.ok(await has(b, `[en] Bonjour Binta ${stamp}`), 'auto-translated as it arrives');
+      assert.match(await bodyText(b), /Translated from French/);
+      assert.ok(!(await bodyText(a)).includes(`[en] Bonjour Binta`), 'the sender never sees a translation of her own message');
+
+      // 3) Binta replies; Ama gets it.
+      await typeAndSend(b, `Thanks Ama ${stamp}`);
+      assert.ok(await has(a, `Thanks Ama ${stamp}`), 'reply arrives');
+
+      // 4) Voice call, answered, ended; it is in both Calls tabs. Chat still works after the call.
+      assert.ok(await click(a, '[aria-label="Voice call"]'));
+      assert.ok(await waitFor(() => b.evaluate(() => Boolean(document.querySelector('[aria-label="Accept call"]'))), 20000), 'Binta\'s phone rings');
+      assert.ok(await click(b, '[aria-label="Accept call"]'));
+      assert.ok(await waitFor(() => a.evaluate(() => /\b0:0[1-9]\b|\b00:0[1-9]\b/.test(document.body.innerText)), 25000), 'connected');
+      await sleep(2000);
+      assert.ok(await click(a, '[aria-label="End"], [aria-label="End call"]'));
+      assert.ok(await waitFor(() => a.evaluate(() => !document.querySelector('[aria-label="End call"], [aria-label="End"]')), 15000), 'call closed');
+      await a.evaluate(() => document.querySelector('[aria-label="Dismiss"]')?.click());
+      assert.ok(await waitFor(async () => (await call(binta, 'GET', '/api/calls')).json.calls?.[0]?.status === 'answered', 15000), 'saved as answered');
+      await typeAndSend(a, `After the call ${stamp}`);
+      assert.ok(await has(b, `After the call ${stamp}`), 'chat works after the call');
+      await click(b, '[data-testid=chat-tab-calls]');
+      assert.ok(await waitFor(async () => (await b.$$('[data-testid=call-row]')).length === 1, 15000), 'Calls tab shows the call');
+      assert.match(await b.$eval('[data-testid=call-row]', el => el.innerText), /Ama Together/);
+
+      // 5) Group: a Spanish group message, auto-translated in the group.
+      await call(ama, 'POST', `/api/chat-groups/${group.id}/messages`, { text: `Hola grupo ${stamp}`, clientId: `st5-${stamp}-1` });
+      await click(b, '[data-testid=chat-tab-chats]');
+      await b.evaluate(() => [...document.querySelectorAll('button[aria-label="Back to chats"],button[aria-label="Back"]')].find(x => x.offsetParent)?.click());
+      assert.ok(await waitFor(async () => Boolean(await b.$('[data-testid=group-row]')), 10000), 'group in the list');
+      await b.evaluate(name => [...document.querySelectorAll('[data-testid=group-row]')].find(x => x.textContent.includes(name))?.click(), `Together ${stamp}`);
+      assert.ok(await has(b, `[en] Hola grupo ${stamp}`), 'group message translated');
+      await typeAndSend(b, `Group reply ${stamp}`);
+      assert.ok(await waitFor(async () => ((await call(ama, 'GET', `/api/chat-groups/${group.id}/messages`)).json.messages || []).some(m => m.text === `Group reply ${stamp}`), 10000), 'group reply saved for Ama');
+
+      // 6) Updates: Ama's status is on top; her channel below with a new update, translated on hold.
+      const update = (await call(ama, 'POST', `/api/channels/${channel.id}/posts`, { text: `Bonjour les amis ${stamp}` })).json.post;
+      await click(b, '[data-testid=chat-tab-updates]');
+      await b.waitForSelector('[data-testid=updates-tab]', { timeout: 10000 });
+      assert.ok(await waitFor(() => b.evaluate(() => [...document.querySelectorAll('[data-testid=status-tab] [data-testid=story-card]')].some(c => /Ama Together/.test(c.getAttribute('aria-label') || ''))), 15000), 'Ama\'s status shows in Status');
+      assert.ok(await waitFor(async () => Boolean(await b.$('[data-testid=channels-section] [data-testid=channel-row]')), 10000), 'channel in my list');
+      await click(b, '[data-testid=channels-section] [data-testid=channel-row]');
+      await b.waitForSelector(`[data-post-id="${update.id}"]`, { timeout: 10000 });
+      // Auto-translate is on: the update is already in English; Show original, then Translate from the hold menu.
+      assert.ok(await waitFor(async () => (await b.$eval(`[data-post-id="${update.id}"]`, el => el.innerText)).includes(`[en] Bonjour les amis ${stamp}`), 10000), 'channel update auto-translated');
+      await b.evaluate(id => document.querySelector(`[data-post-id="${id}"] [data-testid=translate-show-original]`).click(), update.id);
+      await b.evaluate(id => document.querySelector(`[data-post-id="${id}"] p`).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })), update.id);
+      await b.waitForSelector(`[data-post-id="${update.id}"] [data-testid=channel-post-translate]`, { timeout: 5000 });
+      assert.match(await b.$eval(`[data-post-id="${update.id}"] [data-testid=channel-post-translate]`, el => el.innerText), /Translate/);
+      await b.screenshot({ path: path.join(SHOTS, 'stage5-channel-phone.png') });
+
+      // 7) Phone Back: channel -> Updates -> Chats.
+      await b.keyboard.press('Escape');
+      await b.goBack(); await sleep(400);
+      assert.ok(await waitFor(async () => !(await b.$('[data-testid=channel-screen]')), 5000), 'Back closes the channel');
+      await b.goBack(); await sleep(400);
+      assert.ok(await waitFor(() => b.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]')?.getAttribute('aria-current') === 'page'), 5000), 'Back returns to Chats');
+
+      // 8) Nothing broke inside the app on either phone.
+      // (The test blocks every request that leaves this computer; Firebase's own start-up calls to Google then
+      // fail with "Failed to fetch" inside the Firebase library. Those are not Echat errors; anything else is.)
+      const blockedGoogle = [...one.failedRequests, ...two.failedRequests].filter(item => /googleapis\.com/.test(item)).length;
+      const appErrors = [...one.errors, ...two.errors];
+      const fromBlocked = appErrors.filter(message => message === 'Failed to fetch').length;
+      assert.ok(fromBlocked <= blockedGoogle, `"Failed to fetch" only from blocked Google calls (${fromBlocked} vs ${blockedGoogle})`);
+      assert.deepEqual(appErrors.filter(message => message !== 'Failed to fetch'), [], 'no app errors');
+    } finally {
+      await one.browser.close();
+      await two.browser.close();
     }
   });
 

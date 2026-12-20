@@ -2,10 +2,12 @@
  * Local stand-ins for the translation services, for tests: the real MyMemory / Google are never called.
  *  - MyMemory (POST /get, form body): like the real one (tried by hand 2026-12-19): 500-byte limit, "two distinct
  *    languages" when the text is already in the target, invalid languages (e.g. kri), the daily-quota warning.
+ *  - Claude (POST /v1/messages), the backup provider: answers the JSON the server asks for. CLAUDE_DOWN = overloaded.
  *  - Google Cloud Translation (v2 REST), for the optional Google provider.
  * "Translations" are the text with the target in front ("[fr] Hello"). Language guess: "Bonjour…" / "Merci…" is
- * French, "Hola…" Spanish, Arabic letters Arabic, anything else English. FAIL_QUOTA = daily quota used up,
- * FAIL_BUSY = service down. Every call is recorded; tests read them at GET /__calls.
+ * French, "Hola…" Spanish, Arabic letters Arabic, anything else English. In MyMemory: FAIL_QUOTA = daily quota
+ * used up, FAIL_BUSY = service down, FLAKY = fails the first time only (for the retry), RATE_LIMIT = HTTP 429.
+ * Every call is recorded; tests read them at GET /__calls.
  */
 import http from 'node:http';
 
@@ -14,7 +16,8 @@ const LANGS = ['en', 'fr', 'pt', 'es', 'ar', 'de'];
 const detect = text => /^\s*(bonjour|merci)/i.test(text) ? 'fr' : /^\s*(hola|gracias)/i.test(text) ? 'es' : /[؀-ۿ]/.test(text) ? 'ar' : 'en';
 
 export async function startFakeTranslate() {
-  const state = { calls: [] };
+  const state = { calls: [], seen: new Map() };
+  const NAME_TO_CODE = { English: 'en', French: 'fr', Portuguese: 'pt', Spanish: 'es', Arabic: 'ar' };
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', chunk => chunks.push(chunk));
@@ -24,6 +27,22 @@ export async function startFakeTranslate() {
       const raw = Buffer.concat(chunks).toString();
       if (url.pathname === '/__calls') return send(200, { calls: state.calls });
 
+      if (url.pathname === '/v1/messages' && req.method === 'POST') {
+        let body = {};
+        try { body = JSON.parse(raw || '{}'); } catch { /* empty */ }
+        const system = typeof body.system === 'string' ? body.system : JSON.stringify(body.system || '');
+        const target = NAME_TO_CODE[system.match(/into (\w+)/)?.[1]] || 'en';
+        const content = String(body.messages?.[0]?.content || '');
+        let items = [];
+        try { items = JSON.parse(content.slice(content.indexOf('<items>') + 7, content.lastIndexOf('</items>'))); } catch { /* bad */ }
+        const key = req.headers['x-api-key'] || String(req.headers.authorization || '').replace(/^Bearer /, '');
+        state.calls.push({ kind: 'claude', texts: items.map(item => item.text), target, model: body.model });
+        if (key !== FAKE_TRANSLATE_KEY) return send(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+        if (items.some(item => String(item.text).includes('CLAUDE_DOWN'))) return send(529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } });
+        const out = items.map(item => { const lang = detect(String(item.text)); return { id: item.id, lang, text: lang === target ? item.text : `[${target}] ${item.text}` }; });
+        return send(200, { id: 'msg_fake', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: JSON.stringify({ items: out }) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } });
+      }
+
       if (url.pathname === '/get') {
         const form = new URLSearchParams(req.method === 'POST' ? raw : url.search);
         const q = form.get('q') || '';
@@ -31,7 +50,13 @@ export async function startFakeTranslate() {
         state.calls.push({ kind: 'mymemory', method: req.method, q, from, to, de: form.get('de'), textInAddress: url.search.length > 0 });
         const fail = (message, status = '403') => send(200, { responseData: { translatedText: message }, quotaFinished: null, responseDetails: message, responseStatus: status, matches: '' });
         if (q.includes('FAIL_BUSY')) return send(503, {});
-        if (q.includes('FAIL_QUOTA')) return send(200, { responseData: { translatedText: 'MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY. NEXT AVAILABLE IN 10 HOURS' }, quotaFinished: true, responseDetails: 'MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY', responseStatus: 429, matches: '' });
+        if (q.includes('RATE_LIMIT')) return send(429, { responseStatus: 429, responseDetails: 'Too Many Requests' });
+        if (q.includes('FLAKY')) { const n = (state.seen.get(q) || 0) + 1; state.seen.set(q, n); if (n === 1) return send(502, {}); }
+        if (q.includes('FAIL_QUOTA')) {
+          // FAIL_QUOTA_HOURS: the warning also says when it is available again (only used by the provider test).
+          const warning = `MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY.${q.includes('FAIL_QUOTA_HOURS') ? ' NEXT AVAILABLE IN 3 HOURS' : ''}`;
+          return send(200, { responseData: { translatedText: warning }, quotaFinished: true, responseDetails: warning, responseStatus: 429, matches: '' });
+        }
         if (Buffer.byteLength(q) > 500) return fail('QUERY LENGTH LIMIT EXCEEDED. MAX ALLOWED QUERY : 500 CHARS');
         if (!LANGS.includes(to)) return fail(`'${String(to).toUpperCase()}' IS AN INVALID TARGET LANGUAGE . EXAMPLE: LANGPAIR=EN|IT`);
         const source = from === 'autodetect' ? detect(q) : from;
@@ -63,7 +88,8 @@ export async function startFakeTranslate() {
   return {
     url, state,
     // The test server uses MyMemory (the default provider) through this stand-in; quota pause kept short.
-    env: { TRANSLATE_PROVIDER: 'mymemory', MYMEMORY_ENDPOINT: url, TRANSLATE_DAILY_CHAR_LIMIT: '200000', TRANSLATE_QUOTA_PAUSE_MS: '1500' },
+    // MyMemory first, the fake Claude as the backup; pauses kept short so tests can watch them end.
+    env: { TRANSLATE_PROVIDER: 'mymemory', MYMEMORY_ENDPOINT: url, TRANSLATE_FALLBACKS: 'claude', TRANSLATE_ANTHROPIC_API_KEY: FAKE_TRANSLATE_KEY, TRANSLATE_CLAUDE_BASE_URL: url, TRANSLATE_QUOTA_PAUSE_MS: '2500', TRANSLATE_BUSY_PAUSE_MS: '1500', TRANSLATE_RETRY_DELAY_MS: '100' },
     close: () => new Promise(resolve => server.close(resolve))
   };
 }

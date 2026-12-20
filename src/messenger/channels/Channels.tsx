@@ -5,7 +5,7 @@
  * Every screen closes with the phone's Back button (useBackButton).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Bell, BellOff, Camera, Check, ChevronRight, Copy, FileText, Flag, Loader2, LogOut, Megaphone, MoreVertical, Paperclip, Pencil, Play, Plus, Search, SendHorizontal, ShieldCheck, Smile, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bell, BellOff, Camera, Check, ChevronRight, Copy, FileText, Flag, Languages, Loader2, LogOut, Megaphone, MoreVertical, Paperclip, Pencil, Play, Plus, Search, SendHorizontal, ShieldCheck, Smile, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
 import { CHANNEL_EVENT, CHANNEL_REACTIONS, REPORT_REASONS, channelsApi, newChannelClientId, type Channel, type ChannelEventDetail, type ChannelMedia, type ChannelPerson, type ChannelPost } from '../../services/channels';
 import { api } from '../../services/api';
 import { PHOTO_ACCEPT, uploadPhoto } from '../../services/photoUpload';
@@ -16,6 +16,7 @@ import { UserAvatar } from '../../components/UserAvatar';
 import { ChatMediaViewer, type ChatMediaItem } from '../../components/ChatMediaViewer';
 import { useBackButton } from '../../hooks/useBackButton';
 import { useAuth } from '../../context/AuthContext';
+import { useMessageTranslation, useTranslateAction } from '../../components/chat/MessageTranslation';
 import { inferredMimeType } from '../../pages/MessagesPage';
 
 const GREEN = '#0B5C3F';
@@ -446,8 +447,19 @@ const PostCard: React.FC<{ post: ChannelPost; channel: Channel | null; onReact: 
   const visual = post.media.filter(m => m.kind !== 'document');
   const docs = post.media.filter(m => m.kind === 'document');
   const copy = async () => { setMenu(false); try { await navigator.clipboard.writeText(post.text); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { /* not allowed */ } };
+  // Translate, like in chats (Echat Chat's translation settings; never my own update). The update itself never changes.
+  const { user } = useAuth();
+  const mine = Boolean(user?.id && post.author?.id === user.id);
+  const translation = useMessageTranslation(`channel_${post.id}`, post.text || '', mine);
+  const translateAction = useTranslateAction(`channel_${post.id}`, post.text || '', mine);
+  // Hold the update (or right-click on a computer): the same menu as the ⋮ button.
+  const onHold = (event: React.MouseEvent) => {
+    if ((event.target as HTMLElement).closest('button,a,video,input,textarea')) return;
+    event.preventDefault();
+    setMenu(true); setPicker(false);
+  };
   return (
-    <article className="relative mx-auto mb-2.5 max-w-[560px] rounded-lg bg-white px-3 pb-2 pt-2.5 shadow-sm" data-testid="channel-post" data-post-id={post.id}>
+    <article onContextMenu={onHold} className="relative mx-auto mb-2.5 max-w-[560px] rounded-lg bg-white px-3 pb-2 pt-2.5 shadow-sm" data-testid="channel-post" data-post-id={post.id}>
       {post.author && <p className="mb-1 text-[12.5px] font-semibold" style={{ color: GREEN }}>{post.author.name}</p>}
       {visual.length > 0 && (
         <div className={`mb-2 grid gap-1 overflow-hidden rounded-md ${visual.length > 1 ? 'grid-cols-2' : ''}`}>
@@ -468,7 +480,10 @@ const PostCard: React.FC<{ post: ChannelPost; channel: Channel | null; onReact: 
           <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-semibold text-[#1A1A1A]">{m.name || 'Document'}</span><span className="block text-[12px] text-[#65676B]">{fileSize(m.size) || 'Tap to open'}</span></span>
         </a>
       ))}
-      {post.text && <p className="whitespace-pre-wrap break-words text-[15.5px] leading-snug text-[#1A1A1A]" dir="auto">{post.text}</p>}
+      {post.text && <>
+        {translation.line && <span className="block" dir="ltr">{translation.line}</span>}
+        <p className="whitespace-pre-wrap break-words text-[15.5px] leading-snug text-[#1A1A1A]" dir="auto">{translation.text}</p>
+      </>}
       <div className="mt-1 flex items-center gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
           {counts.map(([emoji, n]) => (
@@ -494,6 +509,7 @@ const PostCard: React.FC<{ post: ChannelPost; channel: Channel | null; onReact: 
       )}
       {menu && (
         <div role="menu" className="absolute bottom-10 right-2 z-10 w-48 rounded-lg border border-[#DADDE1] bg-white p-1 shadow-md">
+          {translateAction && <button type="button" role="menuitem" onClick={() => { setMenu(false); translateAction.run(); }} data-testid="channel-post-translate" className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[14px] font-semibold hover:bg-[#F0F2F5]"><Languages size={17} style={{ color: GREEN }} /> {translateAction.label}</button>}
           {post.text && <button type="button" role="menuitem" onClick={() => void copy()} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[14px] font-semibold hover:bg-[#F0F2F5]"><Copy size={17} /> Copy text</button>}
           {post.canEdit && channel?.status !== 'suspended' && <button type="button" role="menuitem" onClick={() => { setMenu(false); onEdit(); }} data-testid="channel-post-edit" className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[14px] font-semibold hover:bg-[#F0F2F5]"><Pencil size={17} /> Edit</button>}
           {post.canDelete && <button type="button" role="menuitem" onClick={() => { setMenu(false); onDelete(); }} data-testid="channel-post-delete" className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[14px] font-semibold text-[#B71C1C] hover:bg-[#FDECEA]"><Trash2 size={17} /> Delete</button>}

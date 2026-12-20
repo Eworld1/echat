@@ -346,9 +346,9 @@ const TranslationPage: React.FC<{ uid: string; onBack: () => void }> = ({ uid, o
         <Note>Without automatic translation, press and hold a message and tap Translate. To translate your own message before sending, type it and tap the translate button next to Send.</Note>
       </>}
       <Heading>Privacy</Heading>
-      <Note>When you translate, only the words of that message are sent to {providerName(state?.provider || '')}, a translation service, through the Echat server. Your name, your account and who you chat with are not sent. {state?.provider === 'mymemory' ? 'MyMemory is a free public service and may keep the words it translates in its own translation memory, so avoid translating passwords, codes or very private details.' : ''}</Note>
+      <Note>When you translate, only the words of that message are sent, through the Echat server, to {(state?.providers || []).map(providerName).join(', then ') || 'a translation service'}{(state?.providers || []).length > 1 ? ' (the next one is used only when the one before is unavailable)' : ''}. Your name, your account and who you chat with are not sent. {state?.providers?.includes('mymemory') ? 'MyMemory is a free public service and may keep the words it translates in its own translation memory, so avoid translating passwords, codes or very private details.' : ''}</Note>
       <Note>Messages are never changed: the other person still sees exactly what they wrote, and only you see your translation. Translations are kept on the Echat server for up to 30 days so the same words are not translated twice, then deleted.</Note>
-      <Note>Machine translation can make mistakes, especially with slang and names. Krio is not offered yet because the translation service does not support it.</Note>
+      <Note>Machine translation can make mistakes, especially with slang and names. Krio is not offered yet because the translation services do not support it reliably.</Note>
     </Panel>
   );
 };

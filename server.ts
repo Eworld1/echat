@@ -35,7 +35,7 @@ import { LiveChatError, createLiveChat, describe, limitsFromEnv } from './server
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './server/chatSettings.js';
 import { registerChatGroupRoutes } from './server/chatGroups.js';
 import { registerChannelRoutes } from './server/channels.js';
-import { registerTranslationRoutes } from './server/translation.js';
+import { registerTranslationRoutes, translationStatus } from './server/translation.js';
 import { callLogFromDoc, callStillOpen, groupCallFor, missedCallsFromChat, publicCallStatus, type FirestoreCallDoc } from './server/callHistory.js';
 import { LOCKDOWN_MS, addHistory, checkEnrolmentEmailCode, lockdownActive, pinHashOf, type AdvancedSecurity, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
@@ -275,6 +275,7 @@ app.get('/api/health', async (_req: Request, res: Response) => {
     turn: configuredTurnProvider(),
     learningFiles: learningFiles.status(),
     learningClasses: learningClasses.status(),
+    translation: translationStatus(),
     cloudinary
   });
 });

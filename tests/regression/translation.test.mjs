@@ -1,5 +1,5 @@
-// Message translation for Echat Chat (server/translation.ts) against local stand-ins for MyMemory (the default
-// provider) and Google (tests/harness/fakeTranslate.mjs). The real services are never called.
+// Message translation for Echat Chat (server/translation.ts) against local stand-ins for MyMemory (first provider),
+// Claude (the backup) and Google (tests/harness/fakeTranslate.mjs). The real services are never called.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { call, newAccount } from '../harness/client.mjs';
@@ -7,6 +7,8 @@ import { call, newAccount } from '../harness/client.mjs';
 const FAKE = process.env.FAKE_TRANSLATE_URL;
 const googleCalls = async () => (await (await fetch(`${FAKE}/__calls`)).json()).calls;
 const translateCalls = async () => (await googleCalls()).filter(item => item.kind === 'mymemory');
+const claudeCalls = async () => (await googleCalls()).filter(item => item.kind === 'claude');
+const sleepMs = ms => new Promise(resolve => setTimeout(resolve, ms));
 let unique = 0;
 const fresh = text => { unique += 1; return `${text} ${Date.now().toString(36)}-${unique}`; };
 
@@ -17,7 +19,7 @@ async function loadModule() {
   const { build } = await import('esbuild');
   const { RUN } = await import('../harness/stack.mjs');
   const bundle = path.join(RUN, `translation-${process.pid}-${Date.now()}.mjs`);
-  await build({ stdin: { contents: "export { googleProvider, myMemoryProvider, splitForLimit, TranslateSetupError, TranslateBusyError, TranslateQuotaError } from './server/translation.ts'; export { MongoDriver } from './server/mongoDriver.ts'; export { createStoreFactory } from './server/learning/store.ts';", resolveDir: path.resolve('.'), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: bundle, logLevel: 'warning' });
+  await build({ stdin: { contents: "export { googleProvider, myMemoryProvider, claudeProvider, splitForLimit, clearlyIn, TranslateSetupError, TranslateBusyError, TranslateQuotaError } from './server/translation.ts'; export { MongoDriver } from './server/mongoDriver.ts'; export { createStoreFactory } from './server/learning/store.ts';", resolveDir: path.resolve('.'), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: bundle, logLevel: 'warning' });
   const mod = await import(bundle);
   return { ...mod, cleanup: () => fs.rmSync(bundle, { force: true }) };
 }
@@ -96,11 +98,23 @@ describe('translation', () => {
     assert.equal(res.json.translations[0].text.replace(/\[es\] /g, ''), text, 'nothing lost or doubled, spaces and line breaks kept');
   });
 
-  it('a message already in my language comes back unchanged (same: true), even when MyMemory refuses it', async () => {
+  it('already in my language: answered without asking any service (common words / alphabet), or when MyMemory says so', async () => {
     const person = await newAccount('French Reader');
-    const text = fresh('Bonjour mon ami');
-    const res = await call(person, 'POST', '/api/translate', { texts: [text], target: 'fr' });
-    assert.deepEqual(res.json.translations, [{ text, detected: 'fr', same: true }]);
+    const before = (await googleCalls()).length;
+    const french = fresh('Bonjour mon ami, ça va bien');
+    let res = await call(person, 'POST', '/api/translate', { texts: [french], target: 'fr' });
+    assert.deepEqual(res.json.translations, [{ text: french, detected: 'fr', same: true }]);
+    const english = fresh('Thanks bro, welcome to the family');
+    res = await call(person, 'POST', '/api/translate', { texts: [english], target: 'en' });
+    assert.equal(res.json.translations[0].same, true);
+    const arabic = 'مرحبا بك يا صديقي';
+    res = await call(person, 'POST', '/api/translate', { texts: [arabic], target: 'ar' });
+    assert.equal(res.json.translations[0].same, true);
+    assert.equal((await googleCalls()).length, before, 'no service was asked for any of them');
+    // Unknown words: MyMemory is asked, and says it is already English.
+    const odd = fresh('Zebra quokka xylophone');
+    res = await call(person, 'POST', '/api/translate', { texts: [odd], target: 'en' });
+    assert.deepEqual(res.json.translations, [{ text: odd, detected: 'en', same: true }]);
   });
 
   it('checks what is sent: language, number of messages, length', async () => {
@@ -116,49 +130,88 @@ describe('translation', () => {
     assert.equal((await call(person, 'POST', '/api/translate', { texts: ['x'.repeat(4000), 'y'.repeat(4000), 'z'.repeat(4001)], target: 'fr' })).status, 400, 'too much at once');
   });
 
-  it('service down: a clear "try again" error, nothing wrong cached', async () => {
-    const person = await newAccount('Busy Day');
-    const text = fresh('FAIL_BUSY please');
-    let res = await call(person, 'POST', '/api/translate', { texts: [text], target: 'es' });
-    assert.equal(res.status, 503);
-    assert.equal(res.json.code, 'busy');
-    assert.match(res.json.error, /try again/i);
-    const before = (await translateCalls()).length;
-    res = await call(person, 'POST', '/api/translate', { texts: [text], target: 'es' });
-    assert.equal(res.status, 503);
-    assert.equal((await translateCalls()).length, before + 1, 'asked again: the failure was not cached');
+  it('a temporary failure is retried once, and works (no backup needed)', async () => {
+    const person = await newAccount('Flaky Network');
+    const text = fresh('FLAKY connection today');
+    const [mmBefore, clBefore] = [(await translateCalls()).length, (await claudeCalls()).length];
+    const res = await call(person, 'POST', '/api/translate', { texts: [text], target: 'pt' });
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.equal(res.json.translations[0].text, `[pt] ${text}`);
+    assert.equal((await translateCalls()).length, mmBefore + 2, 'asked MyMemory twice (failed, then retried)');
+    assert.equal((await claudeCalls()).length, clBefore, 'the backup was not needed');
   });
 
-  it('daily quota used up: translation pauses (cached ones still work), then comes back', async () => {
+  it('MyMemory busy ("too many requests" now, or down): the backup translates; it is NOT treated as a daily limit', async () => {
+    const person = await newAccount('Busy Day');
+    const clBefore = (await claudeCalls()).length;
+    const text = fresh('RATE_LIMIT right now please');
+    let res = await call(person, 'POST', '/api/translate', { texts: [text], target: 'es' });
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.equal(res.json.translations[0].text, `[es] ${text}`, 'translated by the backup');
+    assert.equal((await claudeCalls()).length, clBefore + 1);
+    // Right after, MyMemory is asked again for new words (a busy moment does not pause it for an hour).
+    const mmBefore = (await translateCalls()).length;
+    res = await call(person, 'POST', '/api/translate', { texts: [fresh('Next message after the busy moment')], target: 'es' });
+    assert.equal(res.status, 200);
+    assert.equal((await translateCalls()).length, mmBefore + 1, 'MyMemory used again');
+    // Service down: same, the backup answers.
+    res = await call(person, 'POST', '/api/translate', { texts: [fresh('FAIL_BUSY server down')], target: 'es' });
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.match(res.json.translations[0].text, /^\[es\] FAIL_BUSY/);
+  });
+
+  it('MyMemory quota used up: the backup takes over, MyMemory is not asked again until it is back', async () => {
+    await sleepMs(1600); // earlier failures may have rested MyMemory for a moment (1.5 s on the test server)
     const person = await newAccount('Quota Day');
     const cached = fresh('Already translated before the quota');
     assert.equal((await call(person, 'POST', '/api/translate', { texts: [cached], target: 'fr' })).status, 200);
     let res = await call(person, 'POST', '/api/translate', { texts: [fresh('FAIL_QUOTA now')], target: 'fr' });
-    assert.equal(res.status, 503);
-    assert.equal(res.json.code, 'quota', 'the phone shows "reached today\'s free limit" for this code');
-    const before = (await translateCalls()).length;
+    assert.equal(res.status, 200, 'the backup translated it');
+    assert.match(res.json.translations[0].text, /^\[fr\] FAIL_QUOTA now/);
+    const mmBefore = (await translateCalls()).length;
+    const clBefore = (await claudeCalls()).length;
     res = await call(person, 'POST', '/api/translate', { texts: [fresh('New words during the pause')], target: 'fr' });
-    assert.equal(res.json.code, 'quota', 'paused: MyMemory is not asked again');
-    assert.equal((await translateCalls()).length, before);
+    assert.equal(res.status, 200);
+    assert.equal((await translateCalls()).length, mmBefore, 'MyMemory is not asked while its quota is used up');
+    assert.equal((await claudeCalls()).length, clBefore + 1, 'straight to the backup');
     res = await call(person, 'POST', '/api/translate', { texts: [cached], target: 'fr' });
-    assert.equal(res.status, 200, 'cached translations still work during the pause');
-    await new Promise(resolve => setTimeout(resolve, 1700)); // the test server pauses 1.5 s (1 hour in production)
+    assert.equal(res.status, 200, 'cached translations still work');
+    await sleepMs(2700); // the test server rests MyMemory 2.5 s after a quota answer (1 hour, or what MyMemory says, in production)
     res = await call(person, 'POST', '/api/translate', { texts: [fresh('After the pause')], target: 'fr' });
     assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.equal((await translateCalls()).length, mmBefore + 1, 'MyMemory is used again');
   });
 
-  it('rate limits: requests per minute and characters per hour for one person', async () => {
+  it('all providers fail: a friendly "unavailable" answer (never a made-up translation), nothing cached, Retry works', async () => {
+    await sleepMs(1600);
+    const person = await newAccount('Bad Day');
+    const text = fresh('FAIL_BUSY and CLAUDE_DOWN together');
+    let res = await call(person, 'POST', '/api/translate', { texts: [text], target: 'ar' });
+    assert.equal(res.status, 503);
+    assert.equal(res.json.code, 'unavailable', 'the phone shows "Translation unavailable right now" with Retry');
+    assert.ok(!JSON.stringify(res.json).includes('[ar]'), 'nothing pretended');
+    const before = (await googleCalls()).length;
+    res = await call(person, 'POST', '/api/translate', { texts: [text], target: 'ar' });
+    assert.equal(res.status, 503);
+    assert.ok((await googleCalls()).length > before, 'Retry really asks again (the failure was not cached)');
+    await sleepMs(1600); // providers that kept failing rest 1.5 s here (1 minute in production)
+    res = await call(person, 'POST', '/api/translate', { texts: [fresh('Back to normal')], target: 'ar' });
+    assert.equal(res.status, 200, 'works again once a provider answers');
+  });
+
+  it('no daily limits of Echat\'s own; abuse protection per minute only', async () => {
     const person = await newAccount('Fast Tapper');
     const text = fresh('Hello there');
     let last;
     for (let i = 0; i < 61; i += 1) last = await call(person, 'POST', '/api/translate', { texts: [text], target: 'fr' });
     assert.equal(last.status, 429, 'more than 60 requests a minute');
     assert.equal(last.json.code, 'limit');
+    assert.match(last.json.error, /wait a moment/i);
     const heavy = await newAccount('Heavy Reader');
-    // The test server allows 200,000 characters a day: one person may use 40% an hour.
-    let status = 200;
-    for (let i = 0; i < 20 && status === 200; i += 1) status = (await call(heavy, 'POST', '/api/translate', { texts: [fresh('Long words. '.repeat(400))], target: 'es' })).status;
-    assert.equal(status, 429, 'stopped after the hourly share');
+    let status = 200; let sent = 0;
+    for (let i = 0; i < 12 && status === 200; i += 1) { status = (await call(heavy, 'POST', '/api/translate', { texts: [fresh('Long words. '.repeat(400))], target: 'es' })).status; sent += status === 200 ? 1 : 0; }
+    assert.equal(status, 429, 'about 30,000 characters a minute at most');
+    assert.ok(sent >= 6, `${sent} long messages went through first (no small daily cap)`);
     const neighbour = await newAccount('Neighbour');
     assert.equal((await call(neighbour, 'POST', '/api/translate', { texts: [fresh('Hi neighbour')], target: 'es' })).status, 200, 'other people are not blocked');
   });
@@ -177,8 +230,8 @@ describe('translation', () => {
     assert.deepEqual(res.json.settings.translate, { language: 'pt', auto: true }, 'still there when the app opens again');
   });
 
-  it('providers on their own: MyMemory errors, splitting, Google key in a header', async () => {
-    const { googleProvider, myMemoryProvider, splitForLimit, TranslateSetupError, TranslateBusyError, TranslateQuotaError, cleanup } = await loadModule();
+  it('providers on their own: MyMemory, Claude, Google, splitting, "already in my language" check', async () => {
+    const { googleProvider, myMemoryProvider, claudeProvider, splitForLimit, clearlyIn, TranslateSetupError, TranslateBusyError, TranslateQuotaError, cleanup } = await loadModule();
     try {
       // Splitting keeps every character, in order, under the limit (also Arabic and one very long word).
       for (const text of ['Short.', 'One. Two! Three? '.repeat(60), 'مرحبا بك. '.repeat(80), 'x'.repeat(1300), 'line\n\n'.repeat(200)]) {
@@ -186,20 +239,40 @@ describe('translation', () => {
         assert.equal(pieces.join(''), text);
         assert.ok(pieces.every(piece => Buffer.byteLength(piece) <= 450));
       }
+      // The quick check only says "yes" when it is sure.
+      assert.equal(clearlyIn('Thanks bro', 'en'), true);
+      assert.equal(clearlyIn('Welcome to Echat chat family bro', 'en'), true);
+      assert.equal(clearlyIn('Bonjour mon ami', 'en'), false);
+      assert.equal(clearlyIn('Bonjour mon ami', 'fr'), true);
+      assert.equal(clearlyIn('Hola amigo, ¿cómo estás?', 'es'), true);
+      assert.equal(clearlyIn('Hola amigo', 'pt'), false);
+      assert.equal(clearlyIn('مرحبا بك', 'ar'), true);
+      assert.equal(clearlyIn('مرحبا بك', 'en'), false);
+      assert.equal(clearlyIn('下午', 'en'), false, 'Chinese goes to the provider');
+      assert.equal(clearlyIn('Zebra quokka', 'en'), false, 'unsure: ask the provider');
+
       const mm = myMemoryProvider({ endpoint: FAKE, email: 'ops@example.com' });
       assert.deepEqual(await mm.translate(['Hello', 'Bonjour'], 'en'), [{ text: 'Hello', detected: 'en' }, { text: '[en] Bonjour', detected: 'fr' }], 'already English: kept; French: translated');
-      assert.equal((await googleCalls()).filter(item => item.kind === 'mymemory').at(-1).de, 'ops@example.com', 'MYMEMORY_EMAIL goes as "de"');
-      await assert.rejects(() => mm.translate(['FAIL_QUOTA'], 'fr'), TranslateQuotaError);
+      assert.equal((await translateCalls()).at(-1).de, 'ops@example.com', 'MYMEMORY_EMAIL goes as "de"');
+      await assert.rejects(() => mm.translate(['FAIL_QUOTA'], 'fr'), error => error instanceof TranslateQuotaError && error.retryAfterMs === undefined, 'its daily quota message');
+      await assert.rejects(() => mm.translate(['FAIL_QUOTA_HOURS'], 'fr'), error => error instanceof TranslateQuotaError && error.retryAfterMs === 3 * 3600_000, '"next available in 3 hours" is respected');
+      await assert.rejects(() => mm.translate(['RATE_LIMIT'], 'fr'), error => error instanceof TranslateBusyError && !(error instanceof TranslateQuotaError), 'HTTP 429 = busy right now, not the daily quota');
       await assert.rejects(() => mm.translate(['FAIL_BUSY'], 'fr'), TranslateBusyError);
-      await assert.rejects(() => myMemoryProvider({ endpoint: 'http://127.0.0.1:9' }).translate(['Hello'], 'fr'), TranslateBusyError, 'cannot reach MyMemory');
+      await assert.rejects(() => myMemoryProvider({ endpoint: 'http://127.0.0.1:9' }).translate(['Hello'], 'fr'), TranslateBusyError, 'network down');
       await assert.rejects(() => mm.translate(['Hello'], 'kri'), /not supported/);
-      assert.equal(myMemoryProvider({}).dailyChars, 4500, 'anonymous: stays under 5,000 a day');
-      assert.equal(mm.dailyChars, 45000, 'with an e-mail: under 50,000');
+
+      const claude = claudeProvider({ apiKey: 'test-translate-key-never-real', baseURL: FAKE });
+      assert.deepEqual(await claude.translate(['Bonjour mon ami', 'Hello friend', 'See you'], 'ar'), [{ text: '[ar] Bonjour mon ami', detected: 'fr' }, { text: '[ar] Hello friend', detected: 'en' }, { text: '[ar] See you', detected: 'en' }]);
+      const last = (await claudeCalls()).at(-1);
+      assert.equal(last.model, 'claude-haiku-5-5');
+      assert.equal(last.target, 'ar');
+      await assert.rejects(() => claudeProvider({ apiKey: 'wrong', baseURL: FAKE }).translate(['Hello'], 'fr'), TranslateSetupError, 'wrong key = setup problem');
+      await assert.rejects(() => claude.translate(['CLAUDE_DOWN'], 'fr'), TranslateBusyError, 'overloaded = busy');
 
       const good = googleProvider('test-translate-key-never-real', FAKE);
       assert.deepEqual(await good.translate(['Hello'], 'ar'), [{ text: '[ar] Hello', detected: 'en' }]);
       await assert.rejects(() => googleProvider('wrong-key', FAKE).translate(['Hello'], 'fr'), TranslateSetupError, 'a wrong key is a setup problem');
-      await assert.rejects(() => good.translate(['FAIL_BUSY'], 'fr'), TranslateBusyError, 'quota is "busy", not setup');
+      await assert.rejects(() => good.translate(['FAIL_BUSY'], 'fr'), TranslateBusyError, 'rate limit is "busy", not setup');
       const entity = googleProvider('k', 'http://unused', async () => new Response(JSON.stringify({ data: { translations: [{ translatedText: 'l&#39;école &amp; Tom', detectedSourceLanguage: 'en' }] } }), { status: 200 }));
       assert.equal((await entity.translate(['x'], 'fr'))[0].text, "l'école & Tom");
     } finally { cleanup(); }

@@ -1,8 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Languages, Loader2, RotateCcw, X } from 'lucide-react';
+import { CloudOff, Languages, Loader2, RotateCcw, X } from 'lucide-react';
 import { useChatSettings } from '../../services/chatSettings';
 import { marketCardOf } from '../../../server/messagePreview';
-import { cachedTranslation, canTranslate, languageName, loadLanguages, phoneLanguage, translateText, type LanguagesInfo, type TranslateLanguage, type Translation } from '../../services/translation';
+import { autoPauseLeft, cachedTranslation, canTranslate, isTemporary, languageName, loadLanguages, phoneLanguage, resumeTranslation, translateText, type TranslateError, type LanguagesInfo, type TranslateLanguage, type Translation } from '../../services/translation';
 
 /**
  * Translation in Echat Chat only. The TranslateProvider is put around Echat Chat (MessengerApp); the main Echat
@@ -17,8 +17,9 @@ interface TranslateState {
   target: string;
   auto: boolean;
   languages: TranslateLanguage[];
-  /** Which service translates ('mymemory', 'google'): named in the privacy note. */
+  /** Which services translate, in order ('mymemory', 'claude'…): named in the privacy note. */
   provider: string;
+  providers: string[];
   /** Is the translation of this message shown? (my choice for it, else auto-translate) */
   shown(id: string): boolean;
   toggle(id: string): void;
@@ -42,7 +43,8 @@ export const TranslateProvider: React.FC<{ uid: string; children: React.ReactNod
   const shown = useCallback((id: string) => choices[id] ?? auto, [choices, auto]);
   const toggle = useCallback((id: string) => setChoices(current => ({ ...current, [id]: !(current[id] ?? auto) })), [auto]);
   const provider = info?.provider || '';
-  const value = useMemo<TranslateState>(() => ({ enabled: languages.length > 0, target, auto, languages, provider, shown, toggle }), [languages, target, auto, provider, shown, toggle]);
+  const providers = useMemo(() => info?.providers || (info?.provider ? [info.provider] : []), [info]);
+  const value = useMemo<TranslateState>(() => ({ enabled: languages.length > 0, target, auto, languages, provider, providers, shown, toggle }), [languages, target, auto, provider, providers, shown, toggle]);
   return <TranslateContext.Provider value={value}>{children}</TranslateContext.Provider>;
 };
 
@@ -67,17 +69,27 @@ export function useMessageTranslation(id: string, text: string, isMine: boolean)
   const key = `${target}\n${text}`;
   const [status, setStatus] = useState<Status | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // Automatic translation that failed for a moment tries again by itself once translation is back.
+  const [again, setAgain] = useState(0);
   useEffect(() => {
     if (!on) return;
     const hit = cachedTranslation(text, target);
     if (hit) { setStatus({ key, state: 'done', value: hit }); return; }
     let alive = true;
     setStatus({ key, state: 'loading' });
-    translateText(text, target)
+    // Automatic (not asked for this message, and not a Retry): waits quietly while translation is unavailable.
+    const auto = Boolean(ctx?.auto) && attempt === 0;
+    let later = 0;
+    translateText(text, target, { auto })
       .then(value => { if (alive) setStatus({ key, state: 'done', value }); })
-      .catch((error: Error) => { if (alive) setStatus({ key, state: 'error', message: error.message || 'Could not translate.' }); });
-    return () => { alive = false; };
-  }, [on, text, target, key, attempt]);
+      .catch((error: TranslateError) => {
+        if (!alive) return;
+        setStatus({ key, state: 'error', message: error.message || 'Could not translate.' });
+        if (auto && isTemporary(error.code)) later = window.setTimeout(() => setAgain(n => n + 1), autoPauseLeft() + 1500);
+      });
+    return () => { alive = false; window.clearTimeout(later); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ctx.auto is read once per attempt on purpose
+  }, [on, text, target, key, attempt, again]);
   if (!on || !ctx) return { text, line: null };
   const current = status?.key === key ? status : { key, state: 'loading' as const };
   const lineClass = 'mb-0.5 flex flex-wrap items-center gap-x-1 text-[12px] leading-4 text-[#667781]';
@@ -85,8 +97,9 @@ export function useMessageTranslation(id: string, text: string, isMine: boolean)
     return { text, line: <span role="status" data-testid="translate-loading" className={lineClass}><Loader2 size={12} className="animate-spin" />Translating…</span> };
   }
   if (current.state === 'error') {
-    return { text, line: <span role="alert" data-testid="translate-error" className={`${lineClass} text-[#C62828]`}>{current.message}
-      <button type="button" onClick={() => setAttempt(n => n + 1)} className="inline-flex items-center gap-0.5 font-semibold text-[#0B5C3F] underline-offset-2 hover:underline"><RotateCcw size={11} />Retry</button>
+    // Small and grey (the original message stays as it is), with a Retry that asks again at once.
+    return { text, line: <span role="status" data-testid="translate-error" className={lineClass}><CloudOff size={12} />{current.message}
+      <button type="button" onClick={() => { resumeTranslation(); setAttempt(n => n + 1); }} data-testid="translate-retry" className="inline-flex items-center gap-0.5 font-semibold text-[#0B5C3F] underline-offset-2 hover:underline"><RotateCcw size={11} />Retry</button>
     </span> };
   }
   if (current.value.same) {
@@ -111,7 +124,7 @@ export function useTranslateAction(id: string | undefined, text: string, isMine:
 }
 
 /** The service's public name, for notes shown to people. */
-export const providerName = (id: string) => id === 'google' ? 'Google Translate' : id === 'mymemory' ? 'MyMemory' : 'translation service';
+export const providerName = (id: string) => ({ google: 'Google Translate', mymemory: 'MyMemory', claude: 'Claude (Anthropic)', libretranslate: 'LibreTranslate' } as Record<string, string>)[id] || 'a translation service';
 
 const DRAFT_LANGUAGE_KEY = 'echat_draft_translate_to';
 
@@ -120,6 +133,7 @@ export const DraftTranslatePanel: React.FC<{ text: string; onUse: (text: string)
   const ctx = useContext(TranslateContext);
   const [to, setTo] = useState<string>(() => { try { return localStorage.getItem(DRAFT_LANGUAGE_KEY) || ''; } catch { return ''; } });
   const [status, setStatus] = useState<Status | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const languages = ctx?.languages || [];
   const key = `${to}\n${text}`;
   useEffect(() => {
@@ -132,9 +146,9 @@ export const DraftTranslatePanel: React.FC<{ text: string; onUse: (text: string)
       translateText(text, to)
         .then(value => { if (alive) setStatus({ key, state: 'done', value }); })
         .catch((error: Error) => { if (alive) setStatus({ key, state: 'error', message: error.message || 'Could not translate.' }); });
-    }, cachedTranslation(text, to) ? 0 : 600);
+    }, cachedTranslation(text, to) || attempt ? 0 : 600);
     return () => { alive = false; window.clearTimeout(timer); };
-  }, [to, text, key]);
+  }, [to, text, key, attempt]);
   if (!ctx?.enabled) return null;
   const pick = (code: string) => { setTo(code); try { localStorage.setItem(DRAFT_LANGUAGE_KEY, code); } catch { /* private mode */ } };
   const current = status?.key === key ? status : null;
@@ -156,17 +170,19 @@ export const DraftTranslatePanel: React.FC<{ text: string; onUse: (text: string)
       {!canTranslate(text) && <p className="mt-2 text-[12px] text-[#65676B]">Write some words first.</p>}
       {to && canTranslate(text) && !current && <p role="status" className="mt-2 flex items-center gap-1.5 text-[13px] text-[#65676B]"><Loader2 size={14} className="animate-spin" />Translating…</p>}
       {current?.state === 'loading' &&<p role="status" className="mt-2 flex items-center gap-1.5 text-[13px] text-[#65676B]"><Loader2 size={14} className="animate-spin" />Translating…</p>}
-      {current?.state === 'error' && <p role="alert" className="mt-2 rounded-md bg-[#FDECEA] px-2 py-1.5 text-[13px] font-semibold text-[#C62828]">{current.message}</p>}
+      {current?.state === 'error' && <p role="status" data-testid="draft-translate-error" className="mt-2 flex flex-wrap items-center gap-1.5 text-[13px] text-[#65676B]"><CloudOff size={14} />{current.message} You can still send your own message.
+        <button type="button" onClick={() => { resumeTranslation(); setAttempt(n => n + 1); }} data-testid="draft-translate-retry" className="inline-flex items-center gap-1 font-semibold text-[#0B5C3F] underline-offset-2 hover:underline"><RotateCcw size={13} />Retry</button>
+      </p>}
       {current?.state === 'done' && (current.value.same
         ? <p className="mt-2 text-[13px] text-[#65676B]" data-testid="draft-translate-same">Your message is already in {languageName(to)}.</p>
         : <>
-          <p data-testid="draft-translate-result" className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-[#F0F2F5] px-2.5 py-2 text-[14px] text-[#111B21]" dir="auto">{current.value.text}</p>
+          <p data-testid="draft-translate-result" className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-[#F0F2F5] px-2.5 py-2 text-[14px] text-[#111B21]" dir={languages.find(item => item.code === to)?.rtl ? 'rtl' : 'auto'} lang={to}>{current.value.text}</p>
           <div className="mt-2 flex justify-end gap-2">
             <button type="button" onClick={onClose} className="min-h-9 rounded-full px-3 text-[13px] font-semibold text-[#65676B] hover:bg-[#F0F2F5]">Keep mine</button>
             <button type="button" onClick={() => onUse(current.value.text)} data-testid="draft-translate-use" className="min-h-9 rounded-full bg-[#0B5C3F] px-4 text-[13px] font-bold text-white hover:bg-[#094A33]">Use translation</button>
           </div>
         </>)}
-      <p className="mt-2 text-[11px] leading-snug text-[#8A8D91]">Machine translation ({providerName(ctx.provider)}). Check it before you send.</p>
+      <p className="mt-2 text-[11px] leading-snug text-[#8A8D91]">Machine translation. Check it before you send.</p>
     </div>
   );
 };
