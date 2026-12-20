@@ -1228,7 +1228,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   };
   /** Share contact: each chosen contact goes as its own card (in the order picked). */
   const sendContacts = async (drafts:ContactDraft[]) => { for (const contact of drafts) await sendCard({ contact }); };
-  const cardsEnv = useMemo<ChatCardsEnv>(() => ({ chatApp: isMessenger, myId: currentUser?.id, nameOf: id => (id===selectedUser?.id ? selectedUser.name : 'Someone') }), [isMessenger, currentUser?.id, selectedUser?.id, selectedUser?.name]);
+  const cardsEnv = useMemo<ChatCardsEnv>(() => ({ chatApp: isMessenger, myId: currentUser?.id, myName: currentUser?.name, myAvatar: currentUser?.avatar, nameOf: id => (id===selectedUser?.id ? selectedUser.name : 'Someone') }), [isMessenger, currentUser?.id, currentUser?.name, currentUser?.avatar, selectedUser?.id, selectedUser?.name]);
   const startReply = (m:DirectMessage) => { if(m.deletedForEveryone) return; setEditing(null); setReplyTo(m); setActionFor(null); setFocusSignal(n=>n+1); };
   const startEdit = (m:DirectMessage) => { setReplyTo(null); setEditing(m); setDraft(m.text); setActionFor(null); setFocusSignal(n=>n+1); };
   const cancelEdit = () => { setEditing(null); setDraft(''); };

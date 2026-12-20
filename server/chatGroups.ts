@@ -546,10 +546,12 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
 
   return {
     /** A group message changed outside these routes (poll vote, live location): send it to the members. */
-    async emitMessageUpdate(id: string) {
-      const message = await db.getGroupMessage(id);
+    async emitMessageUpdate(id: string, known?: GroupMessageRecord) {
+      const message = known || await db.getGroupMessage(id);
       const group = message ? db.getChatGroup(message.groupId) : undefined;
-      if (group) await emitUpdate(group, id);
+      if (!group || !message) return;
+      if (known) tellMembers(group, memberId => (visibleTo(memberId, group, known) ? { type: 'chat_group_message_updated', groupId: group.id, message: presentGroupMessage(known, memberId) } : null));
+      else await emitUpdate(group, id);
     },
     /** Unread group messages for the app badge. */
     async unreadFor(userId: string): Promise<number> {

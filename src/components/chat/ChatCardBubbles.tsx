@@ -2,8 +2,9 @@
  * Echat Chat: the Location and Poll cards inside a chat (private and group).
  * The map picture uses free OpenStreetMap tiles (no key, no paid service), with their credit line.
  */
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { BarChart3, Check, Download, ExternalLink, Loader2, MapPin, MessageCircle, Navigation, Phone, Radio, Square, UserPlus } from 'lucide-react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, CheckCheck, Download, ExternalLink, Loader2, MapPin, MessageCircle, Navigation, Phone, Radio, Square, UserPlus, X } from 'lucide-react';
+import { useBackButton } from '../../hooks/useBackButton';
 import { UserAvatar } from '../UserAvatar';
 import { useSocket } from '../../context/SocketContext';
 import { OPEN_CHAT_EVENT } from '../../services/messageAlerts';
@@ -11,7 +12,7 @@ import { echatConfirm } from '../EchatDialog';
 import { friendlyError } from '../../services/friendlyError';
 import {
   appleMapsUrl, endPoll, forgetLiveSharing, geoUrl, googleMapsUrl, isAndroidPhone, isApplePhone, isSendingLive,
-  inviteToEchat, onLiveSharingChange, saveContactCard, startLiveSharing, stopLiveSharing, votePoll, type ChatContact, type ChatLocation, type ChatPoll
+  inviteToEchat, onLiveSharingChange, pollPercent, saveContactCard, startLiveSharing, withMyVote, stopLiveSharing, votePoll, type ChatContact, type ChatLocation, type ChatPoll
 } from '../../services/chatCards';
 
 /** What the cards need to know about the chat they are in. */
@@ -23,6 +24,9 @@ export interface ChatCardsEnv {
   isChatAdmin?: boolean;
   /** Names for voters ("You" for me). */
   nameOf?: (id: string) => string;
+  /** Me, for showing my own vote at once (name and photo next to my choice). */
+  myName?: string;
+  myAvatar?: string;
 }
 export const ChatCardsContext = createContext<ChatCardsEnv>({ chatApp: false });
 
@@ -147,70 +151,138 @@ export const LocationCard: React.FC<{ messageId: string; location: ChatLocation;
   </div>;
 };
 
+/** Up to two small voter photos, overlapping (like a chat app's poll). */
+const VoterFaces: React.FC<{ ids: string[]; people?: ChatPoll['people'] }> = ({ ids, people }) => (
+  <span className="flex -space-x-1.5" aria-hidden="true">
+    {ids.slice(-2).map(id => <span key={id} className="rounded-full ring-2 ring-white"><UserAvatar src={people?.[id]?.avatar} name={people?.[id]?.name || 'Voter'} size={20} /></span>)}
+  </span>
+);
+
+/**
+ * Poll in the chat (Echat Chat): question, "Select one" / "Select one or more", each option with its circle,
+ * voter photos and count, a bar (green for the leading option), the total, time and ticks, and View votes.
+ *
+ * Voting is instant: my choice shows the moment I tap (optimistic), the request goes in the background, and
+ * the server's answer quietly replaces it. Taps while a request is on its way are merged into one follow-up
+ * request (never a pile of requests). If saving fails, the last confirmed results come back with a short note.
+ */
 export const PollCard: React.FC<{ messageId: string; poll: ChatPoll; isMine: boolean; meta: React.ReactNode; quote?: React.ReactNode; bubbleClass: string; sending?: boolean }> = ({ messageId, poll: fromChat, meta, quote, bubbleClass, sending }) => {
   const env = useContext(ChatCardsContext);
-  // My vote shows at once; the live version from the chat takes over when it arrives.
-  const [override, setOverride] = useState<ChatPoll | null>(null);
-  useEffect(() => { setOverride(null); }, [fromChat]);
-  const poll = override || fromChat;
-  const [busy, setBusy] = useState(false);
+  // The newest results the server confirmed (from the chat's live updates or my own vote's answer).
+  const [confirmed, setConfirmed] = useState<ChatPoll>(fromChat);
+  useEffect(() => { setConfirmed(current => ((fromChat.rev ?? 0) >= (current.rev ?? 0) || current.id !== fromChat.id ? fromChat : current)); }, [fromChat]);
+  // My choice while it is being saved (shown on top of the confirmed results).
+  const [desired, setDesired] = useState<string[] | null>(null);
+  const inFlight = useRef(false);
+  const queued = useRef<string[] | null>(null);
   const [error, setError] = useState('');
+  const [busyEnd, setBusyEnd] = useState(false);
+  const [votesOpen, setVotesOpen] = useState(false);
+  useEffect(() => { if (!error) return; const timer = window.setTimeout(() => setError(''), 4000); return () => window.clearTimeout(timer); }, [error]);
+  const me = env.myId ? { id: env.myId, name: env.myName || 'You', avatar: env.myAvatar } : undefined;
+  const poll = desired ? withMyVote(confirmed, desired, me) : confirmed;
   const ended = poll.status === 'ended';
   const canVote = env.chatApp && !ended && !sending;
   const canEnd = env.chatApp && !ended && !sending && (poll.creatorId === env.myId || Boolean(env.isChatAdmin));
-  const nameOf = (id: string) => (id === env.myId ? 'You' : env.nameOf?.(id) || 'Someone');
+  const leading = Math.max(0, ...poll.options.map(option => option.votes));
 
-  const choose = async (optionId: string) => {
-    if (!canVote || busy) return;
+  const send = (next: string[]) => {
+    inFlight.current = true;
+    void votePoll(messageId, next).then(result => {
+      if (queued.current) { const again = queued.current; queued.current = null; send(again); return; }
+      inFlight.current = false;
+      setConfirmed(current => ((result.poll.rev ?? 0) >= (current.rev ?? 0) ? result.poll : current));
+      setDesired(null);
+    }).catch(err => {
+      inFlight.current = false; queued.current = null;
+      setDesired(null); // back to the last confirmed results
+      setError(friendlyError(err, 'Your vote was not saved. Please try again.'));
+    });
+  };
+  const choose = (optionId: string) => {
+    if (!canVote) return;
     const mine = poll.mine || [];
     const next = poll.multiple ? (mine.includes(optionId) ? mine.filter(id => id !== optionId) : [...mine, optionId]) : (mine.length === 1 && mine[0] === optionId ? [] : [optionId]);
-    setBusy(true); setError('');
-    try { setOverride((await votePoll(messageId, next)).poll); }
-    catch (err) { setError(friendlyError(err, 'Could not save your vote. Please try again.')); }
-    finally { setBusy(false); }
+    setError('');
+    setDesired(next);
+    if (inFlight.current) queued.current = next; else send(next);
   };
   const finish = async () => {
     if (!(await echatConfirm({ title: 'End this poll?', message: 'Nobody can vote or change their vote after this. The final results stay in the chat.', confirmLabel: 'End poll', danger: true }))) return;
-    setBusy(true); setError('');
-    try { setOverride((await endPoll(messageId)).poll); }
+    setBusyEnd(true); setError('');
+    try { const result = await endPoll(messageId); setConfirmed(result.poll); setDesired(null); }
     catch (err) { setError(friendlyError(err, 'Could not end the poll. Please try again.')); }
-    finally { setBusy(false); }
+    finally { setBusyEnd(false); }
   };
 
-  return <div className={`${bubbleClass} w-[288px] max-w-full px-3 pb-1.5 pt-2.5`} data-testid="poll-card" data-status={poll.status}>
-    {quote && <div className="mb-1">{quote}</div>}
-    <span className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-wide text-[#0B5C3F]"><BarChart3 size={14} />Poll{ended && <span data-testid="poll-ended" className="ml-auto rounded bg-[#E9EDEF] px-1.5 py-0.5 text-[11px] font-bold normal-case tracking-normal text-[#54656F]">Ended</span>}</span>
-    <p className="mt-1 whitespace-pre-wrap break-words text-[15px] font-semibold leading-5 text-[#1A1A1A]" dir="auto" data-testid="poll-question">{poll.question}</p>
-    <p className="mt-0.5 text-[12px] text-[#667781]">{ended ? 'Final results' : poll.multiple ? 'Select one or more' : 'Select one'}{poll.anonymous ? ' · Anonymous' : ''}</p>
-    <ul className="mt-2 space-y-1.5">
-      {poll.options.map(option => {
-        const chosen = (poll.mine || []).includes(option.id);
-        const percent = poll.totalVoters ? Math.round((option.votes / poll.totalVoters) * 100) : 0;
-        const voters = option.voters || [];
-        return <li key={option.id}>
-          <button type="button" data-testid="poll-option" data-option-id={option.id} data-chosen={chosen ? 'yes' : 'no'} disabled={!canVote || busy} onClick={() => void choose(option.id)}
-            aria-pressed={chosen} className="block w-full rounded-md text-left disabled:cursor-default">
-            <span className="flex items-start gap-2">
-              <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center border-2 ${poll.multiple ? 'rounded' : 'rounded-full'} ${chosen ? 'border-[#0B5C3F] bg-[#0B5C3F] text-white' : 'border-[#8696A0] bg-white'}`}>{chosen && <Check size={13} strokeWidth={3} />}</span>
-              <span className="min-w-0 flex-1 break-words text-[14px] leading-5 text-[#1A1A1A]" dir="auto">{option.text}</span>
-              <span className="shrink-0 text-[13px] font-semibold text-[#54656F]" data-testid="poll-option-count">{option.votes}</span>
-            </span>
-            <span className="ml-7 mt-1 flex items-center gap-2">
-              <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#E9EDEF]"><span className="block h-full rounded-full bg-[#0B5C3F] transition-[width]" style={{ width: `${percent}%` }} /></span>
-              <span className="w-9 shrink-0 text-right text-[11.5px] text-[#667781]" data-testid="poll-option-percent">{percent}%</span>
-            </span>
-          </button>
-          {!poll.anonymous && voters.length > 0 && <span className="ml-7 mt-0.5 block text-[11.5px] leading-4 text-[#667781]" data-testid="poll-voters">{voters.slice(0, 4).map(nameOf).join(', ')}{voters.length > 4 ? ` +${voters.length - 4} more` : ''}</span>}
-        </li>;
-      })}
-    </ul>
-    <p className="mt-2 text-[12px] text-[#667781]" data-testid="poll-total">{poll.totalVoters === 1 ? '1 person voted' : `${poll.totalVoters} people voted`}{poll.multiple && poll.totalVoters > 0 ? ' · People can pick more than one, so the total can be over 100%' : ''}</p>
-    {!env.chatApp && !ended && <p className="mt-1 text-[12px] text-[#667781]">Open Echat Chat to vote.</p>}
-    {error && <p role="alert" className="mt-1 text-[12px] text-[#C62828]">{error}</p>}
-    <div className="mt-1 flex items-center gap-2">
-      {canEnd && <button type="button" data-testid="poll-end" disabled={busy} onClick={() => void finish()} className="min-h-9 rounded-md px-2 text-[13px] font-semibold text-[#C62828] hover:bg-black/[0.04] disabled:opacity-60">End poll</button>}
-      {busy && <Loader2 size={15} className="animate-spin text-[#667781]" />}
-      <span className="ml-auto">{meta}</span>
+  return <div className={`${bubbleClass} w-[300px] max-w-full overflow-hidden p-0`} data-testid="poll-card" data-status={poll.status}>
+    <div className="px-3 pb-1 pt-2.5">
+      {quote && <div className="mb-1">{quote}</div>}
+      {ended && <span data-testid="poll-ended" className="mb-1 inline-block rounded bg-black/[0.06] px-1.5 py-0.5 text-[11px] font-bold text-[#54656F]">Ended</span>}
+      <p className="whitespace-pre-wrap break-words text-[15.5px] font-bold leading-[21px] text-[#1A1A1A]" dir="auto" data-testid="poll-question">{poll.question}</p>
+      <p className="mt-0.5 flex items-center gap-1 text-[12.5px] text-[#667781]" data-testid="poll-instruction">{ended ? 'Final results' : poll.multiple ? <><CheckCheck size={14} className="text-[#0B5C3F]" />Select one or more</> : <><Check size={14} className="text-[#0B5C3F]" />Select one</>}{poll.anonymous ? ' · Anonymous' : ''}</p>
+      <ul className="mt-2.5 space-y-3">
+        {poll.options.map(option => {
+          const chosen = (poll.mine || []).includes(option.id);
+          const percent = pollPercent(option.votes, poll.totalVoters);
+          const top = option.votes > 0 && option.votes === leading;
+          return <li key={option.id}>
+            <button type="button" data-testid="poll-option" data-option-id={option.id} data-chosen={chosen ? 'yes' : 'no'} disabled={!canVote} onClick={() => choose(option.id)}
+              aria-pressed={chosen} aria-label={`${option.text}, ${option.votes} ${option.votes === 1 ? 'vote' : 'votes'}`} className="block w-full text-left disabled:cursor-default">
+              <span className="flex items-start gap-2.5">
+                <span className={`mt-px grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full border-2 transition-colors duration-100 ${chosen ? 'border-[#0B5C3F] bg-[#0B5C3F] text-white' : 'border-[#8696A0]'}`} data-testid="poll-circle">{chosen && <Check size={14} strokeWidth={3.2} />}</span>
+                <span className="min-w-0 flex-1 break-words text-[15px] leading-[21px] text-[#1A1A1A]" dir="auto">{option.text}</span>
+                <span className="flex shrink-0 items-center gap-1.5 pt-px">
+                  {!poll.anonymous && <VoterFaces ids={option.voters || []} people={poll.people} />}
+                  <span className="min-w-[1ch] text-[13px] font-medium text-[#54656F]" data-testid="poll-option-count">{option.votes}</span>
+                </span>
+              </span>
+              <span className="ml-[32px] mt-1.5 block h-[7px] overflow-hidden rounded-full bg-[#E9EDEF]">
+                <span className={`block h-full rounded-full transition-[width,background-color] duration-300 ease-out ${top ? 'bg-[#0B5C3F]' : 'bg-[#B9C3C9]'}`} style={{ width: `${percent}%` }} data-testid="poll-bar" data-percent={percent} data-leading={top ? 'yes' : 'no'} />
+              </span>
+            </button>
+          </li>;
+        })}
+      </ul>
+      <div className="mt-2 flex items-end gap-2">
+        <span className="min-w-0 flex-1 text-[12px] text-[#667781]" data-testid="poll-total">{poll.totalVoters === 1 ? '1 person voted' : `${poll.totalVoters} people voted`}</span>
+        <span className="shrink-0">{meta}</span>
+      </div>
+      {!env.chatApp && !ended && <p className="mt-1 text-[12px] text-[#667781]">Open Echat Chat to vote.</p>}
+      {error && <p role="alert" data-testid="poll-error" className="mt-1 text-[12px] text-[#C62828]">{error}</p>}
+    </div>
+    <button type="button" data-testid="poll-view-votes" onClick={() => setVotesOpen(true)} className="block min-h-11 w-full border-t border-black/10 text-center text-[15px] font-semibold text-[#0B5C3F] hover:bg-black/[0.03]">View votes</button>
+    {votesOpen && <PollVotesSheet poll={poll} myId={env.myId} canEnd={canEnd} busyEnd={busyEnd} onEnd={() => void finish()} onClose={() => setVotesOpen(false)} />}
+  </div>;
+};
+
+/** View votes: every option with its count and, when the poll is not anonymous, who chose it. */
+const PollVotesSheet: React.FC<{ poll: ChatPoll; myId?: string; canEnd: boolean; busyEnd: boolean; onEnd: () => void; onClose: () => void }> = ({ poll, myId, canEnd, busyEnd, onEnd, onClose }) => {
+  useBackButton(true, onClose);
+  useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; document.addEventListener('keydown', onKey); return () => document.removeEventListener('keydown', onKey); }, [onClose]);
+  const ordered = [...poll.options].sort((a, b) => b.votes - a.votes);
+  return <div className="fixed inset-0 z-[125] flex items-end justify-center bg-black/40 sm:items-center" role="presentation" onClick={onClose}>
+    <div role="dialog" aria-label="Poll votes" data-testid="poll-votes" onClick={event => event.stopPropagation()} className="flex max-h-[85dvh] w-full max-w-md flex-col rounded-t-xl bg-white sm:rounded-xl">
+      <header className="flex items-start gap-2 border-b border-slate-200 px-4 py-3">
+        <span className="min-w-0 flex-1"><span className="block text-[12px] font-semibold uppercase tracking-wide text-[#0B5C3F]">Poll results</span><span className="block break-words text-[16px] font-bold text-[#1A1A1A]" dir="auto">{poll.question}</span>
+          <span className="block text-[12.5px] text-[#667781]">{poll.totalVoters === 1 ? '1 person voted' : `${poll.totalVoters} people voted`}{poll.multiple ? ' · People could pick more than one' : ''}{poll.status === 'ended' ? ' · Ended' : ''}</span></span>
+        <button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-[#F0F2F5]"><X size={18} /></button>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+        {poll.anonymous && <p className="mx-4 mt-3 rounded-md bg-[#F0F2F5] px-3 py-2 text-[13px] text-[#54656F]" data-testid="poll-votes-anonymous">This poll is anonymous: nobody can see who voted for what. Only the totals are shown.</p>}
+        {ordered.map(option => {
+          const voters = option.voters || [];
+          return <section key={option.id} className="border-b border-[#F0F2F5] px-4 py-3" data-testid="poll-votes-option" data-option-id={option.id}>
+            <div className="flex items-baseline gap-2"><span className="min-w-0 flex-1 break-words text-[15px] font-semibold text-[#1A1A1A]" dir="auto">{option.text}</span>
+              <span className="shrink-0 text-[13px] text-[#54656F]">{option.votes} {option.votes === 1 ? 'vote' : 'votes'} · {pollPercent(option.votes, poll.totalVoters)}%</span></div>
+            {!poll.anonymous && voters.length > 0 && <ul className="mt-2 space-y-2">
+              {voters.map(id => <li key={id} className="flex items-center gap-3" data-testid="poll-votes-voter"><UserAvatar src={poll.people?.[id]?.avatar} name={poll.people?.[id]?.name || 'Voter'} size={34} /><span className="truncate text-[14.5px] text-[#1A1A1A]">{id === myId ? 'You' : poll.people?.[id]?.name || 'Echat user'}</span></li>)}
+            </ul>}
+            {!poll.anonymous && !voters.length && <p className="mt-1 text-[13px] text-[#8A8D91]">No votes yet</p>}
+          </section>;
+        })}
+        {canEnd && <div className="px-4 py-3"><button type="button" data-testid="poll-end" disabled={busyEnd} onClick={onEnd} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-[#C62828] text-[15px] font-semibold text-[#C62828] disabled:opacity-60">{busyEnd && <Loader2 size={16} className="animate-spin" />}End poll</button></div>}
+      </div>
     </div>
   </div>;
 };

@@ -28,7 +28,36 @@ export interface ChatPoll {
   mine: string[];
   status: 'open' | 'ended';
   endedAt?: number;
+  /** Goes up with every change on the server: the newest results win. */
+  rev?: number;
+  /** Not anonymous only: each voter's name and photo (photo as their privacy allows me). */
+  people?: Record<string, { name: string; avatar: string }>;
 }
+
+/**
+ * My vote shown at once (before the server answers): counts, voters and the total move by my change only.
+ * The server's answer then replaces it.
+ */
+export function withMyVote(poll: ChatPoll, next: string[], me?: { id: string; name: string; avatar?: string }): ChatPoll {
+  const before = poll.mine || [];
+  const had = before.length > 0, has = next.length > 0;
+  const people = poll.anonymous || !me ? poll.people : { ...(poll.people || {}), [me.id]: { name: me.name, avatar: me.avatar || '' } };
+  return {
+    ...poll,
+    mine: [...next],
+    totalVoters: Math.max(0, poll.totalVoters + (has ? 1 : 0) - (had ? 1 : 0)),
+    options: poll.options.map(option => {
+      const was = before.includes(option.id), now = next.includes(option.id);
+      if (was === now) return option;
+      const voters = option.voters && me ? (now ? [...option.voters.filter(id => id !== me.id), me.id] : option.voters.filter(id => id !== me.id)) : option.voters;
+      return { ...option, votes: Math.max(0, option.votes + (now ? 1 : -1)), ...(voters ? { voters } : {}) };
+    }),
+    ...(people ? { people } : {})
+  };
+}
+
+/** Percent of the people who voted (single and multiple answer); 0 when nobody voted yet. */
+export const pollPercent = (votes: number, totalVoters: number) => (totalVoters > 0 ? Math.round((votes / totalVoters) * 100) : 0);
 export interface ChatContact {
   kind: 'echat' | 'phone';
   name: string;

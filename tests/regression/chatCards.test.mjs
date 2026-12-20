@@ -227,6 +227,26 @@ describe('chat cards: polls', () => {
     assert.deepEqual(seen.mine, [o1], 'A still sees their own vote');
   });
 
+  it('retries change nothing; every real change counts up; names and photos only in polls that are not anonymous', async () => {
+    const [a, b] = await pair('PollRev');
+    await call(b, 'PUT', `/api/users/${b.uid}`, { name: 'PollRev B', avatar: 'https://res.cloudinary.com/demo/image/upload/v1/echat/avatars/poll-voter.jpg' });
+    const open = (await sendDmCard(a, b, { poll: { question: 'Rev?', options: ['One', 'Two'] } })).json;
+    assert.equal(open.poll.rev, 0);
+    const [o1, o2] = open.poll.options.map(o => o.id);
+    const first = await vote(b, open._id, [o1]);
+    assert.equal(first.json.poll.rev, 1);
+    for (let i = 0; i < 3; i++) assert.equal((await vote(b, open._id, [o1])).json.poll.rev, 1, 'a retry of the same vote changes nothing');
+    assert.equal((await vote(b, open._id, [o2])).json.poll.rev, 2, 'a real change counts up');
+    const seen = (await findIn(a, b, open._id)).poll;
+    assert.deepEqual(seen.people, { [b.uid]: { name: 'PollRev B', avatar: 'https://res.cloudinary.com/demo/image/upload/v1/echat/avatars/poll-voter.jpg' } }, 'name and photo for View votes');
+    const secret = (await sendDmCard(a, b, { poll: { question: 'Secret rev?', options: ['One', 'Two'], anonymous: true } })).json;
+    const answer = await vote(b, secret._id, [secret.poll.options[0].id]);
+    assert.equal(answer.json.poll.people, undefined);
+    assert.equal((await findIn(a, b, secret._id)).poll.people, undefined, 'anonymous: no names or photos at all');
+    // An older poll saved before the counter existed still works (rev missing = 0).
+    assert.equal((await vote(a, open._id, [o1])).json.poll.rev, 3);
+  });
+
   it('multiple answers: percentages are per voter and can add up to more than 100%', async () => {
     const [a, b] = await pair('PollMulti');
     const poll = (await sendDmCard(a, b, { poll: { question: 'Which days?', options: ['Mon', 'Tue', 'Wed'], multiple: true } })).json;
@@ -266,6 +286,7 @@ describe('chat cards: polls', () => {
         const polls = [...everything.matchAll(/"poll":\{.*?"status":"(open|ended)"/g)].map(match => match[0]);
         assert.ok(polls.length > 0);
         assert.ok(polls.every(text => !text.includes(voter.uid)), 'no voter id in an anonymous poll');
+        assert.ok(!everything.includes(`"people":{"${voter.uid}`), 'no voter names either');
       }
       const seen = (await groupMessages(owner, group.id)).find(m => m._id === poll._id).poll;
       assert.equal(seen.totalVoters, 2);

@@ -1279,28 +1279,62 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       assert.ok(await waitFor(async () => Boolean(await desk.page.$('[data-testid=group-row]')), 10000));
       await desk.page.evaluate(name => [...document.querySelectorAll('[data-testid=group-row]')].find(b => b.textContent.includes(name))?.click(), `Poll group ${stamp}`);
       await desk.page.waitForSelector('[data-testid=poll-card] [data-testid=poll-option]', { timeout: 10000 });
+      const pollId = (await call(ama, 'GET', `/api/chat-groups/${group.id}/messages`)).json.messages.find(m => m.poll)._id;
+      const serverPoll = async () => (await call(ama, 'GET', `/api/chat-groups/${group.id}/messages`)).json.messages.find(m => m._id === pollId).poll;
+      const shownNow = p => p.evaluate(() => ({ chosen: [...document.querySelectorAll('[data-testid=poll-option]')].map(el => el.dataset.chosen), counts: [...document.querySelectorAll('[data-testid=poll-option-count]')].map(el => el.innerText) }));
+      // Instant voting on a slow network (2 s each way): the tap shows at once, before the server answers.
+      const dcdp = await desk.page.createCDPSession();
+      await dcdp.send('Network.emulateNetworkConditions', { offline: false, latency: 2000, downloadThroughput: -1, uploadThroughput: -1 });
+      const tapped = Date.now();
       await desk.page.evaluate(() => document.querySelectorAll('[data-testid=poll-card] [data-testid=poll-option]')[0].click());
-      assert.ok(await waitFor(async () => (await desk.page.$$eval('[data-testid=poll-option][data-chosen=yes]', els => els.length)) === 1, 8000));
+      let now = await shownNow(desk.page);
+      assert.deepEqual(now, { chosen: ['yes', 'no', 'no'], counts: ['1', '0', '0'] }, 'selected and counted at once');
       await desk.page.evaluate(() => document.querySelectorAll('[data-testid=poll-card] [data-testid=poll-option]')[1].click());
-      assert.ok(await waitFor(async () => (await desk.page.$$eval('[data-testid=poll-option][data-chosen=yes]', els => els.length)) === 2, 8000), 'two answers');
-      assert.ok(await waitFor(async () => JSON.stringify(await page.$$eval('[data-testid=poll-option-percent]', els => els.map(el => el.innerText))) === JSON.stringify(['100%', '100%', '0%']), 10000), 'Ama sees 100% / 100% live');
-      assert.match(await page.$eval('[data-testid=poll-total]', el => el.innerText), /1 person voted[\s\S]*over 100%/);
-      assert.match(await page.$eval('[data-testid=poll-voters]', el => el.innerText), /Kofi Location/, 'not anonymous: names show');
-      // Ama votes, then changes her vote.
+      now = await shownNow(desk.page);
+      assert.deepEqual(now, { chosen: ['yes', 'yes', 'no'], counts: ['1', '1', '0'] }, 'a second answer at once too');
+      assert.ok(Date.now() - tapped < 1500, `no waiting for the server (${Date.now() - tapped} ms)`);
+      assert.ok(await waitFor(async () => { const saved = await serverPoll(); return saved.totalVoters === 1 && JSON.stringify(saved.options.map(o => o.votes)) === '[1,1,0]'; }, 15000), 'both taps saved (merged, in the right order)');
+      await dcdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+      // Ama sees it live: bars by percent, leading options green, Kofi's photo, the total.
+      assert.ok(await waitFor(async () => JSON.stringify(await page.$$eval('[data-testid=poll-bar]', els => els.map(el => [el.dataset.percent, el.dataset.leading]))) === JSON.stringify([['100', 'yes'], ['100', 'yes'], ['0', 'no']]), 10000), 'Ama sees 100% / 100% live, leading in green');
+      assert.equal(await page.$eval('[data-testid=poll-bar][data-leading=yes]', el => getComputedStyle(el).backgroundColor), 'rgb(11, 92, 63)', 'Echat green');
+      assert.match(await page.$eval('[data-testid=poll-total]', el => el.innerText), /1 person voted/);
+      assert.match(await page.$eval('[data-testid=poll-instruction]', el => el.innerText), /Select one or more/);
+      // A failed vote (no connection): shown at once, then put back with a short note.
+      await desk.page.setOfflineMode(true);
+      await desk.page.evaluate(() => document.querySelectorAll('[data-testid=poll-card] [data-testid=poll-option]')[2].click());
+      assert.deepEqual((await shownNow(desk.page)).chosen, ['yes', 'yes', 'yes'], 'shown at once');
+      assert.ok(await waitFor(async () => Boolean(await desk.page.$('[data-testid=poll-error]')), 10000), 'a short note');
+      assert.deepEqual(await shownNow(desk.page), { chosen: ['yes', 'yes', 'no'], counts: ['1', '1', '0'] }, 'rolled back to what is saved');
+      await desk.page.setOfflineMode(false);
+      // View votes: grouped by option with names and photos.
+      await page.evaluate(() => document.querySelector('[data-testid=poll-view-votes]').click());
+      await page.waitForSelector('[data-testid=poll-votes]', { timeout: 5000 });
+      assert.match(await page.$eval('[data-testid=poll-votes]', el => el.innerText), /Lumley[\s\S]*1 vote[\s\S]*Kofi Location/);
+      assert.equal((await page.$$('[data-testid=poll-votes-voter]')).length, 2, 'Kofi under each of his two options');
+      await page.screenshot({ path: path.join(SHOTS, 'poll-view-votes-phone.png') });
+      await page.keyboard.press('Escape');
+      // Ama votes, then takes it back, then votes again: the old and new options change at once.
       await page.evaluate(() => document.querySelectorAll('[data-testid=poll-option]')[2].click());
-      assert.ok(await waitFor(async () => (await page.$$eval('[data-testid=poll-option][data-chosen=yes]', els => els.length)) === 1 && !(await page.$eval('[data-testid=poll-option]', el => el.disabled)), 8000));
-      // Tap the same answer again: the vote is taken back.
+      assert.equal((await shownNow(page)).chosen[2], 'yes');
       await page.evaluate(() => document.querySelectorAll('[data-testid=poll-option]')[2].click());
-      assert.ok(await waitFor(async () => (await page.$$eval('[data-testid=poll-option][data-chosen=yes]', els => els.length)) === 0 && !(await page.$eval('[data-testid=poll-option]', el => el.disabled)), 8000), 'vote taken back');
+      assert.equal((await shownNow(page)).chosen[2], 'no', 'taken back at once');
       await page.evaluate(() => document.querySelectorAll('[data-testid=poll-option]')[0].click());
-      assert.ok(await waitFor(async () => JSON.stringify(await desk.page.$$eval('[data-testid=poll-option-count]', els => els.map(el => el.innerText))) === JSON.stringify(['2', '1', '0']), 10000), 'Kofi sees Ama\'s changed vote live');
+      assert.ok(await waitFor(async () => JSON.stringify(await desk.page.$$eval('[data-testid=poll-option-count]', els => els.map(el => el.innerText))) === JSON.stringify(['2', '1', '0']), 10000), 'Kofi sees Ama\'s vote live');
+      assert.ok(await waitFor(async () => JSON.stringify((await serverPoll()).options.map(o => o.votes)) === '[2,1,0]', 8000), 'saved: Ama on the first option only');
       await page.screenshot({ path: path.join(SHOTS, 'poll-card-phone.png') });
-      // Only the creator / admin sees End poll; ending freezes it for everyone.
+      // Only the creator / admin can end it (in View votes); ending freezes it for everyone.
+      await desk.page.evaluate(() => document.querySelector('[data-testid=poll-view-votes]').click());
+      await desk.page.waitForSelector('[data-testid=poll-votes]', { timeout: 5000 });
       assert.equal(await desk.page.$('[data-testid=poll-end]'), null, 'Kofi did not make it and is not an admin');
+      await desk.page.keyboard.press('Escape');
+      await page.evaluate(() => document.querySelector('[data-testid=poll-view-votes]').click());
+      await page.waitForSelector('[data-testid=poll-end]', { timeout: 5000 });
       await page.evaluate(() => document.querySelector('[data-testid=poll-end]').click());
       await page.waitForSelector('[role=alertdialog]', { timeout: 5000 });
       await page.evaluate(() => [...document.querySelectorAll('[role=alertdialog] button')].pop().click());
       assert.ok(await waitFor(async () => Boolean(await desk.page.$('[data-testid=poll-card][data-status=ended]')), 10000), 'ended for Kofi');
+      await page.keyboard.press('Escape');
       assert.ok(await desk.page.$$eval('[data-testid=poll-option]', els => els.every(el => el.disabled)), 'no more voting');
       assert.match(await desk.page.$eval('[data-testid=poll-card]', el => el.innerText), /Ended[\s\S]*Final results/);
       await desk.page.screenshot({ path: path.join(SHOTS, 'poll-ended-desktop.png') });
@@ -1315,13 +1349,18 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       const anonText = async p => p.evaluate(q => [...document.querySelectorAll('[data-testid=poll-card]')].find(el => el.innerText.includes(q))?.innerText || '', `Secret ${stamp}?`);
       assert.ok(await waitFor(async () => /1 person voted/.test(await anonText(desk.page)), 8000));
       assert.ok(!/Kofi/.test(await anonText(desk.page)) && /Anonymous/.test(await anonText(desk.page)));
+      await desk.page.evaluate(q => [...document.querySelectorAll('[data-testid=poll-card]')].find(el => el.innerText.includes(q)).querySelector('[data-testid=poll-view-votes]').click(), `Secret ${stamp}?`);
+      await desk.page.waitForSelector('[data-testid=poll-votes-anonymous]', { timeout: 5000 });
+      assert.equal((await desk.page.$$('[data-testid=poll-votes-voter]')).length, 0, 'View votes shows totals only');
+      await desk.page.keyboard.press('Escape');
 
       // 10) The main Echat app: no Location or Poll in +, polls show with "Open Echat Chat to vote".
       const main = await openBrowser(SIZES.desktop);
       try {
         await loginAs(main.page, kofi.email, kofi.password);
         await goTo(main.page, `/messages?chat=${ama.uid}`);
-        assert.ok(await waitFor(async () => (await bodyText(main.page)).includes(`Secret ${stamp}?`), 20000));
+        // The poll card itself (the chat list shows "Poll: Secret…" before the chat opens).
+        assert.ok(await waitFor(async () => main.page.evaluate(q => [...document.querySelectorAll('[data-testid=poll-card]')].some(el => el.innerText.includes(q)), `Secret ${stamp}?`), 20000), 'the poll shows in the main app');
         await closePrompts(main.page);
         await main.page.evaluate(() => document.querySelector('button[aria-label="Attach files"]').click());
         await main.page.waitForSelector('[role=menu][aria-label="Attach media"]', { timeout: 5000 });

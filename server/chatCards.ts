@@ -55,6 +55,8 @@ export interface StoredPoll {
   votes: Record<string, string[]>;
   endedAt?: number;
   endedBy?: string;
+  /** Goes up by one with every change, so phones keep the newest results (older polls: 0). */
+  rev?: number;
 }
 
 /** What the app receives. */
@@ -78,6 +80,9 @@ export interface PresentedPoll {
   mine: string[];
   status: 'open' | 'ended';
   endedAt?: number;
+  rev: number;
+  /** Not anonymous only: the name and photo of each voter (photo as their privacy allows this viewer). */
+  people?: Record<string, { name: string; avatar: string }>;
 }
 
 /**
@@ -268,7 +273,12 @@ export function presentPoll(poll: StoredPoll, viewerId?: string): PresentedPoll 
     totalVoters: voters.length,
     mine: viewerId ? [...(poll.votes?.[viewerId] || [])] : [],
     status: poll.endedAt ? 'ended' : 'open',
-    ...(poll.endedAt ? { endedAt: poll.endedAt } : {})
+    ...(poll.endedAt ? { endedAt: poll.endedAt } : {}),
+    rev: poll.rev || 0,
+    ...(poll.anonymous ? {} : { people: Object.fromEntries(voters.map(([id]) => {
+      const person = db.getUserById(id);
+      return [id, person ? { name: person.name || 'Echat user', avatar: db.sanitizeUser(person, viewerId ?? null).avatar || '' } : { name: 'Former member', avatar: '' }];
+    })) })
   };
 }
 
@@ -305,7 +315,7 @@ export interface ChatCardDeps {
   findAny(kind: 'dm' | 'group', id: string): Promise<CardMessage | null>;
   save(kind: 'dm' | 'group', id: string, update: { set?: Partial<CardMessage>; unset?: ('location' | 'poll')[] }): Promise<void>;
   /** Send the new version live to everyone in that chat (each person gets their own view). */
-  emit(kind: 'dm' | 'group', id: string): Promise<void>;
+  emit(kind: 'dm' | 'group', id: string, message?: CardMessage): Promise<void>;
   /** Tell the chat that live sharing stopped (a short notice, not the coordinates). */
   notifyStopped(kind: 'dm' | 'group', id: string, sender: User): Promise<void>;
 }
@@ -381,36 +391,44 @@ export function registerChatCardRoutes(app: Express, deps: ChatCardDeps): ChatCa
   };
 
   // ----- Polls -----
-  /** Vote, change a vote, or take it back (optionIds: []). One record per person, so repeats never add votes. */
+  /**
+   * Vote, change a vote, or take it back (optionIds: []). One record per person, so repeats and network
+   * retries never add votes. Fast path: one read (with the membership check) and one write, inside the
+   * per-message queue; the answer goes back at once and the live update to the chat follows from memory.
+   */
   app.post('/api/chat-cards/:messageId/vote', async (req, res) => {
     const user = authed(req, res); if (!user) return;
-    const found = await target(req, res, user); if (!found) return;
-    if (!found.message.poll) return res.status(400).json({ error: 'This message is not a poll.' });
+    const id = String(req.params.messageId || '');
+    if (!/^[\w-]{1,80}$/.test(id)) return res.status(404).json({ error: 'Message not found' });
     const raw = req.body?.optionIds;
     if (!Array.isArray(raw) || raw.length > POLL_MAX_OPTIONS || raw.some(value => typeof value !== 'string')) return res.status(400).json({ error: 'Choose an option.' });
     const chosen = [...new Set(raw as string[])];
     try {
-      const result = await serial(found.message._id, async () => {
-        const fresh = await deps.findAny(found.kind, found.message._id);
-        const poll = fresh?.poll;
-        if (!fresh || !poll || fresh.deletedForEveryone) return { status: 404, error: 'Message not found' };
+      const result = await serial(id, async () => {
+        const found = await deps.findMessage(id, user.id);
+        const poll = found?.message.poll;
+        if (!found || found.message.deletedForEveryone) return { status: 404, error: 'Message not found' };
+        if (!poll) return { status: 400, error: 'This message is not a poll.' };
         if (poll.endedAt) return { status: 409, error: 'This poll has ended.', code: 'poll-ended' };
         const valid = new Set(poll.options.map(option => option.id));
-        if (chosen.some(id => !valid.has(id))) return { status: 400, error: 'Choose an option from this poll.' };
+        if (chosen.some(option => !valid.has(option))) return { status: 400, error: 'Choose an option from this poll.' };
         if (!poll.multiple && chosen.length > 1) return { status: 400, error: 'This poll allows one answer.' };
         const votes = { ...(poll.votes || {}) };
-        if (chosen.length) votes[user.id] = poll.options.map(option => option.id).filter(id => chosen.includes(id));
+        const before = JSON.stringify(votes[user.id] || []);
+        if (chosen.length) votes[user.id] = poll.options.map(option => option.id).filter(option => chosen.includes(option));
         else delete votes[user.id];
-        const next: StoredPoll = { ...poll, votes };
-        await deps.save(found.kind, found.message._id, { set: { poll: next } });
-        return { status: 200, poll: next };
+        // The same choice again (a retry): nothing to save or send.
+        if (JSON.stringify(votes[user.id] || []) === before) return { status: 200, poll, kind: found.kind, message: found.message, unchanged: true };
+        const next: StoredPoll = { ...poll, votes, rev: (poll.rev || 0) + 1 };
+        await deps.save(found.kind, id, { set: { poll: next } });
+        return { status: 200, poll: next, kind: found.kind, message: { ...found.message, poll: next }, unchanged: false };
       });
       if (!('poll' in result) || !result.poll) return res.status(result.status).json({ error: result.error, ...('code' in result ? { code: result.code } : {}) });
-      await deps.emit(found.kind, found.message._id).catch(() => undefined);
       res.json({ poll: presentPoll(result.poll, user.id) });
+      if (!result.unchanged) void deps.emit(result.kind, id, result.message).catch(() => undefined);
     } catch (error) {
       console.error('[Poll] vote failed:', (error as Error).message);
-      res.status(503).json({ error: 'Could not save your vote. Please try again.' });
+      if (!res.headersSent) res.status(503).json({ error: 'Could not save your vote. Please try again.' });
     }
   });
 
@@ -426,7 +444,7 @@ export function registerChatCardRoutes(app: Express, deps: ChatCardDeps): ChatCa
         const fresh = await deps.findAny(found.kind, found.message._id);
         if (!fresh?.poll || fresh.deletedForEveryone) return { status: 404, error: 'Message not found' };
         if (fresh.poll.endedAt) return { status: 409, error: 'This poll has already ended.', code: 'poll-ended' };
-        const next: StoredPoll = { ...fresh.poll, endedAt: Date.now(), endedBy: user.id };
+        const next: StoredPoll = { ...fresh.poll, endedAt: Date.now(), endedBy: user.id, rev: (fresh.poll.rev || 0) + 1 };
         await deps.save(found.kind, found.message._id, { set: { poll: next } });
         return { status: 200, poll: next };
       });

@@ -17,7 +17,7 @@ import { createCheckout, flutterwaveEnabled, isFlutterwaveWebhook, verifyFlutter
 import { verifyFirebaseIdToken } from './server/firebase-token.js';
 import { cleanNotificationText, formatLe, isStoryReactionText, marketCardOf, messagePreview } from './server/messagePreview.js';
 import { canManage, canModerateLevel, canPostAsPage, contentProblem, deviceName, isOwner, isShutOut, levelOf, logActivity, mutedUntil } from './server/placeRules.js';
-import type { DirectMessageRecord } from './server/persistence.js';
+import type { DirectMessageRecord, GroupMessageRecord } from './server/persistence.js';
 import type { CallLog, Comment, Group, GroupPost, Message, Page, PagePost, User } from './server/types.js';
 import { isValidPushToken, pushReady, removePushToken, savePushToken, sendPush, type PushPayload } from './server/push.js';
 import { emailConfigured, sendPlainEmail } from './server/verification.js';
@@ -2796,9 +2796,10 @@ chatCards = registerChatCardRoutes(app, {
     if (kind === 'group') await db.updateGroupMessage(id, update);
     else await db.updateDirectMessage(id, update);
   },
-  async emit(kind, id) {
-    if (kind === 'group') { await chatGroupRoutes.emitMessageUpdate(id); return; }
-    const message = await db.getDirectMessage(id);
+  // A vote passes the saved message along, so nothing is read again before the chat is told.
+  async emit(kind, id, known) {
+    if (kind === 'group') { await chatGroupRoutes.emitMessageUpdate(id, known as GroupMessageRecord | undefined); return; }
+    const message = (known as DirectMessageRecord | undefined) || await db.getDirectMessage(id);
     if (message) emitMessageUpdate(message);
   },
   async notifyStopped(kind, id, sender) {

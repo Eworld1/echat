@@ -610,9 +610,9 @@ export const GroupChatView: React.FC<{
     if (reply) setReplyTo(null);
   };
   const cardsEnv = useMemo<ChatCardsEnv>(() => ({
-    chatApp, myId, isChatAdmin: Boolean(group?.admins.includes(myId)),
+    chatApp, myId, myName: me?.name, myAvatar: me?.avatar, isChatAdmin: Boolean(group?.admins.includes(myId)),
     nameOf: id => group?.members.find(member => member.id === id)?.name || 'Former member'
-  }), [chatApp, myId, group]);
+  }), [chatApp, myId, me?.name, me?.avatar, group]);
   useEffect(() => {
     const onStopped = (event: Event) => {
       const data = (event as CustomEvent<{ chatId?: string; senderName?: string }>).detail;
