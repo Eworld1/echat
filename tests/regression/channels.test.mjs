@@ -250,6 +250,135 @@ describe('channels', () => {
   });
 });
 
+// Echat Chat > Settings > Channel reports: the Echat team reviews reports and decides (server/channels.ts).
+describe('channel report management (Echat team)', () => {
+  const notesOf = async person => { const list = (await call(person, 'GET', '/api/notifications')).json; return Array.isArray(list) ? list : list.notifications || []; };
+  const reviewedNotes = async person => (await notesOf(person)).filter(n => /has reviewed it/.test(n.message || ''));
+  const reportsFor = async (team, filter) => (await call(team, 'GET', `/api/admin/channels/reports?filter=${filter}`)).json;
+  const act = (team, reportId, action, note) => call(team, 'POST', `/api/admin/channels/reports/${encodeURIComponent(reportId)}/action`, { action, ...(note ? { note } : {}) });
+
+  it('only the Echat team can see or act on reports (checked on the server)', async () => {
+    const normal = await newAccount('Normal Person');
+    assert.equal((await call(normal, 'GET', '/api/admin/channels/reports?filter=all')).status, 403);
+    assert.equal((await call(normal, 'GET', '/api/admin/channels/reports/count')).status, 403);
+    assert.equal((await call(normal, 'POST', '/api/admin/channels/reports/rep_x/action', { action: 'dismiss' })).status, 403);
+    assert.equal((await call(null, 'GET', '/api/admin/channels/reports/count')).status, 401);
+  });
+
+  it('a channel report and an update report show with everything the team needs; filters; badge count; no duplicates', async () => {
+    const owner = await newAccount('Report Owner');
+    const fan1 = await newAccount('Reporter One');
+    const fan2 = await newAccount('Reporter Two');
+    const channel = await newChannel(owner, { name: `Shady Deals ${Date.now().toString(36)}` });
+    const post = (await call(owner, 'POST', `/api/channels/${channel.id}/posts`, { text: 'Send me Le 500 to win a phone' })).json.post;
+    const team = await platformAdmin();
+    const countBefore = (await call(team, 'GET', '/api/admin/channels/reports/count')).json.new;
+    assert.equal((await call(fan1, 'POST', `/api/channels/${channel.id}/report`, { reason: 'impersonation', note: 'Pretends to be Orange' })).status, 201);
+    assert.equal((await call(fan2, 'POST', `/api/channels/${channel.id}/report`, { reason: 'scam', postId: post.id, note: 'Asks for money' })).status, 201);
+    assert.equal((await call(fan2, 'POST', `/api/channels/${channel.id}/report`, { reason: 'spam', postId: post.id })).json.already, true, 'no duplicate while it is open');
+    assert.equal((await call(team, 'GET', '/api/admin/channels/reports/count')).json.new, countBefore + 2, 'badge count');
+
+    const fresh = await reportsFor(team, 'new');
+    const ours = fresh.reports.filter(r => r.channel.id === channel.id);
+    assert.equal(ours.length, 2);
+    assert.ok(fresh.reports.every((r, i, list) => i === 0 || list[i - 1].createdAt >= r.createdAt), 'newest first');
+    const channelReport = ours.find(r => r.kind === 'channel');
+    const postReport = ours.find(r => r.kind === 'post');
+    assert.equal(channelReport.channel.name, channel.name);
+    assert.equal(channelReport.channel.owner.name, 'Report Owner');
+    assert.equal(channelReport.reporter.name, 'Reporter One');
+    assert.equal(channelReport.reason, 'impersonation');
+    assert.equal(channelReport.note, 'Pretends to be Orange');
+    assert.equal(channelReport.status, 'new');
+    assert.ok(channelReport.createdAt > 0);
+    assert.equal(postReport.snapshot, 'Send me Le 500 to win a phone', 'the reported update');
+    assert.equal(postReport.postState, 'live');
+    assert.equal(fresh.counts.new >= 2, true);
+
+    // Dismiss the channel report: handled, reporter told once, never again.
+    let res = await act(team, channelReport.id, 'dismiss');
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.equal(res.json.report.status, 'handled');
+    assert.equal(res.json.report.outcome, 'dismiss');
+    assert.equal(res.json.report.handledBy.id, team.uid);
+    assert.equal(res.json.report.history[0].action, 'dismiss');
+    assert.equal(res.json.report.history[0].admin.id, team.uid, 'who did it is recorded');
+    assert.equal((await act(team, channelReport.id, 'dismiss')).status, 400, 'already handled');
+    await reportsFor(team, 'handled'); // the admin comes back to it
+    assert.equal((await reviewedNotes(fan1)).length, 1, 'reporter told "reviewed" exactly once');
+    assert.ok(!(await reviewedNotes(fan1))[0].message.match(/dismiss|warn|suspend|remov|delet/i), 'never what was decided');
+
+    // Filters.
+    const handled = await reportsFor(team, 'handled');
+    assert.ok(handled.reports.some(r => r.id === channelReport.id) && !handled.reports.some(r => r.id === postReport.id));
+    const newOnes = await reportsFor(team, 'new');
+    assert.ok(!newOnes.reports.some(r => r.id === channelReport.id) && newOnes.reports.some(r => r.id === postReport.id));
+    const all = await reportsFor(team, 'all');
+    assert.ok(all.reports.some(r => r.id === channelReport.id) && all.reports.some(r => r.id === postReport.id));
+
+    // Delete the reported update: gone for everyone, owner told why, reporter told "reviewed".
+    res = await act(team, postReport.id, 'delete_post');
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.equal(res.json.report.postState, 'deleted');
+    assert.equal(res.json.report.snapshot, 'Send me Le 500 to win a phone', 'the record keeps what it said');
+    assert.equal((await postsOf(fan1, channel.id)).posts.length, 0, 'deleted for everyone');
+    assert.ok((await notesOf(owner)).some(n => /removed an update/.test(n.message)), 'owner told');
+    assert.equal((await reviewedNotes(fan2)).length, 1);
+    assert.equal((await act(team, postReport.id, 'delete_post')).status, 400, 'already deleted');
+
+    // After it was handled, reporting again is a new report (the old one stays in the history).
+    assert.equal((await call(fan1, 'POST', `/api/channels/${channel.id}/report`, { reason: 'spam' })).status, 201);
+    const again = (await reportsFor(team, 'all')).reports.filter(r => r.channel.id === channel.id && r.kind === 'channel');
+    assert.equal(again.length, 2, 'both reports kept');
+  });
+
+  it('warn the owner (official warning with a note), suspend, and remove a channel', async () => {
+    const owner = await newAccount('Warned Owner');
+    const fan = await newAccount('Careful Fan');
+    const other = await newAccount('Second Fan');
+    const channel = await newChannel(owner, { name: `Warn Me ${Date.now().toString(36)}` });
+    const team = await platformAdmin();
+    await call(fan, 'POST', `/api/channels/${channel.id}/follow`);
+    await call(fan, 'POST', `/api/channels/${channel.id}/report`, { reason: 'false_information' });
+    let report = (await reportsFor(team, 'new')).reports.find(r => r.channel.id === channel.id);
+    let res = await act(team, report.id, 'warn', 'Stop posting fake exam results');
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.equal(res.json.report.outcome, 'warn');
+    assert.equal(res.json.report.channel.warnings, 1);
+    const warning = (await notesOf(owner)).find(n => /Official warning/.test(n.message));
+    assert.ok(warning, 'owner warned');
+    assert.match(warning.message, /false information/);
+    assert.match(warning.message, /Stop posting fake exam results/);
+    assert.ok(!(await reviewedNotes(fan))[0].message.includes('warning'), 'reporter not told the punishment');
+
+    // Suspend: every open report about the channel is answered; followers can't see updates.
+    await call(fan, 'POST', `/api/channels/${channel.id}/report`, { reason: 'scam' });
+    await call(other, 'POST', `/api/channels/${channel.id}/report`, { reason: 'scam' });
+    report = (await reportsFor(team, 'new')).reports.find(r => r.channel.id === channel.id);
+    res = await act(team, report.id, 'suspend');
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.equal(res.json.report.channel.status, 'suspended');
+    assert.ok(!(await reportsFor(team, 'new')).reports.some(r => r.channel.id === channel.id), 'all its open reports handled');
+    assert.equal((await reviewedNotes(other)).length, 1, 'the other reporter told too');
+    assert.equal((await call(owner, 'POST', `/api/channels/${channel.id}/posts`, { text: 'Still here?' })).status, 423, 'suspended channels cannot post');
+    assert.ok((await notesOf(owner)).some(n => /was suspended/.test(n.message)));
+    assert.equal((await act(team, report.id, 'suspend')).status, 400, 'already suspended');
+
+    // Remove for good (allowed on a handled report too); nobody can open it; the history stays.
+    res = await act(team, report.id, 'remove');
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    assert.equal(res.json.report.channel.status, 'deleted');
+    assert.equal((await call(owner, 'GET', `/api/channels/${channel.id}`)).status, 404);
+    assert.equal((await call(fan, 'GET', `/api/channels/${channel.id}`)).status, 404);
+    assert.ok((await notesOf(owner)).some(n => /was removed/.test(n.message)));
+    assert.equal((await reviewedNotes(fan)).filter(n => n.message.includes(channel.name)).length, 2, 'one "reviewed" per report, no repeats');
+    const history = (await reportsFor(team, 'all')).reports.find(r => r.id === report.id).history.map(h => h.action);
+    assert.deepEqual(history, ['remove', 'suspend'], 'every decision recorded, newest first');
+    assert.equal((await act(team, report.id, 'warn')).status, 400, 'nothing more on a removed channel');
+    assert.equal((await act(team, report.id, 'explode')).status, 400, 'unknown action');
+  });
+});
+
 // The MongoDB store Channels uses in production (own collections + indexes). Brand-new database, dropped after.
 describe('channel storage on MongoDB', () => {
   if (!process.env.ECHAT_TEST_MONGO_URI) { it('needs a test MongoDB', { skip: 'set ECHAT_TEST_MONGO_URI to a throw-away MongoDB to run this' }, () => {}); return; }

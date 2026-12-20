@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, CircleDot, Download, FileText, HelpCircle, Home, Info, LogOut, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Settings as SettingsIcon, UserRound, Users, Video, X } from 'lucide-react';
+import { ChevronRight, CircleDot, Download, FileText, HelpCircle, Home, Info, LogOut, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Settings as SettingsIcon, ShieldAlert, UserRound, Users, Video, X } from 'lucide-react';
 import { CHAT_LOGO } from './chatBase';
 import { UserAvatar } from '../components/UserAvatar';
 import { api, type CallHistoryItem } from '../services/api';
@@ -7,7 +7,7 @@ import { CALL_HISTORY_EVENT, flushCallHistory } from '../services/callHistory';
 import { useSocket } from '../context/SocketContext';
 import { lazyPage } from '../utils/lazyPage';
 import { useBackButton } from '../hooks/useBackButton';
-import { CHANNEL_EVENT, channelsApi } from '../services/channels';
+import { CHANNEL_EVENT, channelReportsApi, channelsApi, isEchatTeam } from '../services/channels';
 import type { User } from '../types';
 
 const StoriesBar = lazyPage(() => import('../components/StoriesBar').then(module => ({ default: module.StoriesBar })));
@@ -45,7 +45,7 @@ const TABS: { id: ChatTab; label: string; icon: React.ElementType }[] = [
 ];
 
 /** Bottom tabs: Chats · Calls · Status · Settings. The open tab is green with a bolder icon. */
-export const ChatTabBar: React.FC<{ tab: ChatTab; onTab: (tab: ChatTab) => void; unread?: number; updatesUnread?: number }> = ({ tab, onTab, unread = 0, updatesUnread = 0 }) => (
+export const ChatTabBar: React.FC<{ tab: ChatTab; onTab: (tab: ChatTab) => void; unread?: number; updatesUnread?: number; settingsBadge?: number }> = ({ tab, onTab, unread = 0, updatesUnread = 0, settingsBadge = 0 }) => (
   <nav aria-label="Echat Chat" className="grid h-[calc(60px+env(safe-area-inset-bottom))] shrink-0 grid-cols-4 border-t border-[#DADDE1] bg-white pb-[env(safe-area-inset-bottom)]">
     {TABS.map(({ id, label, icon: Icon }) => {
       const active = tab === id;
@@ -55,6 +55,7 @@ export const ChatTabBar: React.FC<{ tab: ChatTab; onTab: (tab: ChatTab) => void;
           <span className="relative">
             <Icon size={23} strokeWidth={active ? 2.6 : 2} />
             {id === 'updates' && updatesUnread > 0 && <span data-testid="updates-dot" aria-label="New channel updates" className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full bg-[#0B5C3F] ring-2 ring-white" />}
+            {id === 'settings' && settingsBadge > 0 && <span data-testid="settings-badge" aria-label={`${settingsBadge} new channel reports`} className="absolute -right-2.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#C62828] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{settingsBadge > 99 ? '99+' : settingsBadge}</span>}
             {id === 'chats' && unread > 0 && <span className="absolute -right-2.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{unread > 99 ? '99+' : unread}</span>}
           </span>
           {label}
@@ -320,6 +321,27 @@ export function useChannelsUnread(): [number, (count: number) => void] {
   return [count, setCount];
 }
 
+/** Echat team only: new channel reports waiting (Settings badge). Refreshed live; 0 for everyone else. */
+export function useChannelReportsCount(user: User | null | undefined): [number, (count: number) => void] {
+  const team = isEchatTeam(user);
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!team) return;
+    let timer = 0;
+    const load = () => { void channelReportsApi.count().then(setCount).catch(() => {}); };
+    const onEvent = (event: Event) => {
+      if ((event as CustomEvent<{ type?: string }>).detail?.type !== 'channel_report_new') return;
+      window.clearTimeout(timer); timer = window.setTimeout(load, 500);
+    };
+    load();
+    window.addEventListener(CHANNEL_EVENT, onEvent);
+    window.addEventListener('online', load);
+    return () => { window.clearTimeout(timer); window.removeEventListener(CHANNEL_EVENT, onEvent); window.removeEventListener('online', load); };
+  }, [team]);
+  return [team ? count : 0, setCount];
+}
+const ChannelReportsPage = lazyPage(() => import('./channels/ChannelReports').then(module => ({ default: module.ChannelReportsPage })));
+
 const ChannelsSection = lazyPage(() => import('./channels/Channels').then(module => ({ default: module.ChannelsSection })));
 
 /** Updates tab (like WhatsApp): Status (Echat Stories, 24 hours) on top, Channels below. */
@@ -357,8 +379,10 @@ type HubPageName = import('./ChatSettingsHub').HubPage | 'security-full';
  * Settings tab: profile, then sections A–G (each opens its own page, see ChatSettingsHub), then Open Echat,
  * Install, support, legal and Log out. Everything here is real and saved on the account.
  */
-export const SettingsTab: React.FC<{ user: User; standalone: boolean; canInstall: boolean; onInstall: () => void; onLogout: () => void; onOpenChat: (user: User) => void }> = ({ user, standalone, canInstall, onInstall, onLogout, onOpenChat }) => {
+export const SettingsTab: React.FC<{ user: User; standalone: boolean; canInstall: boolean; onInstall: () => void; onLogout: () => void; onOpenChat: (user: User) => void; reportsCount?: number; onReportsCount?: (count: number) => void }> = ({ user, standalone, canInstall, onInstall, onLogout, onOpenChat, reportsCount = 0, onReportsCount }) => {
   const [page, setPage] = useState<HubPageName | null>(null);
+  const [reportsOpen, setReportsOpen] = useState(false);
+  const team = isEchatTeam(user);
   const [supportNote, setSupportNote] = useState('');
   const contactSupport = () => {
     setSupportNote('');
@@ -378,6 +402,18 @@ export const SettingsTab: React.FC<{ user: User; standalone: boolean; canInstall
       <React.Suspense fallback={<div className="h-[420px]" />}>
         <SettingsHub onOpen={setPage} />
       </React.Suspense>
+      {team && <div className="border-t border-[#E4E6EB] py-1" data-testid="settings-team">
+        <p className="px-4 pt-2 text-[12px] font-bold uppercase tracking-wide text-[#0B5C3F]">Echat team</p>
+        <button type="button" onClick={() => setReportsOpen(true)} data-testid="settings-channel-reports" className="flex min-h-[60px] w-full items-center gap-4 px-4 py-2 text-left hover:bg-[#F0F2F5]">
+          <ShieldAlert size={22} className="text-[#65676B]" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[16px] text-[#1A1A1A]">Channel reports</span>
+            <span className="block text-[13px] text-[#65676B]">Review reported channels and updates</span>
+          </span>
+          {reportsCount > 0 && <span data-testid="channel-reports-badge" className="flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-[#C62828] px-1.5 text-[12px] font-bold text-white">{reportsCount > 99 ? '99+' : reportsCount}</span>}
+          <ChevronRight size={18} className="text-[#8A8D91]" />
+        </button>
+      </div>}
       <div className="border-t border-[#E4E6EB] py-1">
         <Row icon={UserRound} title="My profile on Echat" text="Posts, photos and friends" onClick={() => go(`/profile?user=${encodeURIComponent(user.id)}`)} />
         <Row icon={Home} title="Open Echat" text="Feed, posts, Marketplace and more. Same account." onClick={() => go('/home')} testId="settings-open-echat" />
@@ -393,6 +429,7 @@ export const SettingsTab: React.FC<{ user: User; standalone: boolean; canInstall
         <Row icon={LogOut} title="Log out" onClick={onLogout} danger testId="settings-logout" />
       </div>
       <p className="px-4 pb-6 pt-2 text-center text-[12px] text-[#8A8D91]">Echat Chat · by EWORLD</p>
+      {team && reportsOpen && <React.Suspense fallback={<div className="fixed inset-0 z-[60] bg-[#F0F2F5]" />}><ChannelReportsPage onClose={() => setReportsOpen(false)} onCount={onReportsCount} /></React.Suspense>}
       {page && <React.Suspense fallback={<div className="fixed inset-0 z-[60] bg-white" />}><SettingsHubPages user={user} page={page} onPage={setPage} onSupport={contactSupport} /></React.Suspense>}
     </div>
   );

@@ -86,3 +86,34 @@ export const channelsApi = {
 };
 
 export const newChannelClientId = () => `ch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+/* ---------- Echat team: channel reports (Echat Chat > Settings > Channel reports) ---------- */
+export type ModerationAction = 'dismiss' | 'delete_post' | 'warn' | 'suspend' | 'remove';
+export interface ChannelReport {
+  id: string; createdAt: number; reason: string; note: string; snapshot: string;
+  kind: 'post' | 'channel'; postId: string; postState: 'live' | 'hidden' | 'deleted' | null;
+  status: 'new' | 'handled'; outcome: ModerationAction | 'closed' | null;
+  handledAt: number | null; handledBy: ChannelPerson | null;
+  reporter: ChannelPerson;
+  channel: { id: string; name: string; photo: string; status: 'active' | 'suspended' | 'deleted'; owner: ChannelPerson | null; followerCount: number; warnings: number };
+  history: { id: string; action: string; note: string; at: number; admin: ChannelPerson }[];
+}
+export type ReportFilter = 'all' | 'new' | 'handled';
+
+/** Echat team accounts (the server checks again on every request). */
+export const isEchatTeam = (user?: { role?: string; isAdmin?: boolean } | null) => Boolean(user && (['developer', 'super_admin', 'admin'].includes(String(user.role)) || user.isAdmin === true));
+
+async function adminCall<T>(path: string, method: 'GET' | 'POST' = 'GET', body?: Record<string, unknown>, fallback = 'Could not load reports. Please try again.'): Promise<T> {
+  const res = await fetch(apiUrl(`/api/admin/channels${path}`), { method, headers: await privateHeaders(), cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}) });
+  return readResponse<T>(res, fallback);
+}
+export const channelReportsApi = {
+  async list(filter: ReportFilter): Promise<{ reports: ChannelReport[]; counts: { new: number; handled: number } }> {
+    const data = await adminCall<{ reports: ChannelReport[]; counts: { new: number; handled: number } }>(`/reports?filter=${filter}`);
+    return { reports: data.reports || [], counts: data.counts || { new: 0, handled: 0 } };
+  },
+  async count(): Promise<number> { return Number((await adminCall<{ new: number }>('/reports/count')).new) || 0; },
+  async act(reportId: string, action: ModerationAction, note = ''): Promise<{ report: ChannelReport; new: number }> {
+    return adminCall(`/reports/${encodeURIComponent(reportId)}/action`, 'POST', { action, note }, 'Could not do this. Please try again.');
+  }
+};

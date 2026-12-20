@@ -2751,7 +2751,17 @@ registerChannelRoutes(app, {
   sendToUser: (userId, data) => socketManager.sendToUser(userId, data),
   pushTo,
   isAdminUser: user => isAdminUser(user),
-  notifyTeam: (reporter, message, targetId) => notifyAdmins(reporter.id, `Report from ${reporter.name} · ${message}`.slice(0, 700), targetId)
+  notifyTeam: (reporter, message, targetId) => {
+    notifyAdmins(reporter.id, `Report from ${reporter.name} · ${message}`.slice(0, 700), targetId);
+    // Echat Chat > Settings > Channel reports: the badge updates live on the team's phones.
+    db.getUsers(true).filter(user => isAdminUser(user)).forEach(admin => socketManager.sendToUser(admin.id, { type: 'channel_report_new' }));
+  },
+  // Moderation notes (reporter "reviewed", owner warnings / decisions): bell, live, and a phone notification.
+  notifyPerson: (userId, actorId, message, link) => {
+    const notification = db.addNotification({ userId, actorId, type: 'announcement', message, link, read: false });
+    socketManager.sendToUser(userId, { type: 'new_notification', notification: populateNotification(notification) });
+    pushTo([userId], { kind: 'channel', title: 'Echat team', body: message.slice(0, 180), url: link, tag: `moderation-${notification.id}` });
+  }
 });
 
 // ----- Message translation (Echat Chat only; Google Cloud Translation through the server, key never leaves it) -----

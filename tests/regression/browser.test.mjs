@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { RUN } from '../harness/stack.mjs';
-import { call, newAccount, openSocket, resign, sleep, stack, waitFor } from '../harness/client.mjs';
+import { call, newAccount, openSocket, platformAdmin, resign, sleep, stack, waitFor } from '../harness/client.mjs';
 
 const CHROME = process.env.CHROME_PATH || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(file => fs.existsSync(file));
 const SHOTS = path.join(RUN, 'screens');
@@ -986,6 +986,120 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     } finally {
       await app.browser.close();
       await web.browser.close();
+    }
+  });
+
+  it('Channel reports (Echat team only): badge, filters, view, dismiss, delete update, warn, suspend, remove; normal users see nothing (phone + desktop)', async () => {
+    const stamp = Date.now().toString(36);
+    const owner = await newAccount('Reported Owner');
+    const fan = await newAccount('Report Sender');
+    const team = await platformAdmin();
+    const channel = (await call(owner, 'POST', '/api/channels', { name: `Fake Promo ${stamp}` })).json.channel;
+    const post = (await call(owner, 'POST', `/api/channels/${channel.id}/posts`, { text: `Pay Le 200 to join ${stamp}` })).json.post;
+    const second = (await call(owner, 'POST', '/api/channels', { name: `Second Promo ${stamp}` })).json.channel;
+    await call(fan, 'POST', `/api/channels/${second.id}/follow`);
+    assert.equal((await call(fan, 'POST', `/api/channels/${channel.id}/report`, { reason: 'impersonation', note: 'Uses the Echat logo' })).status, 201, 'channel report from a normal account');
+    assert.equal((await call(fan, 'POST', `/api/channels/${channel.id}/report`, { reason: 'scam', postId: post.id })).status, 201, 'update report');
+    assert.equal((await call(fan, 'POST', `/api/channels/${second.id}/report`, { reason: 'spam' })).status, 201);
+
+    const signIn = async (page, email, password) => {
+      await page.goto(`${stack.webUrl}/chat?from=echat&tab=settings`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', email);
+      await page.type('#echat-current-password', password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      await page.waitForSelector('[data-testid=settings-tab]', { timeout: 20000 });
+    };
+    const normalApp = await openBrowser(SIZES.phone);
+    const teamApp = await openBrowser(SIZES.phone);
+    const deskApp = await openBrowser(SIZES.desktop);
+    try {
+      // A normal account: no team section, no badge, and the server says no.
+      await signIn(normalApp.page, fan.email, fan.password);
+      await sleep(1500);
+      assert.equal(await normalApp.page.$('[data-testid=settings-channel-reports]'), null, 'no Channel reports row');
+      assert.equal(await normalApp.page.$('[data-testid=settings-badge]'), null, 'no badge');
+      assert.equal((await call(fan, 'GET', '/api/admin/channels/reports?filter=all')).status, 403, 'access denied for normal accounts');
+
+      // The team on a phone: badge on Settings and on the row.
+      const { page } = teamApp;
+      await signIn(page, team.email, team.password);
+      await page.waitForSelector('[data-testid=settings-channel-reports]', { timeout: 15000 });
+      assert.ok(await waitFor(async () => Number(await page.$eval('[data-testid=settings-badge]', el => el.innerText).catch(() => 0)) >= 3, 10000), 'badge on the Settings tab');
+      assert.ok(Number(await page.$eval('[data-testid=channel-reports-badge]', el => el.innerText)) >= 3, 'badge on the row');
+      await page.evaluate(() => document.querySelector('[data-testid=settings-channel-reports]').click());
+      await page.waitForSelector('[data-testid=channel-reports]', { timeout: 10000 });
+      const cardOf = (name, kind) => page.evaluate((n, k) => [...document.querySelectorAll('[data-testid=report-card]')].find(c => c.innerText.includes(n) && (k === 'post' ? Boolean(c.querySelector('[data-testid=report-post]')) : !c.querySelector('[data-testid=report-post]')))?.getAttribute('data-report-id') || null, name, kind);
+      assert.ok(await waitFor(async () => Boolean(await cardOf(`Fake Promo ${stamp}`, 'channel')) && Boolean(await cardOf(`Fake Promo ${stamp}`, 'post')), 10000), 'both reports in New');
+      const channelReportId = await cardOf(`Fake Promo ${stamp}`, 'channel');
+      const postReportId = await cardOf(`Fake Promo ${stamp}`, 'post');
+      const card = id => `[data-report-id="${id}"]`;
+      const cardText = await page.$eval(card(channelReportId), el => el.innerText);
+      for (const piece of [`Fake Promo ${stamp}`, 'Owner: Reported Owner', 'Report Sender', 'Pretending to be someone else', 'Uses the Echat logo', 'New']) assert.ok(cardText.includes(piece), `card shows "${piece}"`);
+      assert.match(await page.$eval(card(postReportId), el => el.innerText), new RegExp(`Pay Le 200 to join ${stamp}`), 'reported update content');
+      await page.screenshot({ path: path.join(SHOTS, 'channel-reports-phone.png') });
+
+      // View channel, then Back to the reports.
+      await page.evaluate(sel => document.querySelector(`${sel} [data-testid=report-view]`).click(), card(channelReportId));
+      await page.waitForSelector('[data-testid=channel-screen]', { timeout: 10000 });
+      await page.goBack(); await sleep(400);
+      assert.ok(await waitFor(async () => !(await page.$('[data-testid=channel-screen]')) && Boolean(await page.$('[data-testid=channel-reports]')), 5000), 'Back returns to the reports');
+
+      // Dismiss: leaves New, shows in Handled; the reporter is told once.
+      await page.evaluate(sel => document.querySelector(`${sel} [data-testid=report-dismiss]`).click(), card(channelReportId));
+      assert.ok(await waitFor(async () => !(await page.$(card(channelReportId))), 10000), 'gone from New');
+      await page.evaluate(() => document.querySelector('[data-testid=reports-filter-handled]').click());
+      assert.ok(await waitFor(async () => (await page.$eval(card(channelReportId), el => el.innerText).catch(() => '')).includes('Dismissed'), 10000), 'in Handled, marked Dismissed');
+      await page.evaluate(() => document.querySelector('[data-testid=reports-filter-all]').click());
+      assert.ok(await waitFor(async () => Boolean(await page.$(card(channelReportId))) && Boolean(await page.$(card(postReportId))), 10000), 'All shows both');
+
+      // Delete the reported update (with a confirmation).
+      await page.evaluate(sel => document.querySelector(`${sel} [data-testid=report-delete-post]`).click(), card(postReportId));
+      await page.waitForSelector('[role=alertdialog]', { timeout: 5000 });
+      assert.match(await page.$eval('[role=alertdialog]', el => el.innerText), /Delete this update\?/);
+      await page.evaluate(() => [...document.querySelectorAll('[role=alertdialog] button')].pop().click());
+      assert.ok(await waitFor(async () => ((await call(fan, 'GET', `/api/channels/${channel.id}/posts`)).json.posts || []).length === 0, 10000), 'update deleted for everyone');
+      assert.ok(await waitFor(async () => (await page.$eval(card(postReportId), el => el.innerText).catch(() => '')).includes('Update deleted'), 10000));
+      const reviewed = async () => { const list = (await call(fan, 'GET', '/api/notifications')).json; return (Array.isArray(list) ? list : list.notifications || []).filter(n => /has reviewed it/.test(n.message || '')).length; };
+      assert.equal(await reviewed(), 2, 'the reporter got "reviewed" for both');
+
+      // The team on a computer: warn, suspend and remove the second test channel.
+      const dp = deskApp.page;
+      await signIn(dp, team.email, team.password);
+      await dp.waitForSelector('[data-testid=settings-channel-reports]', { timeout: 15000 });
+      await dp.evaluate(() => document.querySelector('[data-testid=settings-channel-reports]').click());
+      await dp.waitForSelector('[data-testid=channel-reports]', { timeout: 10000 });
+      const findSecond = () => dp.evaluate(n => [...document.querySelectorAll('[data-testid=report-card]')].find(c => c.innerText.includes(n))?.getAttribute('data-report-id') || null, `Second Promo ${stamp}`);
+      await waitFor(async () => Boolean(await findSecond()), 10000);
+      const secondId = await findSecond();
+      assert.ok(secondId, 'second report on the computer');
+      await dp.evaluate(sel => document.querySelector(`${sel} [data-testid=report-warn]`).click(), card(secondId));
+      await dp.waitForSelector(`${card(secondId)} [data-testid=warn-note]`, { timeout: 5000 });
+      await dp.type(`${card(secondId)} [data-testid=warn-note]`, 'Please stop the spam');
+      await dp.evaluate(sel => document.querySelector(`${sel} [data-testid=warn-send]`).click(), card(secondId));
+      const ownerNotes = async () => { const list = (await call(owner, 'GET', '/api/notifications')).json; return Array.isArray(list) ? list : list.notifications || []; };
+      assert.ok(await waitFor(async () => (await ownerNotes()).some(n => /Official warning/.test(n.message) && /Please stop the spam/.test(n.message)), 10000), 'owner warned with the note');
+      await dp.evaluate(() => document.querySelector('[data-testid=reports-filter-all]').click());
+      await dp.waitForSelector(`${card(secondId)} [data-testid=report-suspend]`, { timeout: 10000 });
+      await dp.evaluate(sel => document.querySelector(`${sel} [data-testid=report-suspend]`).click(), card(secondId));
+      await dp.waitForSelector('[role=alertdialog]', { timeout: 5000 });
+      await dp.evaluate(() => [...document.querySelectorAll('[role=alertdialog] button')].pop().click());
+      assert.ok(await waitFor(async () => (await call(owner, 'POST', `/api/channels/${second.id}/posts`, { text: `try ${stamp}` })).status === 423, 10000), 'suspended');
+      await dp.waitForSelector(`${card(secondId)} [data-testid=report-remove]`, { timeout: 10000 });
+      await dp.evaluate(sel => document.querySelector(`${sel} [data-testid=report-remove]`).click(), card(secondId));
+      await dp.waitForSelector('[role=alertdialog]', { timeout: 5000 });
+      assert.match(await dp.$eval('[role=alertdialog]', el => el.innerText), /Remove this channel for good\?/);
+      await dp.evaluate(() => [...document.querySelectorAll('[role=alertdialog] button')].pop().click());
+      assert.ok(await waitFor(async () => (await call(owner, 'GET', `/api/channels/${second.id}`)).status === 404, 10000), 'removed');
+      assert.ok(await waitFor(async () => (await dp.$eval(card(secondId), el => el.innerText).catch(() => '')).includes('Removed'), 10000), 'card shows Removed');
+      await dp.evaluate(sel => document.querySelector(`${sel} [data-testid=report-history-toggle]`).click(), card(secondId));
+      const history = await dp.$eval(`${card(secondId)} [data-testid=report-history]`, el => el.innerText);
+      for (const step of ['removed the channel', 'suspended the channel', 'warned the owner']) assert.ok(history.includes(step), `history: ${step}`);
+      await dp.screenshot({ path: path.join(SHOTS, 'channel-reports-desktop.png') });
+      assert.equal(await reviewed(), 3, 'one "reviewed" per report, none repeated');
+      assert.ok(await noOverflow(dp) <= 1, 'fits the desktop');
+    } finally {
+      await normalApp.browser.close(); await teamApp.browser.close(); await deskApp.browser.close();
     }
   });
 

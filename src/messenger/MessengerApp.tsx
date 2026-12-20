@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Download, Home, LogOut, MoreVertical, SendHorizontal, Settings as SettingsIcon } from 'lucide-react';
 import { useBackButton } from '../hooks/useBackButton';
 import { useUnreadCounts } from '../services/unread';
-import { CallsTab, ChatTabBar, EchatChatHeader, HeaderButton, SettingsTab, UpdatesTab, openEchat, useChannelsUnread, type ChatTab } from './EchatChatParts';
+import { CallsTab, ChatTabBar, EchatChatHeader, HeaderButton, SettingsTab, UpdatesTab, openEchat, useChannelReportsCount, useChannelsUnread, type ChatTab } from './EchatChatParts';
 import { enqueueMessage, newClientId, useOutbox } from '../services/outbox';
 import { OfflineQueueBanner, QueuedBubble } from '../components/chat/OfflineQueue';
 import { AuthProvider, useAuth } from '../context/AuthContext';
@@ -174,6 +174,8 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
     return () => navigator.serviceWorker?.removeEventListener('message', onWorkerMessage);
   }, []);
   const [channelsUnread, setChannelsUnread] = useChannelsUnread();
+  // Echat team only: new channel reports (badge on Settings).
+  const [reportsCount, setReportsCount] = useChannelReportsCount(user);
   const setTab = (next: ChatTab) => { setTabState(next); try { sessionStorage.setItem(TAB_KEY, next); } catch { /* blocked */ } };
   const [openUserId, setOpenUserId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('chat'));
   const [installOpen, setInstallOpen] = useState(false);
@@ -221,7 +223,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
       </div>}
     </div>
   </>;
-  const tabBar = <ChatTabBar tab={tab} onTab={setTab} unread={unread} updatesUnread={channelsUnread} />;
+  const tabBar = <ChatTabBar tab={tab} onTab={setTab} unread={unread} updatesUnread={channelsUnread} settingsBadge={reportsCount} />;
 
   return (
     <TranslateProvider uid={user.id}>
@@ -235,7 +237,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
           <EchatChatHeader title={tab === 'calls' ? 'Calls' : tab === 'updates' ? 'Updates' : 'Settings'} right={headerButtons} />
           {tab === 'calls' && <CallsTab onOpenChat={openChat} />}
           {tab === 'updates' && <UpdatesTab onOpenChat={openChat} openChannelId={openChannelId} onChannelsUnread={setChannelsUnread} />}
-          {tab === 'settings' && <SettingsTab user={user} standalone={standalone} canInstall={canInstall} onInstall={() => setInstallOpen(true)} onLogout={doLogout} onOpenChat={openChat} />}
+          {tab === 'settings' && <SettingsTab user={user} standalone={standalone} canInstall={canInstall} onInstall={() => setInstallOpen(true)} onLogout={doLogout} onOpenChat={openChat} reportsCount={reportsCount} onReportsCount={setReportsCount} />}
           {tabBar}
         </div>
       )}

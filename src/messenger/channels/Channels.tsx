@@ -285,7 +285,7 @@ const mergePosts = (a: ChannelPost[], b: ChannelPost[]) => {
   return [...map.values()].sort((x, y) => x.createdAt - y.createdAt);
 };
 
-const ChannelScreen: React.FC<{ id: string; onClose: () => void; onChange: (c: Channel) => void }> = ({ id, onClose, onChange }) => {
+export const ChannelScreen: React.FC<{ id: string; onClose: () => void; onChange: (c: Channel) => void }> = ({ id, onClose, onChange }) => {
   useBackButton(true, onClose, `channel-${id}`);
   const [channel, setChannel] = useState<Channel | null>(null);
   const [posts, setPosts] = useState<ChannelPost[]>([]);

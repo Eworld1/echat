@@ -44,6 +44,8 @@ export interface ChannelDoc extends LearnDoc {
   status: 'active' | 'suspended' | 'deleted';
   followerCount: number; postCount: number; lastPostAt: number; lastPostPreview: string;
   suspendedReason?: string; deletedAt?: number;
+  /** Official warnings from the Echat team. */
+  warnings?: number; removedBy?: string;
 }
 export interface FollowDoc extends LearnDoc { channelId: string; userId: string; notify: 'all' | 'muted'; lastSeenAt: number }
 export interface PostDoc extends LearnDoc {
@@ -58,6 +60,18 @@ export interface ReportDoc extends LearnDoc {
   /** What the channel / update said when it was reported (kept even if it is deleted later). */
   snapshot: string;
   status: 'open' | 'closed'; closedBy?: string;
+  /** What the Echat team decided (kept private: the reporter only hears "reviewed"). */
+  outcome?: ModerationAction | 'closed';
+  handledAt?: number;
+  /** The reporter was told "reviewed" (once, never again for this report). */
+  reporterNotifiedAt?: number;
+}
+export const MODERATION_ACTIONS = ['dismiss', 'delete_post', 'warn', 'suspend', 'remove'] as const;
+export type ModerationAction = (typeof MODERATION_ACTIONS)[number];
+/** One line of moderation history: who did what, when (kept for good). */
+export interface ModerationDoc extends LearnDoc {
+  adminId: string; action: ModerationAction | 'restore' | 'hide_post' | 'restore_post' | 'close';
+  channelId: string; postId: string; reportId: string; note: string;
 }
 
 const CHANNEL_COLLECTIONS = {
@@ -65,7 +79,8 @@ const CHANNEL_COLLECTIONS = {
   channelFollows: [{ key: { userId: 1, createdAt: -1 } }, { key: { channelId: 1 } }],
   channelPosts: [{ key: { channelId: 1, state: 1, createdAt: -1 } }],
   channelReactions: [{ key: { postId: 1, emoji: 1 } }, { key: { channelId: 1, userId: 1, postCreatedAt: -1 } }],
-  channelReports: [{ key: { status: 1, createdAt: -1 } }, { key: { channelId: 1 } }]
+  channelReports: [{ key: { status: 1, createdAt: -1 } }, { key: { channelId: 1 } }, { key: { createdAt: -1 } }],
+  channelModeration: [{ key: { reportId: 1, createdAt: -1 } }, { key: { channelId: 1, createdAt: -1 } }]
 } satisfies Record<string, { key: Record<string, 1 | -1>; unique?: boolean }[]>;
 type ChannelCollection = keyof typeof CHANNEL_COLLECTIONS;
 
@@ -78,6 +93,8 @@ export interface ChannelDeps {
   isAdminUser(user: User): boolean;
   /** Tell the Echat team about a report. */
   notifyTeam(reporter: User, message: string, targetId: string): void;
+  /** A notification to one person (bell + live + phone push), from the Echat team. */
+  notifyPerson(userId: string, actorId: string, message: string, link: string): void;
 }
 
 // ---------- cleaning input ----------
@@ -144,6 +161,7 @@ export function registerChannelRoutes(app: Express, deps: ChannelDeps) {
   const posts = () => col<PostDoc>('channelPosts');
   const reactions = () => col<ReactionDoc>('channelReactions');
   const reports = () => col<ReportDoc>('channelReports');
+  const moderation = () => col<ModerationDoc>('channelModeration');
 
   // ---------- rate limits (per person, in memory) ----------
   const hits = new Map<string, number[]>();
@@ -542,6 +560,8 @@ export function registerChannelRoutes(app: Express, deps: ChannelDeps) {
   }));
 
   // ---------- reports and moderation ----------
+  // A person has at most one open report per channel / update: reporting again while it is open changes nothing.
+  // After the team handled it, a new report about the same thing is a new record (history is never overwritten).
   app.post('/api/channels/:id/report', route(async (req, res, user) => {
     const channel = await visibleChannel(req.params.id, user);
     if (roleOf(channel, user.id)) throw new HttpError(400, 'You can\'t report your own channel.');
@@ -550,41 +570,154 @@ export function registerChannelRoutes(app: Express, deps: ChannelDeps) {
     const note = cleanBlock(req.body?.note, 500);
     const postId = req.body?.postId ? String(req.body.postId) : '';
     const post = postId ? await postOf(channel, postId) : null;
+    if (await reports().findOne({ channelId: channel.id, postId: post?.id || '', reporterId: user.id, status: 'open' })) return res.json({ ok: true, already: true });
     limit(`report:${user.id}`, 10, HOUR, 'You sent many reports this hour. Please wait a little.');
     const now = Date.now();
     const snapshot = post ? `${post.text}${post.media.length ? ` [${post.media.map(m => m.kind).join(', ')}]` : ''}`.slice(0, 1000) : `${channel.name} — ${channel.description}`.slice(0, 1000);
-    const report: ReportDoc = { id: `rep_${channel.id}_${post?.id || 'c'}_${user.id}`, createdAt: now, updatedAt: now, channelId: channel.id, postId: post?.id || '', reporterId: user.id, reason, note, snapshot, status: 'open' };
+    const base = `rep_${channel.id}_${post?.id || 'c'}_${user.id}`;
+    const report: ReportDoc = { id: base, createdAt: now, updatedAt: now, channelId: channel.id, postId: post?.id || '', reporterId: user.id, reason, note, snapshot, status: 'open' };
     try { await reports().insert(report); }
     catch (error) {
       if (!(error instanceof LearningConflictError)) throw error;
-      return res.json({ ok: true, already: true });
+      // The first report was handled already: this is a new one.
+      try { await reports().insert({ ...report, id: `${base}_${now.toString(36)}` }); }
+      catch (again) { if (again instanceof LearningConflictError) return res.json({ ok: true, already: true }); throw again; }
     }
     deps.notifyTeam(user, `Channel report (${reason}) · ${channel.name}${post ? ' · an update' : ''}${note ? ` · ${note}` : ''}`.slice(0, 700), channel.id);
     res.status(201).json({ ok: true });
   }));
 
   const requireTeam = (user: User) => { if (!team(user)) throw new HttpError(403, 'Only the Echat team can do this.'); };
+  const REASON_LABELS: Record<string, string> = { spam: 'spam', scam: 'a scam', violence: 'violence', hate: 'hate speech', nudity: 'nudity', false_information: 'false information', impersonation: 'impersonation', other: 'breaking the rules' };
 
-  app.get('/api/admin/channels/reports', route(async (req, res, user) => {
-    requireTeam(user);
-    const status = req.query.status === 'closed' ? 'closed' : 'open';
-    const list = await reports().find({ status }, { sort: { field: 'createdAt', direction: -1 }, limit: 200 });
-    const names = new Map<string, ChannelDoc | null>();
-    for (const r of list) if (!names.has(r.channelId)) names.set(r.channelId, await channels().get(r.channelId));
-    res.json({
-      reports: list.map(r => {
-        const channel = names.get(r.channelId);
-        return { ...r, channelName: channel?.name || 'Deleted channel', channelStatus: channel?.status || 'deleted', reporter: person(r.reporterId) };
-      })
-    });
-  }));
-
-  app.post('/api/admin/channels/reports/:reportId/close', route(async (req, res, user) => {
-    requireTeam(user);
-    const id = String(req.params.reportId || '');
+  /** Write one line of moderation history. */
+  const logAction = async (admin: User, action: ModerationDoc['action'], channelId: string, postId: string, reportId: string, note: string) => {
+    const now = Date.now();
+    await moderation().insert({ id: newId('mod'), createdAt: now, updatedAt: now, adminId: admin.id, action, channelId, postId, reportId, note });
+  };
+  /**
+   * Mark reports handled, and tell each reporter "reviewed" exactly once (never what was decided).
+   */
+  const closeReports = async (list: ReportDoc[], admin: User, outcome: ReportDoc['outcome'], channel: ChannelDoc | null) => {
+    const now = Date.now();
+    for (const report of list) {
+      await reports().update(report.id, { status: 'closed', closedBy: admin.id, outcome, handledAt: now, ...(report.reporterNotifiedAt ? {} : { reporterNotifiedAt: now }) });
+      if (!report.reporterNotifiedAt) {
+        deps.notifyPerson(report.reporterId, admin.id, `Thanks for your report${channel ? ` about "${channel.name}"` : ''}. The Echat team has reviewed it.`, '/chat?tab=updates');
+      }
+    }
+  };
+  const reportById = async (raw: unknown) => {
+    const id = String(raw || '');
     const report = /^[\w-]{1,200}$/.test(id) ? await reports().get(id) : null;
     if (!report) throw new HttpError(404, 'Report not found');
-    await reports().update(report.id, { status: 'closed', closedBy: user.id });
+    return report;
+  };
+  /** A report as the team sees it: channel, owner, reporter, what was reported, decision and history. */
+  const presentReport = async (r: ReportDoc, cache: Map<string, ChannelDoc | null>) => {
+    if (!cache.has(r.channelId)) cache.set(r.channelId, await channels().get(r.channelId));
+    const channel = cache.get(r.channelId) || null;
+    const post = r.postId ? await posts().get(r.postId) : null;
+    const history = await moderation().find({ reportId: r.id }, { sort: { field: 'createdAt', direction: -1 }, limit: 20 });
+    return {
+      id: r.id, channelId: r.channelId, createdAt: r.createdAt, reason: r.reason, note: r.note, snapshot: r.snapshot,
+      kind: r.postId ? 'post' : 'channel', postId: r.postId,
+      postState: r.postId ? (post?.state || 'deleted') : null,
+      status: r.status === 'open' ? 'new' : 'handled', outcome: r.outcome || (r.status === 'closed' ? 'closed' : null),
+      handledAt: r.handledAt || null, handledBy: r.closedBy ? person(r.closedBy) : null,
+      reporter: person(r.reporterId),
+      channel: {
+        id: r.channelId, name: channel?.name || 'Removed channel', photo: channel?.photo || '',
+        status: channel?.status || 'deleted', owner: channel ? person(channel.ownerId) : null,
+        followerCount: channel?.followerCount || 0, warnings: channel?.warnings || 0
+      },
+      history: history.map(h => ({ id: h.id, action: h.action, note: h.note, at: h.createdAt, admin: person(h.adminId) }))
+    };
+  };
+
+  // Reports for the team, newest first. ?filter=all | new | handled (default new; old ?status=open|closed still works).
+  app.get('/api/admin/channels/reports', route(async (req, res, user) => {
+    requireTeam(user);
+    const wanted = String(req.query.filter || (req.query.status === 'closed' ? 'handled' : 'new'));
+    const filter = wanted === 'new' ? { status: 'open' } : wanted === 'handled' ? { status: 'closed' } : {};
+    const list = await reports().find(filter, { sort: { field: 'createdAt', direction: -1 }, limit: 200 });
+    const cache = new Map<string, ChannelDoc | null>();
+    const out = [];
+    for (const r of list) out.push(await presentReport(r, cache));
+    res.json({ reports: out, counts: { new: await reports().count({ status: 'open' }), handled: await reports().count({ status: 'closed' }) } });
+  }));
+
+  // The badge: how many reports wait for the team.
+  app.get('/api/admin/channels/reports/count', route(async (_req, res, user) => {
+    requireTeam(user);
+    res.json({ new: await reports().count({ status: 'open' }) });
+  }));
+
+  // One decision on a report: { action: dismiss | delete_post | warn | suspend | remove, note? }
+  app.post('/api/admin/channels/reports/:reportId/action', route(async (req, res, user) => {
+    requireTeam(user);
+    const report = await reportById(req.params.reportId);
+    const action = String(req.body?.action || '') as ModerationAction;
+    if (!(MODERATION_ACTIONS as readonly string[]).includes(action)) throw new HttpError(400, 'Choose an action.');
+    const note = cleanBlock(req.body?.note, 500);
+    limit(`moderate:${user.id}`, 120, HOUR, 'Too many moderation actions. Please wait a little.');
+    const channel = await channels().get(report.channelId);
+    const label = REASON_LABELS[report.reason] || 'breaking the rules';
+    const channelLink = channel ? `/chat?tab=updates&channel=${encodeURIComponent(channel.id)}` : '/chat?tab=updates';
+
+    if (action === 'dismiss') {
+      if (report.status === 'closed') throw new HttpError(400, 'This report was already handled.');
+      await logAction(user, 'dismiss', report.channelId, report.postId, report.id, note);
+      await closeReports([report], user, 'dismiss', channel);
+    } else {
+      if (!channel || channel.status === 'deleted') throw new HttpError(400, 'This channel was already removed.');
+      if (action === 'delete_post') {
+        if (!report.postId) throw new HttpError(400, 'This report is about the channel, not an update.');
+        const post = await posts().get(report.postId);
+        if (!post || post.channelId !== channel.id || post.state === 'deleted') throw new HttpError(400, 'This update was already deleted.');
+        // Deleted for everyone (the report keeps a copy of what it said, for the record).
+        await posts().update(post.id, { state: 'deleted', deletedAt: Date.now(), text: '', media: [] });
+        await refreshLastPost(channel.id);
+        void tellFollowers(channel, { type: 'channel_post_deleted', postId: post.id }).catch(() => {});
+        deps.notifyPerson(channel.ownerId, user.id, `The Echat team removed an update from your channel "${channel.name}" because it broke the Echat Chat rules (${label}).`, channelLink);
+        await logAction(user, 'delete_post', channel.id, post.id, report.id, note);
+        // Every open report about this update is answered by this decision.
+        const same = await reports().find({ postId: post.id, status: 'open' });
+        await closeReports(same.some(r => r.id === report.id) ? same : [report, ...same], user, 'delete_post', channel);
+      } else if (action === 'warn') {
+        const warnings = (channel.warnings || 0) + 1;
+        await channels().update(channel.id, { warnings });
+        deps.notifyPerson(channel.ownerId, user.id, `Official warning from the Echat team: your channel "${channel.name}" was reported for ${label}${report.postId ? ' in an update' : ''}. Please follow the Echat Chat rules, or the channel may be suspended.${note ? ` Note from the team: ${note}` : ''}`.slice(0, 700), channelLink);
+        await logAction(user, 'warn', channel.id, report.postId, report.id, note);
+        await closeReports([report], user, 'warn', channel);
+      } else if (action === 'suspend') {
+        if (channel.status === 'suspended') throw new HttpError(400, 'This channel is already suspended.');
+        const fresh = (await channels().update(channel.id, { status: 'suspended', suspendedReason: note || label }))!;
+        void tellFollowers(fresh, { type: 'channel_updated' }).catch(() => {});
+        deps.notifyPerson(channel.ownerId, user.id, `Your channel "${channel.name}" was suspended by the Echat team for breaking the Echat Chat rules (${label}). Followers can't see its updates while it is suspended.`, channelLink);
+        await logAction(user, 'suspend', channel.id, report.postId, report.id, note);
+        await closeReports(await reports().find({ channelId: channel.id, status: 'open' }).then(list => list.some(r => r.id === report.id) ? list : [report, ...list]), user, 'suspend', channel);
+      } else if (action === 'remove') {
+        // Removed for good: nobody can open it any more; the records stay for the moderation history.
+        await channels().update(channel.id, { status: 'deleted', deletedAt: Date.now(), removedBy: user.id });
+        void tellFollowers(channel, { type: 'channel_deleted' }).catch(() => {});
+        deps.notifyPerson(channel.ownerId, user.id, `Your channel "${channel.name}" was removed by the Echat team for breaking the Echat Chat rules (${label}).`, '/chat?tab=updates');
+        await logAction(user, 'remove', channel.id, report.postId, report.id, note);
+        await closeReports(await reports().find({ channelId: channel.id, status: 'open' }).then(list => list.some(r => r.id === report.id) ? list : [report, ...list]), user, 'remove', channel);
+      }
+    }
+    const fresh = (await reports().get(report.id))!;
+    res.json({ report: await presentReport(fresh, new Map()), new: await reports().count({ status: 'open' }) });
+  }));
+
+  // Older route (kept): close a report without a decision. Same history and reporter note.
+  app.post('/api/admin/channels/reports/:reportId/close', route(async (req, res, user) => {
+    requireTeam(user);
+    const report = await reportById(req.params.reportId);
+    if (report.status === 'open') {
+      await logAction(user, 'close', report.channelId, report.postId, report.id, '');
+      await closeReports([report], user, 'closed', await channels().get(report.channelId));
+    }
     res.json({ ok: true });
   }));
 
@@ -599,6 +732,7 @@ export function registerChannelRoutes(app: Express, deps: ChannelDeps) {
       ? { status: 'suspended', suspendedReason: cleanLine(req.body?.reason, 200) }
       : { status: 'active', suspendedReason: '' }))!;
     void tellFollowers(fresh, { type: 'channel_updated' }).catch(() => {});
+    await logAction(user, action, channel.id, '', '', cleanLine(req.body?.reason, 200));
     res.json({ ok: true, status: fresh.status });
   }));
 
@@ -616,6 +750,7 @@ export function registerChannelRoutes(app: Express, deps: ChannelDeps) {
     await posts().update(post.id, action === 'hide' ? { state: 'hidden', hiddenAt: Date.now() } : { state: 'live' });
     await refreshLastPost(channel.id);
     void tellFollowers(channel, action === 'hide' ? { type: 'channel_post_deleted', postId: post.id } : { type: 'channel_updated' }).catch(() => {});
+    await logAction(user, action === 'hide' ? 'hide_post' : 'restore_post', channel.id, post.id, '', '');
     res.json({ ok: true });
   }));
 }
