@@ -33,9 +33,10 @@ import { createFileStorage } from './server/learning/files.js';
 import { createClassVideoService } from './server/learning/video.js';
 import { LiveChatError, createLiveChat, describe, limitsFromEnv } from './server/liveChat.js';
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './server/chatSettings.js';
-import { registerChatGroupRoutes } from './server/chatGroups.js';
+import { registerChatGroupRoutes, visibleTo as groupMessageVisible } from './server/chatGroups.js';
 import { registerChannelRoutes } from './server/channels.js';
 import { registerTranslationRoutes, translationStatus } from './server/translation.js';
+import { cleanLocationInput, cleanPollInput, liveIsActive, presentCards, registerChatCardRoutes, type ChatCardsApi } from './server/chatCards.js';
 import { callLogFromDoc, callStillOpen, groupCallFor, missedCallsFromChat, publicCallStatus, type FirestoreCallDoc } from './server/callHistory.js';
 import { LOCKDOWN_MS, addHistory, checkEnrolmentEmailCode, lockdownActive, pinHashOf, type AdvancedSecurity, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
@@ -916,7 +917,7 @@ const REAUTH_ERROR = { error: 'Please confirm it\'s you first.', code: 'reauth-r
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
 // '/api/stories': stories (and voice status) are for signed-in members only, never for guests.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -1045,6 +1046,8 @@ async function checkCloudinaryHealth(): Promise<string> {
 // notifications change.
 /** Unread group chat messages (set when the group routes start). */
 let groupUnread: (userId: string) => Promise<number> = async () => 0;
+/** Echat Chat location / poll messages (server/chatCards.ts); set when the routes are registered. */
+let chatCards: ChatCardsApi = { liveStarted() {}, async endLive() {} };
 async function computeUnread(userId: string) {
   const dms = await db.listDirectMessagesForUser(userId).catch(() => []);
   const dmUnread = dms.filter(m => m.senderId !== userId && !(m as { readAt?: number | null }).readAt && visibleDm(userId, m)).length;
@@ -2163,12 +2166,13 @@ function presentDm(m: DirectMessageRecord): DirectMessageRecord {
   if (m.viewOnce && !m.deletedForEveryone) {
     return { _id: m._id, senderId: m.senderId, receiverId: m.receiverId, text: '', viewOnce: m.viewOnce, ...(m.viewedAt ? { viewedAt: m.viewedAt } : {}), createdAt: m.createdAt, readAt: m.readAt, ...(m.replyTo ? { replyTo: m.replyTo } : {}), ...(m.expiresAt ? { expiresAt: m.expiresAt } : {}) };
   }
-  if (!m.deletedForEveryone) return rest as DirectMessageRecord;
+  if (!m.deletedForEveryone) return presentCards(rest as DirectMessageRecord);
   return { _id: m._id, senderId: m.senderId, receiverId: m.receiverId, text: '', createdAt: m.createdAt, readAt: m.readAt, deletedForEveryone: true, ...(m.deletedAt ? { deletedAt: m.deletedAt } : {}) };
 }
 /** What one person receives: as presentDm, and the blue ticks (readAt) only when both people have read receipts on. */
 function presentDmFor(viewerId: string, m: DirectMessageRecord): DirectMessageRecord {
-  const shown = presentDm(m);
+  // Polls: this person's own choice comes with it (never anyone else's in an anonymous poll).
+  const shown = m.poll && !m.deletedForEveryone ? { ...presentDm(m), poll: presentCards(m, viewerId).poll } as DirectMessageRecord : presentDm(m);
   if (shown.readAt && m.senderId === viewerId && !db.receiptsShared(m.senderId, m.receiverId)) return { ...shown, readAt: null };
   return shown;
 }
@@ -2264,7 +2268,9 @@ app.post('/api/dm/message/:id/delete', async (req: Request, res: Response) => {
     if (message.senderId !== authUser.id) return res.status(403).json({ error: 'You can only delete your own messages for everyone.' });
     if (!message.deletedForEveryone) {
       const deletedAt = Date.now();
-      const wipe: (keyof DirectMessageRecord)[] = ['mediaUrl', 'mediaType', 'attachments', 'audioDuration', 'replyTo', 'editedAt'];
+      const wipe: (keyof DirectMessageRecord)[] = ['mediaUrl', 'mediaType', 'attachments', 'audioDuration', 'replyTo', 'editedAt', 'location', 'poll'];
+      // Live location: sharing stops for good (the timer and session go too).
+      if (message.location?.live) await chatCards.endLive('dm', message._id, 'deleted').catch(() => undefined);
       if (found.store === 'dm') await db.updateDirectMessage(message._id, { set: { deletedForEveryone: true, deletedAt, text: '' }, unset: wipe });
       else db.updateLegacyMessage(message._id, { deletedForEveryone: true, text: '' }, ['mediaUrl', 'mediaType', 'attachments', 'audioDuration', 'replyTo', 'editedAt', 'editHistory']);
     }
@@ -2273,6 +2279,8 @@ app.post('/api/dm/message/:id/delete', async (req: Request, res: Response) => {
     syncUnread(message.receiverId);
     return res.json({ success: true, message: updated ? presentDmFor(authUser.id, updated) : null });
   }
+  // The sender hiding their own live location also stops sharing it (no tracking left running unseen).
+  if (found.store === 'dm' && message.senderId === authUser.id && liveIsActive(message.location)) await chatCards.endLive('dm', message._id, 'deleted').catch(() => undefined);
   if (found.store === 'dm') await db.updateDirectMessage(message._id, { addDeletedFor: authUser.id });
   else db.deleteMessageForUser(message._id, authUser.id);
   socketManager.sendToUser(authUser.id, { type: 'direct_message_hidden', id: message._id });
@@ -2620,7 +2628,24 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
       else mediaType = 'file';
     }
   }
-  if (!text && !mediaUrl && attachments.length === 0) return res.status(400).json({ error: 'Message text or an attachment is required' });
+  // Echat Chat cards: a location (sent as sharedLocation: `location` is a profile text field for the form checks) or a poll, never with text or files.
+  let location: DirectMessageRecord['location'];
+  let poll: DirectMessageRecord['poll'];
+  if (req.body?.sharedLocation !== undefined || req.body?.poll !== undefined) {
+    if (text || mediaUrl || attachments.length || (req.body?.sharedLocation !== undefined && req.body?.poll !== undefined)) return res.status(400).json({ error: 'Send a location or a poll on its own.' });
+    if (req.body?.sharedLocation !== undefined) {
+      const cleaned = cleanLocationInput(req.body.sharedLocation);
+      if ('error' in cleaned) return res.status(400).json({ error: cleaned.error });
+      // Forwarding never starts a new live session (only the person sharing can start one).
+      if (cleaned.location.live && req.body?.forwarded === true) return res.status(400).json({ error: 'A live location can\'t be forwarded.' });
+      location = cleaned.location;
+    } else {
+      const cleaned = cleanPollInput(req.body.poll, authUser.id);
+      if ('error' in cleaned) return res.status(400).json({ error: cleaned.error });
+      poll = cleaned.poll;
+    }
+  }
+  if (!text && !mediaUrl && attachments.length === 0 && !location && !poll) return res.status(400).json({ error: 'Message text or an attachment is required' });
   // Marketplace cards (listing, offer, offer accepted / declined) are made only by the Marketplace routes.
   if (/^\[(LISTING|OFFER|OFFER_STATUS|PAYMENT)\]/.test(text)) return res.status(400).json({ error: 'Use the Marketplace buttons to send offers.' });
   if (text && !text.startsWith('data:') && !text.startsWith('[') && text.length > 2000) return res.status(400).json({ error: 'Message must be 2000 characters or fewer' });
@@ -2665,6 +2690,8 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     ...(mediaUrl ? { mediaUrl, mediaType } : {}),
     ...(audioDuration !== undefined ? { audioDuration } : {}),
     ...(attachments.length ? { attachments } : {}),
+    ...(location ? { location } : {}),
+    ...(poll ? { poll } : {}),
     createdAt: Date.now(),
     readAt: null,
     ...(lifetime > 0 ? { expiresAt: Date.now() + lifetime * 1000 } : {}),
@@ -2682,18 +2709,19 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     }
     const receiver = db.getUserById(receiverId);
     if (receiver) {
+      if (location?.live) chatCards.liveStarted('dm', message);
       socketManager.sendToUser(authUser.id, {
         type: 'direct_message',
-        message: presentDm(message),
+        message: presentDmFor(authUser.id, message),
         partner: db.sanitizeUser(receiver, authUser.id)
       });
       socketManager.sendToUser(receiverId, {
         type: 'direct_message',
-        message: presentDm(message),
+        message: presentDmFor(receiverId, message),
         partner: db.sanitizeUser(authUser, receiverId)
       });
       // Never base64 in a notification: voice -> "🎤 Voice message", photo -> "📷 Photo", text -> 50 chars.
-      const preview = viewOnce ? (viewOnce === 'voice' ? 'Voice message (view once)' : 'Photo (view once)') : messagePreview({ text, mediaType, mediaUrl, attachments });
+      const preview = viewOnce ? (viewOnce === 'voice' ? 'Voice message (view once)' : 'Photo (view once)') : messagePreview({ text, mediaType, mediaUrl, attachments, location, poll });
       // Locked chat (Advanced Security): the notification says only "New message", no name, no words.
       const lockedForReceiver = (receiver.security?.advanced?.lockedChats || []).includes(authUser.id);
       // Muted chat: the message arrives (and counts as unread) but no notification, push or sound.
@@ -2707,7 +2735,7 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
       // Chat with EWORLD / E-Chat Admin: the E-Chat Assistant answers in a moment (unless the admin took over).
       autoAssistant.onMessage(authUser, receiver);
     }
-    return res.status(201).json(presentDm(message));
+    return res.status(201).json(presentDmFor(authUser.id, message));
   } catch (error) {
     console.error('[DM] Could not send message:', error);
     return res.status(503).json({ error: 'Messages are not available right now. Please try again.' });
@@ -2726,7 +2754,8 @@ app.get('/api/support/contact', (req: Request, res: Response) => {
 });
 
 // ----- Echat Chat groups (server/chatGroups.ts) -----
-groupUnread = registerChatGroupRoutes(app, {
+const chatGroupRoutes = registerChatGroupRoutes(app, {
+  cards: () => chatCards,
   getAuthUser: req => getAuthUser(req),
   sendToUser: (userId, data) => socketManager.sendToUser(userId, data),
   pushTo,
@@ -2742,7 +2771,49 @@ groupUnread = registerChatGroupRoutes(app, {
     notifyAdmins(reporter.id, `Report from ${reporter.name} · ${text}`.slice(0, 700), subjectUserId);
     return {};
   }
-}).unreadFor;
+});
+groupUnread = chatGroupRoutes.unreadFor;
+
+// ----- Echat Chat location and poll messages (server/chatCards.ts) -----
+chatCards = registerChatCardRoutes(app, {
+  getAuthUser: req => getAuthUser(req),
+  storage: () => db.moduleStorage(),
+  async findMessage(id, viewerId) {
+    if (id.startsWith('gm_')) {
+      const message = await db.getGroupMessage(id);
+      const group = message ? db.getChatGroup(message.groupId) : undefined;
+      if (!message || !group || message.system || !groupMessageVisible(viewerId, group, message)) return null;
+      return { kind: 'group', message, isChatAdmin: group.admins.includes(viewerId) };
+    }
+    const found = await findChatMessage(id);
+    const message = found?.message;
+    if (!found || found.store !== 'dm' || !message || (message.senderId !== viewerId && message.receiverId !== viewerId) || !visibleDm(viewerId, message)) return null;
+    return { kind: 'dm', message, isChatAdmin: false };
+  },
+  async findAny(kind, id) {
+    return kind === 'group' ? db.getGroupMessage(id) : db.getDirectMessage(id);
+  },
+  async save(kind, id, update) {
+    if (kind === 'group') await db.updateGroupMessage(id, update);
+    else await db.updateDirectMessage(id, update);
+  },
+  async emit(kind, id) {
+    if (kind === 'group') { await chatGroupRoutes.emitMessageUpdate(id); return; }
+    const message = await db.getDirectMessage(id);
+    if (message) emitMessageUpdate(message);
+  },
+  async notifyStopped(kind, id, sender) {
+    const notice = { type: 'live_location_stopped', messageId: id, senderId: sender.id, senderName: sender.name };
+    if (kind === 'group') {
+      const message = await db.getGroupMessage(id);
+      const group = message ? db.getChatGroup(message.groupId) : undefined;
+      group?.members.filter(member => member !== sender.id).forEach(member => socketManager.sendToUser(member, { ...notice, chatId: group.id }));
+      return;
+    }
+    const message = await db.getDirectMessage(id);
+    if (message) socketManager.sendToUser(message.receiverId, { ...notice, chatId: sender.id });
+  }
+});
 
 // ----- Echat Channels (Echat Chat > Updates; its own module and MongoDB collections) -----
 registerChannelRoutes(app, {

@@ -27,6 +27,23 @@ export async function startFakeTranslate() {
       const raw = Buffer.concat(chunks).toString();
       if (url.pathname === '/__calls') return send(200, { calls: state.calls });
 
+      // OpenStreetMap Nominatim stand-in (place search / address lookup for Echat Chat locations).
+      // "nowhere…" finds nothing; "placesdown…" fails like an outage.
+      if (url.pathname === '/search' || url.pathname === '/reverse') {
+        state.calls.push({ kind: 'places', path: url.pathname, q: url.searchParams.get('q') || '', agent: req.headers['user-agent'] || '' });
+        if (url.pathname === '/reverse') {
+          const lat = Number(url.searchParams.get('lat')), lon = Number(url.searchParams.get('lon'));
+          return send(200, { lat: String(lat), lon: String(lon), name: 'Lumley Beach Road', display_name: `Lumley Beach Road, Freetown, Sierra Leone (${lat.toFixed(3)})`, address: { road: 'Lumley Beach Road', city: 'Freetown' } });
+        }
+        const q = (url.searchParams.get('q') || '').toLowerCase();
+        if (q.startsWith('placesdown')) return send(503, { error: 'down' });
+        if (q.startsWith('nowhere')) return send(200, []);
+        return send(200, [
+          { lat: '8.4657', lon: '-13.2317', name: 'National Stadium', display_name: 'National Stadium, Brookfields, Freetown, Sierra Leone', address: { amenity: 'National Stadium' } },
+          { lat: '8.4840', lon: '-13.2299', name: 'Cotton Tree', display_name: 'Cotton Tree, Siaka Stevens Street, Freetown, Sierra Leone', address: { amenity: 'Cotton Tree' } }
+        ]);
+      }
+
       if (url.pathname === '/v1/messages' && req.method === 'POST') {
         let body = {};
         try { body = JSON.parse(raw || '{}'); } catch { /* empty */ }
@@ -89,7 +106,7 @@ export async function startFakeTranslate() {
     url, state,
     // The test server uses MyMemory (the default provider) through this stand-in; quota pause kept short.
     // MyMemory first, the fake Claude as the backup; pauses kept short so tests can watch them end.
-    env: { TRANSLATE_PROVIDER: 'mymemory', MYMEMORY_ENDPOINT: url, TRANSLATE_FALLBACKS: 'claude', TRANSLATE_ANTHROPIC_API_KEY: FAKE_TRANSLATE_KEY, TRANSLATE_CLAUDE_BASE_URL: url, TRANSLATE_QUOTA_PAUSE_MS: '2500', TRANSLATE_BUSY_PAUSE_MS: '1500', TRANSLATE_RETRY_DELAY_MS: '100' },
+    env: { TRANSLATE_PROVIDER: 'mymemory', MYMEMORY_ENDPOINT: url, TRANSLATE_FALLBACKS: 'claude', TRANSLATE_ANTHROPIC_API_KEY: FAKE_TRANSLATE_KEY, TRANSLATE_CLAUDE_BASE_URL: url, TRANSLATE_QUOTA_PAUSE_MS: '2500', TRANSLATE_BUSY_PAUSE_MS: '1500', TRANSLATE_RETRY_DELAY_MS: '100', NOMINATIM_URL: url, ECHAT_TEST_LIVE_MINUTE_MS: '400' },
     close: () => new Promise(resolve => server.close(resolve))
   };
 }

@@ -128,6 +128,10 @@ export interface DirectMessage {
   /** View once: the photo / voice note is opened once with api.openViewOnce, then removed. */
   viewOnce?: 'photo' | 'voice';
   viewedAt?: number;
+  /** Echat Chat: a shared place or live location. */
+  location?: import('./chatCards').ChatLocation;
+  /** Echat Chat: a poll (counts, and voter ids only when it is not anonymous). */
+  poll?: import('./chatCards').ChatPoll;
 }
 
 import type { ChatSettingsData } from './chatSettings';

@@ -18,6 +18,7 @@ import { realAvatar } from './avatar.js';
 import { isChatMuted } from './chatSettings.js';
 import { messagePreview } from './messagePreview.js';
 import type { GroupMessageRecord } from './persistence.js';
+import { cleanLocationInput, cleanPollInput, liveIsActive, presentCards, type ChatCardsApi } from './chatCards.js';
 import type { PushPayload } from './push.js';
 import type { ChatGroup, User } from './types.js';
 
@@ -40,6 +41,8 @@ export interface ChatGroupDeps {
   isAdminUser(user: User): boolean;
   /** Save a report about a group message for the Echat team. */
   reportMessage(reporter: User, text: string, subjectUserId: string): { error?: string };
+  /** Location / poll messages (live location timers). */
+  cards?: () => ChatCardsApi;
 }
 
 const nameOf = (id: string) => db.getUserById(id)?.name || 'Echat user';
@@ -62,15 +65,18 @@ export function addProblem(adder: User, targetId: string, isTeam: boolean): stri
 }
 
 /** Who sees which message: members, from when they joined, not hidden by "Delete for me" / "Clear chat". */
-function visibleTo(viewerId: string, group: ChatGroup, m: GroupMessageRecord): boolean {
+export function visibleTo(viewerId: string, group: ChatGroup, m: GroupMessageRecord): boolean {
   if (!group.members.includes(viewerId)) return false;
   if (m.createdAt < Number(group.joinedAt[viewerId] || 0)) return false;
   if ((m.deletedFor || []).includes(viewerId)) return false;
   return m.createdAt > db.chatClearedAt(viewerId, group.id);
 }
 
-/** A message as the app receives it (shaped like a private-chat message, with the group and sender name). */
-export function presentGroupMessage(m: GroupMessageRecord) {
+/**
+ * A message as the app receives it (shaped like a private-chat message, with the group and sender name).
+ * viewerId: polls carry that person's own choice; anonymous polls never carry anyone's.
+ */
+export function presentGroupMessage(m: GroupMessageRecord, viewerId?: string) {
   const sender = db.getUserById(m.senderId);
   const base = {
     _id: m._id, groupId: m.groupId, senderId: m.senderId, receiverId: m.groupId, createdAt: m.createdAt, readAt: null,
@@ -82,7 +88,7 @@ export function presentGroupMessage(m: GroupMessageRecord) {
   if (m.deletedForEveryone) return { ...base, text: '', deletedForEveryone: true, ...(m.deletedAt ? { deletedAt: m.deletedAt } : {}), ...(m.deletedByAdmin ? { deletedByAdmin: true } : {}) };
   const { deletedFor: _hidden, ...rest } = m;
   void _hidden;
-  return { ...rest, ...base };
+  return { ...presentCards(rest, viewerId), ...base };
 }
 
 /** The group as one member sees it. Read times only between people who both have read receipts on. */
@@ -169,7 +175,7 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
         const recent = await db.listGroupMessages(group.id, Math.max(Number(group.joinedAt[user.id] || 0) - 1, db.chatClearedAt(user.id, group.id)), 20);
         const last = [...recent].reverse().find(m => visibleTo(user.id, group, m)) || null;
         const unreadCount = await db.countGroupUnread(group.id, since, user.id);
-        return { group: presentGroup(group, user.id), lastMessage: last ? presentGroupMessage(last) : null, unreadCount };
+        return { group: presentGroup(group, user.id), lastMessage: last ? presentGroupMessage(last, user.id) : null, unreadCount };
       }));
       rows.sort((a, b) => (b.lastMessage?.createdAt || b.group.createdAt) - (a.lastMessage?.createdAt || a.group.createdAt));
       res.setHeader('Cache-Control', 'no-store');
@@ -364,7 +370,7 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
       const before = Math.max(0, Number(req.query.before) || 0);
       const page = await db.listGroupMessages(group.id, since, limit + 1, before);
       const hasMore = page.length > limit;
-      const rows = page.slice(hasMore ? 1 : 0).filter(m => visibleTo(user.id, group, m)).map(presentGroupMessage);
+      const rows = page.slice(hasMore ? 1 : 0).filter(m => visibleTo(user.id, group, m)).map(m => presentGroupMessage(m, user.id));
       res.setHeader('Cache-Control', 'no-store');
       res.json({ messages: rows, group: presentGroup(group, user.id), hasMore });
     } catch (error) {
@@ -386,12 +392,28 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
       const existing = await db.getGroupMessage(messageId).catch(() => null);
       return existing && existing.senderId === user.id && existing.groupId === group.id ? existing : null;
     };
-    { const existing = await alreadySent(); if (existing) return res.status(200).json(presentGroupMessage(existing)); }
+    { const existing = await alreadySent(); if (existing) return res.status(200).json(presentGroupMessage(existing, user.id)); }
     if (clientId && sendsInFlight.has(messageId)) return res.status(409).json({ error: 'This message is already being sent.', code: 'already-sending' });
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
     const attachments = cleanAttachments(req.body?.attachments);
     if (!attachments) return res.status(400).json({ error: 'One or more attachments are invalid' });
-    if (!text && !attachments.length) return res.status(400).json({ error: 'Message text or an attachment is required' });
+    // Echat Chat cards: a location (field sharedLocation) or a poll, on its own, never with text or files.
+    let location: GroupMessageRecord['location'];
+    let poll: GroupMessageRecord['poll'];
+    if (req.body?.sharedLocation !== undefined || req.body?.poll !== undefined) {
+      if (text || attachments.length || (req.body?.sharedLocation !== undefined && req.body?.poll !== undefined)) return res.status(400).json({ error: 'Send a location or a poll on its own.' });
+      if (req.body?.sharedLocation !== undefined) {
+        const cleaned = cleanLocationInput(req.body.sharedLocation);
+        if ('error' in cleaned) return res.status(400).json({ error: cleaned.error });
+        if (cleaned.location.live && req.body?.forwarded === true) return res.status(400).json({ error: 'A live location can\'t be forwarded.' });
+        location = cleaned.location;
+      } else {
+        const cleaned = cleanPollInput(req.body.poll, user.id);
+        if ('error' in cleaned) return res.status(400).json({ error: cleaned.error });
+        poll = cleaned.poll;
+      }
+    }
+    if (!text && !attachments.length && !location && !poll) return res.status(400).json({ error: 'Message text or an attachment is required' });
     if (RESERVED_TEXT.test(text)) return res.status(400).json({ error: 'This kind of message can\'t be sent to a group.' });
     if (text.startsWith('data:')) return res.status(400).json({ error: 'Send photos and files with the attach button.' });
     if (!text.startsWith('[') && text.length > 2000) return res.status(400).json({ error: 'Message must be 2000 characters or fewer' });
@@ -406,6 +428,8 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
     const message: GroupMessageRecord = {
       _id: messageId, groupId: group.id, senderId: user.id, text,
       ...(attachments.length ? { attachments } : {}),
+      ...(location ? { location } : {}),
+      ...(poll ? { poll } : {}),
       ...(replyTo ? { replyTo } : {}),
       ...(req.body?.forwarded === true ? { forwarded: true } : {}),
       createdAt: Date.now()
@@ -413,18 +437,18 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
     if (clientId) { sendsInFlight.add(messageId); res.on('finish', () => sendsInFlight.delete(messageId)); res.on('close', () => sendsInFlight.delete(messageId)); }
     try {
       try { await db.insertGroupMessage(message); }
-      catch (error) { const existing = await alreadySent(); if (existing) return res.status(200).json(presentGroupMessage(existing)); throw error; }
+      catch (error) { const existing = await alreadySent(); if (existing) return res.status(200).json(presentGroupMessage(existing, user.id)); throw error; }
+      if (location?.live) deps.cards?.().liveStarted('group', message);
       // I have read my own chat up to here.
       const fresh = db.changeChatGroup(group.id, g => { g.lastRead[user.id] = message.createdAt; }) || group;
-      const shown = presentGroupMessage(message);
-      tellMembers(fresh, () => ({ type: 'chat_group_message', groupId: group.id, groupName: group.name, message: shown }));
+      tellMembers(fresh, memberId => ({ type: 'chat_group_message', groupId: group.id, groupName: group.name, message: presentGroupMessage(message, memberId) }));
       const preview = messagePreview(message);
       const listeners = fresh.members.filter(id => id !== user.id);
       for (const id of listeners) deps.syncUnread(id);
       // Muted group: the message arrives (and counts as unread) but no push.
       const toPush = listeners.filter(id => !isChatMuted(db.getUserById(id)?.chatSettings, group.id)).slice(0, MAX_GROUP_MEMBERS);
       if (toPush.length) deps.pushTo(toPush, { kind: 'message', title: fresh.name, body: `${user.name}: ${preview}`, url: `/messages?group=${encodeURIComponent(group.id)}`, tag: `chatgroup-${group.id}`, ...(fresh.photo && /^https:\/\//.test(fresh.photo) ? { icon: fresh.photo } : {}) });
-      res.status(201).json(shown);
+      res.status(201).json(presentGroupMessage(message, user.id));
     } catch (error) {
       console.error('[Groups] send failed:', error instanceof Error ? error.message : error);
       res.status(503).json({ error: 'Messages are not available right now. Please try again.' });
@@ -438,12 +462,12 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
     if (!message || message.groupId !== group.id || message.system || !visibleTo(user.id, group, message)) { res.status(404).json({ error: 'Message not found' }); return null; }
     return message;
   };
-  const emitUpdate = async (group: ChatGroup, id: string) => {
+  /** Send the new version to every member who can see it (each gets their own view); returns `viewerId`'s view. */
+  const emitUpdate = async (group: ChatGroup, id: string, viewerId?: string) => {
     const updated = await db.getGroupMessage(id);
     if (!updated) return null;
-    const shown = presentGroupMessage(updated);
-    tellMembers(group, memberId => (visibleTo(memberId, group, updated) ? { type: 'chat_group_message_updated', groupId: group.id, message: shown } : null));
-    return shown;
+    tellMembers(group, memberId => (visibleTo(memberId, group, updated) ? { type: 'chat_group_message_updated', groupId: group.id, message: presentGroupMessage(updated, memberId) } : null));
+    return presentGroupMessage(updated, viewerId);
   };
 
   app.patch('/api/chat-groups/:id/messages/:messageId', async (req, res) => {
@@ -457,7 +481,7 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
     if (!text || text.length > 2000 || MEDIA_TEXT.test(text) || RESERVED_TEXT.test(text)) return res.status(400).json({ error: 'Type the new message (up to 2000 characters).' });
     if (text !== message.text) await db.updateGroupMessage(message._id, { set: { text, editedAt: Date.now() } });
-    res.json(await emitUpdate(group, message._id));
+    res.json(await emitUpdate(group, message._id, user.id));
   });
 
   /** Delete for me, or for everyone (my own messages; admins can delete anyone's). */
@@ -469,10 +493,14 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
       const mine = message.senderId === user.id;
       if (!mine && !isGroupAdmin(group, user.id)) return res.status(403).json({ error: 'You can only delete your own messages for everyone.' });
       if (!message.deletedForEveryone) {
-        await db.updateGroupMessage(message._id, { set: { deletedForEveryone: true, deletedAt: Date.now(), text: '', ...(mine ? {} : { deletedByAdmin: true }) }, unset: ['mediaUrl', 'mediaType', 'attachments', 'audioDuration', 'replyTo', 'editedAt', 'reactions'] });
+        // Live location: sharing stops for good first (timer and session too).
+        if (message.location?.live) await deps.cards?.().endLive('group', message._id, 'deleted').catch(() => undefined);
+        await db.updateGroupMessage(message._id, { set: { deletedForEveryone: true, deletedAt: Date.now(), text: '', ...(mine ? {} : { deletedByAdmin: true }) }, unset: ['mediaUrl', 'mediaType', 'attachments', 'audioDuration', 'replyTo', 'editedAt', 'reactions', 'location', 'poll'] });
       }
-      return res.json({ success: true, message: await emitUpdate(group, message._id) });
+      return res.json({ success: true, message: await emitUpdate(group, message._id, user.id) });
     }
+    // The sender hiding their own live location also stops sharing it.
+    if (message.senderId === user.id && liveIsActive(message.location)) await deps.cards?.().endLive('group', message._id, 'deleted').catch(() => undefined);
     await db.updateGroupMessage(message._id, { addDeletedFor: user.id });
     deps.sendToUser(user.id, { type: 'chat_group_message_hidden', groupId: group.id, id: message._id });
     res.json({ success: true });
@@ -489,7 +517,7 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
     if (emoji === null) delete reactions[user.id]; else reactions[user.id] = String(emoji);
     if (Object.keys(reactions).length) await db.updateGroupMessage(message._id, { set: { reactions } });
     else await db.updateGroupMessage(message._id, { unset: ['reactions'] });
-    res.json(await emitUpdate(group, message._id));
+    res.json(await emitUpdate(group, message._id, user.id));
   });
 
   app.post('/api/chat-groups/:id/messages/:messageId/report', async (req, res) => {
@@ -527,8 +555,14 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
     res.json({ success: true, clearedAt: now });
   });
 
-  /** Unread group messages for the app badge. */
   return {
+    /** A group message changed outside these routes (poll vote, live location): send it to the members. */
+    async emitMessageUpdate(id: string) {
+      const message = await db.getGroupMessage(id);
+      const group = message ? db.getChatGroup(message.groupId) : undefined;
+      if (group) await emitUpdate(group, id);
+    },
+    /** Unread group messages for the app badge. */
     async unreadFor(userId: string): Promise<number> {
       let total = 0;
       for (const group of db.chatGroupsFor(userId)) {

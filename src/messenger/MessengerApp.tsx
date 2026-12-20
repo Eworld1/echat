@@ -27,6 +27,7 @@ import { OPEN_PROFILE_EVENT } from '../utils/profileNav';
 import { onBackActionOpened, runTopBackAction } from '../hooks/useBackButton';
 import { readCachedConversations, readCachedMessages, readCachedProfile, saveCachedProfile, type CachedProfile } from '../services/chatCache';
 import { messagePreview } from '../../server/messagePreview';
+import { resumeLiveSharing } from '../services/chatCards';
 import type { User } from '../types';
 
 const CONTINUED_KEY = 'echat_messenger_continued';
@@ -188,6 +189,8 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
     window.requestAnimationFrame(() => setOpenUserId(partner.id));
   };
 
+  // Live location I was sharing before the app closed: carry on (only while its time lasts, only if location is still allowed).
+  useEffect(() => { void resumeLiveSharing(); }, [user.id]);
   // Clean the URL (?install=1, ?chat=…, ?from=echat) so a refresh doesn't repeat them.
   useEffect(() => { if (window.location.search) window.history.replaceState(null, '', CHAT_BASE); }, []);
   // Phone Back / swipe-back like WhatsApp: each chat or sheet that opens adds one history entry and Back

@@ -1,3 +1,4 @@
+import type { StoredLocation, StoredPoll } from './chatCards.js';
 /**
  * Write-through persistence.
  *
@@ -82,6 +83,10 @@ export interface DirectMessageRecord {
   reactions?: Record<string, string>;
   /** Sent with Forward (shows "Forwarded"). */
   forwarded?: boolean;
+  /** Echat Chat: a shared place or live location (server/chatCards.ts). */
+  location?: StoredLocation;
+  /** Echat Chat: a poll, with its votes (server/chatCards.ts). */
+  poll?: StoredPoll;
 }
 
 /** One message in a group chat. System lines ("Ama added Musa") have `system` and no sender text to edit. */
@@ -104,6 +109,8 @@ export interface GroupMessageRecord {
   replyTo?: { id: string; senderId: string; senderName: string; preview: string };
   reactions?: Record<string, string>;
   forwarded?: boolean;
+  location?: StoredLocation;
+  poll?: StoredPoll;
   system?: { kind: 'created' | 'added' | 'removed' | 'left' | 'renamed' | 'description' | 'photo' | 'admin' | 'settings'; actorId: string; targetIds?: string[]; detail?: string };
 }
 

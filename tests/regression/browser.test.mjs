@@ -1080,8 +1080,8 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       const ownerNotes = async () => { const list = (await call(owner, 'GET', '/api/notifications')).json; return Array.isArray(list) ? list : list.notifications || []; };
       assert.ok(await waitFor(async () => (await ownerNotes()).some(n => /Official warning/.test(n.message) && /Please stop the spam/.test(n.message)), 10000), 'owner warned with the note');
       await dp.evaluate(() => document.querySelector('[data-testid=reports-filter-all]').click());
-      await dp.waitForSelector(`${card(secondId)} [data-testid=report-suspend]`, { timeout: 10000 });
-      await dp.evaluate(sel => document.querySelector(`${sel} [data-testid=report-suspend]`).click(), card(secondId));
+      // The list redraws when the warning arrives live: click once the button is there (again if it was replaced).
+      assert.ok(await waitFor(() => dp.evaluate(sel => { const el = document.querySelector(`${sel} [data-testid=report-suspend]`); el?.click(); return Boolean(el); }, card(secondId)), 10000), 'Suspend clicked');
       await dp.waitForSelector('[role=alertdialog]', { timeout: 5000 });
       await dp.evaluate(() => [...document.querySelectorAll('[role=alertdialog] button')].pop().click());
       assert.ok(await waitFor(async () => (await call(owner, 'POST', `/api/channels/${second.id}/posts`, { text: `try ${stamp}` })).status === 423, 10000), 'suspended');
@@ -1100,6 +1100,243 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       assert.ok(await noOverflow(dp) <= 1, 'fits the desktop');
     } finally {
       await normalApp.browser.close(); await teamApp.browser.close(); await deskApp.browser.close();
+    }
+  });
+
+  it('Location and Poll in Echat Chat: permission denied / unavailable, current, search, pin, live (15 min ends, 8 h updates + stop, 1 h), polls in a group and a chat, live results, end, Forward rules; not in the main app (phone + desktop)', async () => {
+    const ama = await newAccount('Ama Location');
+    const kofi = await newAccount('Kofi Location');
+    const stamp = Date.now().toString(36);
+    await call(kofi, 'POST', `/api/dm/${ama.uid}`, { text: `Where are you ${stamp}?` });
+    const phone = await openBrowser(SIZES.phone);
+    const desk = await openBrowser(SIZES.desktop);
+    const loginChat = async (page, who, partner) => {
+      await page.goto(`${stack.webUrl}/chat?from=echat&chat=${partner.uid}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', who.email);
+      await page.type('#echat-current-password', who.password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      assert.ok(await waitFor(async () => (await bodyText(page)).includes(`Where are you ${stamp}?`), 20000), `${who.name} sees the chat`);
+      await closePrompts(page);
+    };
+    const click = (page, selector) => page.evaluate(sel => { const el = [...document.querySelectorAll(sel)].filter(item => item.offsetParent || item.getClientRects().length).pop(); el?.click(); return Boolean(el); }, selector);
+    const openAttach = async (page, item) => {
+      await page.evaluate(() => document.querySelector('button[aria-label="Attach files"]').click());
+      await page.waitForSelector(`[data-testid=${item}]`, { timeout: 5000 });
+      await page.evaluate(sel => document.querySelector(sel).click(), `[data-testid=${item}]`);
+    };
+    const dm = async () => { const data = (await call(kofi, 'GET', `/api/dm/${ama.uid}`)).json; return Array.isArray(data) ? data : data.messages; };
+    const cards = page => page.$$eval('[data-testid=location-card]', els => els.map(el => ({ live: el.dataset.live, text: el.innerText })));
+    try {
+      const { page } = phone;
+      const origin = new URL(stack.webUrl).origin;
+      const context = phone.browser.defaultBrowserContext();
+      await loginChat(page, ama, kofi);
+      await loginChat(desk.page, kofi, ama);
+
+      // 1) Location permission blocked: a plain explanation with how to fix it; nothing is asked or sent.
+      await context.overridePermissions(origin, []);
+      await openAttach(page, 'attach-location');
+      await page.waitForSelector('[data-testid=location-sheet]', { timeout: 15000 });
+      await page.evaluate(() => document.querySelector('[data-testid=send-current]').click());
+      await page.waitForSelector('[data-testid=location-problem][data-problem=denied]', { timeout: 10000 });
+      assert.match(await page.$eval('[data-testid=location-problem]', el => el.innerText), /Location permission is off[\s\S]*Try again/);
+      await page.screenshot({ path: path.join(SHOTS, 'location-denied-phone.png') });
+      await page.evaluate(() => document.querySelector('[data-testid=location-cancel]').click());
+      assert.ok(await waitFor(async () => !(await page.$('[data-testid=location-sheet]')), 5000), 'Cancel closes it');
+      assert.equal((await dm()).filter(m => m.location).length, 0, 'nothing sent');
+
+      // 2) Location allowed but the phone can't find it (GPS off): explanation, search and pin still there.
+      await context.overridePermissions(origin, ['geolocation']);
+      const cdp = await page.createCDPSession();
+      await cdp.send('Emulation.setGeolocationOverride', {});
+      await openAttach(page, 'attach-location');
+      await page.waitForSelector('[data-testid=location-problem][data-problem=unavailable]', { timeout: 15000 });
+      assert.match(await page.$eval('[data-testid=location-problem]', el => el.innerText), /not available/i);
+      assert.ok(await page.$('[data-testid=place-search]'), 'search still works without GPS');
+      await page.evaluate(() => document.querySelector('[data-testid=location-cancel]').click());
+
+      // 3) Send my current location: map, address, then the card on both screens; Open in Maps.
+      await page.setGeolocation({ latitude: 8.4844, longitude: -13.2344, accuracy: 10 });
+      await openAttach(page, 'attach-location');
+      assert.ok(await waitFor(async () => /Lumley Beach Road/.test(await page.$eval('[data-testid=current-address]', el => el.innerText).catch(() => '')), 15000), 'the address shows');
+      assert.ok(await page.$('[data-testid=location-map] .leaflet-container, [data-testid=location-map].leaflet-container'), 'the map is there');
+      await page.screenshot({ path: path.join(SHOTS, 'location-sheet-phone.png') });
+      await page.evaluate(() => document.querySelector('[data-testid=send-current]').click());
+      assert.ok(await waitFor(async () => (await cards(page)).some(c => /Lumley Beach Road/.test(c.text)), 10000), 'my card');
+      assert.ok(await waitFor(async () => (await cards(desk.page)).some(c => /Lumley Beach Road/.test(c.text) && /Open in Maps/.test(c.text)), 10000), 'Kofi sees it live with Open in Maps');
+      await desk.page.evaluate(() => { window.__opened = []; window.open = url => { window.__opened.push(url); return null; }; });
+      await click(desk.page, '[data-testid=location-open-maps]');
+      const opened = await desk.page.evaluate(() => window.__opened);
+      assert.ok(opened.some(url => /google\.com\/maps\/search\/\?api=1&query=8\.4844,-13\.2344/.test(url)), JSON.stringify(opened));
+      await desk.page.screenshot({ path: path.join(SHOTS, 'location-card-desktop.png') });
+      assert.equal(await noOverflow(page), 0, 'no sideways scroll on the phone');
+
+      // 4) Search for a place and send it.
+      await openAttach(page, 'attach-location');
+      await page.waitForSelector('[data-testid=place-search]', { timeout: 10000 });
+      await page.type('[data-testid=place-search]', 'stadium');
+      await page.evaluate(() => document.querySelector('[data-testid=place-search-go]').click());
+      await page.waitForSelector('[data-testid=place-result]', { timeout: 10000 });
+      await page.evaluate(() => document.querySelector('[data-testid=place-result]').click());
+      assert.match(await page.$eval('[data-testid=pin-panel]', el => el.innerText), /Selected place[\s\S]*National Stadium/i);
+      await page.evaluate(() => document.querySelector('[data-testid=pin-send]').click());
+      assert.ok(await waitFor(async () => (await cards(desk.page)).some(c => /National Stadium/.test(c.text)), 10000), 'searched place arrives');
+
+      // 5) Drop a pin by tapping the map, then send it.
+      await openAttach(page, 'attach-location');
+      await page.waitForSelector('[data-testid=location-map]', { timeout: 10000 });
+      await sleep(600);
+      const box = await (await page.$('[data-testid=location-map]')).boundingBox();
+      await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.4);
+      await page.waitForSelector('[data-testid=pin-panel]', { timeout: 5000 });
+      assert.match(await page.$eval('[data-testid=pin-panel]', el => el.innerText), /Pinned location/i);
+      await page.evaluate(() => document.querySelector('[data-testid=pin-send]').click());
+      assert.ok(await waitFor(async () => (await dm()).some(m => m.location?.source === 'pin'), 10000), 'pinned spot sent');
+
+      // 6) Live for "15 minutes" (6 s on the test server): both cards end by themselves.
+      await openAttach(page, 'attach-location');
+      await page.waitForSelector('[data-testid=live-open]', { timeout: 10000 });
+      await page.evaluate(() => document.querySelector('[data-testid=live-open]').click());
+      await page.evaluate(() => document.querySelector('[data-testid=live-15]').click());
+      await page.evaluate(() => document.querySelector('[data-testid=live-send]').click());
+      assert.ok(await waitFor(async () => (await cards(desk.page)).some(c => c.live === 'live'), 10000), 'Kofi sees it live');
+      assert.ok(await waitFor(async () => (await cards(desk.page)).every(c => c.live !== 'live') && (await cards(page)).every(c => c.live !== 'live'), 15000), 'it ended by itself on both');
+      assert.match((await cards(desk.page)).find(c => c.live === 'ended').text, /Live location ended[\s\S]*Sharing time is over/);
+
+      // 7) Live for "1 hour": starts; then "8 hours": the phone sends a new spot, Kofi sees it, then Stop.
+      for (const minutes of [60, 480]) {
+        await openAttach(page, 'attach-location');
+        await page.waitForSelector('[data-testid=live-open]', { timeout: 10000 });
+        await page.evaluate(() => document.querySelector('[data-testid=live-open]').click());
+        await page.evaluate(sel => document.querySelector(sel).click(), `[data-testid=live-${minutes}]`);
+        await page.evaluate(() => document.querySelector('[data-testid=live-send]').click());
+        assert.ok(await waitFor(async () => (await cards(page)).some(c => c.live === 'live'), 10000), `live ${minutes}`);
+        if (minutes === 60) {
+          await click(page, '[data-testid=location-card][data-live=live] [data-testid=live-stop]');
+          await page.waitForSelector('[role=alertdialog]', { timeout: 5000 });
+          await page.evaluate(() => [...document.querySelectorAll('[role=alertdialog] button')].pop().click());
+          assert.ok(await waitFor(async () => (await cards(page)).every(c => c.live !== 'live'), 8000));
+        }
+      }
+      const liveMessage = (await dm()).filter(m => m.location?.live?.status === 'live').pop();
+      assert.ok(liveMessage, 'the 8-hour session is live');
+      assert.match((await cards(page)).find(c => c.live === 'live').text, /Updates while Echat Chat is open on this phone/);
+      await page.setGeolocation({ latitude: 8.4901, longitude: -13.2401, accuracy: 8 });
+      assert.ok(await waitFor(async () => (await dm()).find(m => m._id === liveMessage._id)?.location?.lat === 8.4901, 30000), 'the new spot reached the server (sent at most every 15 s)');
+      await page.screenshot({ path: path.join(SHOTS, 'location-live-phone.png') });
+      await click(page, '[data-testid=location-card][data-live=live] [data-testid=live-stop]');
+      await page.waitForSelector('[role=alertdialog]', { timeout: 5000 });
+      assert.match(await page.$eval('[role=alertdialog]', el => el.innerText), /Stop sharing live location\?/);
+      await page.evaluate(() => [...document.querySelectorAll('[role=alertdialog] button')].pop().click());
+      assert.ok(await waitFor(async () => /stopped sharing live location/.test(await bodyText(desk.page)), 8000), 'Kofi is told');
+      assert.ok(await waitFor(async () => (await cards(desk.page)).every(c => c.live !== 'live'), 8000), 'Kofi\'s card ended');
+      assert.equal((await dm()).find(m => m._id === liveMessage._id).location.lat, undefined, 'no coordinates left');
+
+      // Forward: a place can be forwarded, a live location never.
+      const openMenuOn = (p, selector) => p.evaluate(sel => { const el = [...document.querySelectorAll(sel)].pop(); el?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); return Boolean(el); }, selector);
+      await openMenuOn(page, '[data-testid=location-card][data-live=ended]');
+      await page.waitForSelector('[role=menu][aria-label="Message options"]', { timeout: 5000 });
+      assert.ok(!/Forward/.test(await page.$eval('[role=menu][aria-label="Message options"]', el => el.innerText)), 'no Forward on a live location');
+      await page.keyboard.press('Escape');
+      await openMenuOn(page, '[data-testid=location-card][data-live=no]');
+      await page.waitForSelector('[role=menu][aria-label="Message options"]', { timeout: 5000 });
+      assert.match(await page.$eval('[role=menu][aria-label="Message options"]', el => el.innerText), /Reply[\s\S]*Forward/);
+      await page.keyboard.press('Escape');
+
+      // 8) Polls in a group: checks, 12 options max, multiple answers, live results, End poll.
+      const group = (await call(ama, 'POST', '/api/chat-groups', { name: `Poll group ${stamp}`, memberIds: [kofi.uid] })).json.group;
+      await page.evaluate(() => [...document.querySelectorAll('button[aria-label="Back to chats"],button[aria-label="Back"]')].find(b => b.offsetParent)?.click());
+      assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=group-row]')), 10000));
+      await page.evaluate(name => [...document.querySelectorAll('[data-testid=group-row]')].find(b => b.textContent.includes(name))?.click(), `Poll group ${stamp}`);
+      await page.waitForSelector('button[aria-label="Attach files"]', { timeout: 10000 });
+      await openAttach(page, 'attach-poll');
+      await page.waitForSelector('[data-testid=poll-sheet]', { timeout: 10000 });
+      await page.evaluate(() => document.querySelector('[data-testid=poll-send]').click());
+      assert.match(await page.$eval('[data-testid=poll-error]', el => el.innerText), /Write the poll question/);
+      await page.type('[data-testid=poll-question-input]', `Where should we meet ${stamp}?`);
+      for (let i = 0; i < 10; i++) await page.evaluate(() => document.querySelector('[data-testid=poll-add-option]').click());
+      assert.equal((await page.$$('[data-testid=poll-option-input]')).length, 12);
+      assert.equal(await page.$('[data-testid=poll-add-option]'), null, 'no 13th option');
+      assert.match(await page.$eval('[data-testid=poll-max-note]', el => el.innerText), /up to 12/);
+      for (let i = 0; i < 9; i++) await page.evaluate(() => [...document.querySelectorAll('[data-testid=poll-option-remove]')].pop().click());
+      const inputs = await page.$$('[data-testid=poll-option-input]');
+      assert.equal(inputs.length, 3);
+      await inputs[0].type('Lumley');
+      await inputs[2].type('Town');
+      await page.evaluate(() => document.querySelector('[data-testid=poll-send]').click());
+      assert.match(await page.$eval('[data-testid=poll-error]', el => el.innerText), /empty option/, 'empty option refused');
+      await inputs[1].type('lumley');
+      await page.evaluate(() => document.querySelector('[data-testid=poll-send]').click());
+      assert.match(await page.$eval('[data-testid=poll-error]', el => el.innerText), /same/, 'duplicates refused');
+      await page.evaluate(() => { const el = document.querySelectorAll('[data-testid=poll-option-input]')[1]; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, 'Aberdeen'); el.dispatchEvent(new Event('input', { bubbles: true })); });
+      await page.evaluate(() => document.querySelector('[data-testid=poll-multiple]').click());
+      await page.screenshot({ path: path.join(SHOTS, 'poll-create-phone.png') });
+      await page.evaluate(() => document.querySelector('[data-testid=poll-send]').click());
+      assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=poll-card]')), 10000), 'poll in the group');
+      // Kofi (desktop) opens the group and votes for two; Ama sees the numbers change live.
+      await desk.page.evaluate(() => [...document.querySelectorAll('button[aria-label="Back to chats"],button[aria-label="Back"]')].find(b => b.offsetParent)?.click());
+      assert.ok(await waitFor(async () => Boolean(await desk.page.$('[data-testid=group-row]')), 10000));
+      await desk.page.evaluate(name => [...document.querySelectorAll('[data-testid=group-row]')].find(b => b.textContent.includes(name))?.click(), `Poll group ${stamp}`);
+      await desk.page.waitForSelector('[data-testid=poll-card] [data-testid=poll-option]', { timeout: 10000 });
+      await desk.page.evaluate(() => document.querySelectorAll('[data-testid=poll-card] [data-testid=poll-option]')[0].click());
+      assert.ok(await waitFor(async () => (await desk.page.$$eval('[data-testid=poll-option][data-chosen=yes]', els => els.length)) === 1, 8000));
+      await desk.page.evaluate(() => document.querySelectorAll('[data-testid=poll-card] [data-testid=poll-option]')[1].click());
+      assert.ok(await waitFor(async () => (await desk.page.$$eval('[data-testid=poll-option][data-chosen=yes]', els => els.length)) === 2, 8000), 'two answers');
+      assert.ok(await waitFor(async () => JSON.stringify(await page.$$eval('[data-testid=poll-option-percent]', els => els.map(el => el.innerText))) === JSON.stringify(['100%', '100%', '0%']), 10000), 'Ama sees 100% / 100% live');
+      assert.match(await page.$eval('[data-testid=poll-total]', el => el.innerText), /1 person voted[\s\S]*over 100%/);
+      assert.match(await page.$eval('[data-testid=poll-voters]', el => el.innerText), /Kofi Location/, 'not anonymous: names show');
+      // Ama votes, then changes her vote.
+      await page.evaluate(() => document.querySelectorAll('[data-testid=poll-option]')[2].click());
+      assert.ok(await waitFor(async () => (await page.$$eval('[data-testid=poll-option][data-chosen=yes]', els => els.length)) === 1 && !(await page.$eval('[data-testid=poll-option]', el => el.disabled)), 8000));
+      // Tap the same answer again: the vote is taken back.
+      await page.evaluate(() => document.querySelectorAll('[data-testid=poll-option]')[2].click());
+      assert.ok(await waitFor(async () => (await page.$$eval('[data-testid=poll-option][data-chosen=yes]', els => els.length)) === 0 && !(await page.$eval('[data-testid=poll-option]', el => el.disabled)), 8000), 'vote taken back');
+      await page.evaluate(() => document.querySelectorAll('[data-testid=poll-option]')[0].click());
+      assert.ok(await waitFor(async () => JSON.stringify(await desk.page.$$eval('[data-testid=poll-option-count]', els => els.map(el => el.innerText))) === JSON.stringify(['2', '1', '0']), 10000), 'Kofi sees Ama\'s changed vote live');
+      await page.screenshot({ path: path.join(SHOTS, 'poll-card-phone.png') });
+      // Only the creator / admin sees End poll; ending freezes it for everyone.
+      assert.equal(await desk.page.$('[data-testid=poll-end]'), null, 'Kofi did not make it and is not an admin');
+      await page.evaluate(() => document.querySelector('[data-testid=poll-end]').click());
+      await page.waitForSelector('[role=alertdialog]', { timeout: 5000 });
+      await page.evaluate(() => [...document.querySelectorAll('[role=alertdialog] button')].pop().click());
+      assert.ok(await waitFor(async () => Boolean(await desk.page.$('[data-testid=poll-card][data-status=ended]')), 10000), 'ended for Kofi');
+      assert.ok(await desk.page.$$eval('[data-testid=poll-option]', els => els.every(el => el.disabled)), 'no more voting');
+      assert.match(await desk.page.$eval('[data-testid=poll-card]', el => el.innerText), /Ended[\s\S]*Final results/);
+      await desk.page.screenshot({ path: path.join(SHOTS, 'poll-ended-desktop.png') });
+
+      // 9) Anonymous poll in the private chat: totals only, no names, on both screens.
+      await call(ama, 'POST', `/api/dm/${kofi.uid}`, { poll: { question: `Secret ${stamp}?`, options: ['Yes', 'No'], anonymous: true } });
+      await desk.page.evaluate(() => [...document.querySelectorAll('button[aria-label="Back to chats"],button[aria-label="Back"]')].find(b => b.offsetParent)?.click());
+      await desk.page.evaluate(id => window.dispatchEvent(new CustomEvent('echat:open-chat', { detail: { userId: id } })), ama.uid);
+      // Wait for the card itself (the chat list already shows "Poll: Secret…" before the chat opens).
+      assert.ok(await waitFor(async () => desk.page.evaluate(q => [...document.querySelectorAll('[data-testid=poll-card]')].some(el => el.innerText.includes(q)), `Secret ${stamp}?`), 10000), 'the anonymous poll card shows');
+      await desk.page.evaluate(q => { const card = [...document.querySelectorAll('[data-testid=poll-card]')].find(el => el.innerText.includes(q)); card.querySelector('[data-testid=poll-option]').click(); }, `Secret ${stamp}?`);
+      const anonText = async p => p.evaluate(q => [...document.querySelectorAll('[data-testid=poll-card]')].find(el => el.innerText.includes(q))?.innerText || '', `Secret ${stamp}?`);
+      assert.ok(await waitFor(async () => /1 person voted/.test(await anonText(desk.page)), 8000));
+      assert.ok(!/Kofi/.test(await anonText(desk.page)) && /Anonymous/.test(await anonText(desk.page)));
+
+      // 10) The main Echat app: no Location or Poll in +, polls show with "Open Echat Chat to vote".
+      const main = await openBrowser(SIZES.desktop);
+      try {
+        await loginAs(main.page, kofi.email, kofi.password);
+        await goTo(main.page, `/messages?chat=${ama.uid}`);
+        assert.ok(await waitFor(async () => (await bodyText(main.page)).includes(`Secret ${stamp}?`), 20000));
+        await closePrompts(main.page);
+        await main.page.evaluate(() => document.querySelector('button[aria-label="Attach files"]').click());
+        await main.page.waitForSelector('[role=menu][aria-label="Attach media"]', { timeout: 5000 });
+        assert.equal(await main.page.$('[data-testid=attach-location]'), null, 'no Location in the main app');
+        assert.equal(await main.page.$('[data-testid=attach-poll]'), null, 'no Poll in the main app');
+        assert.match(await bodyText(main.page), /Open Echat Chat to vote/);
+        assert.ok(await main.page.$$eval('[data-testid=poll-option]', els => els.every(el => el.disabled)), 'no voting in the main app');
+        assert.deepEqual(main.errors.filter(message => !/^Failed to fetch$/.test(message)), [], 'no app errors in the main app');
+      } finally { await main.browser.close(); }
+      // "Failed to fetch" = an internet request these tests block on purpose (Google, fonts), not an Echat crash.
+      assert.deepEqual(phone.errors.filter(message => !/^Failed to fetch$/.test(message)), [], 'no app errors on the phone');
+      assert.deepEqual(desk.errors.filter(message => !/^Failed to fetch$/.test(message)), [], 'no app errors on the computer');
+    } finally {
+      await phone.browser.close();
+      await desk.browser.close();
     }
   });
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Bell, BellOff, Camera, Check, ChevronDown, ChevronUp, Image as ImageIcon, Loader2, LogOut, MoreVertical, Pencil, Pin, PinOff, Archive, ArchiveRestore, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, X, MessageCircle, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
@@ -23,7 +23,9 @@ import { readInlineMedia } from '../../services/inlineMediaStore';
 import { uploadPhoto, PHOTO_ACCEPT } from '../../services/photoUpload';
 import { savedMessage } from '../../utils/saveMedia';
 import { GroupAvatar, firstName, groupNoticeText, listNames } from './GroupBits';
-import { DayPill, EDIT_WINDOW_MS, MessageBubble, MessageComposer, dedupeMessages, getMessageAttachments, inferredMimeType, isPlainText, isSendingMessage, startOfDay } from '../../pages/MessagesPage';
+import { DayPill, EDIT_WINDOW_MS, LocationSheet, MessageBubble, MessageComposer, PollSheet, dedupeMessages, getMessageAttachments, inferredMimeType, isPlainText, isSendingMessage, startOfDay } from '../../pages/MessagesPage';
+import { ChatCardsContext, type ChatCardsEnv } from './ChatCardBubbles';
+import { pollAsDraft, sendChatCard, type LocationDraft, type PollDraft } from '../../services/chatCards';
 
 /**
  * Echat Chat groups (WhatsApp style): New group, the group chat, and Group info.
@@ -273,7 +275,9 @@ export const GroupChatView: React.FC<{
   onGone: (note: string) => void;
   onMessagePerson: (person: Person) => void;
   onViewProfile: (id: string) => void;
-}> = ({ groupId, initialGroup, people, loadingPeople, onNeedPeople, onBack, onRead, onGroupChanged, onLastMessage, onGone, onMessagePerson, onViewProfile }) => {
+  /** Inside Echat Chat: + offers Location and Poll, and polls can be voted on. */
+  chatApp?: boolean;
+}> = ({ groupId, initialGroup, people, loadingPeople, onNeedPeople, onBack, onRead, onGroupChanged, onLastMessage, onGone, onMessagePerson, onViewProfile, chatApp = false }) => {
   const { user: me } = useAuth();
   const { isConnected } = useSocket();
   const myId = me?.id || '';
@@ -548,6 +552,12 @@ export const GroupChatView: React.FC<{
     catch (err) { setMessages(p => p.map(x => (x._id === m._id ? { ...x, reactions: before } : x))); setSendError(friendlyError(err, 'Could not react. Please try again.')); }
   };
   const forwardTo = async (m: GroupMessage, person: User) => {
+    // A poll goes as a brand-new poll (no votes); a place keeps its spot. Live locations are never forwarded.
+    if (m.poll || m.location) {
+      const card = m.poll ? { poll: pollAsDraft(m.poll) } : { location: { lat: m.location!.lat!, lng: m.location!.lng!, source: m.location!.source === 'live' ? 'pin' : m.location!.source, ...(m.location!.name ? { name: m.location!.name } : {}), ...(m.location!.address ? { address: m.location!.address } : {}) } as LocationDraft };
+      await sendChatCard({ kind: 'dm', id: person.id }, card, { forwarded: true });
+      return;
+    }
     const full = m.text === '[VOICE]' || m.text === '[IMAGE]' ? (await readInlineMedia(m._id)) || m.text : m.text;
     if (full === '[VOICE]' || full === '[IMAGE]') throw new Error('This voice note or photo is not on this phone.');
     await api.sendDm(person.id, full || '', m.attachments, myId, undefined, newClientId(), true);
@@ -583,8 +593,30 @@ export const GroupChatView: React.FC<{
     catch (err) { setNotice(friendlyError(err, 'Could not save. Please try again.')); }
   };
 
+  // Echat Chat: Location and Poll in this group.
+  const [cardSheet, setCardSheet] = useState<'location' | 'poll' | null>(null);
+  const sendCard = async (card: { location: LocationDraft } | { poll: PollDraft }) => {
+    if (!navigator.onLine) throw new Error('You are offline. Connect to the internet to send this.');
+    const reply = replyTo;
+    const sent = await sendChatCard<GroupMessage>({ kind: 'group', id: groupId }, card, { replyToId: reply?._id });
+    nearBottomRef.current = true;
+    setMessages(p => dedupeMessages([...p, sent]) as GroupMessage[]);
+    if (reply) setReplyTo(null);
+  };
+  const cardsEnv = useMemo<ChatCardsEnv>(() => ({
+    chatApp, myId, isChatAdmin: Boolean(group?.admins.includes(myId)),
+    nameOf: id => group?.members.find(member => member.id === id)?.name || 'Former member'
+  }), [chatApp, myId, group]);
+  useEffect(() => {
+    const onStopped = (event: Event) => {
+      const data = (event as CustomEvent<{ chatId?: string; senderName?: string }>).detail;
+      if (data?.chatId === groupId) setNotice(`${data.senderName || 'Someone'} stopped sharing live location`);
+    };
+    window.addEventListener('echat:live-location-stopped', onStopped);
+    return () => window.removeEventListener('echat:live-location-stopped', onStopped);
+  }, [groupId]);
   const canReact = (m: GroupMessage) => !isSendingMessage(m) && !m.deletedForEveryone && !m.system;
-  const canForward = (m: GroupMessage) => canReact(m) && Boolean(m.text || m.attachments?.length);
+  const canForward = (m: GroupMessage) => canReact(m) && (m.location ? !m.location.live && typeof m.location.lat === 'number' : Boolean(m.text || m.attachments?.length || m.poll));
   const canEditMessage = (m: GroupMessage) => m.senderId === myId && isPlainText(m) && Date.now() - m.createdAt <= EDIT_WINDOW_MS;
   const startReply = (m: GroupMessage) => { if (m.deletedForEveryone || m.system) return; setEditing(null); setReplyTo(m); setActionFor(null); setFocusSignal(n => n + 1); };
   const memberLine = group ? listNames(group.members.slice(0, 6).map(member => (member.id === myId ? 'You' : firstName(member.name)))) + (group.members.length > 6 ? '…' : '') : '';
@@ -594,7 +626,7 @@ export const GroupChatView: React.FC<{
     onChanged={next => { setGroup(next); onGroupChanged(next); }} onClose={() => setInfoOpen(false)} onClear={() => void clearChat()} onExit={() => onGone(`You left "${group.name}"`)}
     onMessage={person => onMessagePerson(person)} onProfile={onViewProfile} onNotice={setNotice} />;
 
-  return <>
+  return <ChatCardsContext.Provider value={cardsEnv}>
     <div className="sticky top-0 z-20 flex min-h-[64px] shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-1.5 sm:gap-3 sm:px-5" data-testid="group-chat-header">
       <button type="button" onClick={onBack} className="flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-[#1A1A1A] hover:bg-[#F0F2F5] md:hidden" aria-label="Back"><ArrowLeft size={20} /></button>
       <button type="button" onClick={() => setInfoOpen(true)} className="flex min-w-0 flex-1 items-center gap-2 text-left sm:gap-3" aria-label="Group info">
@@ -668,7 +700,10 @@ export const GroupChatView: React.FC<{
           topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]" /><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={() => { setEditing(null); setDraft(''); }} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16} /></button></div>
             : replyTo ? <ReplyQuote name={replyTo.senderId === myId ? 'You' : replyTo.senderName} preview={`Replying to ${replyTo.senderId === myId ? 'yourself' : firstName(replyTo.senderName)}: ${messagePreview(replyTo)}`} onClose={() => setReplyTo(null)} /> : null}
           value={draft} onChange={setDraft} onSend={() => { myActivity.sent(); return send(); }} onSendMedia={text => { myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files, caption) => { myActivity.sent(); return sendAttachments(files, caption); }}
-          sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording} /></div>}
+          sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording}
+          cardActions={chatApp ? { onLocation: () => setCardSheet('location'), onPoll: () => setCardSheet('poll') } : undefined} /></div>}
+    {cardSheet === 'location' && <Suspense fallback={null}><LocationSheet onSend={draft => sendCard({ location: draft })} onClose={() => setCardSheet(null)} /></Suspense>}
+    {cardSheet === 'poll' && <Suspense fallback={null}><PollSheet onSend={draft => sendCard({ poll: draft })} onClose={() => setCardSheet(null)} /></Suspense>}
     {actionFor && <MessageActionSheet
       preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)}
       onReact={canReact(actionFor) ? emoji => { const target = actionFor; setActionFor(null); void reactTo(target, emoji); } : undefined} myReaction={actionFor.reactions?.[myId]}
@@ -688,7 +723,7 @@ export const GroupChatView: React.FC<{
     {sheetOpen === 'mute' && <MuteSheet uid={myId} partnerId={groupId} partnerName={group?.name || 'this group'} onClose={() => setSheetOpen(null)} />}
     {sheetOpen === 'wallpaper' && <WallpaperSheet uid={myId} partnerId={groupId} partnerName={group?.name || 'this group'} onClose={() => setSheetOpen(null)} />}
     {viewerIndex !== null && <ChatMediaViewer items={mediaItems} index={viewerIndex} onIndexChange={setViewerIndex} onClose={() => setViewerIndex(null)} />}
-  </>;
+  </ChatCardsContext.Provider>;
 };
 
 export default GroupChatView;
