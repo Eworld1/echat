@@ -22,6 +22,7 @@ import { MessagesPage } from '../pages/MessagesPage';
 import { isStandalone } from '../hooks/useInstallPrompt';
 import { useChatInstalled, watchChatInstall } from '../services/chatInstall';
 import { InstallChatSheet } from './InstallChatSheet';
+import { TranslateProvider } from '../components/chat/MessageTranslation';
 import { OPEN_PROFILE_EVENT } from '../utils/profileNav';
 import { onBackActionOpened, runTopBackAction } from '../hooks/useBackButton';
 import { readCachedConversations, readCachedMessages, readCachedProfile, saveCachedProfile, type CachedProfile } from '../services/chatCache';
@@ -223,6 +224,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
   const tabBar = <ChatTabBar tab={tab} onTab={setTab} unread={unread} updatesUnread={channelsUnread} />;
 
   return (
+    <TranslateProvider uid={user.id}>
     <div className="ec-human min-h-[100dvh] bg-white">
       {/* Chats stays mounted (hidden on the other tabs) so open chats, drafts and live updates are kept. */}
       <div className={tab === 'chats' ? '' : 'hidden'}>
@@ -241,6 +243,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
       <MessagePopupHost onOpen={() => setTab('chats')} />
       {installOpen && <InstallChatSheet onClose={() => setInstallOpen(false)} />}
     </div>
+    </TranslateProvider>
   );
 };
 

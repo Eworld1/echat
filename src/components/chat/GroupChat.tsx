@@ -11,6 +11,7 @@ import { useBackButton } from '../../hooks/useBackButton';
 import { groupChatId, useActivitySender, useChatActivity } from '../../services/chatActivity';
 import { ChatActivityIndicator } from '../ChatActivityIndicator';
 import { ChatMediaViewer, downloadChatAttachment, shareChatAttachment, type ChatAttachmentItem, type ChatMediaItem } from '../ChatMediaViewer';
+import { useTranslateAction, wordsOf } from './MessageTranslation';
 import { ConfirmDialog, DeleteMessageModal, ForwardedLabel, MessageActionSheet, ReactionChips, ReplyQuote, ReportMessageSheet, SwipeableMessage } from './ChatActions';
 import { ForwardSheet } from './ForwardSheet';
 import { ChatWallpaperLayer, MuteSheet, WallpaperSheet, muteLabel, saveChatSettings } from './ChatSettingsSheets';
@@ -288,6 +289,7 @@ export const GroupChatView: React.FC<{
   const [replyTo, setReplyTo] = useState<GroupMessage | null>(null);
   const [editing, setEditing] = useState<GroupMessage | null>(null);
   const [actionFor, setActionFor] = useState<GroupMessage | null>(null);
+  const translateAction = useTranslateAction(actionFor?._id, actionFor ? wordsOf(actionFor) : '', actionFor?.senderId === myId);
   const [forwardFor, setForwardFor] = useState<GroupMessage | null>(null);
   const [reportFor, setReportFor] = useState<GroupMessage | null>(null);
   const [deleteFor, setDeleteFor] = useState<GroupMessage | null>(null);
@@ -673,6 +675,7 @@ export const GroupChatView: React.FC<{
       onForward={canForward(actionFor) ? () => { onNeedPeople(); setForwardFor(actionFor); setActionFor(null); } : undefined}
       onReport={actionFor.senderId !== myId && !isSendingMessage(actionFor) ? () => { setReportFor(actionFor); setActionFor(null); } : undefined}
       onInfo={actionFor.senderId === myId && !isSendingMessage(actionFor) ? () => { setInfoFor(actionFor); setActionFor(null); } : undefined}
+      onTranslate={translateAction ? () => { translateAction.run(); setActionFor(null); } : undefined} translateLabel={translateAction?.label}
       onReply={() => startReply(actionFor)} onCopy={() => { const text = actionFor.text; setActionFor(null); void navigator.clipboard?.writeText(text).then(() => setNotice('Copied')).catch(() => setNotice('Could not copy')); }}
       onEdit={() => { const target = actionFor; setReplyTo(null); setEditing(target); setDraft(target.text); setActionFor(null); setFocusSignal(n => n + 1); }}
       onDelete={() => { const target = actionFor; setActionFor(null); setDeleteError(''); setDeleteFor(target); }} onClose={() => setActionFor(null)} />}

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Camera, ChevronDown, ChevronRight, Database, Download, FileText, Flag, HardDrive, HelpCircle,
-  Info, KeyRound, Loader2, Lock, MessagesSquare, Phone, Shield, ShieldCheck, Upload, User as UserIcon, UserX
+  Info, KeyRound, Languages, Loader2, Lock, MessagesSquare, Phone, Shield, ShieldCheck, Upload, User as UserIcon, UserX
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api, type PrivacyChoice, type SecurityView } from '../services/api';
@@ -18,6 +18,8 @@ import { clearInlineMediaKinds, inlineMediaSummary, type InlineKind } from '../s
 import { useOutbox } from '../services/outbox';
 import { backupPasswordProblem, collectBackup, downloadBackup, lockBackup, openBackup, type BackupChat, type BackupData } from '../services/chatBackup';
 import { PushNotificationsCard } from '../components/PushNotifications';
+import { providerName, useTranslateState } from '../components/chat/MessageTranslation';
+import { phoneLanguage } from '../services/translation';
 import type { User } from '../types';
 
 const SecurityPrivacy = React.lazy(() => import('../components/security/SecurityPrivacy').then(module => ({ default: module.SecurityPrivacy })));
@@ -27,7 +29,7 @@ const SecurityPrivacy = React.lazy(() => import('../components/security/Security
  * Help). Every switch here is real: it is saved on the account by the server (or, where it only concerns this
  * phone, like Data Saver and Storage, it says "on this phone"), and shown as saved only after it was saved.
  */
-export type HubPage = 'account' | 'privacy' | 'chats' | 'backup' | 'notifications' | 'storage' | 'security' | 'help';
+export type HubPage = 'account' | 'privacy' | 'chats' | 'backup' | 'translation' | 'notifications' | 'storage' | 'security' | 'help';
 
 /* ------------------------------------------------------------------ small pieces */
 
@@ -320,6 +322,37 @@ const BackupPage: React.FC<{ user: User; onBack: () => void }> = ({ user, onBack
   );
 };
 
+/* ------------------------------------------------------------------ Translation (Echat Chat) */
+
+const TranslationPage: React.FC<{ uid: string; onBack: () => void }> = ({ uid, onBack }) => {
+  const settings = useChatSettings(uid);
+  const state = useTranslateState();
+  const { busy, error, run } = useSaver();
+  const languages = state?.languages || [];
+  const language = settings.translate?.language || state?.target || phoneLanguage();
+  const save = (change: { language?: string; auto?: boolean }, key: string) => void run(key, () => saveChatSettings(uid, { translate: change }));
+  return (
+    <Panel title="Translation" onBack={onBack} testId="settings-translation">
+      <Problem text={error} />
+      {!state?.enabled ? <>
+        <Note>Translation is not available right now. Please try again later.</Note>
+      </> : <>
+        <Heading>My language</Heading>
+        <ChoiceRow testId="translate-language" icon={Languages} title="Translate messages into" value={language}
+          options={languages.map(item => ({ id: item.code, label: `${item.name}${item.native !== item.name ? ` (${item.native})` : ''}${item.beta ? ' · beta' : ''}` }))}
+          onPick={value => save({ language: value }, 'language')} busy={busy === 'language'} />
+        {languages.some(item => item.beta && item.code === language) && <Note>This language is new in translation and may make mistakes. Check important messages with the person.</Note>}
+        <SwitchRow title="Translate automatically" text="Messages in other languages show in your language at once. You can always tap Show original." on={Boolean(settings.translate?.auto)} onChange={on => save({ auto: on }, 'auto')} busy={busy === 'auto'} testId="translate-auto" />
+        <Note>Without automatic translation, press and hold a message and tap Translate. To translate your own message before sending, type it and tap the translate button next to Send.</Note>
+      </>}
+      <Heading>Privacy</Heading>
+      <Note>When you translate, only the words of that message are sent to {providerName(state?.provider || '')}, a translation service, through the Echat server. Your name, your account and who you chat with are not sent. {state?.provider === 'mymemory' ? 'MyMemory is a free public service and may keep the words it translates in its own translation memory, so avoid translating passwords, codes or very private details.' : ''}</Note>
+      <Note>Messages are never changed: the other person still sees exactly what they wrote, and only you see your translation. Translations are kept on the Echat server for up to 30 days so the same words are not translated twice, then deleted.</Note>
+      <Note>Machine translation can make mistakes, especially with slang and names. Krio is not offered yet because the translation service does not support it.</Note>
+    </Panel>
+  );
+};
+
 /* ------------------------------------------------------------------ D. Notifications */
 
 const NotificationsPage: React.FC<{ uid: string; onBack: () => void }> = ({ uid, onBack }) => {
@@ -512,6 +545,7 @@ export const SettingsSections: React.FC<{ onOpen: (page: HubPage) => void }> = (
     <Row icon={UserIcon} title="Account" text="Profile photo, name, About, phone number" onClick={() => onOpen('account')} testId="settings-open-account" />
     <Row icon={Lock} title="Privacy" text="Last seen, profile photo, About, Status, read receipts, blocked" onClick={() => onOpen('privacy')} testId="settings-open-privacy" />
     <Row icon={MessagesSquare} title="Chats" text="Wallpaper, font size, theme, backup and restore" onClick={() => onOpen('chats')} testId="settings-chats" />
+    <Row icon={Languages} title="Translation" text="My language, translate messages automatically" onClick={() => onOpen('translation')} testId="settings-open-translation" />
     <Row icon={Bell} title="Notifications" text="Message and group tones, vibration, pop-up, muted" onClick={() => onOpen('notifications')} testId="settings-open-notifications" />
     <Row icon={HardDrive} title="Storage and data" text="Manage storage, automatic downloads, Data Saver" onClick={() => onOpen('storage')} testId="settings-open-storage" />
     <Row icon={Shield} title="Security" text="Two-step, sessions and devices, security notifications" onClick={() => onOpen('security')} testId="settings-open-security" />
@@ -526,6 +560,7 @@ export const SettingsPages: React.FC<{ user: User; page: HubPage | 'security-ful
     case 'privacy': return <PrivacyPage onBack={back()} onSecurity={() => onPage('security-full')} />;
     case 'chats': return <ChatsPage uid={user.id} onBack={back()} onBackup={() => onPage('backup')} />;
     case 'backup': return <BackupPage user={user} onBack={back('chats')} />;
+    case 'translation': return <TranslationPage uid={user.id} onBack={back()} />;
     case 'notifications': return <NotificationsPage uid={user.id} onBack={back()} />;
     case 'storage': return <StoragePage uid={user.id} onBack={back()} />;
     case 'security': return <SecurityPage onBack={back()} onFull={() => onPage('security-full')} onBackup={() => onPage('backup')} />;

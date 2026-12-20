@@ -37,7 +37,9 @@ export class LearningConflictError extends Error {}
 export const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
 
 /** Collections and their indexes (MongoDB). Every collection is also looked up by id. */
-export const LEARNING_COLLECTIONS: Record<string, { key: Record<string, 1 | -1>; unique?: boolean }[]> = {
+/** One MongoDB index. expireAfterSeconds makes a TTL index (the field must hold a Date). */
+export interface IndexSpec { key: Record<string, 1 | -1>; unique?: boolean; expireAfterSeconds?: number }
+export const LEARNING_COLLECTIONS: Record<string, IndexSpec[]> = {
   profiles: [],
   courses: [{ key: { status: 1, listed: 1, publishedAt: -1 } }, { key: { status: 1, category: 1, publishedAt: -1 } }, { key: { ownerId: 1 } }, { key: { inviteCodeHash: 1 } }],
   course_members: [{ key: { userId: 1, status: 1 } }, { key: { courseId: 1, status: 1, role: 1 } }],
@@ -165,8 +167,8 @@ export interface ModuleStore<Name extends string> {
 const fileCollections = new Map<string, FileCollection<LearnDoc>>();
 
 export function createStoreFactory(): (info: StorageInfo) => LearningStore;
-export function createStoreFactory<Name extends string>(collections: Record<Name, { key: Record<string, 1 | -1>; unique?: boolean }[]>, prefix: string, folder: string): (info: StorageInfo) => ModuleStore<Name>;
-export function createStoreFactory(collections: Record<string, { key: Record<string, 1 | -1>; unique?: boolean }[]> = LEARNING_COLLECTIONS, prefix = 'learn_', folder = 'learning') {
+export function createStoreFactory<Name extends string>(collections: Record<Name, IndexSpec[]>, prefix: string, folder: string): (info: StorageInfo) => ModuleStore<Name>;
+export function createStoreFactory(collections: Record<string, IndexSpec[]> = LEARNING_COLLECTIONS, prefix = 'learn_', folder = 'learning') {
   let indexes: Promise<void> | null = null;
   return (info: StorageInfo): ModuleStore<string> => ({
     mode: info.mode,
@@ -179,7 +181,7 @@ export function createStoreFactory(collections: Record<string, { key: Record<str
       }
       const ready = () => {
         indexes ||= Promise.all(Object.entries(collections).flatMap(([collection, list]) =>
-          list.map(index => info.database().collection(`${prefix}${collection}`).createIndex(index.key, { unique: Boolean(index.unique) }))
+          list.map(index => info.database().collection(`${prefix}${collection}`).createIndex(index.key, index.expireAfterSeconds === undefined ? { unique: Boolean(index.unique) } : { unique: Boolean(index.unique), expireAfterSeconds: index.expireAfterSeconds }))
         )).then(() => undefined).catch(error => { indexes = null; throw new LearningStorageError(`could not prepare ${folder} collections: ${(error as Error).message}`); });
         return indexes;
       };

@@ -5,6 +5,8 @@
  * Every value is checked here: nothing the app sends is stored without passing these rules.
  */
 
+import { isTranslateCode, type TranslateCode } from './translation.js';
+
 export const WALLPAPER_PRESETS = ['echat', 'mint', 'sky', 'sand', 'blush', 'stone', 'olive', 'forest', 'night', 'dots'] as const;
 export type Wallpaper =
   | { kind: 'default'; dim: number }
@@ -31,7 +33,10 @@ export interface ChatSettings {
   notify?: NotifySettings;
   /** Photos / videos in chats that download by themselves, on Wi-Fi and on mobile data. */
   autoDownload?: AutoDownload;
+  /** Echat Chat translation: my language, and whether messages in other languages translate by themselves. */
+  translate?: TranslateSettings;
 }
+export interface TranslateSettings { language: TranslateCode; auto: boolean }
 
 export const MESSAGE_TONES = ['chime', 'pop', 'bell', 'soft', 'none'] as const;
 export type MessageTone = (typeof MESSAGE_TONES)[number];
@@ -172,6 +177,22 @@ export function applyChatSettingsChange(current: ChatSettings | undefined, body:
     const merged: AutoDownload = { wifi: { ...DEFAULT_AUTO_DOWNLOAD.wifi, ...(next.autoDownload?.wifi || {}) }, mobile: { ...DEFAULT_AUTO_DOWNLOAD.mobile, ...(next.autoDownload?.mobile || {}) } };
     merged[network][kind] = change.on;
     next.autoDownload = merged;
+    changed = true;
+  }
+  // { translate: { language?, auto? } }: only the parts sent change.
+  if (body.translate !== undefined) {
+    const change = body.translate as Record<string, unknown> | null;
+    if (!change || typeof change !== 'object') return { error: 'Choose a translation setting.' };
+    const merged: TranslateSettings = { language: 'en', auto: false, ...(next.translate || {}) };
+    if (change.language !== undefined) {
+      if (!isTranslateCode(change.language)) return { error: 'Choose a language from the list.' };
+      merged.language = change.language;
+    }
+    if (change.auto !== undefined) {
+      if (typeof change.auto !== 'boolean') return { error: 'Choose On or Off.' };
+      merged.auto = change.auto;
+    }
+    next.translate = merged;
     changed = true;
   }
   if (!changed) return { error: 'Nothing to change.' };

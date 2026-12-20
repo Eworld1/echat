@@ -35,6 +35,7 @@ import { LiveChatError, createLiveChat, describe, limitsFromEnv } from './server
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './server/chatSettings.js';
 import { registerChatGroupRoutes } from './server/chatGroups.js';
 import { registerChannelRoutes } from './server/channels.js';
+import { registerTranslationRoutes } from './server/translation.js';
 import { callLogFromDoc, callStillOpen, groupCallFor, missedCallsFromChat, publicCallStatus, type FirestoreCallDoc } from './server/callHistory.js';
 import { LOCKDOWN_MS, addHistory, checkEnrolmentEmailCode, lockdownActive, pinHashOf, type AdvancedSecurity, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
@@ -914,7 +915,7 @@ const REAUTH_ERROR = { error: 'Please confirm it\'s you first.', code: 'reauth-r
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
 // '/api/stories': stories (and voice status) are for signed-in members only, never for guests.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -2751,6 +2752,9 @@ registerChannelRoutes(app, {
   isAdminUser: user => isAdminUser(user),
   notifyTeam: (reporter, message, targetId) => notifyAdmins(reporter.id, `Report from ${reporter.name} · ${message}`.slice(0, 700), targetId)
 });
+
+// ----- Message translation (Echat Chat only; Google Cloud Translation through the server, key never leaves it) -----
+registerTranslationRoutes(app, { getAuthUser: req => getAuthUser(req), storage: () => db.moduleStorage() });
 
 // ----- Call history (Echat Chat > Calls): my own 1-to-1 calls only, newest first -----
 // The phones connect calls through Firestore calls/{id}. They tell the server "call X changed" and the server

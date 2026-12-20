@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { Archive, ArchiveRestore, ArrowLeft, Ban, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, MessageSquare, Paperclip, SquarePen, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Ban, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Languages, MessageSquare, Paperclip, SquarePen, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
@@ -15,6 +15,7 @@ import { CallBubble, MicIcon, PreviewLine } from '../components/chat/ChatIcons';
 import { clearUnreadMessages } from '../services/unread';
 import { dmChatId, useActivitySender, useChatActivity } from '../services/chatActivity';
 import { ChatActivityIndicator } from '../components/ChatActivityIndicator';
+import { DraftTranslatePanel, useMessageTranslation, useTranslateAction, useTranslateState, wordsOf } from '../components/chat/MessageTranslation';
 import { ConfirmDialog, DeleteMessageModal, ForwardedLabel, MessageActionSheet, ReactionChips, ReplyQuote, ReportMessageSheet, SwipeableMessage } from '../components/chat/ChatActions';
 import { ForwardSheet } from '../components/chat/ForwardSheet';
 import { VoiceNoteBubble, VoiceNotePreview, VoiceRecordingBar } from '../components/chat/VoiceNote';
@@ -197,6 +198,8 @@ export const MessageBubble: React.FC<{
   }, [placeholder, message._id]);
   if (placeholder && restored) message = { ...message, text: restored };
   const text = message.text || '';
+  // Echat Chat only: someone else's words can show translated (the message itself never changes).
+  const translation = useMessageTranslation(message._id, wordsOf(message), isMine);
   const meta = <MessageMeta message={message} isMine={isMine} />;
   const bubble = `ec-bubble relative rounded-lg text-[14.5px] leading-[19px] text-[#111B21] ${BUBBLE_SHADOW} ${isMine ? 'bg-[#D9FDD3]' : 'bg-white'} ${tail ? (isMine ? 'rounded-tr-none' : 'rounded-tl-none') : ''}`;
   // Room at the end of the last line so the time never covers the words.
@@ -251,7 +254,7 @@ export const MessageBubble: React.FC<{
       <button type="button" onClick={()=>onDownload(item)} aria-label={`Download ${item.name}`} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-black/5"><Download size={18}/></button>
       {item.kind==='audio'&&<audio controls src={item.url} className="mt-2 w-full"/>}
     </div>)}
-    {displayText && <p className={`whitespace-pre-wrap break-words ${media.length ? 'px-1.5 pb-1 pt-1' : ''}`}>{text === '[FILE]' ? <PreviewLine text="📎 File" /> : displayText}{spacer}</p>}
+    {displayText && <p dir={translation.line ? 'auto' : undefined} className={`whitespace-pre-wrap break-words ${media.length ? 'px-1.5 pb-1 pt-1' : ''}`}>{translation.line && <span className="block" dir="ltr">{translation.line}</span>}{text === '[FILE]' ? <PreviewLine text="📎 File" /> : translation.line ? translation.text : displayText}{spacer}</p>}
     {!onlyMedia && <span className="absolute bottom-1 right-2">{meta}</span>}
     {!displayText && files.length > 0 && !media.length && <div className="h-3" aria-hidden="true" />}
   </div>;
@@ -343,6 +346,12 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
   const recTimerRef = useRef<number|null>(null);
   const pendingRef = useRef(pendingAttachments);
   const hasText = value.trim().length > 0;
+  // Echat Chat only: translate my message before sending (I see it first and choose "Use translation").
+  const translateState = useTranslateState();
+  const [translateOpen, setTranslateOpen] = useState(false);
+  const canTranslateDraft = Boolean(translateState?.enabled) && !editing && !pendingAttachments.length;
+  // Sent (the box is empty again): the translate panel closes, and does not pop up again on the next message.
+  if (translateOpen && !hasText) setTranslateOpen(false);
   pendingRef.current = pendingAttachments;
 
   useEffect(() => () => pendingRef.current.forEach(item => { if(item.previewUrl) URL.revokeObjectURL(item.previewUrl); }), []);
@@ -432,6 +441,7 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
       {showCamera && <div className="absolute bottom-full left-2 right-2 z-30 mb-2 rounded-lg border bg-black p-2 shadow-md"><video ref={videoRef} autoPlay playsInline className="w-full rounded-xl" /><div className="mt-2 flex justify-center gap-2"><button type="button" onClick={takePhoto} className="rounded-full bg-white px-4 py-2 text-sm font-bold">📸 Take Photo</button><button type="button" onClick={()=>setShowCamera(false)} className="rounded-full bg-slate-700 px-4 py-2 text-sm font-bold text-white">Cancel</button></div></div>}
       {notice && <p role="status" className="mb-2 px-1 text-xs text-slate-500">{notice}</p>}
       {topBar}
+      {translateOpen && canTranslateDraft && hasText && <DraftTranslatePanel text={value} onUse={text=>{ setValue(text); setTranslateOpen(false); textareaRef.current?.focus(); }} onClose={()=>setTranslateOpen(false)} />}
       {pendingAttachments.length>0&&<div className="mb-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
         <div className="mb-2 flex items-center justify-between gap-2"><span className="text-xs font-semibold text-slate-700">{pendingAttachments.length} attachment{pendingAttachments.length===1?'':'s'}</span>{uploadStatus&&<span role="status" className="truncate text-[11px] text-[#0B5C3F]">{uploadStatus}</span>}</div>
         <div className="flex gap-2 overflow-x-auto pb-2">
@@ -455,7 +465,8 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
         <div className="flex min-w-0 flex-1 items-end rounded-3xl border border-transparent bg-white px-3 py-2 focus-within:border-[#0B5C3F]/40 sm:px-4">
           {pendingAttachments.length ? <span className="w-full py-1 text-xs text-slate-500">{pendingAttachments.length} file{pendingAttachments.length===1?'':'s'} ready to send</span> : <textarea key={inputKey} ref={textareaRef} value={value} rows={1} maxLength={MAX_MESSAGE_LENGTH} placeholder="Type a message" aria-label="Type a message" onChange={e=>onChange(e.target.value.slice(0,MAX_MESSAGE_LENGTH))} onKeyDown={e=>{ if(e.key==='Enter' && enterIsSend && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); void submit(); } }} className="block max-h-[100px] w-full resize-none bg-transparent text-[15px] leading-5 text-[#111B21] outline-none placeholder:text-[#667781]" />}
         </div>
-        {!editing && <button type="button" onClick={()=>setShowCamera(s=>!s)} aria-label="Camera" title="Take photo" className={`${iconButton} max-[399px]:hidden`} disabled={sending}><Camera size={21}/></button>}
+        {hasText && canTranslateDraft ? <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>{ setPickerOpen(false); setTranslateOpen(o=>!o); }} aria-label="Translate before sending" aria-expanded={translateOpen} title="Translate before sending" data-testid="composer-translate" className={`${iconButton} ${translateOpen?'bg-[#E7F1EC] text-[#0B5C3F]':''}`}><Languages size={20}/></button>
+        : !editing && <button type="button" onClick={()=>setShowCamera(s=>!s)} aria-label="Camera" title="Take photo" className={`${iconButton} max-[399px]:hidden`} disabled={sending}><Camera size={21}/></button>}
         {hasText || pendingAttachments.length ? <button type="submit" disabled={sending} aria-label={editing ? 'Save edit' : 'Send message'} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B5C3F] text-white hover:bg-[#094A33] disabled:opacity-60">{editing ? <Check size={20}/> : <SendHorizontal size={19}/>}</button>
         : editing ? null
         : <button type="button" onClick={startRecording} aria-label="Record a voice message" title="Voice message" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B5C3F] text-white hover:bg-[#094A33] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40 focus-visible:ring-offset-2"><MicIcon size={20}/></button>}
@@ -502,6 +513,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const [replyTo, setReplyTo] = useState<DirectMessage|null>(null);
   const [editing, setEditing] = useState<DirectMessage|null>(null);
   const [actionFor, setActionFor] = useState<DirectMessage|null>(null);
+  const translateAction = useTranslateAction(actionFor?._id, actionFor ? wordsOf(actionFor) : '', actionFor?.senderId === currentUser?.id);
   // Forward / Report a message (from the long-press menu).
   const [forwardFor, setForwardFor] = useState<DirectMessage|null>(null);
   const [reportFor, setReportFor] = useState<DirectMessage|null>(null);
@@ -1341,7 +1353,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
             <button type="button" onClick={()=>void toggleBlock(false)} disabled={chatActionBusy} className="rounded-md px-3 py-1.5 text-sm font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5] disabled:opacity-60">{chatActionBusy ? 'Unblocking…' : 'Unblock'}</button>
           </div> :
           <div className="z-10 shrink-0"><div className="md:hidden"><OfflineQueueBanner uid={currentUser?.id} compact /></div><MessageComposer enterIsSend={chatSettings.enterIsSend !== false} key={selectedUserId||'none'} focusSignal={focusSignal} editing={Boolean(editing)} topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]"/><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16}/></button></div> : replyTo ? <ReplyQuote name={replyTo.senderId===currentUser?.id ? 'You' : (selectedUser?.name || 'Message')} preview={`Replying to ${replyTo.senderId===currentUser?.id ? 'yourself' : (selectedUser?.name?.split(' ')[0] || 'message')}: ${messagePreview(replyTo)}`} onClose={()=>setReplyTo(null)} /> : null} value={draft} onChange={setDraft} onSend={()=>{ myActivity.sent(); return send(); }} onSendMedia={text=>{ myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files,caption)=>{ myActivity.sent(); return sendAttachments(files,caption); }} sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording}/></div>}
-          {actionFor && <MessageActionSheet onReact={canReact(actionFor) ? emoji=>{ const target=actionFor; setActionFor(null); void reactTo(target, emoji); } : undefined} myReaction={actionFor.reactions?.[currentUser?.id||'']} onForward={canForward(actionFor) ? ()=>{ setForwardFor(actionFor); setActionFor(null); } : undefined} onReport={actionFor.senderId!==currentUser?.id && !isSendingMessage(actionFor) && !String(actionFor._id).startsWith('msg_') ? ()=>{ setReportFor(actionFor); setActionFor(null); } : undefined} preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)} onReply={()=>startReply(actionFor)} onCopy={()=>copyMessage(actionFor)} onEdit={()=>startEdit(actionFor)} onDelete={()=>{ const target=actionFor; setActionFor(null); setDeleteError(''); setDeleteFor(target); }} onClose={()=>setActionFor(null)} />}
+          {actionFor && <MessageActionSheet onReact={canReact(actionFor) ? emoji=>{ const target=actionFor; setActionFor(null); void reactTo(target, emoji); } : undefined} myReaction={actionFor.reactions?.[currentUser?.id||'']} onForward={canForward(actionFor) ? ()=>{ setForwardFor(actionFor); setActionFor(null); } : undefined} onReport={actionFor.senderId!==currentUser?.id && !isSendingMessage(actionFor) && !String(actionFor._id).startsWith('msg_') ? ()=>{ setReportFor(actionFor); setActionFor(null); } : undefined} onTranslate={translateAction ? ()=>{ translateAction.run(); setActionFor(null); } : undefined} translateLabel={translateAction?.label} preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)} onReply={()=>startReply(actionFor)} onCopy={()=>copyMessage(actionFor)} onEdit={()=>startEdit(actionFor)} onDelete={()=>{ const target=actionFor; setActionFor(null); setDeleteError(''); setDeleteFor(target); }} onClose={()=>setActionFor(null)} />}
           {forwardFor && <ForwardSheet preview={messagePreview(forwardFor)} people={forwardPeople} onSend={person=>forwardTo(forwardFor, person)} onClose={()=>setForwardFor(null)} />}
           {reportFor && selectedUser && <ReportMessageSheet name={selectedUser.name} onSend={reason=>api.reportDm(reportFor._id, reason)} onClose={()=>setReportFor(null)} onBlock={()=>{ setReportFor(null); void toggleBlock(true); }} />}
           {deleteFor && <DeleteMessageModal canDeleteForEveryone={deleteFor.senderId===currentUser?.id && !deleteFor.deletedForEveryone} busy={deleteBusy} error={deleteError} onEveryone={()=>void confirmDelete('everyone')} onMe={()=>void confirmDelete('me')} onCancel={()=>setDeleteFor(null)} />}

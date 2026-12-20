@@ -26,6 +26,8 @@ export interface ChatSettingsData {
   archived?: string[];
   notify?: NotifySettings;
   autoDownload?: AutoDownload;
+  /** Echat Chat translation: my language and auto-translate (saved on the account). */
+  translate?: { language: string; auto: boolean };
 }
 
 export type MessageTone = 'chime' | 'pop' | 'bell' | 'soft' | 'none';

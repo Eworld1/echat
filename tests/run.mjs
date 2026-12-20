@@ -9,6 +9,7 @@ import path from 'node:path';
 import { ROOT, startStack } from './harness/stack.mjs';
 import { startFakeR2 } from './harness/fakeR2.mjs';
 import { startFakeLiveKit } from './harness/fakeLiveKit.mjs';
+import { startFakeTranslate } from './harness/fakeTranslate.mjs';
 
 const web = process.argv.includes('--web');
 // One run at a time: two runs would share tests/.run and the emulators and spoil each other's results.
@@ -26,7 +27,10 @@ const TEST_ADMIN = { email: 'learning.admin@gmail.com', password: 'Test-Admin-On
 // Lesson files go to a local stand-in for Cloudflare R2 (never the real bucket).
 const fakeR2 = await startFakeR2();
 const fakeLiveKit = await startFakeLiveKit();
-const stack = await startStack({ web, env: { LEARNING_ENABLED: 'on', ADMIN_EMAIL: TEST_ADMIN.email, ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN.password, ...fakeR2.env, ...fakeLiveKit.env } });
+// Translation goes to a local stand-in for Google Cloud Translation (never the real one); tests read its calls.
+const fakeTranslate = await startFakeTranslate();
+process.env.FAKE_TRANSLATE_URL = fakeTranslate.url;
+const stack = await startStack({ web, env: { LEARNING_ENABLED: 'on', ADMIN_EMAIL: TEST_ADMIN.email, ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN.password, ...fakeR2.env, ...fakeLiveKit.env, ...fakeTranslate.env } });
 const files = ['regression', 'learning'].flatMap(folder => fs.readdirSync(path.join(ROOT, 'tests', folder))
   .filter(name => name.endsWith('.test.mjs') && (web || !name.startsWith('browser')))
   // TEST_ONLY=browser (part of a file name): run just those files, for quick checks while fixing something.
@@ -39,4 +43,5 @@ const code = await new Promise(resolve => {
 await stack.stop();
 await fakeR2.close();
 await fakeLiveKit.close();
+await fakeTranslate.close();
 process.exit(code ?? 1);

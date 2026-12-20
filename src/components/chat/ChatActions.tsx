@@ -1,6 +1,6 @@
 import { PreviewLine } from './ChatIcons';
 import React, { useEffect, useRef, useState } from 'react';
-import { Copy, CornerUpLeft, Flag, Forward, Info, Loader2, Pencil, Reply, Trash2, X } from 'lucide-react';
+import { Copy, CornerUpLeft, Flag, Forward, Info, Languages, Loader2, Pencil, Reply, Trash2, X } from 'lucide-react';
 import { useBackButton } from '../../hooks/useBackButton';
 
 /**
@@ -131,7 +131,10 @@ export const MessageActionSheet: React.FC<{
   onReport?: () => void;
   /** Group chats, my message: who has read it. */
   onInfo?: () => void;
-}> = ({ preview, canEdit, canCopy, onReply, onCopy, onEdit, onDelete, onClose, onReact, myReaction, onForward, onReport, onInfo }) => {
+  /** Echat Chat only: translate someone else's message (label: "Translate" or "Show original"). */
+  onTranslate?: () => void;
+  translateLabel?: string;
+}> = ({ preview, canEdit, canCopy, onReply, onCopy, onEdit, onDelete, onClose, onReact, myReaction, onForward, onReport, onInfo, onTranslate, translateLabel = 'Translate' }) => {
   useBackButton(true, onClose);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
@@ -152,6 +155,7 @@ export const MessageActionSheet: React.FC<{
         <button type="button" role="menuitem" onClick={onReply} className={item}><Reply size={19} className="text-[#0B5C3F]" />Reply</button>
         {onForward && <button type="button" role="menuitem" onClick={onForward} className={item}><Forward size={19} className="text-[#0B5C3F]" />Forward</button>}
         {canCopy && <button type="button" role="menuitem" onClick={onCopy} className={item}><Copy size={19} className="text-[#65676B]" />Copy</button>}
+        {onTranslate && <button type="button" role="menuitem" onClick={onTranslate} className={item} data-testid="message-translate"><Languages size={19} className="text-[#0B5C3F]" />{translateLabel}</button>}
         {canEdit && <button type="button" role="menuitem" onClick={onEdit} className={item}><Pencil size={19} className="text-[#65676B]" />Edit</button>}
         {onInfo && <button type="button" role="menuitem" onClick={onInfo} className={item}><Info size={19} className="text-[#65676B]" />Info</button>}
         {onReport && <button type="button" role="menuitem" onClick={onReport} className={item}><Flag size={19} className="text-[#65676B]" />Report</button>}

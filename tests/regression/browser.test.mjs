@@ -839,6 +839,108 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     } finally { await ownerApp.browser.close(); await fanApp.browser.close(); }
   });
 
+  it('Translation in Echat Chat: Translate, Show original, translate before sending, auto-translate in chats and groups; not in the main app (phone + desktop)', async () => {
+    const reader = await newAccount('Translate Reader');
+    const writer = await newAccount('Ecrivain Francais');
+    const stamp = Date.now().toString(36);
+    const french = `Bonjour mon ami ${stamp}`;
+    await call(writer, 'POST', `/api/dm/${reader.uid}`, { text: french });
+    const app = await openBrowser(SIZES.phone);
+    const web = await openBrowser(SIZES.desktop);
+    try {
+      const { page } = app;
+      await page.goto(`${stack.webUrl}/chat?from=echat&chat=${writer.uid}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', reader.email);
+      await page.type('#echat-current-password', reader.password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      assert.ok(await waitFor(async () => (await bodyText(page)).includes(french), 20000), 'the French message shows');
+      await closePrompts(page);
+      const openMenu = t => page.evaluate(text => { const el = [...document.querySelectorAll('[data-testid=chat-messages] *')].filter(n => (n.textContent || '').includes(text)).pop(); el?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); return Boolean(el); }, t);
+
+      // Translate from the message menu.
+      assert.ok(await openMenu(french));
+      assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=message-translate]')), 8000), 'Translate in the message menu');
+      assert.match(await page.$eval('[data-testid=message-translate]', el => el.innerText), /^Translate$/);
+      await page.evaluate(() => document.querySelector('[data-testid=message-translate]').click());
+      assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=translate-done]')), 10000), 'translated');
+      let text = await bodyText(page);
+      assert.ok(text.includes(`[en] ${french}`), 'the translation shows in the bubble');
+      assert.match(text, /Translated from French/);
+      await page.screenshot({ path: path.join(SHOTS, 'translate-message-phone.png') });
+      // Show original (from the bubble), then the menu says Translate again.
+      await page.evaluate(() => document.querySelector('[data-testid=translate-show-original]').click());
+      assert.ok(await waitFor(async () => !(await page.$('[data-testid=translate-done]')), 5000), 'original shown again');
+      assert.ok(!(await bodyText(page)).includes(`[en] ${french}`));
+      const saved = (await call(writer, 'GET', `/api/dm/${reader.uid}`)).json;
+      assert.ok(saved.some(m => m.text === french), 'the message itself was never changed');
+
+      // Translate my own message before sending.
+      await page.click('textarea[aria-label="Type a message"]');
+      await page.type('textarea[aria-label="Type a message"]', `Good morning ${stamp}`);
+      await page.waitForSelector('[data-testid=composer-translate]', { timeout: 5000 });
+      await page.evaluate(() => document.querySelector('[data-testid=composer-translate]').click());
+      await page.waitForSelector('[data-testid=draft-translate] [data-language=es]', { timeout: 5000 });
+      await page.evaluate(() => document.querySelector('[data-testid=draft-translate] [data-language=es]').click());
+      assert.ok(await waitFor(async () => (await page.$eval('[data-testid=draft-translate-result]', el => el.innerText).catch(() => '')) === `[es] Good morning ${stamp}`, 10000), 'translation preview');
+      await page.screenshot({ path: path.join(SHOTS, 'translate-draft-phone.png') });
+      await page.evaluate(() => document.querySelector('[data-testid=draft-translate-use]').click());
+      assert.equal(await page.$eval('textarea[aria-label="Type a message"]', el => el.value), `[es] Good morning ${stamp}`, 'the box now holds the translation');
+      await page.evaluate(() => document.querySelector('button[aria-label="Send message"]').click());
+      assert.ok(await waitFor(async () => (await call(writer, 'GET', `/api/dm/${reader.uid}`)).json.some(m => m.text === `[es] Good morning ${stamp}`), 10000), 'sent as translated');
+      assert.ok(await waitFor(async () => !(await page.$('[data-testid=draft-translate]')), 5000), 'the panel closed after sending');
+
+      // Settings > Translation: language list, auto-translate saved on the account.
+      await page.evaluate(() => [...document.querySelectorAll('button[aria-label="Back to chats"],button[aria-label="Back"]')].find(b => b.offsetParent)?.click());
+      await page.waitForSelector('[data-testid=chat-tab-settings]', { timeout: 8000 });
+      await page.evaluate(() => document.querySelector('[data-testid=chat-tab-settings]').click());
+      await page.waitForSelector('[data-testid=settings-open-translation]', { timeout: 10000 });
+      await page.evaluate(() => document.querySelector('[data-testid=settings-open-translation]').click());
+      await page.waitForSelector('[data-testid=settings-translation]', { timeout: 8000 });
+      text = await bodyText(page);
+      assert.match(text, /MyMemory/, 'privacy note names the service');
+      assert.match(text, /never changed/i);
+      await page.waitForSelector('[data-testid=translate-auto]', { timeout: 8000 });
+      await page.evaluate(() => document.querySelector('[data-testid=translate-auto]').click());
+      assert.ok(await waitFor(async () => (await call(reader, 'GET', '/api/me/chat-settings')).json.settings.translate?.auto === true, 8000), 'auto-translate saved on the account');
+      await page.screenshot({ path: path.join(SHOTS, 'translate-settings-phone.png') });
+      await page.evaluate(() => document.querySelector('[data-testid=settings-translation] button[aria-label="Back"]').click());
+      await page.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]').click());
+
+      // Auto-translate: a new message arrives translated; a group message too.
+      const spanish = `Hola amigo ${stamp}`;
+      await call(writer, 'POST', `/api/dm/${reader.uid}`, { text: spanish });
+      const group = (await call(writer, 'POST', '/api/chat-groups', { name: `Langues ${stamp}`, memberIds: [reader.uid, writer.uid] })).json.group;
+      const groupText = `Merci beaucoup ${stamp}`;
+      await call(writer, 'POST', `/api/chat-groups/${group.id}/messages`, { text: groupText, clientId: `tr-${stamp}-01` });
+      await page.evaluate(id => window.dispatchEvent(new CustomEvent('echat:open-chat', { detail: { userId: id } })), writer.uid);
+      assert.ok(await waitFor(async () => (await bodyText(page)).includes(`[en] ${spanish}`), 15000), 'auto-translated DM (Spanish -> English)');
+      assert.ok(!(await bodyText(page)).includes(`[en] ${french}`), 'a message I set to "Show original" stays original');
+      await page.evaluate(() => [...document.querySelectorAll('button[aria-label="Back to chats"],button[aria-label="Back"]')].find(b => b.offsetParent)?.click());
+      assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=group-row]')), 10000), 'group in the list');
+      await page.evaluate(name => [...document.querySelectorAll('[data-testid=group-row]')].find(b => b.textContent.includes(name))?.click(), `Langues ${stamp}`);
+      assert.ok(await waitFor(async () => (await bodyText(page)).includes(`[en] ${groupText}`), 15000), 'auto-translated in the group');
+      await page.screenshot({ path: path.join(SHOTS, 'translate-group-phone.png') });
+
+      // The main Echat app: no Translate anywhere.
+      await loginAs(web.page, reader.email, reader.password);
+      await goTo(web.page, `/messages?chat=${writer.uid}`);
+      assert.ok(await waitFor(async () => (await bodyText(web.page)).includes(french), 20000), 'main app shows the chat');
+      await closePrompts(web.page);
+      await web.page.evaluate(text => { const el = [...document.querySelectorAll('[data-testid=chat-messages] *')].filter(n => (n.textContent || '').includes(text)).pop(); el?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); }, french);
+      await web.page.waitForSelector('[role=menu][aria-label="Message options"]', { timeout: 8000 });
+      assert.equal(await web.page.$('[data-testid=message-translate]'), null, 'no Translate in the main app');
+      const mainText = await bodyText(web.page);
+      assert.ok(!mainText.includes(`[en] ${spanish}`) && !/Translated from/.test(mainText), 'auto-translate is Echat Chat only');
+      await web.page.keyboard.press('Escape');
+      await web.page.type('textarea[aria-label="Type a message"]', 'Hello');
+      assert.equal(await web.page.$('[data-testid=composer-translate]'), null, 'no translate button in the main app');
+    } finally {
+      await app.browser.close();
+      await web.browser.close();
+    }
+  });
+
   it('Echat Chat: opens from Echat with no second login, green header, Chats / Calls / Status / Settings', async () => {
     const { page, errors } = phone;
     const before = errors.length;
