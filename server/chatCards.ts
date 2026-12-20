@@ -24,6 +24,7 @@ import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { createStoreFactory, type LearnDoc, type StorageInfo } from './learning/store.js';
 import type { User } from './types.js';
+import { db } from './db.js';
 
 // ---------- Stored shapes ----------
 export type LocationSource = 'current' | 'place' | 'pin' | 'live';
@@ -79,6 +80,25 @@ export interface PresentedPoll {
   endedAt?: number;
 }
 
+/**
+ * A shared contact. Echat accounts are stored by id (name kept as it was, for when the account is gone);
+ * their photo is shown only to people their photo privacy allows, and their phone number is never shared
+ * (Echat keeps phone numbers private). Phone-book contacts carry only what the person picked and sent.
+ */
+export type StoredContact =
+  | { kind: 'echat'; userId: string; name: string }
+  | { kind: 'phone'; name: string; phones: string[]; email?: string };
+export interface PresentedContact {
+  kind: 'echat' | 'phone';
+  name: string;
+  userId?: string;
+  avatar?: string;
+  phones?: string[];
+  email?: string;
+  /** The Echat account no longer exists. */
+  gone?: boolean;
+}
+
 // ---------- Limits ----------
 export const POLL_MAX_QUESTION = 200;
 export const POLL_MAX_OPTION = 100;
@@ -96,6 +116,14 @@ function minuteMs(): number {
   return process.env.ECHAT_TEST_CERT && Number.isFinite(test) && test >= 10 ? test : 60_000;
 }
 
+const MAX_PHONES = 3;
+/** "+232 76 123-456" -> kept as typed (digits, spaces, + ( ) - only), 5-15 digits. */
+function cleanPhone(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const value = raw.replace(/[^\d+()\s-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  const digits = value.replace(/\D/g, '');
+  return digits.length >= 5 && digits.length <= 15 && !/\+.*\+/.test(value) ? value : '';
+}
 const cleanLine = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const validLat = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= -90 && value <= 90;
 const validLng = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= -180 && value <= 180;
@@ -149,6 +177,63 @@ export function cleanPollInput(raw: unknown, creatorId: string, now = Date.now()
   };
 }
 
+/** A contact the app asked to send. Echat accounts must exist and nobody may have blocked the other. */
+export function cleanContactInput(raw: unknown, sender: User): { contact: StoredContact } | { error: string; status?: number } {
+  if (!raw || typeof raw !== 'object') return { error: 'Choose a contact to send.' };
+  const body = raw as Record<string, unknown>;
+  if (body.kind === 'echat') {
+    const id = typeof body.userId === 'string' && /^[\w-]{1,128}$/.test(body.userId) ? body.userId : '';
+    const person = id ? db.getUserById(id) : undefined;
+    if (!person || person.isBlocked) return { error: 'This Echat account was not found.', status: 404 };
+    if (person.id !== sender.id && db.isBlockedBetween(sender.id, person.id)) return { error: 'You can\'t share this contact.', status: 403 };
+    return { contact: { kind: 'echat', userId: person.id, name: String(person.name || 'Echat user').slice(0, MAX_NAME) } };
+  }
+  if (body.kind === 'phone') {
+    const name = cleanLine(body.name, 80);
+    const list = Array.isArray(body.phones) ? body.phones : [];
+    if (list.length > MAX_PHONES) return { error: `A contact can have up to ${MAX_PHONES} phone numbers.` };
+    const phones = [...new Set(list.map(cleanPhone).filter(Boolean))];
+    if (!name) return { error: 'Write the contact\'s name.' };
+    if (!phones.length) return { error: 'Add a valid phone number.' };
+    const email = typeof body.email === 'string' && /^[^\s@<>]{1,64}@[^\s@<>]{1,190}\.[a-z]{2,}$/i.test(body.email.trim()) ? body.email.trim().slice(0, 254) : '';
+    return { contact: { kind: 'phone', name, phones, ...(email ? { email } : {}) } };
+  }
+  return { error: 'Choose a contact to send.' };
+}
+
+/** What one person in the chat sees: Echat photo and name only as their privacy allows; never the Echat phone number. */
+export function presentContact(contact: StoredContact, viewerId?: string): PresentedContact {
+  if (contact.kind === 'phone') return { kind: 'phone', name: contact.name, phones: [...contact.phones], ...(contact.email ? { email: contact.email } : {}) };
+  const person = db.getUserById(contact.userId);
+  if (!person || person.isBlocked) return { kind: 'echat', name: contact.name, gone: true };
+  const shown = db.sanitizeUser(person, viewerId ?? null);
+  return { kind: 'echat', userId: person.id, name: person.name || contact.name, avatar: shown.avatar || '' };
+}
+
+/**
+ * The card in a send request (private or group chat): sharedLocation, poll or contact. Always on its own:
+ * never with text or files, never two cards in one message. null = this message has no card.
+ */
+export function cardFromBody(body: Record<string, unknown> | undefined, sender: User, hasOtherContent: boolean):
+  null | { error: string; status: number } | { location?: StoredLocation; poll?: StoredPoll; contact?: StoredContact } {
+  const given = (['sharedLocation', 'poll', 'contact'] as const).filter(key => body?.[key] !== undefined);
+  if (!given.length) return null;
+  if (given.length > 1 || hasOtherContent) return { error: 'Send a location, poll or contact on its own.', status: 400 };
+  if (given[0] === 'sharedLocation') {
+    const cleaned = cleanLocationInput(body!.sharedLocation);
+    if ('error' in cleaned) return { error: cleaned.error, status: 400 };
+    // Forwarding never starts a new live session (only the person sharing can start one).
+    if (cleaned.location.live && body!.forwarded === true) return { error: 'A live location can\'t be forwarded.', status: 400 };
+    return { location: cleaned.location };
+  }
+  if (given[0] === 'poll') {
+    const cleaned = cleanPollInput(body!.poll, sender.id);
+    return 'error' in cleaned ? { error: cleaned.error, status: 400 } : { poll: cleaned.poll };
+  }
+  const cleaned = cleanContactInput(body!.contact, sender);
+  return 'error' in cleaned ? { error: cleaned.error, status: cleaned.status || 400 } : { contact: cleaned.contact };
+}
+
 export const liveIsActive = (location: StoredLocation | undefined, now = Date.now()) =>
   Boolean(location?.live && !location.live.endedAt && now < location.live.expiresAt);
 
@@ -188,9 +273,10 @@ export function presentPoll(poll: StoredPoll, viewerId?: string): PresentedPoll 
 }
 
 /** Swap stored location / poll for what this viewer may see. Works for private and group messages. */
-export function presentCards<T extends { location?: StoredLocation; poll?: StoredPoll }>(message: T, viewerId?: string): T {
-  if (!message.location && !message.poll) return message;
+export function presentCards<T extends { location?: StoredLocation; poll?: StoredPoll; contact?: StoredContact }>(message: T, viewerId?: string): T {
+  if (!message.location && !message.poll && !message.contact) return message;
   const out = { ...message } as Record<string, unknown>;
+  if (message.contact) out.contact = presentContact(message.contact, viewerId);
   if (message.location) out.location = presentLocation(message.location);
   if (message.poll) out.poll = presentPoll(message.poll, viewerId);
   return out as T;

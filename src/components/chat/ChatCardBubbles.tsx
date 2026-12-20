@@ -3,12 +3,15 @@
  * The map picture uses free OpenStreetMap tiles (no key, no paid service), with their credit line.
  */
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { BarChart3, Check, ExternalLink, Loader2, MapPin, Navigation, Radio, Square } from 'lucide-react';
+import { BarChart3, Check, Download, ExternalLink, Loader2, MapPin, MessageCircle, Navigation, Phone, Radio, Square, UserPlus } from 'lucide-react';
+import { UserAvatar } from '../UserAvatar';
+import { useSocket } from '../../context/SocketContext';
+import { OPEN_CHAT_EVENT } from '../../services/messageAlerts';
 import { echatConfirm } from '../EchatDialog';
 import { friendlyError } from '../../services/friendlyError';
 import {
   appleMapsUrl, endPoll, forgetLiveSharing, geoUrl, googleMapsUrl, isAndroidPhone, isApplePhone, isSendingLive,
-  onLiveSharingChange, startLiveSharing, stopLiveSharing, votePoll, type ChatLocation, type ChatPoll
+  inviteToEchat, onLiveSharingChange, saveContactCard, startLiveSharing, stopLiveSharing, votePoll, type ChatContact, type ChatLocation, type ChatPoll
 } from '../../services/chatCards';
 
 /** What the cards need to know about the chat they are in. */
@@ -209,5 +212,48 @@ export const PollCard: React.FC<{ messageId: string; poll: ChatPoll; isMine: boo
       {busy && <Loader2 size={15} className="animate-spin text-[#667781]" />}
       <span className="ml-auto">{meta}</span>
     </div>
+  </div>;
+};
+
+/**
+ * A shared contact. Echat account: Message (opens the chat), Call (an Echat voice call), Save contact.
+ * Phone contact: Invite to Echat (no pretend chat), Call (the phone's dialler), Save contact (.vcf).
+ */
+export const ContactCard: React.FC<{ contact: ChatContact; isMine: boolean; meta: React.ReactNode; quote?: React.ReactNode; bubbleClass: string }> = ({ contact, meta, quote, bubbleClass }) => {
+  const env = useContext(ChatCardsContext);
+  const { startCall } = useSocket();
+  const [note, setNote] = useState('');
+  useEffect(() => { if (!note) return; const timer = window.setTimeout(() => setNote(''), 4000); return () => window.clearTimeout(timer); }, [note]);
+  const onEchat = contact.kind === 'echat' && Boolean(contact.userId) && !contact.gone;
+  const isMe = onEchat && contact.userId === env.myId;
+  const phone = contact.phones?.[0];
+  const save = async () => {
+    const result = await saveContactCard(contact).catch(() => 'failed' as const);
+    setNote(result === 'downloaded' ? 'Contact file downloaded. Open it to add it to your contacts.' : result === 'failed' ? 'Could not save this contact.' : '');
+  };
+  const invite = async () => {
+    const result = await inviteToEchat(contact.name);
+    setNote(result === 'copied' ? 'Invitation copied. Paste it in SMS or WhatsApp.' : result === 'failed' ? 'Could not share the invitation.' : '');
+  };
+  const action = 'flex min-h-10 flex-1 items-center justify-center gap-1.5 text-[13.5px] font-semibold text-[#0B5C3F] hover:bg-black/[0.03] disabled:opacity-50';
+  return <div className={`${bubbleClass} w-[264px] max-w-full overflow-hidden p-0`} data-testid="contact-card" data-kind={contact.kind}>
+    {quote && <div className="px-2 pt-2">{quote}</div>}
+    <div className="flex items-center gap-3 px-3 pb-2 pt-3">
+      <UserAvatar src={contact.avatar} name={contact.name} size={46} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[15px] font-semibold text-[#1A1A1A]" data-testid="contact-name">{contact.name}</span>
+        {(contact.phones || []).map(number => <span key={number} className="block truncate text-[13px] text-[#54656F]" data-testid="contact-phone">{number}</span>)}
+        <span className="block text-[12px] text-[#667781]">{contact.gone ? 'This Echat account is no longer available' : onEchat ? 'On Echat' : 'Not on Echat yet'}</span>
+      </span>
+    </div>
+    {note && <p role="status" className="px-3 pb-2 text-[12px] text-[#0B5C3F]" data-testid="contact-note">{note}</p>}
+    {env.chatApp && <div className="flex border-t border-black/10">
+      {onEchat && !isMe && <button type="button" data-testid="contact-message" className={action} onClick={() => window.dispatchEvent(new CustomEvent(OPEN_CHAT_EVENT, { detail: { userId: contact.userId } }))}><MessageCircle size={16} />Message</button>}
+      {!onEchat && !contact.gone && <button type="button" data-testid="contact-invite" className={action} onClick={() => void invite()}><UserPlus size={16} />Invite</button>}
+      {onEchat && !isMe && <button type="button" data-testid="contact-call" className={action} onClick={() => void startCall(contact.userId!, contact.name, contact.avatar || '', 'audio')}><Phone size={16} />Call</button>}
+      {!onEchat && phone && <a data-testid="contact-call" href={`tel:${phone.replace(/[^\d+]/g, '')}`} className={action}><Phone size={16} />Call</a>}
+      <button type="button" data-testid="contact-save" className={action} onClick={() => void save()}><Download size={16} />Save</button>
+    </div>}
+    <span className="block px-2 pb-1.5 text-right">{meta}</span>
   </div>;
 };

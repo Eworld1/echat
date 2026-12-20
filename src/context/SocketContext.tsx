@@ -903,6 +903,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             // Echat Channels (Echat Chat > Updates): open channel screens update themselves.
             window.dispatchEvent(new CustomEvent('echat:channel-event', { detail: data }));
             break;
+          case 'quick_replies_changed':
+            // Echat Chat: my quick replies changed on another phone or computer: reload them.
+            window.dispatchEvent(new CustomEvent('echat:quick-replies-changed'));
+            break;
           case 'live_location_stopped':
             // Echat Chat: someone in an open chat stopped sharing their live location (their card updates by itself).
             window.dispatchEvent(new CustomEvent('echat:live-location-stopped', { detail: data }));

@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { Archive, ArchiveRestore, ArrowLeft, Ban, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Languages, MessageSquare, Paperclip, SquarePen, MapPin, BarChart3, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Ban, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Languages, MessageSquare, Paperclip, SquarePen, MapPin, BarChart3, Zap, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
@@ -34,8 +34,9 @@ import { setOpenChatPartner, useContentProtection } from '../components/security
 import { isLockedChatOpen, openLockedChatForNow, requestPin, saveAdvanced, useAdvanced } from '../services/advancedSecurity';
 import { ChatWallpaperLayer, DisappearingSheet, GeneralChatSettingsSheet, MuteSheet, WallpaperSheet, disappearingLabel, muteLabel, saveChatSettings } from '../components/chat/ChatSettingsSheets';
 import { OPEN_CHAT_EVENT } from '../services/messageAlerts';
-import { ChatCardsContext, LocationCard, PollCard, type ChatCardsEnv } from '../components/chat/ChatCardBubbles';
-import { pollAsDraft, sendChatCard, type LocationDraft, type PollDraft } from '../services/chatCards';
+import { ChatCardsContext, ContactCard, LocationCard, PollCard, type ChatCardsEnv } from '../components/chat/ChatCardBubbles';
+import { contactAsDraft, pollAsDraft, sendChatCard, type ContactDraft, type LocationDraft, type PollDraft } from '../services/chatCards';
+import { fillPlaceholders, matchShortcuts, slashQuery, useQuickReplies, type QuickReply } from '../services/quickReplies';
 
 interface MessagesPageProps {
   initialUserId: string | null;
@@ -71,7 +72,7 @@ export const timeLabel = (timestamp: number) => new Date(timestamp).toLocaleTime
 const MAX_MESSAGE_LENGTH = 2000;
 const INPUT_MAX_HEIGHT = 100;
 export const dedupeMessages = (rows: DirectMessage[]) => { const m = new Map(rows.map(x => [x._id, x])); return [...m.values()].sort((a,b)=>a.createdAt-b.createdAt); };
-const messagesAreEqual = (c: DirectMessage[], n: DirectMessage[]) => c.length===n.length && c.every((msg,i)=>{ const nx=n[i]; return msg._id===nx._id && msg.senderId===nx.senderId && msg.receiverId===nx.receiverId && msg.text===nx.text && msg.mediaUrl===nx.mediaUrl && msg.mediaType===nx.mediaType && JSON.stringify(msg.attachments||[])===JSON.stringify(nx.attachments||[]) && msg.createdAt===nx.createdAt && msg.readAt===nx.readAt && msg.editedAt===nx.editedAt && Boolean(msg.deletedForEveryone)===Boolean(nx.deletedForEveryone) && msg.replyTo?.id===nx.replyTo?.id && msg.viewOnce===nx.viewOnce && msg.viewedAt===nx.viewedAt && JSON.stringify(msg.location||null)===JSON.stringify(nx.location||null) && JSON.stringify(msg.poll||null)===JSON.stringify(nx.poll||null); });
+const messagesAreEqual = (c: DirectMessage[], n: DirectMessage[]) => c.length===n.length && c.every((msg,i)=>{ const nx=n[i]; return msg._id===nx._id && msg.senderId===nx.senderId && msg.receiverId===nx.receiverId && msg.text===nx.text && msg.mediaUrl===nx.mediaUrl && msg.mediaType===nx.mediaType && JSON.stringify(msg.attachments||[])===JSON.stringify(nx.attachments||[]) && msg.createdAt===nx.createdAt && msg.readAt===nx.readAt && msg.editedAt===nx.editedAt && Boolean(msg.deletedForEveryone)===Boolean(nx.deletedForEveryone) && msg.replyTo?.id===nx.replyTo?.id && msg.viewOnce===nx.viewOnce && msg.viewedAt===nx.viewedAt && JSON.stringify(msg.location||null)===JSON.stringify(nx.location||null) && JSON.stringify(msg.poll||null)===JSON.stringify(nx.poll||null) && JSON.stringify(msg.contact||null)===JSON.stringify(nx.contact||null); });
 /** Messages per page when a chat opens / for each "Load earlier messages" (slow networks). */
 const CHAT_PAGE = 50;
 export const EDIT_WINDOW_MS = 15 * 60 * 1000;
@@ -216,6 +217,7 @@ export const MessageBubble: React.FC<{
   </div>;
   // Echat Chat cards: a poll, a shared place or a live location.
   if (message.poll) return <PollCard messageId={message._id} poll={message.poll} isMine={isMine} meta={meta} quote={quote} bubbleClass={bubble} sending={isSendingMessage(message)} />;
+  if (message.contact) return <ContactCard contact={message.contact} isMine={isMine} meta={meta} quote={quote} bubbleClass={bubble} />;
   if (message.location) return <LocationCard messageId={message._id} location={message.location} isMine={isMine} meta={meta} quote={quote} bubbleClass={bubble} />;
   const market = marketCardOf(text);
   if (market) return <MarketChatCard card={market} isMine={isMine} myId={myId} tail={tail} meta={meta} />;
@@ -272,6 +274,7 @@ const GroupChatView = lazy(() => import('../components/chat/GroupChat').then(mod
 /** Echat Chat only: the Send location / Create poll screens (their own chunk, with the map). */
 export const LocationSheet = lazy(() => import('../components/chat/ChatCardSheets').then(module => ({ default: module.LocationSheet })));
 export const PollSheet = lazy(() => import('../components/chat/ChatCardSheets').then(module => ({ default: module.PollSheet })));
+export const ContactSheet = lazy(() => import('../components/chat/ChatCardSheets').then(module => ({ default: module.ContactSheet })));
 const CreateGroupSheet = lazy(() => import('../components/chat/GroupChat').then(module => ({ default: module.CreateGroupSheet })));
 
 const EmojiPickerPanel = lazy(async () => {
@@ -314,12 +317,14 @@ interface ComposerProps {
   focusSignal?:number;
   /** Chat settings "Enter is send": off = Enter makes a new line. */
   enterIsSend?:boolean;
-  /** Echat Chat only: + menu also offers Location and Poll. */
-  cardActions?:{ onLocation:()=>void; onPoll:()=>void };
+  /** Echat Chat only: + menu also offers Location, Poll and Contact. */
+  cardActions?:{ onLocation:()=>void; onPoll:()=>void; onContact:()=>void };
+  /** Echat Chat only: the quick reply button and "/" shortcuts. recipientName fills {{name}} (none in groups). */
+  quickReplies?:{ uid:string; recipientName?:string|null };
 }
 const iconButton = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#54656F] transition hover:bg-[#F0F2F5] hover:text-[#1A1A1A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40';
 
-export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, onSend, onSendMedia, onSendAttachments, sending, uploadStatus, onTyping, onRecording, topBar, editing, focusSignal, enterIsSend = true, cardActions }) => {
+export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, onSend, onSendMedia, onSendAttachments, sending, uploadStatus, onTyping, onRecording, topBar, editing, focusSignal, enterIsSend = true, cardActions, quickReplies }) => {
   // Android keyboards can re-insert the word they were composing right after the box is cleared
   // (the "Ok bro" stays in the box). Ignore that echo, and remount the textarea so the keyboard restarts empty.
   const lastSentRef = useRef<{ text: string; at: number } | null>(null);
@@ -366,6 +371,23 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
   // Sent (the box is empty again): the translate panel closes, and does not pop up again on the next message.
   if (translateOpen && !hasText) setTranslateOpen(false);
   pendingRef.current = pendingAttachments;
+  // Echat Chat Quick Replies: the button opens the list; typing "/" at the start shows matching shortcuts.
+  // Choosing one only puts the words in the box ({{name}} filled in): the person still taps Send.
+  const quick = useQuickReplies(quickReplies?.uid);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickSearch, setQuickSearch] = useState('');
+  const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
+  const slash = quickReplies && !editing && !pendingAttachments.length ? slashQuery(value) : null;
+  const slashMatches = slash !== null ? matchShortcuts(quick.items, slash) : [];
+  const showSlash = slash !== null && slashMatches.length > 0 && slashDismissed !== value;
+  const insertQuickReply = (reply: QuickReply) => {
+    const text = fillPlaceholders(reply.message, quickReplies?.recipientName);
+    const next = (slash !== null || !value.trim() ? text : `${value.replace(/\s+$/, '')} ${text}`).slice(0, MAX_MESSAGE_LENGTH);
+    setValue(next); onTyping?.(next);
+    setQuickOpen(false); setQuickSearch(''); setSlashDismissed(null);
+    setCaret({ position: next.length, tick: Date.now() });
+  };
+  const quickList = quick.items.filter(item => { const q = quickSearch.trim().toLowerCase(); return !q || item.shortcut.includes(q) || item.message.toLowerCase().includes(q); });
 
   useEffect(() => () => pendingRef.current.forEach(item => { if(item.previewUrl) URL.revokeObjectURL(item.previewUrl); }), []);
   useLayoutEffect(() => { const el=textareaRef.current; if(!el) return; el.style.height='auto'; el.style.height=`${Math.min(el.scrollHeight, INPUT_MAX_HEIGHT)}px`; el.style.overflowY = el.scrollHeight > INPUT_MAX_HEIGHT ? 'auto' : 'hidden'; }, [value]);
@@ -452,9 +474,31 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
         <button type="button" role="menuitem" onClick={()=>{setAttachSheetOpen(false);setShowCamera(true);}} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><Camera size={18}/>Camera</button>
         {cardActions && <button type="button" role="menuitem" data-testid="attach-location" onClick={()=>{setAttachSheetOpen(false);cardActions.onLocation();}} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><MapPin size={18}/>Location</button>}
         {cardActions && <button type="button" role="menuitem" data-testid="attach-poll" onClick={()=>{setAttachSheetOpen(false);cardActions.onPoll();}} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><BarChart3 size={18}/>Poll</button>}
+        {cardActions && <button type="button" role="menuitem" data-testid="attach-contact" onClick={()=>{setAttachSheetOpen(false);cardActions.onContact();}} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><UserRound size={18}/>Contact</button>}
       </div>}
       {showCamera && <div className="absolute bottom-full left-2 right-2 z-30 mb-2 rounded-lg border bg-black p-2 shadow-md"><video ref={videoRef} autoPlay playsInline className="w-full rounded-xl" /><div className="mt-2 flex justify-center gap-2"><button type="button" onClick={takePhoto} className="rounded-full bg-white px-4 py-2 text-sm font-bold">📸 Take Photo</button><button type="button" onClick={()=>setShowCamera(false)} className="rounded-full bg-slate-700 px-4 py-2 text-sm font-bold text-white">Cancel</button></div></div>}
       {notice && <p role="status" className="mb-2 px-1 text-xs text-slate-500">{notice}</p>}
+      {showSlash && <div role="listbox" aria-label="Quick reply shortcuts" data-testid="slash-suggestions" className="absolute bottom-full left-2 right-2 z-30 mb-2 max-h-[40dvh] overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-md sm:right-auto sm:w-[24rem]">
+        {slashMatches.map((reply, index) => <button key={reply.id} type="button" role="option" aria-selected={index === 0} data-testid="slash-option" data-shortcut={reply.shortcut} onMouseDown={e=>e.preventDefault()} onClick={()=>insertQuickReply(reply)} className={`block w-full rounded-md px-3 py-2 text-left hover:bg-[#F0F2F5] ${index === 0 ? 'bg-[#F7F8FA]' : ''}`}>
+          <span className="block text-[14px] font-semibold text-[#0B5C3F]">{reply.shortcut}</span>
+          <span className="block truncate text-[13px] text-[#54656F]">{reply.message}</span>
+        </button>)}
+      </div>}
+      {quickOpen && quickReplies && <div role="dialog" aria-label="Quick replies" data-testid="quick-reply-panel" className="absolute bottom-full left-2 right-2 z-30 mb-2 flex max-h-[50dvh] flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-md sm:right-auto sm:w-[24rem]">
+        <div className="flex items-center gap-2 border-b border-slate-200 px-2 py-1.5">
+          <Search size={16} className="ml-1 text-[#54656F]" />
+          <input value={quickSearch} onChange={e=>setQuickSearch(e.target.value.slice(0, 60))} placeholder="Search quick replies" aria-label="Search quick replies" data-testid="quick-reply-search" className="min-h-9 min-w-0 flex-1 bg-transparent text-[14px] outline-none" />
+          <button type="button" onClick={()=>setQuickOpen(false)} aria-label="Close quick replies" className="grid h-8 w-8 place-items-center rounded-full text-[#54656F] hover:bg-[#F0F2F5]"><X size={16}/></button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-1">
+          {!quickList.length && <p className="px-3 py-3 text-[13px] text-[#667781]">{quick.items.length ? 'No quick replies match.' : quick.loaded ? 'No quick replies yet. Add them in Settings > Quick replies.' : 'Loading quick replies…'}</p>}
+          {quickList.map(reply => <button key={reply.id} type="button" data-testid="quick-reply-option" data-shortcut={reply.shortcut} onClick={()=>insertQuickReply(reply)} className="block w-full rounded-md px-3 py-2 text-left hover:bg-[#F0F2F5]">
+            <span className="block text-[14px] font-semibold text-[#0B5C3F]">{reply.shortcut}</span>
+            <span className="line-clamp-2 block text-[13px] text-[#54656F]">{reply.message}</span>
+          </button>)}
+        </div>
+        <p className="border-t border-slate-200 px-3 py-1.5 text-[11.5px] text-[#667781]">Tip: type / in the message box to use a shortcut.</p>
+      </div>}
       {topBar}
       {translateOpen && canTranslateDraft && hasText && <DraftTranslatePanel text={value} onUse={text=>{ setValue(text); setTranslateOpen(false); textareaRef.current?.focus(); }} onClose={()=>setTranslateOpen(false)} />}
       {pendingAttachments.length>0&&<div className="mb-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
@@ -478,7 +522,8 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
         <button ref={emojiButtonRef} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>setPickerOpen(o=>!o)} aria-label="Emoji" className={`${iconButton} ${pickerOpen?'bg-[#E7F1EC] text-[#0B5C3F]':''}`}><Smile size={22}/></button>
         {!editing && <button type="button" onClick={()=>{setPickerOpen(false);setAttachSheetOpen(o=>!o);}} aria-label="Attach files" aria-expanded={attachSheetOpen} title="Attach files, images, or videos" className={iconButton} disabled={sending}><Paperclip size={21}/></button>}
         <div className="flex min-w-0 flex-1 items-end rounded-3xl border border-transparent bg-white px-3 py-2 focus-within:border-[#0B5C3F]/40 sm:px-4">
-          {pendingAttachments.length ? <span className="w-full py-1 text-xs text-slate-500">{pendingAttachments.length} file{pendingAttachments.length===1?'':'s'} ready to send</span> : <textarea key={inputKey} ref={textareaRef} value={value} rows={1} dir="auto" maxLength={MAX_MESSAGE_LENGTH} placeholder="Type a message" aria-label="Type a message" onChange={e=>onChange(e.target.value.slice(0,MAX_MESSAGE_LENGTH))} onKeyDown={e=>{ if(e.key==='Enter' && enterIsSend && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); void submit(); } }} className="block max-h-[100px] w-full resize-none bg-transparent text-[15px] leading-5 text-[#111B21] outline-none placeholder:text-[#667781]" />}
+          {pendingAttachments.length ? <span className="w-full py-1 text-xs text-slate-500">{pendingAttachments.length} file{pendingAttachments.length===1?'':'s'} ready to send</span> : <textarea key={inputKey} ref={textareaRef} value={value} rows={1} dir="auto" maxLength={MAX_MESSAGE_LENGTH} placeholder="Type a message" aria-label="Type a message" onChange={e=>onChange(e.target.value.slice(0,MAX_MESSAGE_LENGTH))} onKeyDown={e=>{ if(showSlash && e.key==='Escape'){ e.preventDefault(); setSlashDismissed(value); return; } if(showSlash && (e.key==='Enter' || e.key==='Tab') && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); insertQuickReply(slashMatches[0]); return; } if(e.key==='Enter' && enterIsSend && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); void submit(); } }} className="block max-h-[100px] w-full resize-none bg-transparent text-[15px] leading-5 text-[#111B21] outline-none placeholder:text-[#667781]" />}
+          {quickReplies && !editing && !pendingAttachments.length && <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>{ setPickerOpen(false); setAttachSheetOpen(false); setQuickOpen(o=>!o); }} aria-label="Quick replies" aria-expanded={quickOpen} title="Quick replies" data-testid="quick-reply-button" className={`-my-1 -mr-1.5 ml-1 grid h-8 w-8 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-[#F0F2F5] ${quickOpen?'bg-[#E7F1EC] text-[#0B5C3F]':''}`}><Zap size={18}/></button>}
         </div>
         {hasText && canTranslateDraft ? <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>{ setPickerOpen(false); setTranslateOpen(o=>!o); }} aria-label="Translate before sending" aria-expanded={translateOpen} title="Translate before sending" data-testid="composer-translate" className={`${iconButton} ${translateOpen?'bg-[#E7F1EC] text-[#0B5C3F]':''}`}><Languages size={20}/></button>
         : !editing && <button type="button" onClick={()=>setShowCamera(s=>!s)} aria-label="Camera" title="Take photo" className={`${iconButton} max-[399px]:hidden`} disabled={sending}><Camera size={21}/></button>}
@@ -1136,8 +1181,16 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const canReact = (m:DirectMessage) => !isSendingMessage(m) && !m.deletedForEveryone && !String(m._id).startsWith('msg_');
   /** Forward: real messages only (not view once, Marketplace cards, calls or deleted ones). */
   /** Forward: real messages only (never a live location: that would pass on someone's position). Polls go as a new poll. */
-  const canForward = (m:DirectMessage) => !isSendingMessage(m) && !m.deletedForEveryone && !m.viewOnce && !marketCardOf(m.text||'') && !/^(\[CALL\]|\[SIGNAL\]|__echat_missed_call__)/.test(m.text||'') && (m.location ? !m.location.live && typeof m.location.lat==='number' : Boolean(m.text||m.attachments?.length||m.poll));
+  const canForward = (m:DirectMessage) => !isSendingMessage(m) && !m.deletedForEveryone && !m.viewOnce && !marketCardOf(m.text||'') && !/^(\[CALL\]|\[SIGNAL\]|__echat_missed_call__)/.test(m.text||'') && (m.location ? !m.location.live && typeof m.location.lat==='number' : m.contact ? Boolean(contactAsDraft(m.contact)) : Boolean(m.text||m.attachments?.length||m.poll));
   const forwardTo = async (m:DirectMessage, person:User) => {
+    if(m.contact){
+      const contact = contactAsDraft(m.contact);
+      if(!contact) throw new Error('This contact can\'t be forwarded.');
+      const sent = await sendChatCard<DirectMessage>({ kind:'dm', id:person.id }, { contact }, { forwarded:true });
+      if(person.id===selectedUserIdRef.current) setMessages(p=>dedupeMessages([...p,sent]));
+      setConversations(previous => { const existing = previous.find(row => row.user.id === person.id); return [{ user: existing?.user || person, lastMessage: sent, unreadCount: existing?.unreadCount || 0 }, ...previous.filter(row => row.user.id !== person.id)]; });
+      return;
+    }
     if(m.poll||m.location){
       const card = m.poll ? { poll: pollAsDraft(m.poll) } : { location: { lat:m.location!.lat!, lng:m.location!.lng!, source:(m.location!.source==='live'?'pin':m.location!.source), ...(m.location!.name?{name:m.location!.name}:{}), ...(m.location!.address?{address:m.location!.address}:{}) } as LocationDraft };
       const sent = await sendChatCard<DirectMessage>({ kind:'dm', id:person.id }, card, { forwarded:true });
@@ -1160,9 +1213,9 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   }, [conversations, contacts, currentUser?.id]);
   const canEditMessage = (m:DirectMessage) => m.senderId===currentUser?.id && isPlainText(m) && Date.now()-m.createdAt<=EDIT_WINDOW_MS;
   /** Echat Chat: send a location or a poll into this chat (needs a connection: not queued offline). */
-  const [cardSheet, setCardSheet] = useState<'location'|'poll'|null>(null);
+  const [cardSheet, setCardSheet] = useState<'location'|'poll'|'contact'|null>(null);
   useEffect(() => { setCardSheet(null); }, [selectedUserId]);
-  const sendCard = async (card:{location:LocationDraft}|{poll:PollDraft}) => {
+  const sendCard = async (card:{location:LocationDraft}|{poll:PollDraft}|{contact:ContactDraft}) => {
     const to = selectedUserIdRef.current;
     if(!to) throw new Error('Choose a chat first.');
     if(!navigator.onLine) throw new Error('You are offline. Connect to the internet to send this.');
@@ -1173,6 +1226,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     updateConversationPreview(sent);
     if(reply) setReplyTo(null);
   };
+  /** Share contact: each chosen contact goes as its own card (in the order picked). */
+  const sendContacts = async (drafts:ContactDraft[]) => { for (const contact of drafts) await sendCard({ contact }); };
   const cardsEnv = useMemo<ChatCardsEnv>(() => ({ chatApp: isMessenger, myId: currentUser?.id, nameOf: id => (id===selectedUser?.id ? selectedUser.name : 'Someone') }), [isMessenger, currentUser?.id, selectedUser?.id, selectedUser?.name]);
   const startReply = (m:DirectMessage) => { if(m.deletedForEveryone) return; setEditing(null); setReplyTo(m); setActionFor(null); setFocusSignal(n=>n+1); };
   const startEdit = (m:DirectMessage) => { setReplyTo(null); setEditing(m); setDraft(m.text); setActionFor(null); setFocusSignal(n=>n+1); };
@@ -1399,9 +1454,10 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
             <p className="text-sm text-[#54656F]">{`You blocked ${selectedUser.name}. You can't send or get messages and calls.`}</p>
             <button type="button" onClick={()=>void toggleBlock(false)} disabled={chatActionBusy} className="rounded-md px-3 py-1.5 text-sm font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5] disabled:opacity-60">{chatActionBusy ? 'Unblocking…' : 'Unblock'}</button>
           </div> :
-          <div className="z-10 shrink-0"><div className="md:hidden"><OfflineQueueBanner uid={currentUser?.id} compact /></div><MessageComposer enterIsSend={chatSettings.enterIsSend !== false} key={selectedUserId||'none'} focusSignal={focusSignal} editing={Boolean(editing)} topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]"/><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16}/></button></div> : replyTo ? <ReplyQuote name={replyTo.senderId===currentUser?.id ? 'You' : (selectedUser?.name || 'Message')} preview={`Replying to ${replyTo.senderId===currentUser?.id ? 'yourself' : (selectedUser?.name?.split(' ')[0] || 'message')}: ${messagePreview(replyTo)}`} onClose={()=>setReplyTo(null)} /> : null} value={draft} onChange={setDraft} onSend={()=>{ myActivity.sent(); return send(); }} onSendMedia={text=>{ myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files,caption)=>{ myActivity.sent(); return sendAttachments(files,caption); }} sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording} cardActions={isMessenger ? { onLocation:()=>setCardSheet('location'), onPoll:()=>setCardSheet('poll') } : undefined}/></div>}
+          <div className="z-10 shrink-0"><div className="md:hidden"><OfflineQueueBanner uid={currentUser?.id} compact /></div><MessageComposer enterIsSend={chatSettings.enterIsSend !== false} key={selectedUserId||'none'} focusSignal={focusSignal} editing={Boolean(editing)} topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]"/><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16}/></button></div> : replyTo ? <ReplyQuote name={replyTo.senderId===currentUser?.id ? 'You' : (selectedUser?.name || 'Message')} preview={`Replying to ${replyTo.senderId===currentUser?.id ? 'yourself' : (selectedUser?.name?.split(' ')[0] || 'message')}: ${messagePreview(replyTo)}`} onClose={()=>setReplyTo(null)} /> : null} value={draft} onChange={setDraft} onSend={()=>{ myActivity.sent(); return send(); }} onSendMedia={text=>{ myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files,caption)=>{ myActivity.sent(); return sendAttachments(files,caption); }} sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording} cardActions={isMessenger ? { onLocation:()=>setCardSheet('location'), onPoll:()=>setCardSheet('poll'), onContact:()=>{ setPeopleWanted(true); setCardSheet('contact'); } } : undefined} quickReplies={isMessenger && currentUser?.id ? { uid: currentUser.id, recipientName: selectedUser?.name } : undefined}/></div>}
           {cardSheet==='location' && <Suspense fallback={null}><LocationSheet onSend={draft=>sendCard({location:draft})} onClose={()=>setCardSheet(null)} /></Suspense>}
           {cardSheet==='poll' && <Suspense fallback={null}><PollSheet onSend={draft=>sendCard({poll:draft})} onClose={()=>setCardSheet(null)} /></Suspense>}
+          {cardSheet==='contact' && <Suspense fallback={null}><ContactSheet people={forwardPeople} loading={loadingContacts} myId={currentUser?.id} onSend={sendContacts} onClose={()=>setCardSheet(null)} /></Suspense>}
           {actionFor && <MessageActionSheet onReact={canReact(actionFor) ? emoji=>{ const target=actionFor; setActionFor(null); void reactTo(target, emoji); } : undefined} myReaction={actionFor.reactions?.[currentUser?.id||'']} onForward={canForward(actionFor) ? ()=>{ setForwardFor(actionFor); setActionFor(null); } : undefined} onReport={actionFor.senderId!==currentUser?.id && !isSendingMessage(actionFor) && !String(actionFor._id).startsWith('msg_') ? ()=>{ setReportFor(actionFor); setActionFor(null); } : undefined} onTranslate={translateAction ? ()=>{ translateAction.run(); setActionFor(null); } : undefined} translateLabel={translateAction?.label} preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)} onReply={()=>startReply(actionFor)} onCopy={()=>copyMessage(actionFor)} onEdit={()=>startEdit(actionFor)} onDelete={()=>{ const target=actionFor; setActionFor(null); setDeleteError(''); setDeleteFor(target); }} onClose={()=>setActionFor(null)} />}
           {forwardFor && <ForwardSheet preview={messagePreview(forwardFor)} people={forwardPeople} onSend={person=>forwardTo(forwardFor, person)} onClose={()=>setForwardFor(null)} />}
           {reportFor && selectedUser && <ReportMessageSheet name={selectedUser.name} onSend={reason=>api.reportDm(reportFor._id, reason)} onClose={()=>setReportFor(null)} onBlock={()=>{ setReportFor(null); void toggleBlock(true); }} />}

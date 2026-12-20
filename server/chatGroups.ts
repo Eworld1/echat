@@ -18,7 +18,7 @@ import { realAvatar } from './avatar.js';
 import { isChatMuted } from './chatSettings.js';
 import { messagePreview } from './messagePreview.js';
 import type { GroupMessageRecord } from './persistence.js';
-import { cleanLocationInput, cleanPollInput, liveIsActive, presentCards, type ChatCardsApi } from './chatCards.js';
+import { cardFromBody, liveIsActive, presentCards, type ChatCardsApi } from './chatCards.js';
 import type { PushPayload } from './push.js';
 import type { ChatGroup, User } from './types.js';
 
@@ -397,23 +397,11 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
     const attachments = cleanAttachments(req.body?.attachments);
     if (!attachments) return res.status(400).json({ error: 'One or more attachments are invalid' });
-    // Echat Chat cards: a location (field sharedLocation) or a poll, on its own, never with text or files.
-    let location: GroupMessageRecord['location'];
-    let poll: GroupMessageRecord['poll'];
-    if (req.body?.sharedLocation !== undefined || req.body?.poll !== undefined) {
-      if (text || attachments.length || (req.body?.sharedLocation !== undefined && req.body?.poll !== undefined)) return res.status(400).json({ error: 'Send a location or a poll on its own.' });
-      if (req.body?.sharedLocation !== undefined) {
-        const cleaned = cleanLocationInput(req.body.sharedLocation);
-        if ('error' in cleaned) return res.status(400).json({ error: cleaned.error });
-        if (cleaned.location.live && req.body?.forwarded === true) return res.status(400).json({ error: 'A live location can\'t be forwarded.' });
-        location = cleaned.location;
-      } else {
-        const cleaned = cleanPollInput(req.body.poll, user.id);
-        if ('error' in cleaned) return res.status(400).json({ error: cleaned.error });
-        poll = cleaned.poll;
-      }
-    }
-    if (!text && !attachments.length && !location && !poll) return res.status(400).json({ error: 'Message text or an attachment is required' });
+    // Echat Chat cards: a location (field sharedLocation), a poll or a contact, each on its own.
+    const card = cardFromBody(req.body, user, Boolean(text || attachments.length));
+    if (card && 'error' in card) return res.status(card.status).json({ error: card.error });
+    const { location, poll, contact } = card && !('error' in card) ? card : {} as { location?: undefined; poll?: undefined; contact?: undefined };
+    if (!text && !attachments.length && !location && !poll && !contact) return res.status(400).json({ error: 'Message text or an attachment is required' });
     if (RESERVED_TEXT.test(text)) return res.status(400).json({ error: 'This kind of message can\'t be sent to a group.' });
     if (text.startsWith('data:')) return res.status(400).json({ error: 'Send photos and files with the attach button.' });
     if (!text.startsWith('[') && text.length > 2000) return res.status(400).json({ error: 'Message must be 2000 characters or fewer' });
@@ -430,6 +418,7 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
       ...(attachments.length ? { attachments } : {}),
       ...(location ? { location } : {}),
       ...(poll ? { poll } : {}),
+      ...(contact ? { contact } : {}),
       ...(replyTo ? { replyTo } : {}),
       ...(req.body?.forwarded === true ? { forwarded: true } : {}),
       createdAt: Date.now()
@@ -495,7 +484,7 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
       if (!message.deletedForEveryone) {
         // Live location: sharing stops for good first (timer and session too).
         if (message.location?.live) await deps.cards?.().endLive('group', message._id, 'deleted').catch(() => undefined);
-        await db.updateGroupMessage(message._id, { set: { deletedForEveryone: true, deletedAt: Date.now(), text: '', ...(mine ? {} : { deletedByAdmin: true }) }, unset: ['mediaUrl', 'mediaType', 'attachments', 'audioDuration', 'replyTo', 'editedAt', 'reactions', 'location', 'poll'] });
+        await db.updateGroupMessage(message._id, { set: { deletedForEveryone: true, deletedAt: Date.now(), text: '', ...(mine ? {} : { deletedByAdmin: true }) }, unset: ['mediaUrl', 'mediaType', 'attachments', 'audioDuration', 'replyTo', 'editedAt', 'reactions', 'location', 'poll', 'contact'] });
       }
       return res.json({ success: true, message: await emitUpdate(group, message._id, user.id) });
     }

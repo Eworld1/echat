@@ -29,6 +29,17 @@ export interface ChatPoll {
   status: 'open' | 'ended';
   endedAt?: number;
 }
+export interface ChatContact {
+  kind: 'echat' | 'phone';
+  name: string;
+  userId?: string;
+  avatar?: string;
+  phones?: string[];
+  email?: string;
+  gone?: boolean;
+}
+/** What is sent: an Echat account (the server fills in the rest), or a phone-book contact the person picked. */
+export type ContactDraft = { kind: 'echat'; userId: string; name?: string } | { kind: 'phone'; name: string; phones: string[]; email?: string };
 export interface PollDraft { question: string; options: string[]; multiple: boolean; anonymous: boolean }
 export interface PlaceResult { lat: number; lng: number; name: string; address: string }
 export interface LocationDraft { lat: number; lng: number; name?: string; address?: string; source: 'current' | 'place' | 'pin' | 'live'; minutes?: 15 | 60 | 480; accuracy?: number }
@@ -52,9 +63,9 @@ async function call<T>(path: string, method: 'GET' | 'POST', body: Record<string
 }
 
 /** Send a location or a poll into a chat. Returns the saved message (shaped like any chat message). */
-export async function sendChatCard<M>(chat: CardChat, card: { location: LocationDraft } | { poll: PollDraft }, options: { replyToId?: string; forwarded?: boolean } = {}): Promise<M> {
+export async function sendChatCard<M>(chat: CardChat, card: { location: LocationDraft } | { poll: PollDraft } | { contact: ContactDraft }, options: { replyToId?: string; forwarded?: boolean } = {}): Promise<M> {
   // The location travels as `sharedLocation` (the server's form checks treat `location` as a profile text field).
-  const body = { ...('location' in card ? { sharedLocation: card.location } : { poll: card.poll }), clientId: newClientId(), ...(options.replyToId ? { replyToId: options.replyToId } : {}), ...(options.forwarded ? { forwarded: true } : {}) };
+  const body = { ...('location' in card ? { sharedLocation: card.location } : 'poll' in card ? { poll: card.poll } : { contact: card.contact }), clientId: newClientId(), ...(options.replyToId ? { replyToId: options.replyToId } : {}), ...(options.forwarded ? { forwarded: true } : {}) };
   const path = chat.kind === 'group' ? `/api/chat-groups/${encodeURIComponent(chat.id)}/messages` : `/api/dm/${encodeURIComponent(chat.id)}`;
   const sent = await call<M>(path, 'POST', body, 'Could not send. Please try again.');
   if (chat.kind === 'dm') { invalidateApiReadCache('dm:conversations'); invalidateApiReadCache(`dm:conversation:${chat.id}`); }
@@ -237,3 +248,70 @@ export function stopAllLiveWatches() {
   [...watches.keys()].forEach(dropWatch);
   try { localStorage.removeItem(LIVE_KEY); } catch { /* storage blocked */ }
 }
+
+// ---------- Contacts ----------
+/** A shared contact again, for Forward (an Echat account goes by its id, so its privacy rules still apply). */
+export const contactAsDraft = (contact: ChatContact): ContactDraft | null =>
+  contact.kind === 'echat' ? (contact.userId ? { kind: 'echat', userId: contact.userId } : null)
+    : contact.phones?.length ? { kind: 'phone', name: contact.name, phones: contact.phones, ...(contact.email ? { email: contact.email } : {}) } : null;
+
+const vcardText = (value: string) => value.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1');
+/** A vCard (.vcf) any phone's Contacts app can open. Echat accounts get their Echat link instead of a number. */
+export function contactVcard(contact: ChatContact): string {
+  const lines = ['BEGIN:VCARD', 'VERSION:3.0', `FN:${vcardText(contact.name)}`, `N:${vcardText(contact.name)};;;;`];
+  (contact.phones || []).forEach(phone => lines.push(`TEL;TYPE=CELL:${phone.replace(/[^\d+]/g, '')}`));
+  if (contact.email) lines.push(`EMAIL:${vcardText(contact.email)}`);
+  if (contact.kind === 'echat' && contact.userId) lines.push(`URL:${window.location.origin}/profile/${encodeURIComponent(contact.userId)}`, 'NOTE:Echat account');
+  lines.push('END:VCARD');
+  return `${lines.join('\r\n')}\r\n`;
+}
+
+/**
+ * Save Contact: the phone's share sheet with the .vcf file where it can (Android, iPhone), else the file is
+ * downloaded. Returns what happened, so the app can say what to do next.
+ */
+export async function saveContactCard(contact: ChatContact): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const name = `${contact.name.replace(/[^\w\s-]/g, '').trim().slice(0, 40) || 'contact'}.vcf`;
+  const file = new File([contactVcard(contact)], name, { type: 'text/vcard' });
+  const nav = navigator as Navigator & { canShare?: (data: { files: File[] }) => boolean };
+  if (nav.canShare?.({ files: [file] }) && navigator.share) {
+    try { await navigator.share({ files: [file], title: contact.name }); return 'shared'; }
+    catch (error) { if ((error as Error).name === 'AbortError') return 'cancelled'; }
+  }
+  const url = URL.createObjectURL(file);
+  const link = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(link); link.click(); link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return 'downloaded';
+}
+
+/** Invite someone who is not on Echat: the phone's share sheet, else the invitation is copied. */
+export async function inviteToEchat(name: string): Promise<'shared' | 'copied' | 'cancelled' | 'failed'> {
+  const url = `${window.location.origin}/chat`;
+  const text = `Hi ${name.split(' ')[0] || ''}, join me on Echat Chat: ${url}`.replace('Hi ,', 'Hi,');
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Join me on Echat', text, url }); return 'shared'; }
+    catch (error) { if ((error as Error).name === 'AbortError') return 'cancelled'; }
+  }
+  try { await navigator.clipboard.writeText(text); return 'copied'; } catch { return 'failed'; }
+}
+
+/** The phone's own contact picker (Chrome on Android). Other browsers: false (no pretending). */
+export const phoneContactsSupported = () => typeof navigator !== 'undefined' && 'contacts' in navigator && typeof window !== 'undefined' && 'ContactsManager' in window;
+export type PhonePickProblem = 'denied' | 'unsupported' | 'failed';
+export class PhonePickError extends Error { constructor(readonly problem: PhonePickProblem) { super(problem); } }
+/** Opens the picker. Only the contacts the person ticks come back; the rest of the address book never leaves the phone. */
+export async function pickPhoneContacts(): Promise<{ name: string; phones: string[]; email?: string }[]> {
+  if (!phoneContactsSupported()) throw new PhonePickError('unsupported');
+  const contacts = (navigator as Navigator & { contacts: { select(props: string[], options: { multiple: boolean }): Promise<{ name?: string[]; tel?: string[]; email?: string[] }[]> } }).contacts;
+  try {
+    const picked = await contacts.select(['name', 'tel', 'email'], { multiple: true });
+    return picked.map(item => ({ name: (item.name?.[0] || '').trim(), phones: [...new Set((item.tel || []).map(phone => phone.trim()).filter(Boolean))].slice(0, 3), ...(item.email?.[0] ? { email: item.email[0] } : {}) }))
+      .filter(item => item.phones.length > 0);
+  } catch (error) {
+    const name = (error as Error).name;
+    throw new PhonePickError(name === 'SecurityError' || name === 'NotAllowedError' ? 'denied' : 'failed');
+  }
+}
+export const phoneDigits = (value: string) => value.replace(/\D/g, '');
+export const validPhone = (value: string) => { const digits = phoneDigits(value); return digits.length >= 5 && digits.length <= 15; };

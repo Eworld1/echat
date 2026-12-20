@@ -2,6 +2,7 @@ import { rememberMyPrivacy, shareableAvatar } from '../services/myPrivacy';
 import { clearChatCacheFor } from '../services/chatCache';
 import { forgetOutbox, startOutbox } from '../services/outbox';
 import { stopAllLiveWatches } from '../services/chatCards';
+import { forgetQuickReplies } from '../services/quickReplies';
 import { compressImage } from '../utils/image';
 import { onProfilePictureChanged } from '../services/profilePhotoPosts';
 import { gradientCover } from '../utils/avatar';
@@ -931,7 +932,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.removeItem('echat_token');
       localStorage.removeItem('echat_live_auth');
       // Saved chats, unsent messages and saved voice notes / photos of this account leave the phone.
-      if (leavingId) { forgetOutbox(leavingId); void clearChatCacheFor(leavingId); }
+      if (leavingId) { forgetOutbox(leavingId); void clearChatCacheFor(leavingId); forgetQuickReplies(leavingId); }
       // Never keep sending a live location for an account that logged out on this phone.
       stopAllLiveWatches();
       setUser(null);

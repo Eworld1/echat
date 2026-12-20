@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Camera, ChevronDown, ChevronRight, Database, Download, FileText, Flag, HardDrive, HelpCircle,
-  Info, KeyRound, Languages, Loader2, Lock, MessagesSquare, Phone, Shield, ShieldCheck, Upload, User as UserIcon, UserX
+  Info, KeyRound, Languages, Loader2, Lock, MessagesSquare, Pencil, Phone, Plus, Search, Shield, ShieldCheck, Trash2, Upload, User as UserIcon, UserX, Zap
 } from 'lucide-react';
+import { echatConfirm } from '../components/EchatDialog';
+import { QUICK_MAX_MESSAGE, deleteQuickReply, saveQuickReply, takeQuickReplyError, useQuickReplies, type QuickReply } from '../services/quickReplies';
 import { useAuth } from '../context/AuthContext';
 import { api, type PrivacyChoice, type SecurityView } from '../services/api';
 import { useBackButton } from '../hooks/useBackButton';
@@ -29,7 +31,7 @@ const SecurityPrivacy = React.lazy(() => import('../components/security/Security
  * Help). Every switch here is real: it is saved on the account by the server (or, where it only concerns this
  * phone, like Data Saver and Storage, it says "on this phone"), and shown as saved only after it was saved.
  */
-export type HubPage = 'account' | 'privacy' | 'chats' | 'backup' | 'translation' | 'notifications' | 'storage' | 'security' | 'help';
+export type HubPage = 'account' | 'privacy' | 'chats' | 'backup' | 'translation' | 'quick-replies' | 'notifications' | 'storage' | 'security' | 'help';
 
 /* ------------------------------------------------------------------ small pieces */
 
@@ -538,6 +540,62 @@ const HelpPage: React.FC<{ onBack: () => void; onSupport: () => void }> = ({ onB
   );
 };
 
+/* ------------------------------------------------------------------ Quick replies */
+
+/** Settings > Quick replies: add, change, delete, search. Saved on the account (every device), usable offline. */
+const QuickRepliesPage: React.FC<{ uid: string; onBack: () => void }> = ({ uid, onBack }) => {
+  const { items, loaded, pending } = useQuickReplies(uid);
+  const [query, setQuery] = useState('');
+  const [form, setForm] = useState<{ id?: string; shortcut: string; message: string } | null>(null);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState('');
+  useEffect(() => { const refused = takeQuickReplyError(); if (refused) setError(refused); }, [items]);
+  useEffect(() => { if (!saved) return; const timer = window.setTimeout(() => setSaved(''), 2500); return () => window.clearTimeout(timer); }, [saved]);
+  const q = query.trim().toLowerCase();
+  const shown = items.filter(item => !q || item.shortcut.includes(q) || item.message.toLowerCase().includes(q));
+  const save = () => {
+    if (!form) return;
+    const result = saveQuickReply(uid, form);
+    if (result.error) { setError(result.error); return; }
+    setError(''); setForm(null); setSaved(navigator.onLine ? 'Saved' : 'Saved on this phone. It will sync when you are online.');
+  };
+  const remove = async (item: QuickReply) => {
+    if (!(await echatConfirm({ title: `Delete ${item.shortcut}?`, message: 'This quick reply is removed from all your devices.', confirmLabel: 'Delete', danger: true }))) return;
+    deleteQuickReply(uid, item.id);
+    setSaved('Deleted');
+  };
+  return (
+    <Panel title="Quick replies" onBack={onBack} testId="settings-quick-replies">
+      <Note>Save messages you send often. In a chat, tap the quick reply button next to the message box, or type / and the shortcut. The message goes into the box so you can change it before you tap Send. Write {'{{name}}'} to put in the other person's first name.</Note>
+      <Problem text={error} /><Saved text={saved} />
+      {pending > 0 && <Note>{pending === 1 ? '1 change is' : `${pending} changes are`} waiting to sync. They will be saved when you are online.</Note>}
+      {form ? <div className="space-y-2 px-4 py-2" data-testid="quick-reply-form">
+        <label className="block text-[13px] font-semibold text-[#0B5C3F]" htmlFor="qr-shortcut">Shortcut</label>
+        <input id="qr-shortcut" value={form.shortcut} onChange={event => setForm({ ...form, shortcut: event.target.value.slice(0, 31) })} placeholder="/price" autoCapitalize="none" autoCorrect="off" data-testid="quick-reply-shortcut" className="h-12 w-full rounded-md border border-[#DADDE1] px-3 text-[16px] outline-none focus:border-[#0B5C3F]" />
+        <label className="block text-[13px] font-semibold text-[#0B5C3F]" htmlFor="qr-message">Message</label>
+        <textarea id="qr-message" value={form.message} onChange={event => setForm({ ...form, message: event.target.value.slice(0, QUICK_MAX_MESSAGE) })} rows={4} placeholder="Hello {{name}}, …" data-testid="quick-reply-message" className="w-full resize-none rounded-md border border-[#DADDE1] px-3 py-2 text-[16px] outline-none focus:border-[#0B5C3F]" />
+        <p className="text-right text-[12px] text-[#8A8D91]">{form.message.length}/{QUICK_MAX_MESSAGE}</p>
+        <div className="flex gap-2">
+          <button type="button" onClick={save} data-testid="quick-reply-save" className="h-11 flex-1 rounded-md bg-[#0B5C3F] text-[15px] font-bold text-white">Save</button>
+          <button type="button" onClick={() => { setForm(null); setError(''); }} className="h-11 rounded-md px-4 text-[15px] font-semibold text-[#54656F] hover:bg-[#F0F2F5]">Cancel</button>
+        </div>
+      </div> : <div className="flex gap-2 px-4 py-2">
+        <span className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-md bg-[#F0F2F5] px-3"><Search size={16} className="text-[#65676B]" /><input value={query} onChange={event => setQuery(event.target.value.slice(0, 60))} placeholder="Search quick replies" aria-label="Search quick replies" data-testid="quick-reply-filter" className="min-w-0 flex-1 bg-transparent text-[15px] outline-none" /></span>
+        <button type="button" onClick={() => { setForm({ shortcut: '/', message: '' }); setError(''); }} data-testid="quick-reply-add" className="flex h-11 items-center gap-1.5 rounded-md bg-[#0B5C3F] px-3 text-[15px] font-bold text-white"><Plus size={18} />Add</button>
+      </div>}
+      {!loaded && !items.length && <p className="flex items-center gap-2 px-4 py-3 text-sm text-[#65676B]"><Loader2 size={16} className="animate-spin" />Loading…</p>}
+      {loaded && !items.length && !form && <Note>No quick replies yet. Tap Add to make one.</Note>}
+      <ul className="pb-6" data-testid="quick-reply-list">
+        {shown.map(item => <li key={item.id} className="flex items-start gap-2 border-b border-[#F0F2F5] px-4 py-3" data-testid="quick-reply-item" data-shortcut={item.shortcut}>
+          <span className="min-w-0 flex-1"><span className="block text-[15px] font-bold text-[#0B5C3F]">{item.shortcut}</span><span className="block whitespace-pre-wrap break-words text-[14px] text-[#1A1A1A]">{item.message}</span></span>
+          <button type="button" onClick={() => { setForm({ id: item.id, shortcut: item.shortcut, message: item.message }); setError(''); window.scrollTo({ top: 0 }); }} aria-label={`Edit ${item.shortcut}`} data-testid="quick-reply-edit" className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-[#F0F2F5]"><Pencil size={17} /></button>
+          <button type="button" onClick={() => void remove(item)} aria-label={`Delete ${item.shortcut}`} data-testid="quick-reply-delete" className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-[#C62828] hover:bg-[#FDECEA]"><Trash2 size={17} /></button>
+        </li>)}
+      </ul>
+    </Panel>
+  );
+};
+
 /* ------------------------------------------------------------------ hub list + page switch */
 
 export const SettingsSections: React.FC<{ onOpen: (page: HubPage) => void }> = ({ onOpen }) => (
@@ -546,6 +604,7 @@ export const SettingsSections: React.FC<{ onOpen: (page: HubPage) => void }> = (
     <Row icon={Lock} title="Privacy" text="Last seen, profile photo, About, Status, read receipts, blocked" onClick={() => onOpen('privacy')} testId="settings-open-privacy" />
     <Row icon={MessagesSquare} title="Chats" text="Wallpaper, font size, theme, backup and restore" onClick={() => onOpen('chats')} testId="settings-chats" />
     <Row icon={Languages} title="Translation" text="My language, translate messages automatically" onClick={() => onOpen('translation')} testId="settings-open-translation" />
+    <Row icon={Zap} title="Quick replies" text="Saved messages: tap the quick reply button or type / in a chat" onClick={() => onOpen('quick-replies')} testId="settings-open-quick-replies" />
     <Row icon={Bell} title="Notifications" text="Message and group tones, vibration, pop-up, muted" onClick={() => onOpen('notifications')} testId="settings-open-notifications" />
     <Row icon={HardDrive} title="Storage and data" text="Manage storage, automatic downloads, Data Saver" onClick={() => onOpen('storage')} testId="settings-open-storage" />
     <Row icon={Shield} title="Security" text="Two-step, sessions and devices, security notifications" onClick={() => onOpen('security')} testId="settings-open-security" />
@@ -561,6 +620,7 @@ export const SettingsPages: React.FC<{ user: User; page: HubPage | 'security-ful
     case 'chats': return <ChatsPage uid={user.id} onBack={back()} onBackup={() => onPage('backup')} />;
     case 'backup': return <BackupPage user={user} onBack={back('chats')} />;
     case 'translation': return <TranslationPage uid={user.id} onBack={back()} />;
+    case 'quick-replies': return <QuickRepliesPage uid={user.id} onBack={back()} />;
     case 'notifications': return <NotificationsPage uid={user.id} onBack={back()} />;
     case 'storage': return <StoragePage uid={user.id} onBack={back()} />;
     case 'security': return <SecurityPage onBack={back()} onFull={() => onPage('security-full')} onBackup={() => onPage('backup')} />;

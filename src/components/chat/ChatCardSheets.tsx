@@ -7,12 +7,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { ArrowLeft, BarChart3, Crosshair, Loader2, MapPin, Navigation, Plus, Radio, Search, X } from 'lucide-react';
+import { ArrowLeft, BarChart3, Check, Contact as ContactIcon, Crosshair, Loader2, MapPin, Navigation, Plus, Radio, Search, Send, X } from 'lucide-react';
+import { UserAvatar } from '../UserAvatar';
 import { useBackButton } from '../../hooks/useBackButton';
 import { friendlyError } from '../../services/friendlyError';
 import {
   LIVE_CHOICES, LocationError, POLL_MAX_OPTION, POLL_MAX_OPTIONS, POLL_MAX_QUESTION, currentPosition, locationHelp, locationPermission,
-  placeAt, pollProblem, searchPlaces, type LocationDraft, type LocationProblem, type PlaceResult, type PollDraft
+  PhonePickError, isAndroidPhone, isApplePhone, phoneContactsSupported, pickPhoneContacts, validPhone,
+  placeAt, pollProblem, searchPlaces, type ContactDraft, type LocationDraft, type LocationProblem, type PlaceResult, type PollDraft
 } from '../../services/chatCards';
 import { MAP_CREDIT, TILE_URL } from './ChatCardBubbles';
 
@@ -294,6 +296,123 @@ export const PollSheet: React.FC<{ onSend: (draft: PollDraft) => Promise<void>; 
     </div>
     <div className="shrink-0 border-t border-slate-200 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3">
       <button type="button" data-testid="poll-send" disabled={sending} onClick={() => void send()} className="mx-auto flex min-h-11 w-full max-w-lg items-center justify-center gap-2 rounded-full bg-[#0B5C3F] text-[15px] font-semibold text-white disabled:opacity-60">{sending ? <Loader2 size={17} className="animate-spin" /> : <BarChart3 size={17} />}Send poll</button>
+    </div>
+  </div>;
+};
+
+/** Up to this many contacts in one go (each is sent as its own card). */
+const MAX_CONTACTS = 5;
+type PickedPhone = { key: string; name: string; phones: string[]; email?: string };
+
+/**
+ * Share contact: Echat contacts (search, tick up to 5) and, on phones that support it, the phone's own
+ * contact picker (only the contacts ticked there come back). Everything chosen is listed for review, and
+ * nothing is sent until Send is tapped.
+ */
+export const ContactSheet: React.FC<{ people: { id: string; name: string; avatar?: string }[]; loading?: boolean; myId?: string; onSend: (drafts: ContactDraft[]) => Promise<void>; onClose: () => void }> = ({ people, loading, myId, onSend, onClose }) => {
+  useBackButton(true, onClose);
+  const [query, setQuery] = useState('');
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [phonePicked, setPhonePicked] = useState<PickedPhone[]>([]);
+  const [phoneProblem, setPhoneProblem] = useState<'' | 'denied' | 'unsupported' | 'failed'>('');
+  const [manual, setManual] = useState<{ name: string; phone: string } | null>(null);
+  const [manualError, setManualError] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const total = chosen.length + phonePicked.length;
+  const q = query.trim().toLowerCase();
+  const list = people.filter(person => person.id !== myId && (!q || person.name.toLowerCase().includes(q))).slice(0, 200);
+  const toggle = (id: string) => setChosen(current => (current.includes(id) ? current.filter(item => item !== id) : current.length + phonePicked.length >= MAX_CONTACTS ? current : [...current, id]));
+  const fromPhone = async () => {
+    setPhoneProblem('');
+    try {
+      const picked = await pickPhoneContacts();
+      setPhonePicked(current => [...current, ...picked.map((item, index) => ({ ...item, name: item.name || item.phones[0], key: `p${Date.now()}${index}` }))].slice(0, MAX_CONTACTS - chosen.length));
+    } catch (err) {
+      const problem = err instanceof PhonePickError ? err.problem : 'failed';
+      setPhoneProblem(problem);
+      if (problem === 'unsupported') setManual(current => current || { name: '', phone: '' });
+    }
+  };
+  const addManual = () => {
+    if (!manual) return;
+    if (!manual.name.trim()) { setManualError('Write the name.'); return; }
+    if (!validPhone(manual.phone)) { setManualError('Write a valid phone number (with the country code if it is not from Sierra Leone).'); return; }
+    if (total >= MAX_CONTACTS) { setManualError(`You can send up to ${MAX_CONTACTS} contacts at once.`); return; }
+    setPhonePicked(current => [...current, { key: `m${Date.now()}`, name: manual.name.trim(), phones: [manual.phone.trim()] }]);
+    setManual({ name: '', phone: '' }); setManualError('');
+  };
+  const send = async () => {
+    if (!total) { setError('Choose a contact first.'); return; }
+    setSending(true); setError('');
+    const drafts: ContactDraft[] = [
+      ...chosen.map(id => ({ kind: 'echat' as const, userId: id })),
+      ...phonePicked.map(item => ({ kind: 'phone' as const, name: item.name, phones: item.phones, ...(item.email ? { email: item.email } : {}) }))
+    ];
+    try { await onSend(drafts); onClose(); }
+    catch (err) { setError(friendlyError(err, 'Could not send. Please try again.')); }
+    finally { setSending(false); }
+  };
+  const deniedHelp = isAndroidPhone()
+    ? 'Phone contacts were not shared. To allow it: open Chrome settings > Site settings > Contacts (or your phone Settings > Apps > Chrome > Permissions > Contacts), allow it, then try again.'
+    : 'Phone contacts were not shared. Allow Contacts for this browser in your device settings, then try again.';
+  const unsupportedHelp = isApplePhone()
+    ? 'iPhone browsers don\'t let websites open your contacts. Type the name and number below instead.'
+    : 'This browser can\'t open your phone contacts (only Chrome on Android can). Type the name and number below instead.';
+  const chosenPeople = chosen.map(id => people.find(person => person.id === id)).filter((person): person is { id: string; name: string; avatar?: string } => Boolean(person));
+
+  return <div className="fixed inset-0 z-[130] flex flex-col bg-white" role="dialog" aria-label="Share contact" data-testid="contact-sheet">
+    <header className="flex h-14 shrink-0 items-center gap-2 bg-[#0B5C3F] px-2 text-white">
+      <button type="button" onClick={onClose} aria-label="Cancel" data-testid="contact-cancel" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10"><ArrowLeft size={22} /></button>
+      <h2 className="flex-1 text-[17px] font-semibold">Share contact</h2>
+      <span className="pr-2 text-[13px] text-white/85">{total ? `${total} selected` : ''}</span>
+    </header>
+    <div className="mx-auto w-full max-w-lg min-h-0 flex-1 overflow-y-auto">
+      <div className="border-b border-slate-200 px-3 py-2">
+        <span className="flex min-h-10 items-center gap-2 rounded-full bg-[#F0F2F5] px-3">
+          <Search size={17} className="text-[#54656F]" />
+          <input value={query} onChange={event => setQuery(event.target.value.slice(0, 60))} placeholder="Search Echat contacts" aria-label="Search Echat contacts" data-testid="contact-search" className="min-w-0 flex-1 bg-transparent text-[15px] outline-none" />
+        </span>
+      </div>
+      <button type="button" data-testid="contact-from-phone" onClick={() => void fromPhone()} className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left hover:bg-[#F0F2F5]">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#E7F1EC] text-[#0B5C3F]"><ContactIcon size={19} /></span>
+        <span className="min-w-0"><span className="block text-[15px] font-semibold text-[#1A1A1A]">From phone contacts</span>
+          <span className="block text-[12.5px] text-[#667781]">{phoneContactsSupported() ? 'Pick from your phone. Only the ones you pick are used.' : 'Type a name and number'}</span></span>
+      </button>
+      {phoneProblem && phoneProblem !== 'unsupported' && <p role="alert" data-testid="contact-phone-problem" data-problem={phoneProblem} className="mx-4 mb-2 rounded-md bg-[#FFF8E1] px-3 py-2 text-[13px] leading-5 text-[#54656F]">{phoneProblem === 'denied' ? deniedHelp : 'Could not open your phone contacts. You can still share Echat contacts, or type a name and number.'}</p>}
+      {phoneProblem === 'unsupported' && <p role="status" data-testid="contact-phone-problem" data-problem="unsupported" className="mx-4 mb-2 rounded-md bg-[#F0F2F5] px-3 py-2 text-[13px] leading-5 text-[#54656F]">{unsupportedHelp}</p>}
+      {manual && <div className="mx-4 mb-3 space-y-2 rounded-lg border border-slate-200 p-3" data-testid="contact-manual">
+        <input value={manual.name} onChange={event => setManual({ ...manual, name: event.target.value.slice(0, 80) })} placeholder="Name" aria-label="Contact name" data-testid="contact-manual-name" className="min-h-11 w-full rounded-md border border-slate-300 px-3 text-[15px] outline-none focus:border-[#0B5C3F]" />
+        <input value={manual.phone} onChange={event => setManual({ ...manual, phone: event.target.value.slice(0, 30) })} placeholder="Phone number, e.g. +232 76 123456" aria-label="Phone number" inputMode="tel" data-testid="contact-manual-phone" className="min-h-11 w-full rounded-md border border-slate-300 px-3 text-[15px] outline-none focus:border-[#0B5C3F]" />
+        {manualError && <p role="alert" className="text-[12.5px] text-[#C62828]">{manualError}</p>}
+        <button type="button" data-testid="contact-manual-add" onClick={addManual} className="min-h-10 rounded-full border border-[#0B5C3F] px-4 text-[14px] font-semibold text-[#0B5C3F]">Add</button>
+      </div>}
+      {total > 0 && <div className="border-y border-slate-200 bg-[#F7F8FA] px-4 py-2" data-testid="contact-review">
+        <p className="text-[12px] font-semibold uppercase tracking-wide text-[#667781]">To send</p>
+        <ul className="mt-1 space-y-1">
+          {chosenPeople.map(person => <li key={person.id} className="flex items-center gap-2 text-[14px]"><UserAvatar src={person.avatar} name={person.name} size={28} /><span className="min-w-0 flex-1 truncate">{person.name} <span className="text-[12px] text-[#667781]">· Echat</span></span><button type="button" aria-label={`Remove ${person.name}`} onClick={() => toggle(person.id)} className="grid h-8 w-8 place-items-center rounded-full text-[#54656F] hover:bg-[#E4E6EB]"><X size={15} /></button></li>)}
+          {phonePicked.map(item => <li key={item.key} className="flex items-center gap-2 text-[14px]" data-testid="contact-review-phone"><UserAvatar name={item.name} size={28} /><span className="min-w-0 flex-1 truncate">{item.name} <span className="text-[12px] text-[#667781]">· {item.phones.join(', ')}</span></span><button type="button" aria-label={`Remove ${item.name}`} onClick={() => setPhonePicked(current => current.filter(other => other.key !== item.key))} className="grid h-8 w-8 place-items-center rounded-full text-[#54656F] hover:bg-[#E4E6EB]"><X size={15} /></button></li>)}
+        </ul>
+      </div>}
+      <p className="px-4 pb-1 pt-3 text-[12px] font-semibold uppercase tracking-wide text-[#667781]">Echat contacts</p>
+      {loading && !people.length && <p className="flex items-center gap-2 px-4 py-3 text-[14px] text-[#667781]"><Loader2 size={16} className="animate-spin" />Loading contacts…</p>}
+      {!loading && !list.length && <p className="px-4 py-3 text-[14px] text-[#667781]">{q ? 'No Echat contacts match.' : 'No Echat contacts yet.'}</p>}
+      <ul aria-label="Echat contacts">
+        {list.map(person => {
+          const on = chosen.includes(person.id);
+          return <li key={person.id}><button type="button" data-testid="contact-option" data-user-id={person.id} aria-pressed={on} onClick={() => toggle(person.id)} className="flex min-h-14 w-full items-center gap-3 px-4 py-1.5 text-left hover:bg-[#F0F2F5]">
+            <UserAvatar src={person.avatar} name={person.name} size={40} />
+            <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-[#1A1A1A]">{person.name}</span>
+            <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 ${on ? 'border-[#0B5C3F] bg-[#0B5C3F] text-white' : 'border-[#8696A0]'}`}>{on && <Check size={14} strokeWidth={3} />}</span>
+          </button></li>;
+        })}
+      </ul>
+      {total >= MAX_CONTACTS && <p className="px-4 py-2 text-[12.5px] text-[#667781]">You can send up to {MAX_CONTACTS} contacts at once.</p>}
+      <p className="px-4 py-3 text-[12px] leading-[17px] text-[#667781]">Echat contacts are shared with their name and photo (as their privacy allows). Echat never shares anyone's Echat phone number.</p>
+    </div>
+    <div className="shrink-0 border-t border-slate-200 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3">
+      {error && <p role="alert" className="mx-auto mb-2 max-w-lg text-[13px] text-[#C62828]">{error}</p>}
+      <button type="button" data-testid="contact-send" disabled={sending || !total} onClick={() => void send()} className="mx-auto flex min-h-11 w-full max-w-lg items-center justify-center gap-2 rounded-full bg-[#0B5C3F] text-[15px] font-semibold text-white disabled:opacity-50">{sending ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}{total > 1 ? `Send ${total} contacts` : 'Send'}</button>
     </div>
   </div>;
 };

@@ -1,4 +1,4 @@
-import type { StoredLocation, StoredPoll } from './chatCards.js';
+import type { StoredContact, StoredLocation, StoredPoll } from './chatCards.js';
 /**
  * Write-through persistence.
  *
@@ -87,6 +87,8 @@ export interface DirectMessageRecord {
   location?: StoredLocation;
   /** Echat Chat: a poll, with its votes (server/chatCards.ts). */
   poll?: StoredPoll;
+  /** Echat Chat: a shared contact (server/chatCards.ts). */
+  contact?: StoredContact;
 }
 
 /** One message in a group chat. System lines ("Ama added Musa") have `system` and no sender text to edit. */
@@ -111,6 +113,7 @@ export interface GroupMessageRecord {
   forwarded?: boolean;
   location?: StoredLocation;
   poll?: StoredPoll;
+  contact?: StoredContact;
   system?: { kind: 'created' | 'added' | 'removed' | 'left' | 'renamed' | 'description' | 'photo' | 'admin' | 'settings'; actorId: string; targetIds?: string[]; detail?: string };
 }
 

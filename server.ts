@@ -36,7 +36,8 @@ import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './se
 import { registerChatGroupRoutes, visibleTo as groupMessageVisible } from './server/chatGroups.js';
 import { registerChannelRoutes } from './server/channels.js';
 import { registerTranslationRoutes, translationStatus } from './server/translation.js';
-import { cleanLocationInput, cleanPollInput, liveIsActive, presentCards, registerChatCardRoutes, type ChatCardsApi } from './server/chatCards.js';
+import { cardFromBody, liveIsActive, presentCards, presentContact, presentPoll, registerChatCardRoutes, type ChatCardsApi } from './server/chatCards.js';
+import { registerQuickReplyRoutes } from './server/quickReplies.js';
 import { callLogFromDoc, callStillOpen, groupCallFor, missedCallsFromChat, publicCallStatus, type FirestoreCallDoc } from './server/callHistory.js';
 import { LOCKDOWN_MS, addHistory, checkEnrolmentEmailCode, lockdownActive, pinHashOf, type AdvancedSecurity, encryptSecret, decryptSecret, issueEmailCode, maskIp, matchTotp, newRecoveryCodes, newTotpSecret, otpauthUrl, requestInfo, twoFactorOn, validDeviceId, verifySecondFactor, type AccountSecurity, type SessionRecord } from './server/accountSecurity.js';
 import { describeLiveKitError, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from './serverless/live-stream-key.js';
@@ -917,7 +918,7 @@ const REAUTH_ERROR = { error: 'Please confirm it\'s you first.', code: 'reauth-r
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
 // '/api/stories': stories (and voice status) are for signed-in members only, never for guests.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -2171,8 +2172,11 @@ function presentDm(m: DirectMessageRecord): DirectMessageRecord {
 }
 /** What one person receives: as presentDm, and the blue ticks (readAt) only when both people have read receipts on. */
 function presentDmFor(viewerId: string, m: DirectMessageRecord): DirectMessageRecord {
-  // Polls: this person's own choice comes with it (never anyone else's in an anonymous poll).
-  const shown = m.poll && !m.deletedForEveryone ? { ...presentDm(m), poll: presentCards(m, viewerId).poll } as DirectMessageRecord : presentDm(m);
+  // Polls: this person's own choice (never anyone else's in an anonymous poll). Contacts: the photo as their privacy allows this person.
+  const base = presentDm(m);
+  const shown = !m.deletedForEveryone && !m.viewOnce && (m.poll || m.contact)
+    ? { ...base, ...(m.poll ? { poll: presentPoll(m.poll, viewerId) } : {}), ...(m.contact ? { contact: presentContact(m.contact, viewerId) } : {}) } as DirectMessageRecord
+    : base;
   if (shown.readAt && m.senderId === viewerId && !db.receiptsShared(m.senderId, m.receiverId)) return { ...shown, readAt: null };
   return shown;
 }
@@ -2268,7 +2272,7 @@ app.post('/api/dm/message/:id/delete', async (req: Request, res: Response) => {
     if (message.senderId !== authUser.id) return res.status(403).json({ error: 'You can only delete your own messages for everyone.' });
     if (!message.deletedForEveryone) {
       const deletedAt = Date.now();
-      const wipe: (keyof DirectMessageRecord)[] = ['mediaUrl', 'mediaType', 'attachments', 'audioDuration', 'replyTo', 'editedAt', 'location', 'poll'];
+      const wipe: (keyof DirectMessageRecord)[] = ['mediaUrl', 'mediaType', 'attachments', 'audioDuration', 'replyTo', 'editedAt', 'location', 'poll', 'contact'];
       // Live location: sharing stops for good (the timer and session go too).
       if (message.location?.live) await chatCards.endLive('dm', message._id, 'deleted').catch(() => undefined);
       if (found.store === 'dm') await db.updateDirectMessage(message._id, { set: { deletedForEveryone: true, deletedAt, text: '' }, unset: wipe });
@@ -2628,24 +2632,11 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
       else mediaType = 'file';
     }
   }
-  // Echat Chat cards: a location (sent as sharedLocation: `location` is a profile text field for the form checks) or a poll, never with text or files.
-  let location: DirectMessageRecord['location'];
-  let poll: DirectMessageRecord['poll'];
-  if (req.body?.sharedLocation !== undefined || req.body?.poll !== undefined) {
-    if (text || mediaUrl || attachments.length || (req.body?.sharedLocation !== undefined && req.body?.poll !== undefined)) return res.status(400).json({ error: 'Send a location or a poll on its own.' });
-    if (req.body?.sharedLocation !== undefined) {
-      const cleaned = cleanLocationInput(req.body.sharedLocation);
-      if ('error' in cleaned) return res.status(400).json({ error: cleaned.error });
-      // Forwarding never starts a new live session (only the person sharing can start one).
-      if (cleaned.location.live && req.body?.forwarded === true) return res.status(400).json({ error: 'A live location can\'t be forwarded.' });
-      location = cleaned.location;
-    } else {
-      const cleaned = cleanPollInput(req.body.poll, authUser.id);
-      if ('error' in cleaned) return res.status(400).json({ error: cleaned.error });
-      poll = cleaned.poll;
-    }
-  }
-  if (!text && !mediaUrl && attachments.length === 0 && !location && !poll) return res.status(400).json({ error: 'Message text or an attachment is required' });
+  // Echat Chat cards: a location (sent as sharedLocation: `location` is a profile text field for the form checks), a poll or a contact.
+  const card = cardFromBody(req.body, authUser, Boolean(text || mediaUrl || attachments.length));
+  if (card && 'error' in card) return res.status(card.status).json({ error: card.error });
+  const { location, poll, contact } = card && !('error' in card) ? card : {} as { location?: undefined; poll?: undefined; contact?: undefined };
+  if (!text && !mediaUrl && attachments.length === 0 && !location && !poll && !contact) return res.status(400).json({ error: 'Message text or an attachment is required' });
   // Marketplace cards (listing, offer, offer accepted / declined) are made only by the Marketplace routes.
   if (/^\[(LISTING|OFFER|OFFER_STATUS|PAYMENT)\]/.test(text)) return res.status(400).json({ error: 'Use the Marketplace buttons to send offers.' });
   if (text && !text.startsWith('data:') && !text.startsWith('[') && text.length > 2000) return res.status(400).json({ error: 'Message must be 2000 characters or fewer' });
@@ -2692,6 +2683,7 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     ...(attachments.length ? { attachments } : {}),
     ...(location ? { location } : {}),
     ...(poll ? { poll } : {}),
+    ...(contact ? { contact } : {}),
     createdAt: Date.now(),
     readAt: null,
     ...(lifetime > 0 ? { expiresAt: Date.now() + lifetime * 1000 } : {}),
@@ -2721,7 +2713,7 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
         partner: db.sanitizeUser(authUser, receiverId)
       });
       // Never base64 in a notification: voice -> "🎤 Voice message", photo -> "📷 Photo", text -> 50 chars.
-      const preview = viewOnce ? (viewOnce === 'voice' ? 'Voice message (view once)' : 'Photo (view once)') : messagePreview({ text, mediaType, mediaUrl, attachments, location, poll });
+      const preview = viewOnce ? (viewOnce === 'voice' ? 'Voice message (view once)' : 'Photo (view once)') : messagePreview({ text, mediaType, mediaUrl, attachments, location, poll, contact });
       // Locked chat (Advanced Security): the notification says only "New message", no name, no words.
       const lockedForReceiver = (receiver.security?.advanced?.lockedChats || []).includes(authUser.id);
       // Muted chat: the message arrives (and counts as unread) but no notification, push or sound.
@@ -2773,6 +2765,13 @@ const chatGroupRoutes = registerChatGroupRoutes(app, {
   }
 });
 groupUnread = chatGroupRoutes.unreadFor;
+
+// ----- Echat Chat quick replies (server/quickReplies.ts): private to each account, on every device -----
+registerQuickReplyRoutes(app, {
+  getAuthUser: req => getAuthUser(req),
+  storage: () => db.moduleStorage(),
+  sendToUser: (userId, data) => socketManager.sendToUser(userId, data)
+});
 
 // ----- Echat Chat location and poll messages (server/chatCards.ts) -----
 chatCards = registerChatCardRoutes(app, {

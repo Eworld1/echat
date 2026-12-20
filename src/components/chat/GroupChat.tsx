@@ -23,9 +23,9 @@ import { readInlineMedia } from '../../services/inlineMediaStore';
 import { uploadPhoto, PHOTO_ACCEPT } from '../../services/photoUpload';
 import { savedMessage } from '../../utils/saveMedia';
 import { GroupAvatar, firstName, groupNoticeText, listNames } from './GroupBits';
-import { DayPill, EDIT_WINDOW_MS, LocationSheet, MessageBubble, MessageComposer, PollSheet, dedupeMessages, getMessageAttachments, inferredMimeType, isPlainText, isSendingMessage, startOfDay } from '../../pages/MessagesPage';
+import { ContactSheet, DayPill, EDIT_WINDOW_MS, LocationSheet, MessageBubble, MessageComposer, PollSheet, dedupeMessages, getMessageAttachments, inferredMimeType, isPlainText, isSendingMessage, startOfDay } from '../../pages/MessagesPage';
 import { ChatCardsContext, type ChatCardsEnv } from './ChatCardBubbles';
-import { pollAsDraft, sendChatCard, type LocationDraft, type PollDraft } from '../../services/chatCards';
+import { contactAsDraft, pollAsDraft, sendChatCard, type ContactDraft, type LocationDraft, type PollDraft } from '../../services/chatCards';
 
 /**
  * Echat Chat groups (WhatsApp style): New group, the group chat, and Group info.
@@ -553,6 +553,12 @@ export const GroupChatView: React.FC<{
   };
   const forwardTo = async (m: GroupMessage, person: User) => {
     // A poll goes as a brand-new poll (no votes); a place keeps its spot. Live locations are never forwarded.
+    if (m.contact) {
+      const contact = contactAsDraft(m.contact);
+      if (!contact) throw new Error('This contact can\'t be forwarded.');
+      await sendChatCard({ kind: 'dm', id: person.id }, { contact }, { forwarded: true });
+      return;
+    }
     if (m.poll || m.location) {
       const card = m.poll ? { poll: pollAsDraft(m.poll) } : { location: { lat: m.location!.lat!, lng: m.location!.lng!, source: m.location!.source === 'live' ? 'pin' : m.location!.source, ...(m.location!.name ? { name: m.location!.name } : {}), ...(m.location!.address ? { address: m.location!.address } : {}) } as LocationDraft };
       await sendChatCard({ kind: 'dm', id: person.id }, card, { forwarded: true });
@@ -594,8 +600,8 @@ export const GroupChatView: React.FC<{
   };
 
   // Echat Chat: Location and Poll in this group.
-  const [cardSheet, setCardSheet] = useState<'location' | 'poll' | null>(null);
-  const sendCard = async (card: { location: LocationDraft } | { poll: PollDraft }) => {
+  const [cardSheet, setCardSheet] = useState<'location' | 'poll' | 'contact' | null>(null);
+  const sendCard = async (card: { location: LocationDraft } | { poll: PollDraft } | { contact: ContactDraft }) => {
     if (!navigator.onLine) throw new Error('You are offline. Connect to the internet to send this.');
     const reply = replyTo;
     const sent = await sendChatCard<GroupMessage>({ kind: 'group', id: groupId }, card, { replyToId: reply?._id });
@@ -616,7 +622,7 @@ export const GroupChatView: React.FC<{
     return () => window.removeEventListener('echat:live-location-stopped', onStopped);
   }, [groupId]);
   const canReact = (m: GroupMessage) => !isSendingMessage(m) && !m.deletedForEveryone && !m.system;
-  const canForward = (m: GroupMessage) => canReact(m) && (m.location ? !m.location.live && typeof m.location.lat === 'number' : Boolean(m.text || m.attachments?.length || m.poll));
+  const canForward = (m: GroupMessage) => canReact(m) && (m.location ? !m.location.live && typeof m.location.lat === 'number' : m.contact ? Boolean(contactAsDraft(m.contact)) : Boolean(m.text || m.attachments?.length || m.poll));
   const canEditMessage = (m: GroupMessage) => m.senderId === myId && isPlainText(m) && Date.now() - m.createdAt <= EDIT_WINDOW_MS;
   const startReply = (m: GroupMessage) => { if (m.deletedForEveryone || m.system) return; setEditing(null); setReplyTo(m); setActionFor(null); setFocusSignal(n => n + 1); };
   const memberLine = group ? listNames(group.members.slice(0, 6).map(member => (member.id === myId ? 'You' : firstName(member.name)))) + (group.members.length > 6 ? '…' : '') : '';
@@ -701,9 +707,11 @@ export const GroupChatView: React.FC<{
             : replyTo ? <ReplyQuote name={replyTo.senderId === myId ? 'You' : replyTo.senderName} preview={`Replying to ${replyTo.senderId === myId ? 'yourself' : firstName(replyTo.senderName)}: ${messagePreview(replyTo)}`} onClose={() => setReplyTo(null)} /> : null}
           value={draft} onChange={setDraft} onSend={() => { myActivity.sent(); return send(); }} onSendMedia={text => { myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files, caption) => { myActivity.sent(); return sendAttachments(files, caption); }}
           sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording}
-          cardActions={chatApp ? { onLocation: () => setCardSheet('location'), onPoll: () => setCardSheet('poll') } : undefined} /></div>}
+          cardActions={chatApp ? { onLocation: () => setCardSheet('location'), onPoll: () => setCardSheet('poll'), onContact: () => { onNeedPeople(); setCardSheet('contact'); } } : undefined}
+          quickReplies={chatApp && myId ? { uid: myId, recipientName: null } : undefined} /></div>}
     {cardSheet === 'location' && <Suspense fallback={null}><LocationSheet onSend={draft => sendCard({ location: draft })} onClose={() => setCardSheet(null)} /></Suspense>}
     {cardSheet === 'poll' && <Suspense fallback={null}><PollSheet onSend={draft => sendCard({ poll: draft })} onClose={() => setCardSheet(null)} /></Suspense>}
+    {cardSheet === 'contact' && <Suspense fallback={null}><ContactSheet people={people} loading={loadingPeople} myId={myId} onSend={async drafts => { for (const contact of drafts) await sendCard({ contact }); }} onClose={() => setCardSheet(null)} /></Suspense>}
     {actionFor && <MessageActionSheet
       preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)}
       onReact={canReact(actionFor) ? emoji => { const target = actionFor; setActionFor(null); void reactTo(target, emoji); } : undefined} myReaction={actionFor.reactions?.[myId]}

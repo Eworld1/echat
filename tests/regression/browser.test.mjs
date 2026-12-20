@@ -1340,6 +1340,261 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     }
   });
 
+  it('Share Contact and Quick Replies in Echat Chat: Settings (starters, add, edit, delete, duplicate), button and / shortcuts never send, {{name}}, two devices, offline, contacts (Echat, phone picker allowed / blocked, typed), Message, Call, Invite, Save, groups; not in the main app (phone + desktop)', async () => {
+    const stamp = Date.now().toString(36);
+    const ama = await newAccount('Ama Quick');
+    const kofi = await newAccount('Kofi Quick');
+    const fatmata = await newAccount(`Fatmata ${stamp}`);
+    await call(kofi, 'POST', `/api/dm/${ama.uid}`, { text: `Hi Ama ${stamp}` });
+    const phone = await openBrowser(SIZES.phone);
+    const desk = await openBrowser(SIZES.desktop, { fakeMedia: true });
+    const ama2 = await openBrowser(SIZES.desktop);
+    // Desktop Chrome's own share window never answers in test Chrome: the computer uses the fallbacks (copy, download).
+    await desk.page.evaluateOnNewDocument(() => { delete Navigator.prototype.share; delete Navigator.prototype.canShare; });
+    // The phone's contact picker (Chrome on Android) does not exist in test Chrome: a stand-in with the same shape.
+    await phone.page.evaluateOnNewDocument(() => {
+      window.ContactsManager = function ContactsManager() {};
+      Object.defineProperty(navigator, 'contacts', { configurable: true, value: {
+        getProperties: async () => ['name', 'tel', 'email'],
+        select: async () => {
+          if (localStorage.getItem('__contacts_mode') === 'deny') { const error = new Error('Permission denied'); error.name = 'NotAllowedError'; throw error; }
+          return [{ name: ['Aminata Sesay'], tel: ['+232 30 111 222'], email: [] }];
+        }
+      } });
+    });
+    const loginChat = async (page, who, partner) => {
+      await page.goto(`${stack.webUrl}/chat?from=echat${partner ? `&chat=${partner.uid}` : ''}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', who.email);
+      await page.type('#echat-current-password', who.password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      await page.waitForSelector('[data-testid=chat-tab-chats]', { timeout: 20000 });
+      await closePrompts(page);
+    };
+    const tap = (page, selector) => page.evaluate(sel => { const el = [...document.querySelectorAll(sel)].filter(item => item.offsetParent || item.getClientRects().length).pop(); el?.click(); return Boolean(el); }, selector);
+    const box = 'textarea[aria-label="Type a message"]';
+    const boxValue = page => page.$eval(box, el => el.value);
+    const clearBox = page => setValue(page, box, '');
+    const dmTexts = async () => { const data = (await call(kofi, 'GET', `/api/dm/${ama.uid}`)).json; return (Array.isArray(data) ? data : data.messages).map(m => m.text); };
+    const serverList = async () => (await call(ama, 'GET', '/api/me/quick-replies')).json.items;
+    const openSettingsQuick = async page => {
+      await page.evaluate(() => [...document.querySelectorAll('button[aria-label="Back to chats"],button[aria-label="Back"]')].find(b => b.offsetParent)?.click());
+      await page.waitForSelector('[data-testid=chat-tab-settings]', { timeout: 8000 });
+      await page.evaluate(() => document.querySelector('[data-testid=chat-tab-settings]').click());
+      await page.waitForSelector('[data-testid=settings-open-quick-replies]', { timeout: 10000 });
+      await page.evaluate(() => document.querySelector('[data-testid=settings-open-quick-replies]').click());
+      await page.waitForSelector('[data-testid=settings-quick-replies]', { timeout: 8000 });
+    };
+    const shortcutsShown = page => page.$$eval('[data-testid=quick-reply-item]', els => els.map(el => el.dataset.shortcut));
+    const fillForm = async (page, shortcut, message) => {
+      await page.waitForSelector('[data-testid=quick-reply-form]', { timeout: 5000 });
+      await setValue(page, '[data-testid=quick-reply-shortcut]', shortcut);
+      await setValue(page, '[data-testid=quick-reply-message]', message);
+      await page.evaluate(() => document.querySelector('[data-testid=quick-reply-save]').click());
+    };
+    const backToChat = async (page, partnerId) => {
+      await page.evaluate(() => document.querySelector('[data-testid=settings-quick-replies] button[aria-label="Back"]')?.click());
+      await page.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]').click());
+      await page.evaluate(id => window.dispatchEvent(new CustomEvent('echat:open-chat', { detail: { userId: id } })), partnerId);
+      await page.waitForSelector(box, { timeout: 10000 });
+    };
+    try {
+      const { page } = phone;
+      await loginChat(page, ama, kofi);
+      await loginChat(desk.page, kofi, ama);
+      await loginChat(ama2.page, ama);
+
+      // 1) Settings > Quick replies: the five starters; add, duplicate refused, edit, delete.
+      await page.waitForSelector(box, { timeout: 15000 });
+      await openSettingsQuick(page);
+      assert.ok(await waitFor(async () => (await shortcutsShown(page)).length === 5, 10000), 'five starters');
+      assert.deepEqual(await shortcutsShown(page), ['/delivery', '/hello', '/hours', '/price', '/thanks']);
+      await page.evaluate(() => document.querySelector('[data-testid=quick-reply-add]').click());
+      await fillForm(page, '/price2', 'Hello {{name}}, the price is Le 150. Delivery is available in Freetown.');
+      assert.ok(await waitFor(async () => (await shortcutsShown(page)).includes('/price2'), 5000), 'added');
+      await page.evaluate(() => document.querySelector('[data-testid=quick-reply-add]').click());
+      await fillForm(page, '/HELLO', 'Another hello');
+      assert.match(await bodyText(page), /You already have \/hello/, 'duplicate shortcut refused');
+      await page.evaluate(() => [...document.querySelectorAll('[data-testid=quick-reply-form] button')].find(b => b.innerText === 'Cancel').click());
+      await page.evaluate(() => document.querySelector('[data-testid=quick-reply-item][data-shortcut="/hours"] [data-testid=quick-reply-edit]').click());
+      await fillForm(page, '/hours', 'We open 8am to 6pm, Monday to Saturday.');
+      await page.evaluate(() => document.querySelector('[data-testid=quick-reply-item][data-shortcut="/thanks"] [data-testid=quick-reply-delete]').click());
+      await page.waitForSelector('[role=alertdialog]', { timeout: 5000 });
+      await page.evaluate(() => [...document.querySelectorAll('[role=alertdialog] button')].pop().click());
+      assert.ok(await waitFor(async () => { const items = await serverList(); return items.some(i => i.shortcut === '/price2') && !items.some(i => i.shortcut === '/thanks') && items.find(i => i.shortcut === '/hours')?.message.startsWith('We open 8am'); }, 10000), 'saved on the account');
+      await page.screenshot({ path: path.join(SHOTS, 'quick-replies-settings-phone.png') });
+
+      // 2) The same account on a computer: the list is there, and a change on the phone arrives live.
+      await openSettingsQuick(ama2.page);
+      assert.ok(await waitFor(async () => (await shortcutsShown(ama2.page)).includes('/price2') && !(await shortcutsShown(ama2.page)).includes('/thanks'), 10000), 'synced to the second device');
+      await page.evaluate(() => document.querySelector('[data-testid=quick-reply-item][data-shortcut="/delivery"] [data-testid=quick-reply-edit]').click());
+      await fillForm(page, '/delivery', `Delivery in Freetown today ${stamp}`);
+      assert.ok(await waitFor(async () => (await bodyText(ama2.page)).includes(`Delivery in Freetown today ${stamp}`), 10000), 'the edit shows on the computer without reloading');
+
+      // 3) In the chat: the button puts the words in the box ({{name}} = Kofi) and does NOT send.
+      await backToChat(page, kofi.uid);
+      await page.evaluate(() => document.querySelector('[data-testid=quick-reply-button]').click());
+      await page.waitForSelector('[data-testid=quick-reply-panel] [data-testid=quick-reply-option][data-shortcut="/price2"]', { timeout: 8000 });
+      await page.screenshot({ path: path.join(SHOTS, 'quick-replies-panel-phone.png') });
+      await page.evaluate(() => document.querySelector('[data-testid=quick-reply-option][data-shortcut="/price2"]').click());
+      assert.equal(await boxValue(page), 'Hello Kofi, the price is Le 150. Delivery is available in Freetown.');
+      await sleep(800);
+      assert.ok(!(await dmTexts()).some(text => /the price is Le 150/.test(text || '')), 'nothing sent yet');
+      await page.type(box, ` Order ${stamp}`);
+      await page.evaluate(() => document.querySelector('button[aria-label="Send message"]').click());
+      assert.ok(await waitFor(async () => (await dmTexts()).includes(`Hello Kofi, the price is Le 150. Delivery is available in Freetown. Order ${stamp}`), 10000), 'sent only after Send, with my edit');
+
+      // 4) "/" shortcuts: suggestions, Enter picks (no send), links and unknown shortcuts type normally.
+      await page.type(box, '/hel');
+      await page.waitForSelector('[data-testid=slash-option][data-shortcut="/hello"]', { timeout: 5000 });
+      await page.keyboard.press('Enter');
+      assert.equal(await boxValue(page), 'Hello! Welcome to EChat. How can I help you today?');
+      await sleep(600);
+      assert.ok(!(await dmTexts()).includes('Hello! Welcome to EChat. How can I help you today?'), 'Enter picked the shortcut, did not send');
+      await clearBox(page);
+      await page.type(box, 'https://echat.app/');
+      assert.equal(await page.$('[data-testid=slash-suggestions]'), null, 'links are left alone');
+      await clearBox(page);
+      await page.type(box, `/zz${stamp}`);
+      assert.equal(await page.$('[data-testid=slash-suggestions]'), null, 'no match, no list');
+      await page.keyboard.press('Enter');
+      assert.ok(await waitFor(async () => (await dmTexts()).includes(`/zz${stamp}`), 8000), 'an ordinary "/" message still sends');
+
+      // 5) Offline: saved replies still work; a new one waits and syncs when back online.
+      await page.setOfflineMode(true);
+      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+      await page.evaluate(() => document.querySelector('[data-testid=quick-reply-button]').click());
+      await page.waitForSelector('[data-testid=quick-reply-option][data-shortcut="/hours"]', { timeout: 5000 });
+      await page.evaluate(() => document.querySelector('[data-testid=quick-reply-option][data-shortcut="/hours"]').click());
+      assert.equal(await boxValue(page), 'We open 8am to 6pm, Monday to Saturday.', 'cached reply inserted offline');
+      await clearBox(page);
+      await openSettingsQuick(page);
+      await page.evaluate(() => document.querySelector('[data-testid=quick-reply-add]').click());
+      await fillForm(page, '/offline', `Written offline ${stamp}`);
+      assert.match(await bodyText(page), /Saved on this phone/);
+      assert.ok(!(await serverList()).some(i => i.shortcut === '/offline'), 'not on the account yet');
+      await page.setOfflineMode(false);
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      assert.ok(await waitFor(async () => (await serverList()).filter(i => i.shortcut === '/offline').length === 1, 15000), 'synced once after reconnecting');
+      assert.ok(await waitFor(async () => (await shortcutsShown(ama2.page)).includes('/offline'), 10000), 'and reached the computer');
+
+      // 6) Group chat: {{name}} has no single person, so it becomes "there".
+      const group = (await call(ama, 'POST', '/api/chat-groups', { name: `Quick group ${stamp}`, memberIds: [kofi.uid, fatmata.uid] })).json.group;
+      await page.evaluate(() => document.querySelector('[data-testid=settings-quick-replies] button[aria-label="Back"]')?.click());
+      await page.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]').click());
+      assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=group-row]')), 10000));
+      await page.evaluate(name => [...document.querySelectorAll('[data-testid=group-row]')].find(b => b.textContent.includes(name))?.click(), `Quick group ${stamp}`);
+      await page.waitForSelector('[data-testid=quick-reply-button]', { timeout: 10000 });
+      await page.type(box, '/price2');
+      await page.waitForSelector('[data-testid=slash-option][data-shortcut="/price2"]', { timeout: 5000 });
+      await page.evaluate(() => document.querySelector('[data-testid=slash-option][data-shortcut="/price2"]').click());
+      assert.equal(await boxValue(page), 'Hello there, the price is Le 150. Delivery is available in Freetown.', 'no name picked in a group');
+      await clearBox(page);
+      // A contact card in the group (Echat account) shows to members.
+      await page.evaluate(() => document.querySelector('button[aria-label="Attach files"]').click());
+      await page.waitForSelector('[data-testid=attach-contact]', { timeout: 5000 });
+      await page.evaluate(() => document.querySelector('[data-testid=attach-contact]').click());
+      await page.waitForSelector('[data-testid=contact-sheet]', { timeout: 10000 });
+      await page.type('[data-testid=contact-search]', `Fatmata ${stamp}`);
+      assert.ok(await waitFor(async () => Boolean(await page.$(`[data-testid=contact-option][data-user-id="${fatmata.uid}"]`)), 10000), 'found by search');
+      await page.evaluate(id => document.querySelector(`[data-testid=contact-option][data-user-id="${id}"]`).click(), fatmata.uid);
+      await page.evaluate(() => document.querySelector('[data-testid=contact-send]').click());
+      assert.ok(await waitFor(async () => ((await call(kofi, 'GET', `/api/chat-groups/${group.id}/messages`)).json.messages || []).some(m => m.contact?.userId === fatmata.uid), 10000), 'contact card in the group');
+
+      // 7) Private chat: an Echat contact + a phone contact (picker allowed), reviewed, then sent; then picker blocked.
+      await page.evaluate(() => [...document.querySelectorAll('button[aria-label="Back to chats"],button[aria-label="Back"]')].find(b => b.offsetParent)?.click());
+      await page.evaluate(id => window.dispatchEvent(new CustomEvent('echat:open-chat', { detail: { userId: id } })), kofi.uid);
+      await page.waitForSelector(box, { timeout: 10000 });
+      await page.evaluate(() => document.querySelector('button[aria-label="Attach files"]').click());
+      await page.waitForSelector('[data-testid=attach-contact]', { timeout: 5000 });
+      await page.evaluate(() => document.querySelector('[data-testid=attach-contact]').click());
+      await page.waitForSelector('[data-testid=contact-sheet]', { timeout: 10000 });
+      assert.ok(await page.$eval('[data-testid=contact-send]', el => el.disabled), 'nothing chosen: Send is off');
+      await page.type('[data-testid=contact-search]', `Fatmata ${stamp}`);
+      await page.waitForSelector(`[data-testid=contact-option][data-user-id="${fatmata.uid}"]`, { timeout: 10000 });
+      await page.evaluate(id => document.querySelector(`[data-testid=contact-option][data-user-id="${id}"]`).click(), fatmata.uid);
+      await page.evaluate(() => document.querySelector('[data-testid=contact-from-phone]').click());
+      await page.waitForSelector('[data-testid=contact-review-phone]', { timeout: 5000 });
+      const review = await page.$eval('[data-testid=contact-review]', el => el.innerText);
+      assert.match(review, new RegExp(`Fatmata ${stamp}[\\s\\S]*Aminata Sesay[\\s\\S]*\\+232 30 111 222`), 'both listed for review before sending');
+      await page.screenshot({ path: path.join(SHOTS, 'contact-sheet-phone.png') });
+      await sleep(500);
+      assert.ok(!(await (async () => { const data = (await call(kofi, 'GET', `/api/dm/${ama.uid}`)).json; return Array.isArray(data) ? data : data.messages; })()).some(m => m.contact), 'nothing sent before Send');
+      await page.evaluate(() => document.querySelector('[data-testid=contact-send]').click());
+      assert.ok(await waitFor(async () => (await desk.page.$$('[data-testid=contact-card]')).length >= 2, 10000), 'Kofi sees two contact cards live');
+      await page.evaluate(() => localStorage.setItem('__contacts_mode', 'deny'));
+      await page.evaluate(() => document.querySelector('button[aria-label="Attach files"]').click());
+      await page.waitForSelector('[data-testid=attach-contact]', { timeout: 5000 });
+      await page.evaluate(() => document.querySelector('[data-testid=attach-contact]').click());
+      await page.waitForSelector('[data-testid=contact-from-phone]', { timeout: 10000 });
+      await page.evaluate(() => document.querySelector('[data-testid=contact-from-phone]').click());
+      await page.waitForSelector('[data-testid=contact-phone-problem][data-problem=denied]', { timeout: 5000 });
+      assert.match(await page.$eval('[data-testid=contact-phone-problem]', el => el.innerText), /not shared[\s\S]*allow/i);
+      assert.ok((await page.$$('[data-testid=contact-option]')).length > 0, 'Echat contacts are still there');
+      await page.evaluate(() => document.querySelector('[data-testid=contact-cancel]').click());
+      // Forward is offered on a contact card.
+      await page.evaluate(() => { const el = [...document.querySelectorAll('[data-testid=contact-card]')].pop(); el?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+      await page.waitForSelector('[role=menu][aria-label="Message options"]', { timeout: 5000 });
+      assert.match(await page.$eval('[role=menu][aria-label="Message options"]', el => el.innerText), /Reply[\s\S]*Forward/);
+      await page.keyboard.press('Escape');
+
+      // 8) Kofi (computer): phone card = Invite, tel: Call, Save (.vcf); Echat card = Message, Call (Echat call).
+      const dp = desk.page;
+      const origin = new URL(stack.webUrl).origin;
+      await desk.browser.defaultBrowserContext().overridePermissions(origin, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
+      const downloads = path.join(RUN, `downloads-${stamp}`);
+      fs.mkdirSync(downloads, { recursive: true });
+      const cdp = await dp.createCDPSession();
+      await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+      const phoneCard = '[data-testid=contact-card][data-kind=phone]';
+      assert.match(await dp.$eval(phoneCard, el => el.innerText), /Aminata Sesay[\s\S]*\+232 30 111 222[\s\S]*Not on Echat yet/);
+      assert.equal(await dp.$eval(`${phoneCard} [data-testid=contact-call]`, el => el.getAttribute('href')), 'tel:+23230111222', 'Call uses the phone\'s dialler');
+      assert.equal(await dp.$(`${phoneCard} [data-testid=contact-message]`), null, 'no pretend chat for someone not on Echat');
+      await dp.evaluate(sel => document.querySelector(`${sel} [data-testid=contact-invite]`).click(), phoneCard);
+      assert.ok(await waitFor(async () => /Invitation copied/.test(await dp.$eval(phoneCard, el => el.innerText)), 5000), 'invitation copied');
+      assert.match(await dp.evaluate(() => navigator.clipboard.readText()), /join me on Echat Chat: http/);
+      await dp.evaluate(sel => document.querySelector(`${sel} [data-testid=contact-save]`).click(), phoneCard);
+      assert.ok(await waitFor(() => fs.readdirSync(downloads).some(name => name.endsWith('.vcf')), 8000), 'a .vcf file was saved');
+      const vcf = fs.readFileSync(path.join(downloads, fs.readdirSync(downloads).find(name => name.endsWith('.vcf'))), 'utf8');
+      assert.match(vcf, /BEGIN:VCARD[\s\S]*FN:Aminata Sesay[\s\S]*TEL;TYPE=CELL:\+23230111222[\s\S]*END:VCARD/);
+      await dp.screenshot({ path: path.join(SHOTS, 'contact-cards-desktop.png') });
+      const echatCard = `[data-testid=contact-card][data-kind=echat]`;
+      assert.match(await dp.$eval(echatCard, el => el.innerText), new RegExp(`Fatmata ${stamp}[\\s\\S]*On Echat`));
+      assert.equal(await dp.$(`${echatCard} [data-testid=contact-phone]`), null, 'no Echat phone number shown');
+      await dp.evaluate(sel => document.querySelector(`${sel} [data-testid=contact-call]`).click(), echatCard);
+      assert.ok(await waitFor(() => dp.evaluate(() => Boolean(document.querySelector('[aria-label="End call"], [aria-label="End"]'))), 15000), 'an Echat voice call starts');
+      await tap(dp, '[aria-label="End call"], [aria-label="End"]');
+      await waitFor(() => dp.evaluate(() => !document.querySelector('[aria-label="End call"], [aria-label="End"]')), 10000);
+      await dp.evaluate(() => document.querySelector('[aria-label="Dismiss"]')?.click());
+      await dp.evaluate(sel => document.querySelector(`${sel} [data-testid=contact-message]`).click(), echatCard);
+      assert.ok(await waitFor(async () => dp.evaluate(name => [...document.querySelectorAll('h1,h2,header,[data-testid=chat-header]')].some(el => el.innerText.includes(name)), `Fatmata ${stamp}`), 10000), 'Message opens the chat with that account');
+
+      // 9) The main Echat app: no Contact in +, no quick reply button.
+      const main = await openBrowser(SIZES.desktop);
+      try {
+        await loginAs(main.page, kofi.email, kofi.password);
+        await goTo(main.page, `/messages?chat=${ama.uid}`);
+        await main.page.waitForSelector(box, { timeout: 20000 });
+        await closePrompts(main.page);
+        assert.equal(await main.page.$('[data-testid=quick-reply-button]'), null, 'no quick replies in the main app');
+        await main.page.evaluate(() => document.querySelector('button[aria-label="Attach files"]').click());
+        await main.page.waitForSelector('[role=menu][aria-label="Attach media"]', { timeout: 5000 });
+        assert.equal(await main.page.$('[data-testid=attach-contact]'), null, 'no Contact in the main app');
+        await main.page.type(box, '/hel');
+        await sleep(300);
+        assert.equal(await main.page.$('[data-testid=slash-suggestions]'), null, 'no shortcuts in the main app');
+      } finally { await main.browser.close(); }
+      const crashes = list => list.filter(message => !/^Failed to fetch$/.test(message));
+      assert.deepEqual(crashes(phone.errors), [], 'no app errors on the phone');
+      assert.deepEqual(crashes(desk.errors), [], 'no app errors on the computer');
+      assert.deepEqual(crashes(ama2.errors), [], 'no app errors on the second device');
+    } finally {
+      await phone.browser.close();
+      await desk.browser.close();
+      await ama2.browser.close();
+    }
+  });
+
   it('Stage 5, everything together on two phones: chat, live translation, voice call + Calls tab, group, Status, channel + translate, Back, no app errors', async () => {
     const stamp = Date.now().toString(36);
     const ama = await newAccount('Ama Together');
