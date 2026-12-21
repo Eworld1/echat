@@ -11,7 +11,7 @@ import { MediaPlayer, preloadEffects, type MediaPlayerHandle } from './MediaPlay
 import { SOUND_EFFECTS, TRENDING_SOUNDS, type SoundInfo } from '../../services/reels/soundCatalog';
 import {
   DEFAULT_EDIT, FILTERS, IMAGE_SECONDS, MAX_REEL_SECONDS, MAX_STORY_SECONDS, readVideoSeconds, VIDEO_TOO_LONG,
-  createReel, createStory, ensureSoundsSeeded, extractHashtags, filterCss, listenSavedSounds, listenSoundUseCounts, storyViewers, uploadMedia, validateMediaFile,
+  createReel, createStory, ensureSoundsSeeded, extractHashtags, filterCss, listenSavedSounds, listenSoundUseCounts, uploadMedia, validateMediaFile,
   type Audience, type DuetSource, type MediaEdit, type MediaType, type Overlay, type PlaybackSpeed, type SavedSound, type StorySticker
 } from '../../services/reels/reelsStore';
 import { friendlyError } from '../../services/friendlyError';
@@ -19,6 +19,8 @@ import { useMentions } from '../MentionPicker';
 import { api } from '../../services/api';
 import { playSound } from '../../utils/sounds';
 import { useBackButton } from '../../hooks/useBackButton';
+import { loadNewStatusAudience, statusFields, type StatusSurface } from '../../services/statusPrivacy';
+import { StatusAudiencePicker } from './StatusAudiencePicker';
 
 export interface StudioPreset {
   sound?: Pick<SoundInfo, 'id' | 'name' | 'artist' | 'audioUrl'> | null;
@@ -32,6 +34,8 @@ interface CreateStudioProps {
   preset?: StudioPreset;
   onClose: () => void;
   onCreated: (message: string) => void;
+  /** Story made in Echat Chat Updates ('chat') or on EWorld (default). */
+  surface?: StatusSurface;
 }
 
 type Tab = 'trim' | 'sound' | 'effects' | 'text' | 'stickers' | 'filters' | 'speed' | 'cover';
@@ -60,8 +64,9 @@ async function captureFrame(src: string, at: number): Promise<File | null> {
   });
 }
 
-export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClose, onCreated }) => {
+export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClose, onCreated, surface = 'eworld' }) => {
   useBackButton(true, onClose);
+  const [closeFriends, setCloseFriends] = useState(false);
   const { user } = useAuth();
   const uid = auth.currentUser?.uid || '';
   const maxSeconds = mode === 'story' ? MAX_STORY_SECONDS : MAX_REEL_SECONDS;
@@ -273,10 +278,12 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
       const finalEdit: MediaEdit = { ...edit, trimEnd: mediaType === 'image' ? IMAGE_SECONDS : (edit.trimEnd || Math.min(duration, maxSeconds)) };
       const friends = Array.isArray(user.friends) ? user.friends : [];
       if (mode === 'story') {
-        await createStory({ ...finalEdit, userId: uid, userName: user.name, userAvatar: user.avatar || '', mediaUrl, mediaType, coverUrl, stickers, allowedViewers: storyViewers({ id: uid, friends }), fromReelId: '' });
+        // Who sees it: the server works it out from my Status privacy now (or my close friends).
+        const status = statusFields(await loadNewStatusAudience(surface, closeFriends));
+        await createStory({ ...finalEdit, userId: uid, userName: user.name, userAvatar: user.avatar || '', mediaUrl, mediaType, coverUrl, stickers, fromReelId: '', ...status });
         setProgress(100);
         playSound('post_done');
-        onCreated('Story shared');
+        onCreated(`${surface === 'chat' ? 'Status' : 'Story'} shared${status.closeFriends ? ' with close friends' : ''}`);
         return;
       }
       const allowedViewers = audience === 'only_me' ? [uid] : Array.from(new Set([uid, ...friends])).slice(0, 2000);
@@ -299,7 +306,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
         remixOf: preset?.remixOf || ''
       });
       if (alsoStory) {
-        await createStory({ ...finalEdit, userId: uid, userName: user.name, userAvatar: user.avatar || '', mediaUrl, mediaType, coverUrl, stickers: [], allowedViewers: storyViewers({ id: uid, friends }), fromReelId: reelId }).catch(error => console.error('[EChat upload] could not also share to Story', error));
+        await loadNewStatusAudience('eworld', false).then(audience => createStory({ ...finalEdit, userId: uid, userName: user.name, userAvatar: user.avatar || '', mediaUrl, mediaType, coverUrl, stickers: [], fromReelId: reelId, ...statusFields(audience) })).catch(error => console.error('[EChat upload] could not also share to Story', error));
       }
       setProgress(100);
       void api.notifyMentions('reel', reelId, caption, tagged.length > 0);
@@ -341,6 +348,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
         {step === 'edit' && <button type="button" onClick={() => mode === 'story' ? void publish() : setStep('details')} disabled={progress !== null} className="min-h-10 rounded-xl bg-[#0B5C3F] px-4 text-sm font-bold text-white disabled:opacity-60">{mode === 'story' ? 'Share' : 'Next'}</button>}
         {step === 'details' && <button type="button" onClick={() => void publish()} disabled={progress !== null} className="min-h-10 rounded-xl bg-[#0B5C3F] px-4 text-sm font-bold text-white disabled:opacity-60">Post</button>}
       </header>
+      {mode === 'story' && step === 'edit' && <div className="border-b border-slate-200 px-3 py-2"><StatusAudiencePicker closeFriends={closeFriends} onChange={setCloseFriends} disabled={progress !== null} /></div>}
 
       {progress !== null && (
         <div className="border-b border-slate-200 bg-white px-4 py-2" role="status" aria-live="polite">

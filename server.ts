@@ -18,7 +18,7 @@ import { verifyFirebaseIdToken } from './server/firebase-token.js';
 import { cleanNotificationText, formatLe, isStoryReactionText, marketCardOf, messagePreview } from './server/messagePreview.js';
 import { canManage, canModerateLevel, canPostAsPage, contentProblem, deviceName, isOwner, isShutOut, levelOf, logActivity, mutedUntil } from './server/placeRules.js';
 import type { DirectMessageRecord, GroupMessageRecord } from './server/persistence.js';
-import type { CallLog, Comment, Group, GroupPost, Message, Page, PagePost, User } from './server/types.js';
+import type { CallLog, Comment, Group, GroupPost, Message, Page, PagePost, Story, User } from './server/types.js';
 import { isValidPushToken, pushReady, removePushToken, savePushToken, sendPush, type PushPayload } from './server/push.js';
 import { emailConfigured, sendPlainEmail } from './server/verification.js';
 import { RESPONSE_TIMING, VerificationError, accountEmail, completeReset, completeSignup, confirmAccountEmail, keepSignedInToken, normalizeEmail, pendingAccountEmail, sendAccountEmailCode, sendResetCode, sendSignupCode, verificationStatus } from './server/verification.js';
@@ -39,6 +39,7 @@ import { registerTranslationRoutes, translationStatus } from './server/translati
 import { cleanAttachmentList } from './server/chatAttachments.js';
 import { presentEvent } from './server/chatEvents.js';
 import { registerChatMediaRoutes } from './server/chatMedia.js';
+import { canSeeServerStory, placementsFor, registerStatusRoutes, statusAudience, statusView } from './server/statusPrivacy.js';
 import { registerChatStarRoutes } from './server/chatStars.js';
 import { cardFromBody, liveIsActive, presentCards, presentContact, presentPoll, registerChatCardRoutes, type ChatCardsApi } from './server/chatCards.js';
 import { registerQuickReplyRoutes } from './server/quickReplies.js';
@@ -119,6 +120,9 @@ app.use('/api/admin/claim', authRateLimit);
 const loginLimit = rateLimit('login', 5, 15 * 60 * 1000, 'Too many tries. Please wait 15 minutes and try again.',
   req => String(req.body?.email || '').toLowerCase().trim().slice(0, 200), true);
 app.use(['/api/auth/login', '/api/verify/reset/confirm', '/api/verify/signup/confirm'], loginLimit);
+// Status sharing and Status privacy: generous for people, a wall for scripts.
+app.use('/api/statuses', rateLimit('statuses', 60, 10 * 60 * 1000, 'You shared a lot just now. Please wait a few minutes.', req => String(req.get('x-user-id') || '')));
+app.use('/api/status-privacy', rateLimit('status-privacy', 120, 10 * 60 * 1000, 'Too many changes. Please wait a few minutes.', req => req.method === 'GET' ? `get:${String(req.get('x-user-id') || '')}` : String(req.get('x-user-id') || '')));
 
 // ----------------- REAL LOGIN CHECK -----------------
 // "x-user-id" is only a name tag: anyone could type someone else's. It only counts when the request
@@ -922,7 +926,7 @@ const REAUTH_ERROR = { error: 'Please confirm it\'s you first.', code: 'reauth-r
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
 // '/api/stories': stories (and voice status) are for signed-in members only, never for guests.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies', '/api/chat-media', '/api/chat-stars'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies', '/api/chat-media', '/api/chat-stars', '/api/status-privacy', '/api/status-audience', '/api/statuses', '/api/chat-events'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -2068,26 +2072,25 @@ app.delete('/api/posts/:id', (req: Request, res: Response) => {
 // ----------------- STORIES (24H STATUS) ROUTES -----------------
 app.get('/api/stories', (req: Request, res: Response) => {
   const me = getAuthUser(req);
-  // Privacy > Status: friends only (default), or Only Me.
-  const stories = db.getActiveStories().filter(s => {
-    const author = db.getUserById(s.authorId);
-    if (!author || (me && me.id === author.id)) return Boolean(author);
-    if (!me) return false;
-    if (author.privacySettings?.statusVisibility === 'only_me') return false;
-    return author.friends.includes(me.id) && me.friends.includes(author.id);
-  });
+  // Who may see each status was fixed when it was shared (Status privacy, close friends); older statuses
+  // follow Privacy > Status (friends / Only Me) as before. Checked here on every request.
+  const stories = db.getActiveStories().filter(s => Boolean(db.getUserById(s.authorId)) && canSeeServerStory(s, me));
   const populated = stories.map(s => {
     const author = db.getUserById(s.authorId);
+    const own = Boolean(me && me.id === s.authorId);
     // Only the story owner sees who viewed it (names and photos). Everyone else gets just
     // their own entry, which is enough for the "already seen" ring on the stories bar.
-    const viewers = me && me.id === s.authorId
+    const viewers = own
       ? s.viewers.map(v => {
           const viewer = db.getUserById(v.userId);
           return { ...v, user: viewer ? { id: viewer.id, name: viewer.name, avatar: viewer.avatar } : null };
         })
       : s.viewers.filter(v => me && v.userId === me.id);
+    // The audience list and the retry key are the owner's business only.
+    const { allowedViewers: _list, requestKey: _key, ...shown } = s;
+    void _list; void _key;
     return {
-      ...s,
+      ...shown,
       viewers,
       author: author ? db.sanitizeUser(author) : { name: 'User', avatar: '' }
     };
@@ -2095,21 +2098,32 @@ app.get('/api/stories', (req: Request, res: Response) => {
   res.json(populated);
 });
 
+/** A new server status reaches the phones of the people who may see it. */
+function announceStory(story: Story) {
+  const author = db.getUserById(story.authorId);
+  if (!author) return;
+  const { allowedViewers: _list, requestKey: _key, ...shown } = story;
+  void _list; void _key;
+  const populated = { ...shown, author: db.sanitizeUser(author) };
+  const audience = story.allowedViewers || [author.id];
+  audience.forEach(uid => socketManager.sendToUser(uid, { type: 'story_created', story: populated }));
+}
+
 app.post('/api/stories', (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
 
   const { type, mediaUrl, text, backgroundGradient } = req.body;
-  const story = db.createStory(authUser.id, type || 'image', mediaUrl, text, backgroundGradient);
-
-  const populated = {
-    ...story,
-    author: db.sanitizeUser(authUser)
-  };
-
-  const storyAudience = authUser.privacySettings?.statusVisibility === 'only_me' ? [authUser.id] : [authUser.id, ...authUser.friends.filter(id => db.getUserById(id)?.friends.includes(authUser.id))];
-  storyAudience.forEach(uid => socketManager.sendToUser(uid, { type: 'story_created', story: populated }));
-  res.json(populated);
+  const closeFriends = req.body?.closeFriends === true;
+  const surface = req.body?.surface === 'chat' ? 'chat' : 'eworld';
+  // Saved with the status: who may see it (Status privacy / close friends), where it shows, and whether it may be shared.
+  const { kind, people } = statusAudience(authUser, closeFriends);
+  const placements = placementsFor(authUser, surface);
+  const story = db.createStory(authUser.id, type || 'image', mediaUrl, text, backgroundGradient, { allowedViewers: people.map(person => person.id), audience: kind, closeFriends: kind === 'close_friends', allowSharing: statusView(authUser).allowSharing, ...(placements ? { placements } : {}) });
+  announceStory(story);
+  const { allowedViewers: _list, ...shown } = story;
+  void _list;
+  res.json({ ...shown, author: db.sanitizeUser(authUser) });
 });
 
 app.post('/api/stories/:id/view', (req: Request, res: Response) => {
@@ -2117,16 +2131,36 @@ app.post('/api/stories/:id/view', (req: Request, res: Response) => {
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
 
   const story = db.getStoryById(req.params.id);
-  if (!story || story.authorId !== authUser.id) db.viewStory(req.params.id, authUser.id);
+  // Only people who may see the status can open it (or mark it seen).
+  if (!story || !canSeeServerStory(story, authUser)) return res.status(404).json({ error: 'This status is no longer available.' });
+  if (story.authorId !== authUser.id) db.viewStory(req.params.id, authUser.id);
   const updated = db.getStoryById(req.params.id);
+  const { allowedViewers: _list, requestKey: _key, ...shown } = updated || ({} as Story);
+  void _list; void _key;
   res.json({ success: true, story: updated ? {
-    ...updated,
+    ...shown,
     author: db.sanitizeUser(db.getUserById(updated.authorId)!),
     viewers: updated.authorId === authUser.id ? updated.viewers.map(v => {
       const viewer = db.getUserById(v.userId);
       return { ...v, user: viewer ? { id: viewer.id, name: viewer.name, avatar: viewer.avatar } : null };
     }) : []
   } : null });
+});
+
+// ----- Echat Chat > Updates: Status privacy, close friends, reshare / forward, feed post → status (server/statusPrivacy.ts) -----
+registerStatusRoutes(app, {
+  getAuthUser: req => getAuthUser(req),
+  firestore: () => firestore,
+  shareablePhoto: user => (String(user.privacySettings?.profilePhotoVisibility || 'public') === 'public' ? realAvatar(user.avatar) : ''),
+  announce: story => announceStory(story),
+  async sendAs(req, target, body) {
+    // Through the normal send route, so every chat rule (blocked, who can message, groups, limits) applies.
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    for (const [name, value] of Object.entries(req.headers)) if (/^x-/.test(name) && typeof value === 'string') headers[name] = value;
+    const path = target.kind === 'group' ? `/api/chat-groups/${encodeURIComponent(target.id)}/messages` : `/api/dm/${encodeURIComponent(target.id)}`;
+    const answer = await fetch(`http://127.0.0.1:${PORT}${path}`, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+    return { status: answer.status, json: await answer.json().catch(() => ({})) };
+  }
 });
 
 // ----------------- MESSAGES / CHAT ROUTES -----------------
@@ -2771,7 +2805,20 @@ registerQuickReplyRoutes(app, {
 });
 
 // ----- Echat Chat location and poll messages (server/chatCards.ts) -----
+/** A chat's name and photo as this person sees it ("dm:<person>" / "group:<id>"), or null if not theirs. */
+function chatInfoFor(viewerId: string, chat: string): { name: string; avatar: string } | null {
+  const at = chat.indexOf(':');
+  const kind = chat.slice(0, at); const id = chat.slice(at + 1);
+  if (kind === 'group') {
+    const group = db.getChatGroup(id);
+    return group && group.members.includes(viewerId) ? { name: group.name || 'Group', avatar: group.photo || '' } : null;
+  }
+  const person = kind === 'dm' ? db.getUserById(id) : undefined;
+  return person ? { name: person.name || 'Echat user', avatar: db.sanitizeUser(person, viewerId).avatar || '' } : null;
+}
 chatCards = registerChatCardRoutes(app, {
+  myGroups: viewerId => db.chatGroupsFor(viewerId).map(group => group.id),
+  chatInfo: (viewerId, chat) => chatInfoFor(viewerId, chat),
   getAuthUser: req => getAuthUser(req),
   storage: () => db.moduleStorage(),
   async findMessage(id, viewerId) {
@@ -2879,7 +2926,8 @@ registerChatStarRoutes(app, {
   getAuthUser: req => getAuthUser(req),
   storage: () => db.moduleStorage(),
   findVisible: (viewerId, id) => findVisibleChatMessage(viewerId, id),
-  present: (viewerId, message) => ('groupId' in message && message.groupId ? presentGroupMessage(message as GroupMessageRecord, viewerId) : presentDmFor(viewerId, message as DirectMessageRecord))
+  present: (viewerId, message) => ('groupId' in message && message.groupId ? presentGroupMessage(message as GroupMessageRecord, viewerId) : presentDmFor(viewerId, message as DirectMessageRecord)),
+  chatInfo: (viewerId, chat) => chatInfoFor(viewerId, chat)
 });
 
 // ----- Echat Chat Contact info: report the person (not one message) to the Echat team -----

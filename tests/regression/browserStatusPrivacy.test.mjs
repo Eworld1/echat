@@ -1,0 +1,280 @@
+// Echat Chat > Updates (Phase 1) in a real browser: the ⋮ menu (Create channel, Status privacy, Starred,
+// Events, Settings), the Status privacy screen (saved, kept after a reload), close-friends statuses, the Share
+// button hidden when sharing is off, reshare, statuses that are Echat Chat only, and a feed post shared to a
+// status from the main app. Several accounts; phone, tablet and desktop. Nothing leaves this computer.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import puppeteer from 'puppeteer-core';
+import { RUN } from '../harness/stack.mjs';
+import { call, newAccount, resign, sleep, stack, waitFor } from '../harness/client.mjs';
+
+const CHROME = process.env.CHROME_PATH || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(file => fs.existsSync(file));
+const SHOTS = path.join(RUN, 'screens');
+fs.mkdirSync(SHOTS, { recursive: true });
+const SIZES = { phone: { width: 390, height: 844, isMobile: true, hasTouch: true }, tablet: { width: 820, height: 1180, isMobile: true, hasTouch: true }, desktop: { width: 1366, height: 900 } };
+const CDN = 'https://res.cloudinary.com/gcsxnba1/image/upload/v1/echat/test';
+const NOTE = 'Changes to your privacy settings won’t affect statuses you shared already.';
+
+async function openBrowser(viewport) {
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+  const page = await browser.newPage();
+  await page.setViewport(viewport);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.exposeFunction('__resign', token => (token ? resign(token) : token));
+  await page.evaluateOnNewDocument(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string' && data.includes('"type":"auth"')) { const message = JSON.parse(data); window.__resign(message.idToken).then(token => { message.idToken = token; send.call(this, JSON.stringify(message)); }); return; }
+      return send.call(this, data);
+    };
+    localStorage.setItem('echat_permissions_intro', 'done');
+    localStorage.setItem('echat_push_prompt_snooze', String(Date.now() + 86400000));
+    localStorage.setItem('echat_install_dismissed_at', String(Date.now()));
+    sessionStorage.setItem('echat_messenger_prompt_dismissed', '1');
+  });
+  await page.setRequestInterception(true);
+  page.on('request', request => {
+    const url = request.url();
+    if (url.startsWith('https://res.cloudinary.com/')) return request.respond({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
+    if (/^https?:/.test(url) && !/localhost|127\.0\.0\.1/.test(url)) return request.abort();
+    const headers = { ...request.headers() };
+    if (headers['x-firebase-id-token']) headers['x-firebase-id-token'] = resign(headers['x-firebase-id-token']);
+    request.continue({ headers });
+  });
+  return { browser, page, errors };
+}
+const bodyText = page => page.evaluate(() => document.body.innerText);
+const closePrompts = page => page.evaluate(() => [...document.querySelectorAll('button')].filter(b => /stay here|not now|remind me later/i.test(b.textContent || '') || /dismiss|close install/i.test(b.getAttribute('aria-label') || '')).forEach(b => b.click()));
+const click = (page, selector) => page.evaluate(sel => { const el = [...document.querySelectorAll(sel)].filter(item => item.offsetParent || item.getClientRects().length).pop(); el?.click(); return Boolean(el); }, selector);
+const clickText = (page, selector, text) => page.evaluate((sel, words) => { const el = [...document.querySelectorAll(sel)].filter(item => (item.offsetParent || item.getClientRects().length) && item.innerText.trim().includes(words)).pop(); el?.click(); return Boolean(el); }, selector, text);
+const has = async (page, selector) => Boolean(await page.$(selector));
+const setValue = (page, selector, value) => page.$eval(selector, (input, v) => { const proto = input.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); }, value);
+const befriend = async (a, b) => {
+  assert.ok((await call(a, 'POST', '/api/friends/request', { toUserId: b.uid })).status < 300);
+  assert.ok((await call(b, 'POST', '/api/friends/accept', { fromUserId: a.uid })).status < 300);
+};
+async function login(page, who, target, marker) {
+  await page.goto(`${stack.webUrl}${target}`, { waitUntil: 'domcontentloaded' });
+  await sleep(2500);
+  if (!(await page.$('#echat-login-email'))) await page.evaluate(() => { const el = [...document.querySelectorAll('button,a')].find(item => /^log ?in$/i.test(item.innerText.trim()) && item.offsetParent); el?.click(); });
+  await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+  await page.type('#echat-login-email', who.email);
+  await page.type('#echat-current-password', who.password);
+  await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+  assert.ok(await waitFor(async () => (await bodyText(page)).includes(marker), 25000), `${who.name} sees "${marker}"`);
+  await closePrompts(page);
+}
+const openMenu = async page => { await click(page, 'button[aria-label="More"]'); await page.waitForSelector('[data-testid=header-menu]', { timeout: 5000 }); };
+const goUpdates = async page => { await click(page, '[data-testid=chat-tab-updates]'); await page.waitForSelector('[data-testid=updates-tab]', { timeout: 10000 }); };
+const storyCards = page => page.$$eval('[data-testid=story-card]', cards => cards.map(card => card.getAttribute('aria-label') || ''));
+
+describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip: !CHROME && 'Chrome not found (set CHROME_PATH)' }, () => {
+  it('Updates ⋮ menu: Status privacy (saved, kept after reload), Starred and Events open the right chat, Create channel, Settings (phone)', async () => {
+    const ama = await newAccount('Ama Updates');
+    const bai = await newAccount('Bai Updates');
+    const chernor = await newAccount('Chernor Updates');
+    await befriend(ama, bai); await befriend(ama, chernor);
+    const stamp = Date.now().toString(36);
+    const old = (await call(bai, 'POST', `/api/dm/${ama.uid}`, { text: `Starred old line ${stamp}` })).json;
+    for (let i = 0; i < 60; i++) await call(i % 2 ? ama : bai, 'POST', `/api/dm/${i % 2 ? bai.uid : ama.uid}`, { text: `Filler ${i} ${stamp}` });
+    await call(ama, 'PUT', `/api/chat-stars/${old._id}`, { on: true });
+    const group = (await call(ama, 'POST', '/api/chat-groups', { name: `Updates Group ${stamp}`, memberIds: [bai.uid, chernor.uid] })).json.group;
+    const event = (await call(bai, 'POST', `/api/chat-groups/${group.id}/messages`, { event: { title: `Beach day ${stamp}`, startAt: Date.now() + 3 * 24 * 60 * 60_000 } })).json;
+    assert.ok(event._id);
+    const phone = await openBrowser(SIZES.phone);
+    try {
+      const { page, errors } = phone;
+      await login(page, ama, '/chat?from=echat', 'Chats');
+      await goUpdates(page);
+      await openMenu(page);
+      for (const id of ['menu-create-channel', 'menu-status-privacy', 'menu-starred', 'menu-events', 'menu-updates-settings']) assert.ok(await has(page, `[data-testid=${id}]`), `${id} in the Updates menu`);
+      assert.deepEqual(await page.$$eval('[data-testid=updates-menu] [role=menuitem]', items => items.filter(item => item.offsetParent).map(item => item.innerText.trim())), ['Create channel', 'Status privacy', 'Starred', 'Events', 'Settings']);
+      await page.screenshot({ path: path.join(SHOTS, 'updates-menu-phone.png') });
+
+      // Status privacy: My contacts except Bai (the picker opens first), close friends, both switches.
+      await click(page, '[data-testid=menu-status-privacy]');
+      await page.waitForSelector('[data-testid=status-audience-contacts]', { timeout: 10000 });
+      assert.equal(await page.$eval('[data-testid=status-privacy-note]', el => el.innerText.trim()), NOTE, 'the exact note');
+      assert.equal(await page.$eval('[data-testid=status-audience-contacts]', el => el.getAttribute('aria-checked')), 'true');
+      await click(page, '[data-testid=status-audience-except]');
+      await page.waitForSelector('[data-testid=status-contact-picker]', { timeout: 5000 });
+      assert.equal((await page.$$('[data-testid=picker-person]')).length, 2, 'my two contacts');
+      await setValue(page, '[data-testid=picker-search]', 'bai');
+      assert.equal((await page.$$('[data-testid=picker-person]')).length, 1, 'search');
+      await click(page, '[data-testid=picker-person]');
+      assert.match(await page.$eval('[data-testid=picker-count]', el => el.innerText), /1 selected/);
+      await click(page, '[data-testid=picker-save]');
+      await page.waitForSelector('[data-testid=status-contact-picker]', { hidden: true, timeout: 8000 });
+      assert.ok(await waitFor(async () => (await page.$eval('[data-testid=status-count-except]', el => el.innerText)) === '1 excluded', 5000));
+      assert.equal(await page.$eval('[data-testid=status-audience-except]', el => el.getAttribute('aria-checked')), 'true');
+      await click(page, '[data-testid=status-edit-closeFriends]');
+      await page.waitForSelector('[data-testid=status-contact-picker]', { timeout: 5000 });
+      await clickText(page, '[data-testid=picker-person]', 'Chernor');
+      await click(page, '[data-testid=picker-save]');
+      await page.waitForSelector('[data-testid=status-contact-picker]', { hidden: true, timeout: 8000 });
+      assert.ok(await waitFor(async () => (await page.$eval('[data-testid=status-count-closeFriends]', el => el.innerText)) === '1 person', 5000));
+      await click(page, '[data-testid=status-allow-sharing]');
+      assert.ok(await waitFor(async () => (await page.$eval('[data-testid=status-allow-sharing]', el => el.getAttribute('aria-checked'))) === 'false', 5000));
+      await click(page, '[data-testid=status-to-eworld]');
+      assert.ok(await waitFor(async () => (await page.$eval('[data-testid=status-to-eworld]', el => el.getAttribute('aria-checked'))) === 'false', 5000));
+      const saved = (await call(ama, 'GET', '/api/status-privacy')).json;
+      assert.deepEqual({ audience: saved.audience, except: saved.except, closeFriends: saved.closeFriends, allowSharing: saved.allowSharing, toEworld: saved.toEworld }, { audience: 'except', except: [bai.uid], closeFriends: [chernor.uid], allowSharing: false, toEworld: false }, 'saved on the account');
+      await page.screenshot({ path: path.join(SHOTS, 'status-privacy-phone.png') });
+      // Back closes the screen (Back follows the stack).
+      await page.goBack();
+      await page.waitForSelector('[data-testid=status-privacy]', { hidden: true, timeout: 5000 });
+      assert.ok(await has(page, '[data-testid=updates-tab]'), 'still on Updates');
+
+      // Kept after a reload (and on any device: it is on the account).
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-testid=updates-tab]', { timeout: 25000 });
+      await closePrompts(page);
+      await openMenu(page);
+      await click(page, '[data-testid=menu-status-privacy]');
+      await page.waitForSelector('[data-testid=status-audience-except]', { timeout: 10000 });
+      assert.equal(await page.$eval('[data-testid=status-audience-except]', el => el.getAttribute('aria-checked')), 'true');
+      assert.equal(await page.$eval('[data-testid=status-count-except]', el => el.innerText), '1 excluded');
+      assert.equal(await page.$eval('[data-testid=status-allow-sharing]', el => el.getAttribute('aria-checked')), 'false');
+      assert.equal(await page.$eval('[data-testid=status-to-eworld]', el => el.getAttribute('aria-checked')), 'false');
+      await page.goBack();
+      await page.waitForSelector('[data-testid=status-privacy]', { hidden: true, timeout: 5000 });
+
+      // Starred: every chat; tapping opens the chat at that (old) message.
+      await openMenu(page);
+      await click(page, '[data-testid=menu-starred]');
+      await page.waitForSelector('[data-testid=all-starred-item]', { timeout: 10000 });
+      assert.equal(await page.$eval('[data-testid=all-starred-chat]', el => el.innerText), 'Bai Updates');
+      await click(page, '[data-testid=all-starred-open]');
+      await page.waitForSelector('[data-testid=all-starred]', { hidden: true, timeout: 5000 });
+      assert.ok(await waitFor(async () => page.evaluate(id => { const el = document.getElementById(`msg-${id}`); if (!el) return false; const box = el.getBoundingClientRect(); return box.top >= 0 && box.bottom <= window.innerHeight; }, old._id), 15000), 'the starred message is loaded and on screen');
+
+      // Events: from all chats; tapping opens the group at the event. (Phone: Back closes the chat first.)
+      await page.goBack();
+      await page.waitForSelector('[data-testid=chat-tab-updates]', { visible: true, timeout: 5000 });
+      await click(page, '[data-testid=chat-tab-updates]');
+      await page.waitForSelector('[data-testid=updates-tab]', { timeout: 5000 });
+      await openMenu(page);
+      await click(page, '[data-testid=menu-events]');
+      await page.waitForSelector('[data-testid=all-events-item]', { timeout: 10000 });
+      assert.equal(await page.$eval('[data-testid=all-events-title]', el => el.innerText), `Beach day ${stamp}`);
+      await click(page, '[data-testid=rsvp-going]');
+      assert.ok(await waitFor(async () => (await call(ama, 'GET', '/api/chat-events')).json.items[0]?.event.mine === 'going', 8000), 'answer from the list is saved');
+      await click(page, '[data-testid=all-events-open]');
+      assert.ok(await waitFor(async () => page.evaluate(id => Boolean(document.getElementById(`msg-${id}`)), event._id), 15000), 'the group opens at the event');
+
+      // Create channel opens the new channel form; Settings opens Settings.
+      await page.goBack();
+      await page.waitForSelector('[data-testid=chat-tab-updates]', { visible: true, timeout: 5000 });
+      await click(page, '[data-testid=chat-tab-updates]');
+      await page.waitForSelector('[data-testid=updates-tab]', { timeout: 5000 });
+      await openMenu(page);
+      await click(page, '[data-testid=menu-create-channel]');
+      await page.waitForSelector('[data-testid=channel-create]', { timeout: 10000 });
+      await page.goBack();
+      await page.waitForSelector('[data-testid=channel-create]', { hidden: true, timeout: 5000 });
+      await openMenu(page);
+      await click(page, '[data-testid=menu-updates-settings]');
+      await page.waitForSelector('[data-testid=settings-tab]', { timeout: 5000 });
+      assert.deepEqual(errors.filter(message => !/Failed to fetch/.test(message)), [], 'no page errors');
+    } finally { await phone.browser.close(); }
+  });
+
+  it('who sees what: except, close friends, Echat-Chat-only statuses, Share hidden when sharing is off, reshare, and a feed post shared to a status (tablet + desktop)', async () => {
+    const owner = await newAccount('Ola Status');
+    const ama = await newAccount('Ama Viewer');
+    const bai = await newAccount('Bai Viewer');
+    for (const friend of [ama, bai]) await befriend(owner, friend);
+    await befriend(ama, bai);
+    const stamp = Date.now().toString(36);
+    // Bai is excluded; sharing OFF; Echat Chat only.
+    await call(owner, 'PUT', '/api/status-privacy', { audience: 'except', except: [bai.uid], allowSharing: false, toEworld: false, closeFriends: [ama.uid] });
+    const closed = (await call(owner, 'POST', '/api/stories', { type: 'text', text: `No sharing ${stamp}`, backgroundGradient: '#0B5C3F', surface: 'chat' })).json;
+    assert.equal(closed.allowSharing, false);
+    const tablet = await openBrowser(SIZES.tablet);
+    try {
+      const { page } = tablet;
+      await login(page, ama, '/chat?from=echat', 'Chats');
+      await goUpdates(page);
+      assert.ok(await waitFor(async () => (await storyCards(page)).some(label => label.startsWith('Ola Status')), 15000), 'Ama sees Ola\'s status');
+      await clickText(page, '[data-testid=story-card]', 'Ola Status');
+      await page.waitForSelector('button[aria-label="Close stories"]', { timeout: 10000 });
+      assert.ok(await waitFor(async () => (await bodyText(page)).includes(`No sharing ${stamp}`), 10000));
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll('button')].some(b => /^Share/.test(b.getAttribute('aria-label') || ''))), false, 'no Share button: sharing is off for this status');
+      await page.screenshot({ path: path.join(SHOTS, 'status-no-share-tablet.png') });
+      await page.keyboard.press('Escape');
+      await click(page, 'button[aria-label="Close stories"]');
+      await sleep(400);
+    } finally { await tablet.browser.close(); }
+
+    // Sharing back ON: a new status can be reshared from the viewer; close friends are marked.
+    await call(owner, 'PUT', '/api/status-privacy', { allowSharing: true });
+    const open = (await call(owner, 'POST', '/api/stories', { type: 'text', text: `Please share ${stamp}`, backgroundGradient: '#0B5C3F', surface: 'chat', closeFriends: true })).json;
+    assert.equal(open.closeFriends, true);
+    const desktop = await openBrowser(SIZES.desktop);
+    try {
+      const { page, errors } = desktop;
+      await login(page, ama, '/chat?from=echat', 'Chats');
+      await goUpdates(page);
+      assert.ok(await waitFor(async () => (await page.$$('[data-testid=story-close-friends]')).length > 0, 15000), 'close friends star on the card');
+      await clickText(page, '[data-testid=story-card]', 'Ola Status');
+      await page.waitForSelector('button[aria-label="Close stories"]', { timeout: 10000 });
+      // The viewer starts at Ola's first status: move on to the close-friends one.
+      assert.ok(await waitFor(async () => {
+        if (await has(page, '[data-testid=viewer-close-friends]')) return true;
+        await page.keyboard.press('ArrowRight'); await sleep(400); return false;
+      }, 12000), 'marked Close friends in the viewer');
+      await page.evaluate(() => [...document.querySelectorAll('button')].find(b => /^Share/.test(b.getAttribute('aria-label') || ''))?.click());
+      await page.waitForSelector('[data-testid=status-reshare]', { timeout: 5000 });
+      await click(page, '[data-testid=status-reshare]');
+      assert.ok(await waitFor(async () => (await bodyText(page)).includes('Reshared to your status'), 10000));
+      assert.ok(await waitFor(async () => ((await call(bai, 'GET', '/api/stories')).json || []).some(story => story.authorId === ama.uid && story.resharedFrom?.userId === owner.uid), 8000), 'Bai sees Ama\'s reshare');
+      assert.equal(((await call(bai, 'GET', '/api/stories')).json || []).some(story => story.id === open.id || story.id === closed.id), false, 'but never Ola\'s own statuses (excluded / not a close friend)');
+      await click(page, 'button[aria-label="Close stories"]');
+
+      // Echat-Chat-only statuses are not in the EWorld stories row.
+      await page.goto(`${stack.webUrl}/home`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => (await page.$$('[data-testid=create-story-card]')).length > 0, 20000), 'EWorld stories row');
+      await sleep(2500);
+      assert.equal((await storyCards(page)).some(label => label.startsWith('Ola Status')), false, 'EWorld story switch off: not on EWorld');
+
+      // Main feed: share Ola's public photo post to my EChat Chat status (preview, caption, once).
+      const post = (await call(owner, 'POST', '/api/posts', { content: `Feed photo ${stamp}`, privacy: 'public', mediaUrls: [`${CDN}/feed.jpg`], mediaType: 'image' })).json;
+      const postId = post.id || post.post?.id;
+      await page.goto(`${stack.webUrl}/?post=${encodeURIComponent(postId)}`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => (await bodyText(page)).includes(`Feed photo ${stamp}`), 20000), 'post opens');
+      await closePrompts(page);
+      await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.offsetParent && /^share$/i.test(b.innerText.trim())).pop()?.click());
+      await page.waitForSelector('[data-testid=share-to-chat-status]', { timeout: 8000 });
+      assert.ok(await has(page, '[data-testid=share-to-eworld-story]'), 'both options');
+      await click(page, '[data-testid=share-to-chat-status]');
+      await page.waitForSelector('[data-testid=status-share-preview]', { timeout: 5000 });
+      assert.match(await page.$eval('[data-testid=status-share-preview]', el => el.innerText), /Shared from Ola Status's post/);
+      await setValue(page, '[data-testid=status-share-caption]', `My caption ${stamp}`);
+      await page.screenshot({ path: path.join(SHOTS, 'share-post-to-status-desktop.png') });
+      await click(page, '[data-testid=status-share-confirm]');
+      await page.waitForSelector('[data-testid=shared-chat-status]', { timeout: 10000 });
+      assert.deepEqual(errors.filter(message => !/Failed to fetch/.test(message)), [], 'no page errors');
+    } finally { await desktop.browser.close(); }
+    // Bai (Ama's contact) has it in Echat Chat Updates, credited to Ola's post.
+    const bob = await openBrowser(SIZES.phone);
+    try {
+      const { page } = bob;
+      await login(page, bai, '/chat?from=echat', 'Chats');
+      await goUpdates(page);
+      assert.ok(await waitFor(async () => (await storyCards(page)).some(label => label.startsWith('Ama Viewer')), 15000));
+      // The photo status (Firestore) shows as Ama's newest: its photo is on her card.
+      assert.ok(await waitFor(async () => page.evaluate(() => [...document.querySelectorAll('[data-testid=story-card]')].some(card => /Ama Viewer/.test(card.getAttribute('aria-label') || '') && card.querySelector('img[src*="feed.jpg"]'))), 15000), 'the shared photo is the newest status');
+      await clickText(page, '[data-testid=story-card]', 'Ama Viewer');
+      await page.waitForSelector('button[aria-label="Close stories"]', { timeout: 10000 });
+      assert.ok(await waitFor(async () => {
+        if ((await page.$$('[data-testid=viewer-shared-post]')).length) return true;
+        await page.keyboard.press('ArrowRight'); await sleep(700); return false;
+      }, 12000), 'the shared post status, credited');
+      assert.match(await page.$eval('[data-testid=viewer-shared-post]', el => el.innerText), /Shared from Ola Status's post/);
+      assert.ok((await bodyText(page)).includes(`My caption ${stamp}`));
+    } finally { await bob.browser.close(); }
+  });
+});

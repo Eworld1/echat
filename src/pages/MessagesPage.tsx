@@ -38,6 +38,7 @@ import { ChatCardsContext, ContactCard, LocationCard, PollCard, type ChatCardsEn
 import { EventCard } from '../components/chat/EventCard';
 import { UploadTray } from '../components/chat/media/UploadTray';
 import { useStarredIds } from '../services/chatInfo';
+import { OPEN_CHAT_MESSAGE_EVENT } from '../services/statusPrivacy';
 import { durationLabel, fileProblem, isBlockedFile, kindOfFile, onMediaSent, photoAsInlineData, queueMedia, type OutgoingMedia } from '../services/mediaSend';
 import { contactAsDraft, pollAsDraft, sendChatCard, type ContactDraft, type EventDraft, type LocationDraft, type PollDraft } from '../services/chatCards';
 import { fillPlaceholders, matchShortcuts, slashQuery, useQuickReplies, type QuickReply } from '../services/quickReplies';
@@ -1331,6 +1332,37 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     const frame = window.requestAnimationFrame(() => { if (document.getElementById(`msg-${id}`)) { pendingScrollRef.current = null; scrollToMessage(id); } });
     return () => window.cancelAnimationFrame(frame);
   });
+  // Starred / Events lists (Echat Chat ⋮): open that chat at that message. A private chat waits for its
+  // first page, then goes to the message (loading older ones if needed); a group gets it as a prop.
+  const jumpRef = useRef<{ partnerId: string; id: string; sawLoading: boolean } | null>(null);
+  const [groupJump, setGroupJump] = useState<{ group: string; id: string; seq: number } | null>(null);
+  // Leaving that group forgets the jump (opening it again later starts at the bottom as usual).
+  useEffect(() => { setGroupJump(jump => (jump && jump.group === selectedGroupId ? jump : null)); }, [selectedGroupId]);
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ chat: string; messageId: string }>).detail;
+      if (!detail?.chat || !detail.messageId) return;
+      const at = detail.chat.indexOf(':');
+      const kind = detail.chat.slice(0, at); const id = detail.chat.slice(at + 1);
+      if (kind === 'group') { setSelectedUserId(null); setSelectedGroupId(id); setGroupJump({ group: id, id: detail.messageId, seq: Date.now() }); return; }
+      if (kind !== 'dm') return;
+      setSelectedGroupId(null);
+      if (selectedUserIdRef.current === id && !loadingChat) { goToMessage(detail.messageId); return; }
+      jumpRef.current = { partnerId: id, id: detail.messageId, sawLoading: false };
+      setSelectedUserId(id);
+    };
+    window.addEventListener(OPEN_CHAT_MESSAGE_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_CHAT_MESSAGE_EVENT, onOpen);
+  });
+  useEffect(() => {
+    const jump = jumpRef.current;
+    if (!jump || selectedUserId !== jump.partnerId) return;
+    if (loadingChat) { jump.sawLoading = true; return; }
+    if (!jump.sawLoading && !hasLoadedChat) return;
+    jumpRef.current = null;
+    window.setTimeout(() => goToMessage(jump.id), 60);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadingChat, selectedUserId, hasLoadedChat, messages]);
   const scrollToMessage = (id:string) => {
     const el=document.getElementById(`msg-${id}`);
     if(!el){ setMediaNotice('The original message is no longer available'); return; }
@@ -1446,7 +1478,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
         {listFooter}
       </aside>
       <section className={`${chatOpenOnPhone ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-col`}>
-        {selectedGroupId ? <Suspense fallback={<p className="m-auto text-sm text-slate-500">Loading…</p>}><GroupChatView key={selectedGroupId} groupId={selectedGroupId} initialGroup={groupRows.find(row=>row.group.id===selectedGroupId)?.group||null} people={forwardPeople} loadingPeople={loadingContacts} onNeedPeople={()=>setPeopleWanted(true)} onBack={()=>setSelectedGroupId(null)} onRead={()=>{ const id=selectedGroupId; setGroupRows(previous=>previous.map(row=>row.group.id===id?{...row,unreadCount:0}:row)); }} onGroupChanged={group=>setGroupRows(previous=>previous.some(row=>row.group.id===group.id)?previous.map(row=>row.group.id===group.id?{...row,group}:row):[{group,lastMessage:null,unreadCount:0},...previous])} onLastMessage={message=>setGroupRows(previous=>previous.map(row=>row.group.id===message.groupId&&(!row.lastMessage||row.lastMessage.createdAt<=message.createdAt)?{...row,lastMessage:message}:row))} onGone={note=>closeGroup(note)} onMessagePerson={person=>selectContact(person)} onViewProfile={onViewProfile} chatApp={isMessenger} /></Suspense>
+        {selectedGroupId ? <Suspense fallback={<p className="m-auto text-sm text-slate-500">Loading…</p>}><GroupChatView key={selectedGroupId} groupId={selectedGroupId} initialGroup={groupRows.find(row=>row.group.id===selectedGroupId)?.group||null} people={forwardPeople} loadingPeople={loadingContacts} onNeedPeople={()=>setPeopleWanted(true)} onBack={()=>setSelectedGroupId(null)} onRead={()=>{ const id=selectedGroupId; setGroupRows(previous=>previous.map(row=>row.group.id===id?{...row,unreadCount:0}:row)); }} onGroupChanged={group=>setGroupRows(previous=>previous.some(row=>row.group.id===group.id)?previous.map(row=>row.group.id===group.id?{...row,group}:row):[{group,lastMessage:null,unreadCount:0},...previous])} onLastMessage={message=>setGroupRows(previous=>previous.map(row=>row.group.id===message.groupId&&(!row.lastMessage||row.lastMessage.createdAt<=message.createdAt)?{...row,lastMessage:message}:row))} onGone={note=>closeGroup(note)} onMessagePerson={person=>selectContact(person)} onViewProfile={onViewProfile} chatApp={isMessenger} jumpTo={groupJump?.group===selectedGroupId ? groupJump : null} /></Suspense>
         : selectedUser && chatLocked ? <div data-testid="chat-locked" className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
           <span className="grid h-16 w-16 place-items-center rounded-full bg-[#E7F0FD]" style={{ color: '#1877F2' }}><Lock size={28} /></span>
           <p className="text-[16px] font-semibold text-[#1A1A1A]">This chat is locked</p>

@@ -119,9 +119,11 @@ const ChannelRow: React.FC<{ channel: Channel; onOpen: () => void; onChange?: (c
 
 // ---------------- Updates tab section ----------------
 
+/** The last Updates ⋮ > Create channel tap already opened. */
+let handledCreate = 0;
 type Opened = { kind: 'channel'; id: string } | { kind: 'discover' } | { kind: 'create' } | null;
 
-export const ChannelsSection: React.FC<{ openChannelId?: string | null; onUnread?: (count: number) => void }> = ({ openChannelId, onUnread }) => {
+export const ChannelsSection: React.FC<{ openChannelId?: string | null; onUnread?: (count: number) => void; createRequest?: number }> = ({ openChannelId, onUnread, createRequest = 0 }) => {
   const [mine, setMine] = useState<Channel[] | null>(null);
   const [suggested, setSuggested] = useState<Channel[]>([]);
   const [error, setError] = useState('');
@@ -141,6 +143,8 @@ export const ChannelsSection: React.FC<{ openChannelId?: string | null; onUnread
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { if (openChannelId) setOpened({ kind: 'channel', id: openChannelId }); }, [openChannelId]);
+  // Updates ⋮ > Create channel (each tap once, even if the Updates tab opens again later).
+  useEffect(() => { if (createRequest > handledCreate) { handledCreate = createRequest; setOpened({ kind: 'create' }); } }, [createRequest]);
   // New updates, edits and changes arrive live: refresh the list (a little later, once for a burst).
   useEffect(() => {
     let timer = 0;

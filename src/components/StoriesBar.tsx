@@ -5,7 +5,7 @@ import { api } from '../services/api';
 import { auth } from '../services/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
-import { ChevronLeft, ChevronRight, Images, Mic, Plus, Shapes, Type, X, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Images, Mic, Plus, Shapes, Star, Type, X, Play } from 'lucide-react';
 import { CreateStoryModal } from './CreateStoryModal';
 import { CreateStudio } from './reels/CreateStudio';
 import { StoryViewer, type StoryGroup, type StoryMusic, type ViewerStory } from './reels/StoryViewer';
@@ -17,7 +17,17 @@ import { useBackButton } from '../hooks/useBackButton';
 interface StoriesBarProps {
   /** Not used any more: story replies stay on the story (kept so callers still compile). */
   onOpenChatWithUser?: (user: User) => void;
+  /** Echat Chat Updates ('chat') or the EWorld stories row (default). Each shows the statuses meant for it. */
+  surface?: 'chat' | 'eworld';
 }
+/** A status shows where it was shared (none saved = both places, like every older story). */
+const showsOn = (placements: string[] | undefined, surface: 'chat' | 'eworld') => !placements || placements.length === 0 || placements.includes(surface);
+const statusExtras = (story: { closeFriends?: boolean; allowSharing?: boolean; resharedFrom?: ViewerStory['resharedFrom']; sharedPost?: ViewerStory['sharedPost'] }) => ({
+  ...(story.closeFriends ? { closeFriends: true } : {}),
+  ...(story.allowSharing === false ? { allowSharing: false } : {}),
+  ...(story.resharedFrom ? { resharedFrom: story.resharedFrom } : {}),
+  ...(story.sharedPost ? { sharedPost: story.sharedPost } : {})
+});
 
 // Facebook blue (set inline: the eChat theme turns blue Tailwind classes green).
 /** The one Echat brand colour: the Create story + and the unseen-story ring. */
@@ -54,7 +64,8 @@ function fromFirestore(story: FireStory): ViewerStory {
       createdAt: story.createdAt, kind: 'voice', mediaUrl: story.audioUrl, coverUrl: '', edit: story, stickers: [], views: story.views,
       voice: { url: story.audioUrl, duration: story.duration || 0, color: story.backgroundColor || '#0B5C3F', waveform: story.waveform || [] },
       caption: '', hashtags: [], music: null,
-      likesCount: story.likesCount || 0, commentsCount: story.commentsCount || 0, savesCount: story.savesCount || 0, sharesCount: story.sharesCount || 0
+      likesCount: story.likesCount || 0, commentsCount: story.commentsCount || 0, savesCount: story.savesCount || 0, sharesCount: story.sharesCount || 0,
+      ...statusExtras(story)
     };
   }
   // New TikTok-style photo stories (mediaUrls) play as a carousel with background music.
@@ -72,7 +83,8 @@ function fromFirestore(story: FireStory): ViewerStory {
     likesCount: story.likesCount || 0,
     commentsCount: story.commentsCount || 0,
     savesCount: story.savesCount || 0,
-    sharesCount: story.sharesCount || 0
+    sharesCount: story.sharesCount || 0,
+    ...statusExtras(story)
   };
 }
 
@@ -92,12 +104,13 @@ function fromLegacy(story: Story): ViewerStory {
   return {
     key: `legacy_${story.id}`, source: 'legacy', id: story.id, authorId: story.authorId, authorName: story.author?.name || 'eChat member', authorAvatar: story.author?.avatar || '',
     createdAt: story.createdAt, kind: story.type, mediaUrl: story.mediaUrl || '', coverUrl: '', text: story.text, background: story.backgroundGradient,
-    edit: { ...DEFAULT_EDIT }, stickers: [], views: story.viewers?.length || 0, legacyAuthor: story.author, legacyViewers: (story.viewers || []).map(view => ({ userId: view.userId, viewedAt: view.viewedAt, name: view.user?.name, avatar: view.user?.avatar }))
+    edit: { ...DEFAULT_EDIT }, stickers: [], views: story.viewers?.length || 0, legacyAuthor: story.author, legacyViewers: (story.viewers || []).map(view => ({ userId: view.userId, viewedAt: view.viewedAt, name: view.user?.name, avatar: view.user?.avatar })),
+    ...statusExtras(story)
   };
 }
 
 /** Stories row (Feed + Reels): new Firebase stories and older stories, one bubble per person. */
-export const StoriesBar: React.FC<StoriesBarProps> = () => {
+export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld' }) => {
   const { user } = useAuth();
   const { onStoryCreated } = useSocket();
   const uid = auth.currentUser?.uid || user?.id || '';
@@ -161,8 +174,8 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
   const rawGroups = useMemo<StoryGroup[]>(() => {
     const now = Date.now();
     const all = [
-      ...fireStories.filter(story => story.expiresAt > now).map(fromFirestore),
-      ...legacyStories.map(fromLegacy)
+      ...fireStories.filter(story => story.expiresAt > now && showsOn(story.placements, surface)).map(fromFirestore),
+      ...legacyStories.filter(story => showsOn(story.placements, surface)).map(fromLegacy)
     ];
     // Older stories the server already marked as viewed by me count as seen.
     const seenNow = new Set(seen);
@@ -182,7 +195,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
       if (unseenA !== unseenB) return unseenA - unseenB;
       return (b.stories[b.stories.length - 1]?.createdAt || 0) - (a.stories[a.stories.length - 1]?.createdAt || 0);
     });
-  }, [fireStories, legacyStories, seen, uid, user]);
+  }, [fireStories, legacyStories, seen, uid, user, surface]);
   // Live names/photos on the story rings and in the viewer (not the copies saved with each story).
   const liveAuthors = useLiveProfiles(rawGroups.map(group => group.authorId));
   const groups = useMemo(() => rawGroups.map(group => {
@@ -250,7 +263,9 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
               return (
                 <button key={group.authorId} type="button" onClick={() => setViewerGroup(index)} aria-label={`${own ? 'Your' : `${group.authorName}'s`} story${unseen ? ', not seen' : ', seen'}`} data-testid="story-card" data-seen={unseen ? 'false' : 'true'} style={CARD_STYLE} className={`${CARD} bg-[#3A3B3C] text-left`}>
                   <StoryCardBackground story={latest} />
-                  {latest?.kind === 'video' && <span aria-hidden="true" className="absolute right-1.5 top-2 grid h-5 w-5 sm:right-2 sm:top-2.5 sm:h-6 sm:w-6 place-items-center rounded-full bg-black/45 text-white"><Play size={11} fill="currentColor" className="ml-px" /></span>}
+                  {latest?.closeFriends
+                    ? <span title="Close friends" aria-label="Close friends" data-testid="story-close-friends" className="absolute right-1.5 top-2 grid h-5 w-5 place-items-center rounded-full text-white sm:right-2 sm:top-2.5 sm:h-6 sm:w-6" style={{ background: BRAND_GREEN }}><Star size={11} fill="currentColor" /></span>
+                    : latest?.kind === 'video' && <span aria-hidden="true" className="absolute right-1.5 top-2 grid h-5 w-5 sm:right-2 sm:top-2.5 sm:h-6 sm:w-6 place-items-center rounded-full bg-black/45 text-white"><Play size={11} fill="currentColor" className="ml-px" /></span>}
                   {/* Profile photo with a ring: blue = not seen yet, grey = seen */}
                   <span data-testid="story-ring" className="absolute left-1.5 top-1.5 block h-8 w-8 rounded-full p-[2.5px] sm:left-2 sm:top-2 sm:h-10 sm:w-10 sm:p-[3px]" style={{ background: unseen ? BRAND_GREEN : SEEN_GREY }}>
                     <UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-[#242526]" />
@@ -281,6 +296,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
       {viewerGroup !== null && groups[viewerGroup] && (
         <StoryViewer
           groups={groups}
+          surface={surface}
           startGroup={viewerGroup}
           startStoryId={viewerStoryId || undefined}
           onClose={() => { setViewerGroup(null); setViewerStoryId(''); }}
@@ -290,10 +306,11 @@ export const StoriesBar: React.FC<StoriesBarProps> = () => {
         />
       )}
 
-      {composerOpen && <StoryComposer presetSound={composerSound} initialMode={composerMode} onClose={() => setComposerOpen(false)} onCreated={message => { setComposerOpen(false); setStoryToast(message); }} />}
-      {studioOpen && <CreateStudio mode="story" onClose={() => setStudioOpen(false)} onCreated={message => { setStudioOpen(false); setStoryToast(message); }} />}
+      {composerOpen && <StoryComposer surface={surface} presetSound={composerSound} initialMode={composerMode} onClose={() => setComposerOpen(false)} onCreated={message => { setComposerOpen(false); setStoryToast(message); }} />}
+      {studioOpen && <CreateStudio mode="story" surface={surface} onClose={() => setStudioOpen(false)} onCreated={message => { setStudioOpen(false); setStoryToast(message); }} />}
 
       <CreateStoryModal
+        surface={surface}
         isOpen={textOpen}
         onClose={() => setTextOpen(false)}
         onStoryCreated={() => { setStoryToast('Story shared successfully'); void loadLegacy(); }}

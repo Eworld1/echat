@@ -208,10 +208,21 @@ export interface EventDeps {
   members(kind: 'dm' | 'group', message: EventMessage): Promise<string[]>;
   /** Push + live notice to these people, skipping anyone who muted the chat. */
   notify(kind: 'dm' | 'group', message: EventMessage, userIds: string[], body: string, tag: string): Promise<void>;
+  /** All events list (Updates / Chats menu > Events): the groups this person is in, and a chat's name. */
+  myGroups?(viewerId: string): string[];
+  chatInfo?(viewerId: string, chat: string): { name: string; avatar: string } | null;
 }
 
 interface ReminderDoc extends LearnDoc { kind: 'dm' | 'group'; messageId: string; startAt: number; remindAt: number; reminded: boolean }
-const reminderStore = createStoreFactory({ eventReminders: [{ key: { remindAt: 1 } }] }, 'echat_', 'chatevents');
+const reminderStore = createStoreFactory({ eventReminders: [{ key: { remindAt: 1 } }], eventIndex: [{ key: { scope: 1, startAt: -1 } }] }, 'echat_', 'chatevents');
+/** Which chat an event is in, so one person's events can be listed without reading every chat: one row per
+ *  private-chat person ("u:<id>") or per group ("g:<id>"). Who may see it is still checked on the message. */
+interface IndexDoc extends LearnDoc { scope: string; kind: 'dm' | 'group'; messageId: string; startAt: number }
+const scopesOf = (kind: 'dm' | 'group', message: EventMessage): string[] => {
+  const m = message as EventMessage & { groupId?: string; receiverId?: string };
+  if (kind === 'group') return m.groupId ? [`g:${m.groupId}`] : [];
+  return [m.senderId, m.receiverId].filter((id): id is string => Boolean(id)).map(id => `u:${id}`);
+};
 
 /** How long before the start the reminder goes. Tests (and only tests) make it short. */
 function reminderLeadMs(): number {
@@ -228,9 +239,30 @@ export interface ChatEventsApi {
   /** A new event message was saved: time its reminder. */
   created(kind: 'dm' | 'group', message: EventMessage): void;
 }
+const LIST_PAST_MS = 7 * 24 * 60 * 60_000;
+const LIST_MAX = 100;
 
 export function registerChatEventRoutes(app: Express, deps: EventDeps): ChatEventsApi {
   const reminders = () => reminderStore(deps.storage()).collection<ReminderDoc>('eventReminders');
+  const index = () => reminderStore(deps.storage()).collection<IndexDoc>('eventIndex');
+  /** Save (or move) the index rows of an event. */
+  const indexEvent = async (kind: 'dm' | 'group', message: EventMessage) => {
+    if (!message.event) return;
+    const now = Date.now();
+    for (const scope of scopesOf(kind, message)) {
+      const id = `${message._id}:${scope}`;
+      const existing = await index().get(id).catch(() => null);
+      if (existing) { if (existing.startAt !== message.event.startAt) await index().update(id, { startAt: message.event.startAt }); continue; }
+      await index().insert({ id, scope, kind, messageId: message._id, startAt: message.event.startAt, createdAt: now, updatedAt: now }).catch(() => null);
+    }
+  };
+  // Events made before the list existed: index them once from their reminders (in the background).
+  setTimeout(() => void reminders().find({}, { limit: 3000 }).then(async rows => {
+    for (const row of rows) {
+      const message = await deps.findAny(row.kind, row.messageId).catch(() => null);
+      if (message?.event) await indexEvent(row.kind, message).catch(() => null);
+    }
+  }).catch(() => undefined), 5000).unref?.();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const locks = new Map<string, Promise<unknown>>();
   const serial = <T>(id: string, work: () => Promise<T>): Promise<T> => {
@@ -303,6 +335,42 @@ export function registerChatEventRoutes(app: Express, deps: EventDeps): ChatEven
   const idOf = (req: Request) => { const id = String(req.params.messageId || ''); return /^[\w-]{1,80}$/.test(id) ? id : ''; };
   const fail = (res: Response, result: { status: number; error: string; code?: string }) => res.status(result.status).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
 
+  /**
+   * GET /api/chat-events → my events from every chat (private chats and my groups): coming up first (soonest
+   * first), then the last 7 days. Each one is checked on its message: only chats I can see now.
+   */
+  app.get('/api/chat-events', async (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    try {
+      const scopes = [`u:${user.id}`, ...(deps.myGroups?.(user.id) || []).map(id => `g:${id}`)];
+      const since = Date.now() - LIST_PAST_MS;
+      const rows = (await Promise.all(scopes.map(scope => index().find({ scope }, { sort: { field: 'startAt', direction: -1 }, limit: LIST_MAX, range: { field: 'startAt', gt: since } }))))
+        .flat();
+      const seen = new Set<string>();
+      const items: { messageId: string; kind: 'dm' | 'group'; chat: string; chatName: string; chatAvatar: string; event: PresentedEvent }[] = [];
+      for (const row of rows) {
+        if (seen.has(row.messageId)) continue;
+        seen.add(row.messageId);
+        const found = await deps.findMessage(row.messageId, user.id).catch(() => null);
+        const event = found?.message.event;
+        if (!found || found.message.deletedForEveryone || !event) continue;
+        const m = found.message as EventMessage & { groupId?: string; receiverId?: string };
+        const chat = found.kind === 'group' ? `group:${m.groupId}` : `dm:${m.senderId === user.id ? m.receiverId : m.senderId}`;
+        const info = deps.chatInfo?.(user.id, chat);
+        if (!info) continue;
+        items.push({ messageId: row.messageId, kind: found.kind, chat, chatName: info.name, chatAvatar: info.avatar, event: presentEvent(event, user.id) });
+      }
+      const now = Date.now();
+      const rank = (item: typeof items[number]) => (item.event.status === 'upcoming' || item.event.status === 'ongoing' ? 0 : 1);
+      items.sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? a.event.startAt - b.event.startAt : b.event.startAt - a.event.startAt));
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ items: items.slice(0, LIST_MAX), now });
+    } catch (error) {
+      console.error('[Events] list failed:', (error as Error).message);
+      res.status(503).json({ error: 'Could not load events. Please try again.' });
+    }
+  });
+
   /** Going / Interested / Can't go, or take the answer back (response: null). Only ever for yourself. */
   app.post('/api/chat-cards/:messageId/rsvp', async (req, res) => {
     const user = authed(req, res); if (!user) return;
@@ -361,6 +429,7 @@ export function registerChatEventRoutes(app: Express, deps: EventDeps): ChatEven
       res.json({ event: presentEvent(result.event, user.id) });
       void deps.emit(result.kind, id, result.message).catch(() => undefined);
       void plan(result.kind, id, result.event).catch(error => console.warn('[Events] reminder not saved:', (error as Error).message));
+      void indexEvent(result.kind, result.message).catch(() => undefined);
       const moved = result.before.startAt !== result.event.startAt || result.before.endAt !== result.event.endAt;
       const placed = result.before.location !== result.event.location || result.before.link !== result.event.link;
       const what = moved && placed ? 'changed the time and place of' : moved ? 'changed the time of' : placed ? 'changed the place of' : 'updated';
@@ -404,6 +473,7 @@ export function registerChatEventRoutes(app: Express, deps: EventDeps): ChatEven
   return {
     created(kind, message) {
       if (message.event) void plan(kind, message._id, message.event).catch(error => console.warn('[Events] reminder not saved:', (error as Error).message));
+      if (message.event) void indexEvent(kind, message).catch(error => console.warn('[Events] not listed:', (error as Error).message));
     }
   };
 }

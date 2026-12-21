@@ -14,6 +14,7 @@ import { RichText } from '../RichText';
 import { useMentions } from '../MentionPicker';
 import { playSound } from '../../utils/sounds';
 import { ShareAppsRow } from '../ShareApps';
+import { loadNewStatusAudience, statusFields } from '../../services/statusPrivacy';
 import { useBackButton } from '../../hooks/useBackButton';
 
 export interface Viewer { uid: string; name: string; avatar: string; friends: string[] }
@@ -140,7 +141,7 @@ export const ShareSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClose: 
       <div className="grid grid-cols-2 gap-1 p-4">
         {item('story', <SquarePlus size={20} className="text-[#0B5C3F]" />, 'Share to story', () => {
           if (!viewer) { onToast('Sign in to share to your Story.'); return; }
-          void run('story', async () => { await createStory(storyFromReel(reel, { id: viewer.uid, name: viewer.name, avatar: viewer.avatar, friends: viewer.friends })); }, 'Shared to your Story');
+          void run('story', async () => { await createStory({ ...storyFromReel(reel, { id: viewer.uid, name: viewer.name, avatar: viewer.avatar, friends: viewer.friends }), ...statusFields(await loadNewStatusAudience('eworld', false)) }); }, 'Shared to your Story');
         })}
         {item('feed', <Share2 size={20} className="text-[#0B5C3F]" />, 'Share to feed', () => {
           if (!viewer) { onToast('Sign in to share to your Feed.'); return; }
@@ -230,7 +231,7 @@ export const MoreSheet: React.FC<{
   };
   const addToStory = () => {
     if (!viewer) { onToast('Sign in to add to your Story.'); return; }
-    void createStory(storyFromReel(reel, { id: viewer.uid, name: viewer.name, avatar: viewer.avatar, friends: viewer.friends })).then(() => { onToast('Added to your Story'); onClose(); }).catch(err => onToast(friendlyError(err, 'Could not add to Story.')));
+    void loadNewStatusAudience('eworld', false).then(audience => createStory({ ...storyFromReel(reel, { id: viewer.uid, name: viewer.name, avatar: viewer.avatar, friends: viewer.friends }), ...statusFields(audience) })).then(() => { onToast('Added to your Story'); onClose(); }).catch(err => onToast(friendlyError(err, 'Could not add to Story.')));
   };
 
   const confirmDelete = async () => {

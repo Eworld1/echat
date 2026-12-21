@@ -1,6 +1,6 @@
 import { PreviewLine } from '../components/chat/ChatIcons';
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Download, Home, LogOut, MoreVertical, SendHorizontal, Settings as SettingsIcon } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Download, Home, Lock, LogOut, MoreVertical, Radio, SendHorizontal, Settings as SettingsIcon, Star } from 'lucide-react';
 import { useBackButton } from '../hooks/useBackButton';
 import { useUnreadCounts } from '../services/unread';
 import { CallsTab, ChatTabBar, EchatChatHeader, HeaderButton, SettingsTab, UpdatesTab, openEchat, useChannelReportsCount, useChannelsUnread, type ChatTab } from './EchatChatParts';
@@ -29,6 +29,12 @@ import { readCachedConversations, readCachedMessages, readCachedProfile, saveCac
 import { messagePreview } from '../../server/messagePreview';
 import { resumeLiveSharing } from '../services/chatCards';
 import type { User } from '../types';
+import { openChatAtMessage } from '../services/statusPrivacy';
+
+const StatusPrivacyScreen = React.lazy(() => import('./updates/StatusPrivacy').then(module => ({ default: module.StatusPrivacyScreen })));
+const AllStarredScreen = React.lazy(() => import('./updates/UpdatesScreens').then(module => ({ default: module.AllStarredScreen })));
+const AllEventsScreen = React.lazy(() => import('./updates/UpdatesScreens').then(module => ({ default: module.AllEventsScreen })));
+type UpdatesScreen = null | 'status-privacy' | 'starred' | 'events';
 
 const CONTINUED_KEY = 'echat_messenger_continued';
 
@@ -181,6 +187,15 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
   const [openUserId, setOpenUserId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('chat'));
   const [installOpen, setInstallOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Updates tab ⋮: Create channel, Status privacy, Starred, Events, Settings.
+  const [screen, setScreen] = useState<UpdatesScreen>(null);
+  const [createChannel, setCreateChannel] = useState(0);
+  /** Starred / Events: open the chat at that message (Chats stays mounted, MessagesPage does the rest). */
+  const openAtMessage = (chat: string, messageId: string) => {
+    setScreen(null);
+    setTab('chats');
+    window.setTimeout(() => openChatAtMessage(chat, messageId), 0);
+  };
   const doLogout = () => { setMenuOpen(false); localStorage.removeItem(CONTINUED_KEY); void logout(); };
   /** Open a chat from Calls / Status / Settings (Contact support): switch to Chats with that person open. */
   const openChat = (partner: User) => {
@@ -217,7 +232,14 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
     <HeaderButton label="Open Echat" onClick={() => openEchat('/home', standalone)} testId="open-echat"><Home size={21} /></HeaderButton>
     <div className="relative">
       <HeaderButton label="More" onClick={() => setMenuOpen(open => !open)}><MoreVertical size={21} /></HeaderButton>
-      {menuOpen && <div role="menu" className="absolute right-0 top-11 z-40 w-60 rounded-lg border border-slate-200 bg-white p-1.5 text-[#1A1A1A] shadow-md">
+      {menuOpen && <div role="menu" data-testid="header-menu" className="absolute right-0 top-11 z-40 w-60 rounded-lg border border-slate-200 bg-white p-1.5 text-[#1A1A1A] shadow-md">
+        {tab === 'updates' && <div className="border-b border-slate-200 pb-1.5" data-testid="updates-menu">
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setCreateChannel(n => n + 1); }} data-testid="menu-create-channel" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Radio size={18} /> Create channel</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('status-privacy'); }} data-testid="menu-status-privacy" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Lock size={18} /> Status privacy</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('starred'); }} data-testid="menu-starred" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Star size={18} /> Starred</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('events'); }} data-testid="menu-events" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><CalendarDays size={18} /> Events</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab('settings'); }} data-testid="menu-updates-settings" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><SettingsIcon size={18} /> Settings</button>
+        </div>}
         <p className="truncate px-3 py-2 text-sm font-bold">{user.name}</p>
         <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); openEchat('/home', standalone); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Home size={18} /> Open Echat</button>
         <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab('settings'); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><SettingsIcon size={18} /> Settings</button>
@@ -239,11 +261,16 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
         <div className="flex h-[100dvh] flex-col">
           <EchatChatHeader title={tab === 'calls' ? 'Calls' : tab === 'updates' ? 'Updates' : 'Settings'} right={headerButtons} />
           {tab === 'calls' && <CallsTab onOpenChat={openChat} />}
-          {tab === 'updates' && <UpdatesTab onOpenChat={openChat} openChannelId={openChannelId} onChannelsUnread={setChannelsUnread} />}
+          {tab === 'updates' && <UpdatesTab onOpenChat={openChat} openChannelId={openChannelId} onChannelsUnread={setChannelsUnread} createChannel={createChannel} />}
           {tab === 'settings' && <SettingsTab user={user} standalone={standalone} canInstall={canInstall} onInstall={() => setInstallOpen(true)} onLogout={doLogout} onOpenChat={openChat} reportsCount={reportsCount} onReportsCount={setReportsCount} />}
           {tabBar}
         </div>
       )}
+      <React.Suspense fallback={null}>
+        {screen === 'status-privacy' && <StatusPrivacyScreen onClose={() => setScreen(null)} />}
+        {screen === 'starred' && <AllStarredScreen myId={user.id} onClose={() => setScreen(null)} onOpen={openAtMessage} />}
+        {screen === 'events' && <AllEventsScreen onClose={() => setScreen(null)} onOpen={openAtMessage} />}
+      </React.Suspense>
       <CallScreen />
       <MessagePopupHost onOpen={() => setTab('chats')} />
       {installOpen && <InstallChatSheet onClose={() => setInstallOpen(false)} />}

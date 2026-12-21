@@ -309,7 +309,9 @@ export const GroupChatView: React.FC<{
   onViewProfile: (id: string) => void;
   /** Inside Echat Chat: + offers Location and Poll, and polls can be voted on. */
   chatApp?: boolean;
-}> = ({ groupId, initialGroup, people, loadingPeople, onNeedPeople, onBack, onRead, onGroupChanged, onLastMessage, onGone, onMessagePerson, onViewProfile, chatApp = false }) => {
+  /** Open at this message (Starred / Events lists); seq changes for each new request. */
+  jumpTo?: { id: string; seq: number } | null;
+}> = ({ groupId, initialGroup, people, loadingPeople, onNeedPeople, onBack, onRead, onGroupChanged, onLastMessage, onGone, onMessagePerson, onViewProfile, chatApp = false, jumpTo = null }) => {
   const { user: me } = useAuth();
   const { isConnected, startCall } = useSocket();
   const myId = me?.id || '';
@@ -510,6 +512,13 @@ export const GroupChatView: React.FC<{
     const frame = window.requestAnimationFrame(() => { if (document.getElementById(`msg-${id}`)) { pendingScrollRef.current = null; scrollToMessage(id); } });
     return () => window.cancelAnimationFrame(frame);
   });
+  const jumpDone = useRef(0);
+  useEffect(() => {
+    if (!jumpTo || !loaded || jumpDone.current === jumpTo.seq) return;
+    jumpDone.current = jumpTo.seq;
+    window.setTimeout(() => goToMessage(jumpTo.id), 60);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpTo, loaded]);
   const scrollToMessage = (id: string) => {
     const el = document.getElementById(`msg-${id}`);
     if (!el) { setNotice('The original message is no longer available'); return; }

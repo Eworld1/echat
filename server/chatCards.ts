@@ -328,6 +328,9 @@ export interface ChatCardDeps {
   /** Events: everyone in the chat now, and push + live notice to some of them (muted chats skipped). */
   members(kind: 'dm' | 'group', message: CardMessage): Promise<string[]>;
   notify(kind: 'dm' | 'group', message: CardMessage, userIds: string[], body: string, tag: string): Promise<void>;
+  /** Events list: my groups, and a chat's name / photo as I see it. */
+  myGroups?(viewerId: string): string[];
+  chatInfo?(viewerId: string, chat: string): { name: string; avatar: string } | null;
 }
 
 /** Live location sessions that are still running (so a restart still ends them on time). */

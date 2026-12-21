@@ -136,6 +136,14 @@ export interface Story extends MediaEdit {
   savesCount?: number;
   sharesCount?: number;
   isActive?: boolean;
+  /** Echat Chat status: where it shows (none = everywhere, like before), close friends only, who may reshare,
+   *  and where it came from (a reshared status / a shared feed post). Saved once, when it is shared. */
+  placements?: ('chat' | 'eworld')[];
+  closeFriends?: boolean;
+  allowSharing?: boolean;
+  statusAudience?: string;
+  resharedFrom?: { storyId: string; userId: string; userName: string };
+  sharedPost?: { postId: string; authorId: string; authorName: string };
   /** Voice story (WhatsApp-style voice status): audioUrl + duration (s) on a coloured background. */
   type?: 'voice' | 'media';
   audioUrl?: string;
@@ -245,6 +253,12 @@ function toStory(id: string, data: DocumentData): Story {
     views: num(data.views),
     createdAt: num(data.createdAt),
     fromReelId: str(data.fromReelId),
+    ...(Array.isArray(data.placements) ? { placements: arr<string>(data.placements).filter((item): item is 'chat' | 'eworld' => item === 'chat' || item === 'eworld') } : {}),
+    ...(data.closeFriends === true ? { closeFriends: true } : {}),
+    ...(data.allowSharing === false ? { allowSharing: false } : {}),
+    ...(str(data.statusAudience) ? { statusAudience: str(data.statusAudience) } : {}),
+    ...(data.resharedFrom && typeof data.resharedFrom === 'object' ? { resharedFrom: { storyId: str(data.resharedFrom.storyId), userId: str(data.resharedFrom.userId), userName: str(data.resharedFrom.userName) || 'Echat user' } } : {}),
+    ...(data.sharedPost && typeof data.sharedPost === 'object' ? { sharedPost: { postId: str(data.sharedPost.postId), authorId: str(data.sharedPost.authorId), authorName: str(data.sharedPost.authorName) || 'Echat user' } } : {}),
     ...(data.type === 'voice' && str(data.audioUrl) ? {
       type: 'voice' as const,
       audioUrl: str(data.audioUrl),
@@ -766,7 +780,9 @@ export async function createCarouselStory(input: NewCarouselStory): Promise<stri
  * (type "voice"), so it expires after 24 hours and its views use the same Story Viewers list.
  * mediaType stays "video" (Cloudinary keeps audio as video) so the existing story rules accept it.
  */
-export interface NewVoiceStory { userId: string; userName: string; userAvatar: string; audioUrl: string; duration: number; backgroundColor: string; waveform: number[]; allowedViewers: string[] }
+export interface NewVoiceStory { userId: string; userName: string; userAvatar: string; audioUrl: string; duration: number; backgroundColor: string; waveform: number[]; allowedViewers: string[]; status?: StatusExtras }
+/** Saved with a new Echat Chat status (services/statusPrivacy statusFields). */
+export type StatusExtras = Pick<Story, 'placements' | 'closeFriends' | 'allowSharing' | 'statusAudience'>;
 export async function createVoiceStory(input: NewVoiceStory): Promise<string> {
   const duration = Math.round(Math.min(60, Math.max(1, input.duration)) * 10) / 10;
   return createStory({
@@ -793,7 +809,8 @@ export async function createVoiceStory(input: NewVoiceStory): Promise<string> {
     audioUrl: input.audioUrl,
     duration,
     backgroundColor: input.backgroundColor,
-    waveform: input.waveform.slice(0, 64)
+    waveform: input.waveform.slice(0, 64),
+    ...(input.status || {})
   });
 }
 

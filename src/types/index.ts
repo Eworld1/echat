@@ -73,6 +73,9 @@ export interface Story {
   type: 'text' | 'image' | 'video'; mediaUrl?: string; text?: string;
   backgroundGradient?: string; viewers: { userId: string; viewedAt: number; user?: Pick<User, 'id' | 'name' | 'avatar'> | null }[];
   createdAt: number; expiresAt: number;
+  /** Echat Chat status extras (saved when shared): where it shows, close friends only, may be reshared / forwarded. */
+  placements?: ('chat' | 'eworld')[]; closeFriends?: boolean; allowSharing?: boolean;
+  sharedPost?: { postId: string; authorId: string; authorName: string }; resharedFrom?: { storyId: string; userId: string; userName: string };
 }
 
 export interface MessageAttachment { url: string; name: string; mimeType: string; size: number; caption?: string; duration?: number; width?: number; height?: number; }

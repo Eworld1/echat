@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, Check, ChevronDown, ChevronUp, Eye, Heart, Loader2, MessageCircle, MoreVertical, Pencil, Send, Share2, SlidersHorizontal, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Bookmark, Check, ChevronDown, ChevronUp, Eye, Heart, Loader2, MessageCircle, MoreVertical, Pencil, Repeat2, Send, Share2, SlidersHorizontal, Star, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { StatusShareActions } from './StatusShareActions';
 import { useAuth } from '../../context/AuthContext';
 import { auth } from '../../services/firebase';
 import { api } from '../../services/api';
@@ -64,6 +65,11 @@ export interface ViewerStory {
   sharesCount?: number;
   /** Voice story: recording on a coloured background (kind 'voice'). */
   voice?: { url: string; duration: number; color: string; waveform: number[] };
+  /** Echat Chat status extras: close friends only, may others reshare / forward it, and where it came from. */
+  closeFriends?: boolean;
+  allowSharing?: boolean;
+  resharedFrom?: { storyId: string; userId: string; userName: string };
+  sharedPost?: { postId: string; authorId: string; authorName: string };
 }
 
 export interface StoryGroup { authorId: string; authorName: string; authorAvatar: string; stories: ViewerStory[] }
@@ -80,6 +86,8 @@ interface StoryViewerProps {
   onUseSound?: (music: StoryMusic) => void;
   /** Composer preview: no tabs, likes, comments or view counting. */
   preview?: boolean;
+  /** Echat Chat Updates ('chat') or EWorld: only the words change (status / story). */
+  surface?: 'chat' | 'eworld';
 }
 
 type Tab = 'community' | 'following' | 'foryou';
@@ -129,7 +137,7 @@ export const storyShareLink = (story: Pick<ViewerStory, 'id'>) => `${window.loca
 
 /* ------------------------------------------------------------------ viewer */
 
-export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, startStoryId, onClose, onSeen, onLegacyView, onUseSound, preview = false }) => {
+export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, startStoryId, onClose, onSeen, onLegacyView, onUseSound, preview = false, surface = 'eworld' }) => {
   useBackButton(true, onClose);
   const { user } = useAuth();
   const uid = auth.currentUser?.uid || user?.id || '';
@@ -157,6 +165,8 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
   const story = slide?.story;
   const isOwn = Boolean(story && story.authorId === uid);
   const interactive = !preview && story?.source === 'firestore' && Boolean(uid);
+  // The owner chose (when sharing it) whether people may reshare / forward it: no Share button otherwise.
+  const canShare = !preview && Boolean(uid) && Boolean(story) && (isOwn || story!.allowSharing !== false);
 
   const switchTab = (next: Tab) => {
     if (next === tab) return;
@@ -629,11 +639,12 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
                 <Heart size={30} fill={liked ? LIKE_GREEN : 'none'} color="white" strokeWidth={liked ? 1.5 : 2} className={liked ? 'ec-like-bump' : ''} />
               </RailButton>
               <RailButton label={isOwn ? 'Comments' : 'Comment'} count={story.commentsCount || 0} onClick={() => isOwn ? setSheet('viewers') : setCommentOpen(true)} active={commentOpen}><MessageCircle size={29} /></RailButton>
-              <RailButton label="Share" count={story.sharesCount || 0} onClick={() => setSheet('share')}><Share2 size={28} /></RailButton>
+              {canShare && <RailButton label="Share" count={story.sharesCount || 0} onClick={() => setSheet('share')}><Share2 size={28} /></RailButton>}
               <RailButton label={saved ? 'Unsave' : 'Save'} count={saveCount} onClick={() => setSave(!saved)} active={saved}>
                 <Bookmark size={28} fill={saved ? 'white' : 'none'} color="white" />
               </RailButton>
             </>}
+            {story.source === 'legacy' && canShare && <RailButton label="Share" onClick={() => setSheet('share')}><Share2 size={28} /></RailButton>}
             {music && (
               <span className={`grid h-11 w-11 place-items-center rounded-full border-[6px] border-[#222] bg-[#111] ${muted || held ? '' : 'animate-[spin_4s_linear_infinite]'}`} aria-hidden="true">
                 <UserAvatar src={group.authorAvatar} name={group.authorName} size={24} />
@@ -651,7 +662,10 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
                 <span className="min-w-0 truncate text-[15px] font-bold hover:underline">{group.authorName}</span>
               </button>
               <span className="shrink-0 text-xs text-white/70">· {timeAgo(story.createdAt)}</span>
+              {story.closeFriends && <span data-testid="viewer-close-friends" className="flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ background: ECHAT_GREEN }}><Star size={11} fill="currentColor" />Close friends</span>}
             </div>
+            {story.resharedFrom && <p data-testid="viewer-reshared" className="flex items-center gap-1 text-[12.5px] font-semibold text-white/85"><Repeat2 size={14} />Reshared from {story.resharedFrom.userName}</p>}
+            {story.sharedPost && <a data-testid="viewer-shared-post" href={`/post/${encodeURIComponent(story.sharedPost.postId)}`} className="block text-[12.5px] font-semibold text-white/85 underline-offset-2 hover:underline">Shared from {story.sharedPost.authorName}'s post</a>}
             {story.caption && <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm leading-snug"><RichText text={story.caption} dark /></p>}
             {Boolean(story.hashtags?.filter(tag => !(story.caption || '').toLowerCase().includes(tag)).length) && <p className="line-clamp-1 text-sm font-semibold">{story.hashtags!.filter(tag => !(story.caption || '').toLowerCase().includes(tag)).map(tag => <span key={tag} role="link" tabIndex={0} onClick={event => { event.stopPropagation(); openHashtag(tag); }} onKeyDown={event => { if (event.key === 'Enter') openHashtag(tag); }} className="mr-1.5 cursor-pointer ec-tag-dark hover:underline">{tag}</span>)}</p>}
             {music && (
@@ -696,7 +710,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
         {sheet === 'deleteStory' && isOwn && (
           <ConfirmDialog title="Delete this story?" text="Its likes and comments will be deleted too." confirmLabel="Delete" busy={deletingStory} onCancel={() => setSheet('')} onConfirm={() => void confirmDeleteStory()} />
         )}
-        {sheet === 'share' && interactive && <ShareSheet story={story} onClose={() => setSheet('')} onDone={message => { setSheet(''); setToast(message); }} />}
+        {sheet === 'share' && canShare && <ShareSheet story={story} isOwn={isOwn} surface={surface} links={interactive} onClose={() => setSheet('')} onDone={message => { setSheet(''); setToast(message); }} />}
       </div>
     </div>
   );
@@ -1005,7 +1019,7 @@ const EditedMark: React.FC<{ comment: StoryComment }> = ({ comment }) => comment
 
 /* ------------------------------------------------------------------ share */
 
-const ShareSheet: React.FC<{ story: ViewerStory; onClose: () => void; onDone: (message: string) => void }> = ({ story, onClose, onDone }) => {
+const ShareSheet: React.FC<{ story: ViewerStory; isOwn: boolean; surface: 'chat' | 'eworld'; links: boolean; onClose: () => void; onDone: (message: string) => void }> = ({ story, isOwn, surface, links, onClose, onDone }) => {
   const { user } = useAuth();
   const [friends, setFriends] = useState<User[] | null>(null);
   const [sending, setSending] = useState('');
@@ -1014,9 +1028,10 @@ const ShareSheet: React.FC<{ story: ViewerStory; onClose: () => void; onDone: (m
 
   useEffect(() => {
     const ids = new Set(user?.friends || []);
+    if (!links) return;
     if (!ids.size) { setFriends([]); return; }
     api.getUsers().then(all => setFriends(all.filter(person => ids.has(person.id)).slice(0, 50))).catch(() => setFriends([]));
-  }, [user?.friends]);
+  }, [user?.friends, links]);
 
   const sendTo = async (friend: User) => {
     setSending(friend.id);
@@ -1028,9 +1043,13 @@ const ShareSheet: React.FC<{ story: ViewerStory; onClose: () => void; onDone: (m
   return (
     <div className="absolute inset-0 z-50 flex flex-col justify-end bg-black/40" onClick={onClose}>
       <div className="rounded-t-lg bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#1A1A1A]" onClick={event => event.stopPropagation()} role="dialog" aria-label="Share story">
-        <div className="mb-3 flex items-center justify-between"><p className="font-bold">Share story</p><button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button></div>
+        <div className="mb-3 flex items-center justify-between"><p className="font-bold">Share {surface === 'chat' ? 'status' : 'story'}</p><button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button></div>
+        {/* Reshare to my status / forward the status itself to chats (checked by the server). */}
+        <StatusShareActions source={story.source === 'legacy' ? 'server' : 'firestore'} id={story.id} isOwn={isOwn} onDone={onDone} />
+        {links && <>
+        <p className="mb-2 mt-4 text-sm font-semibold text-[#65676B]">Share a link</p>
         <ShareAppsRow url={link} text={text} subject="A story on eChat" onShared={() => countStoryShare(story.id)} onCopied={() => { countStoryShare(story.id); onDone('Link copied'); }} />
-        <p className="mb-2 mt-4 text-sm font-semibold text-[#65676B]">Send in Messages</p>
+        <p className="mb-2 mt-4 text-sm font-semibold text-[#65676B]">Send link in Messages</p>
         {friends === null ? <p className="py-3 text-center text-sm text-slate-400">Loading friends…</p>
           : friends.length === 0 ? <p className="py-3 text-center text-sm text-slate-500">Add friends to share stories in chat.</p>
             : (
@@ -1045,6 +1064,7 @@ const ShareSheet: React.FC<{ story: ViewerStory; onClose: () => void; onDone: (m
                 ))}
               </ul>
             )}
+        </>}
       </div>
     </div>
   );

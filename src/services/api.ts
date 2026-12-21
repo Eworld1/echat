@@ -1173,6 +1173,9 @@ export const api = {
     mediaUrl?: string;
     text?: string;
     backgroundGradient?: string;
+    /** Echat Chat status: where it was made, and Close friends only. */
+    surface?: 'chat' | 'eworld';
+    closeFriends?: boolean;
   }): Promise<Story> {
     const res = await fetch(apiUrl('/api/stories'), {
       method: 'POST',

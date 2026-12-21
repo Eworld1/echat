@@ -8,8 +8,10 @@ import { compressImage } from '../../utils/image';
 import { TRENDING_SOUNDS } from '../../services/reels/soundCatalog';
 import {
   DEFAULT_EDIT, IMAGE_SECONDS, MAX_STORY_SECONDS, createCarouselStory, ensureSoundsSeeded, extractHashtags, listenSavedSounds, listenSoundUseCounts,
-  createVoiceStory, storyViewers, uploadMedia, validateMediaFile, type MediaEdit, type SavedSound
+  createVoiceStory, uploadMedia, validateMediaFile, type MediaEdit, type SavedSound
 } from '../../services/reels/reelsStore';
+import { loadNewStatusAudience, statusFields, type StatusSurface } from '../../services/statusPrivacy';
+import { StatusAudiencePicker } from './StatusAudiencePicker';
 import { StoryViewer, type StoryGroup, type StoryMusic } from './StoryViewer';
 import { VoiceStoryRecorder, type VoiceRecording } from './VoiceStoryRecorder';
 import { api } from '../../services/api';
@@ -50,8 +52,10 @@ function videoDuration(url: string): Promise<number> {
 
 export type StoryComposerMode = 'photo' | 'video' | 'voice';
 
-export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message: string) => void; presetSound?: StoryMusic | null; initialMode?: StoryComposerMode }> = ({ onClose, onCreated, presetSound, initialMode = 'photo' }) => {
+export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message: string) => void; presetSound?: StoryMusic | null; initialMode?: StoryComposerMode; surface?: StatusSurface }> = ({ onClose, onCreated, presetSound, initialMode = 'photo', surface = 'eworld' }) => {
   useBackButton(true, onClose);
+  // Share with: my Status privacy, or Close friends only.
+  const [closeFriends, setCloseFriends] = useState(false);
   const { user } = useAuth();
   const uid = auth.currentUser?.uid || '';
   const [mode, setMode] = useState<StoryComposerMode>(presetSound ? 'photo' : initialMode);
@@ -216,7 +220,8 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
       }
       if (cancelled.current) return;
       setProgress(95);
-      const friends = Array.isArray(user.friends) ? user.friends : [];
+      // Who sees it: worked out by the server from my Status privacy right now (or my close friends).
+      const audience = await loadNewStatusAudience(surface, closeFriends);
       const storyId = await createCarouselStory({
         ...edit(),
         soundUrl: musicUrl,
@@ -229,13 +234,14 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
         caption: caption.trim(),
         hashtags,
         stickers: [],
-        allowedViewers: storyViewers({ id: uid, friends }),
-        fromReelId: ''
+        fromReelId: '',
+        ...statusFields(audience)
       });
       setProgress(100);
       void api.notifyMentions('story', storyId, caption);
       playSound('post_done');
-      onCreated(items.length > 1 ? `Story shared (${items.length} photos)` : 'Story shared');
+      const label = surface === 'chat' ? 'Status' : 'Story';
+      onCreated(`${label} shared${items.length > 1 ? ` (${items.length} photos)` : ''}${audience.closeFriends ? ' with close friends' : ''}`);
     } catch (err) {
       if (cancelled.current) return;
       setProgress(null);
@@ -248,17 +254,18 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
   const publishVoice = async (recording: VoiceRecording) => {
     if (!user || !uid) throw new Error('Please sign in again.');
     const audioUrl = await api.uploadFile(recording.file, undefined, 'echat/stories/audio');
-    const friends = Array.isArray(user.friends) ? user.friends : [];
+    const audience = await loadNewStatusAudience(surface, closeFriends);
     try {
+      const { allowedViewers, ...status } = statusFields(audience);
       await createVoiceStory({
         userId: uid, userName: user.name, userAvatar: user.avatar || '', audioUrl,
         duration: recording.duration, backgroundColor: recording.backgroundColor, waveform: recording.waveform,
-        allowedViewers: storyViewers({ id: uid, friends })
+        allowedViewers, status
       });
     } catch (err) {
       throw new Error(/permission/i.test(String((err as Error)?.message)) ? 'Could not post. Verify your account, then try again.' : 'Could not save your voice story. Please try again.');
     }
-    onCreated('Voice story shared');
+    onCreated(`Voice ${surface === 'chat' ? 'status' : 'story'} shared${audience.closeFriends ? ' with close friends' : ''}`);
   };
 
   const cancel = () => { cancelled.current = true; cancelUpload.current(); setProgress(null); };
@@ -298,7 +305,10 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
       )}
 
       {mode === 'voice' && !items.length ? (
-        <VoiceStoryRecorder onCancel={onClose} onSend={publishVoice} />
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div className="absolute inset-x-3 top-3 z-10"><StatusAudiencePicker dark closeFriends={closeFriends} onChange={setCloseFriends} /></div>
+          <VoiceStoryRecorder onCancel={onClose} onSend={publishVoice} />
+        </div>
       ) : !items.length ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
           <button type="button" onClick={() => fileInput.current?.click()} disabled={preparing}
@@ -370,6 +380,11 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
                 className="min-h-11 w-full rounded-lg border border-white/15 bg-white/5 px-3 text-sm text-white placeholder:text-white/40 focus:border-white focus:outline-none" />
               {hashtags.length > 0 && <span className="mt-2 flex flex-wrap gap-1.5">{hashtags.map(tag => <span key={tag} className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold" style={{ color: '#fff' }}>{tag}</span>)}</span>}
             </label>
+
+            <div>
+              <span className="mb-1 block text-xs font-bold uppercase tracking-wider text-white/70">Share with</span>
+              <StatusAudiencePicker dark closeFriends={closeFriends} onChange={setCloseFriends} disabled={busy} />
+            </div>
 
             <div className="flex gap-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
               <button type="button" onClick={() => setPreviewOpen(true)} disabled={busy} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-lg border-2 text-sm font-bold disabled:opacity-50" style={{ borderColor: 'rgba(255,255,255,.5)', color: '#fff' }}><Eye size={18} />Preview</button>

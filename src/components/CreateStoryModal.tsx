@@ -1,3 +1,4 @@
+import { StatusAudiencePicker } from './reels/StatusAudiencePicker';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../services/api';
@@ -9,6 +10,8 @@ interface CreateStoryModalProps {
   isOpen: boolean;
   onClose: () => void;
   onStoryCreated: () => void;
+  /** Made in Echat Chat Updates ('chat') or on EWorld (default): the server decides where it shows. */
+  surface?: 'chat' | 'eworld';
 }
 
 /** Flat text-story backgrounds (eChat green first). Saved as a CSS background, like before. */
@@ -20,7 +23,8 @@ const formatDuration = (seconds: number) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 };
 
-export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onClose, onStoryCreated }) => {
+export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onClose, onStoryCreated, surface = 'eworld' }) => {
+  const [closeFriends, setCloseFriends] = useState(false);
   useBackButton(isOpen, onClose);
   const [mode, setMode] = useState<'text' | 'image' | 'video'>('text');
   const [statusText, setStatusText] = useState('');
@@ -154,7 +158,9 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onCl
         type: mode,
         mediaUrl,
         text: (mode === 'text' ? statusText : caption).trim() || undefined,
-        backgroundGradient: mode === 'text' ? selectedGradient : undefined
+        backgroundGradient: mode === 'text' ? selectedGradient : undefined,
+        surface,
+        closeFriends
       });
 
       resetForm();
@@ -277,6 +283,10 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onCl
                       <label className="block cursor-pointer rounded-xl bg-blue-50 px-3 py-2.5 text-center text-xs font-semibold text-blue-700 transition hover:bg-blue-100">Choose Video<input type="file" accept="video/*" className="hidden" disabled={isSubmitting} onChange={handleVideoUpload}/></label>
                       {videoFile && <p className="mt-2 truncate text-xs text-slate-600">{videoFile.name}</p>}
                     </div>}
+              <div className="mt-5">
+                <p className="mb-2 text-xs font-semibold text-slate-700">Share with</p>
+                <StatusAudiencePicker closeFriends={closeFriends} onChange={setCloseFriends} disabled={isSubmitting} />
+              </div>
               {error && <p role="alert" className="mt-4 rounded-xl bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error}</p>}
             </section>
           </div>

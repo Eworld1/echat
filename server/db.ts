@@ -888,14 +888,15 @@ class Database {
   sanitizeUser(user: User, viewerIdArg?: string | null): Omit<User, 'passwordHash'> & { dobMonthDay?: string } {
     const viewerId = viewerIdArg ?? undefined;
     const photoViewer = viewerIdArg === null ? '' : (viewerIdArg ?? currentViewerId());
-    const { passwordHash, liveAuthSecret, dob, dobVisibility = 'public', chatClearedAt: _cleared, chatSettings, blockedUsers, security: _security, ...rest } = user;
+    const { passwordHash, liveAuthSecret, dob, dobVisibility = 'public', chatClearedAt: _cleared, chatSettings, blockedUsers, statusPrivacy, security: _security, ...rest } = user;
     void _cleared; void _security; // 2-step secrets, sessions and login history: only through /api/security
     // Never send a stock / generated face: no uploaded photo = '' (the app shows the grey person icon).
     // EWORLD / E-Chat Admin: the app shows the E-Chat Assistant greeting in chats with them.
     const safe = { ...rest, avatar: realAvatar(rest.avatar), ...(isAssistantAccount(user) ? { autoAssistant: true } : {}), ...(_security?.advanced?.screenshotBlock ? { contentProtected: true } : {}) };
     const isOwner = viewerId === user.id;
     // Chat settings and who someone blocked are private: only the person themself gets them.
-    if (isOwner) Object.assign(safe, { ...(chatSettings ? { chatSettings } : {}), ...(blockedUsers ? { blockedUsers } : {}) });
+    // Status privacy lists (who is excluded, close friends) too.
+    if (isOwner) Object.assign(safe, { ...(chatSettings ? { chatSettings } : {}), ...(blockedUsers ? { blockedUsers } : {}), ...(statusPrivacy ? { statusPrivacy } : {}) });
     const viewer = viewerId ? this.getUserById(viewerId) : undefined;
     // Email and phone are private: only the person themself (and eChat admins) see them.
     const viewerIsAdmin = Boolean(viewer && (['developer', 'super_admin', 'admin'].includes(viewer.role) || (viewer as { isAdmin?: boolean }).isAdmin === true));
@@ -1338,10 +1339,12 @@ class Database {
     type: 'text' | 'image' | 'video',
     mediaUrl?: string,
     text?: string,
-    backgroundGradient?: string
+    backgroundGradient?: string,
+    extra: Partial<Story> = {}
   ): Story {
     const now = Date.now();
     const story: Story = {
+      ...extra,
       id: 'story_' + crypto.randomBytes(6).toString('hex'),
       authorId,
       type,
@@ -1352,6 +1355,15 @@ class Database {
       createdAt: now,
       expiresAt: now + 24 * 60 * 60 * 1000
     };
+    this.data.stories.unshift(story);
+    this.save();
+    return story;
+  }
+
+  /** A story made by the server (shared post, reshared status) with its audience already decided. */
+  addStory(story: Story): Story {
+    const existing = story.requestKey ? this.data.stories.find(item => item.requestKey === story.requestKey && item.authorId === story.authorId) : undefined;
+    if (existing) return existing;
     this.data.stories.unshift(story);
     this.save();
     return story;

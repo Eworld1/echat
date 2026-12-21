@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
-import { X, Check } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { X, Check, CircleDashed, ArrowLeft, Loader2 } from 'lucide-react';
+import { newRequestId, sharePostToStatus } from '../services/statusPrivacy';
+import { friendlyError } from '../services/friendlyError';
 import { ShareAppsRow } from './ShareApps';
 import { api } from '../services/api';
 import { Post } from '../types';
@@ -46,6 +48,29 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
     try { await navigator.clipboard.writeText(url); } catch { void echatCopyLink(url); }
     setCopied(true);
     window.setTimeout(() => setCopied(false), 2000);
+  };
+
+  // Share to my EChat Chat status / my EWorld story: a preview with my words, then one tap. Each target keeps
+  // one request name until it works, so tapping again after a failure never makes a second status.
+  const [statusTarget, setStatusTarget] = useState<'' | 'chat' | 'eworld'>('');
+  const [statusCaption, setStatusCaption] = useState('');
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusError, setStatusError] = useState('');
+  const [statusDone, setStatusDone] = useState<Record<string, boolean>>({});
+  const requestIds = useRef<Record<string, string>>({});
+  const canStatus = canReshare && post.privacy !== 'only_me' && original.mediaType !== 'audio';
+  const shareToStatus = async () => {
+    if (!statusTarget || statusBusy) return;
+    setStatusBusy(true); setStatusError('');
+    const target = statusTarget;
+    requestIds.current[target] = requestIds.current[target] || newRequestId();
+    try {
+      await sharePostToStatus(post.id, target, statusCaption.trim(), requestIds.current[target]);
+      delete requestIds.current[target];
+      setStatusDone(current => ({ ...current, [target]: true }));
+      setStatusTarget(''); setStatusCaption('');
+    } catch (err) { setStatusError(friendlyError(err, 'Could not share. Please try again.')); }
+    finally { setStatusBusy(false); }
   };
 
   const shareToTimeline = async () => {
@@ -122,7 +147,44 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
           )}
         </div>
 
-        {/* 2. Send with other apps */}
+        {/* 2. Share to my EChat Chat status or my EWorld story (each on its own) */}
+        <div className="mt-4 border-t border-[#E4E6EB] px-4 pt-3" data-testid="share-to-status">
+          {!statusTarget ? <>
+            <p className="text-[17px] font-bold">Status and story</p>
+            {canStatus ? <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button type="button" onClick={() => { setStatusTarget('chat'); setStatusError(''); }} data-testid="share-to-chat-status" className="flex min-h-12 items-center gap-2.5 rounded-lg border border-[#DADDE1] px-3 text-left text-[14px] font-semibold hover:bg-[#F0F2F5]">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#E7F3EE] text-[#0B5C3F]"><CircleDashed size={18} /></span>
+                <span className="min-w-0 flex-1">Share to EChat Chat Status{statusDone.chat && <span className="block text-[12px] font-semibold text-[#0B5C3F]" data-testid="shared-chat-status">Shared to your status</span>}</span>
+              </button>
+              <button type="button" onClick={() => { setStatusTarget('eworld'); setStatusError(''); }} data-testid="share-to-eworld-story" className="flex min-h-12 items-center gap-2.5 rounded-lg border border-[#DADDE1] px-3 text-left text-[14px] font-semibold hover:bg-[#F0F2F5]">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#E7F3EE] text-[#0B5C3F]"><CircleDashed size={18} /></span>
+                <span className="min-w-0 flex-1">Share to EWorld Story{statusDone.eworld && <span className="block text-[12px] font-semibold text-[#0B5C3F]" data-testid="shared-eworld-story">Shared to your story</span>}</span>
+              </button>
+            </div> : <p className="mt-1 text-sm text-[#65676B]">{original.mediaType === 'audio' ? 'Voice posts can\'t be shared to a status yet.' : 'Only public posts can be shared to a status or story.'}</p>}
+          </> : <div data-testid="status-share-preview">
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setStatusTarget('')} disabled={statusBusy} aria-label="Back" className="grid h-9 w-9 place-items-center rounded-full hover:bg-[#F0F2F5]"><ArrowLeft size={18} /></button>
+              <p className="text-[16px] font-bold">{statusTarget === 'chat' ? 'Share to EChat Chat Status' : 'Share to EWorld Story'}</p>
+            </div>
+            <p className="mt-1 text-[12.5px] text-[#65676B]">{statusTarget === 'chat' ? 'Seen by the people your status privacy allows, for 24 hours.' : 'On your EWorld story for 24 hours, seen by the people your status privacy allows.'}</p>
+            <textarea value={statusCaption} onChange={event => setStatusCaption(event.target.value.slice(0, 700))} rows={2} placeholder="Add a caption (optional)" aria-label="Caption" data-testid="status-share-caption" className="mt-2 w-full resize-none rounded-lg border border-[#DADDE1] p-2.5 text-[15px] outline-none focus:border-[#0B5C3F]" />
+            <div className="overflow-hidden rounded-lg border border-[#DADDE1]">
+              {originalPhoto && (original.mediaType === 'video'
+                ? <video src={originalPhoto} muted playsInline preload="metadata" className="block max-h-56 w-full bg-black object-cover" />
+                : <img src={originalPhoto} alt="" className="block max-h-56 w-full object-cover" />)}
+              <p className="px-3 pt-2 text-[12px] font-semibold text-[#65676B]">Shared from {original.author?.name || 'eChat user'}'s post</p>
+              <p className="line-clamp-3 whitespace-pre-wrap break-words px-3 pb-2.5 pt-1 text-[13px]">{original.content}</p>
+            </div>
+            {statusError && <p role="alert" className="mt-2 text-sm font-semibold text-[#C62828]">{statusError}</p>}
+            <div className="mt-3 flex justify-end">
+              <button type="button" onClick={() => void shareToStatus()} disabled={statusBusy} data-testid="status-share-confirm" className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#0B5C3F] px-5 text-sm font-semibold text-white hover:bg-[#094A33] disabled:opacity-60">
+                {statusBusy ? <><Loader2 size={15} className="animate-spin" /> Sharing…</> : statusError ? 'Try again' : 'Share'}
+              </button>
+            </div>
+          </div>}
+        </div>
+
+        {/* 3. Send with other apps */}
         <div className="mt-4 border-t border-[#E4E6EB] px-4 pt-3">
           <p className="text-[17px] font-bold">Share to other apps</p>
           <p className="mb-2 text-xs text-[#65676B]">Send a link outside eChat</p>

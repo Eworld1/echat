@@ -17,9 +17,12 @@ export interface ChatStarDeps {
   findVisible(viewerId: string, messageId: string): Promise<StarMessage | null>;
   /** The message as this person receives it in the chat. */
   present(viewerId: string, message: StarMessage): unknown;
+  /** The chat's name and photo as this person sees it (all-chats list). */
+  chatInfo(viewerId: string, chat: string): { name: string; avatar: string } | null;
 }
 interface StarDoc extends LearnDoc { uid: string; chat: string; messageId: string; starredAt: number }
-const starStore = createStoreFactory({ chatStars: [{ key: { uid: 1, chat: 1 } }] }, 'echat_', 'chatstars');
+const starStore = createStoreFactory({ chatStars: [{ key: { uid: 1, chat: 1 } }, { key: { uid: 1, starredAt: -1 } }] }, 'echat_', 'chatstars');
+const PAGE = 40;
 const MAX_PER_CHAT = 500;
 
 /** "dm:<other person>" or "group:<group id>", as this person sees the chat. */
@@ -64,6 +67,28 @@ export function registerChatStarRoutes(app: Express, deps: ChatStarDeps) {
   app.get('/api/chat-stars', async (req, res) => {
     const user = authed(req, res); if (!user) return;
     const chat = chatParam(req.query.chat);
+    // No chat named: every starred message of mine (Updates / Chats menu > Starred), newest first, in pages.
+    if (!chat && req.query.all === '1') {
+      const before = Number(req.query.before) || 0;
+      try {
+        const rows = await stars().find({ uid: user.id }, { sort: { field: 'starredAt', direction: -1 }, limit: PAGE + 1, ...(before > 0 ? { range: { field: 'starredAt', lt: before } } : {}) });
+        const more = rows.length > PAGE;
+        const items: { messageId: string; starredAt: number; chat: string; chatName: string; chatAvatar: string; message: unknown }[] = [];
+        for (const row of rows.slice(0, PAGE)) {
+          const message = await deps.findVisible(user.id, row.messageId).catch(() => null);
+          if (!message || message.deletedForEveryone || message.viewOnce) { void stars().remove(row.id).catch(() => false); continue; }
+          const key = chatKeyOf(user.id, message);
+          const info = deps.chatInfo(user.id, key);
+          if (!info) continue;
+          items.push({ messageId: row.messageId, starredAt: row.starredAt, chat: key, chatName: info.name, chatAvatar: info.avatar, message: deps.present(user.id, message) });
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        return res.json({ items, next: more ? rows[PAGE - 1].starredAt : 0 });
+      } catch (error) {
+        console.error('[Stars] list failed:', (error as Error).message);
+        return res.status(503).json({ error: 'Could not load starred messages. Please try again.' });
+      }
+    }
     if (!chat) return res.status(400).json({ error: 'Choose a chat.' });
     try {
       const rows = await stars().find({ uid: user.id, chat }, { sort: { field: 'starredAt', direction: -1 }, limit: MAX_PER_CHAT });

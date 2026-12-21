@@ -345,17 +345,17 @@ const ChannelReportsPage = lazyPage(() => import('./channels/ChannelReports').th
 const ChannelsSection = lazyPage(() => import('./channels/Channels').then(module => ({ default: module.ChannelsSection })));
 
 /** Updates tab (like WhatsApp): Status (Echat Stories, 24 hours) on top, Channels below. */
-export const UpdatesTab: React.FC<{ onOpenChat: (user: User) => void; openChannelId?: string | null; onChannelsUnread?: (count: number) => void }> = ({ onOpenChat, openChannelId, onChannelsUnread }) => (
+export const UpdatesTab: React.FC<{ onOpenChat: (user: User) => void; openChannelId?: string | null; onChannelsUnread?: (count: number) => void; createChannel?: number }> = ({ onOpenChat, openChannelId, onChannelsUnread, createChannel }) => (
   <div className="min-h-0 flex-1 overflow-y-auto" data-testid="updates-tab">
     <div data-testid="status-tab">
       <h2 className="px-4 pb-1 pt-3 text-[17px] font-bold text-[#1A1A1A]">Status</h2>
       <p className="px-4 pb-2 text-[14px] text-[#65676B]">Photos and videos your friends share for 24 hours. Tap a status to view it, or add your own.</p>
       <React.Suspense fallback={<div className="h-[170px]" />}>
-        <div className="px-3 pt-1"><StoriesBar onOpenChatWithUser={onOpenChat} /></div>
+        <div className="px-3 pt-1"><StoriesBar onOpenChatWithUser={onOpenChat} surface="chat" /></div>
       </React.Suspense>
     </div>
     <React.Suspense fallback={<div className="h-40" />}>
-      <ChannelsSection openChannelId={openChannelId} onUnread={onChannelsUnread} />
+      <ChannelsSection openChannelId={openChannelId} onUnread={onChannelsUnread} createRequest={createChannel} />
     </React.Suspense>
   </div>
 );
