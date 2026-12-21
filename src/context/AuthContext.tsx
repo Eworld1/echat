@@ -3,6 +3,8 @@ import { clearChatCacheFor } from '../services/chatCache';
 import { forgetOutbox, startOutbox } from '../services/outbox';
 import { stopAllLiveWatches } from '../services/chatCards';
 import { forgetQuickReplies } from '../services/quickReplies';
+import { forgetMediaJobs } from '../services/mediaSend';
+import { forgetInlineMedia } from '../services/chatMedia';
 import { compressImage } from '../utils/image';
 import { onProfilePictureChanged } from '../services/profilePhotoPosts';
 import { gradientCover } from '../utils/avatar';
@@ -935,6 +937,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (leavingId) { forgetOutbox(leavingId); void clearChatCacheFor(leavingId); forgetQuickReplies(leavingId); }
       // Never keep sending a live location for an account that logged out on this phone.
       stopAllLiveWatches();
+      // Photos and videos still uploading, and private camera photos opened in the media library.
+      forgetMediaJobs();
+      forgetInlineMedia();
       setUser(null);
       setIsLoading(false);
     }

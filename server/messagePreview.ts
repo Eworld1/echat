@@ -15,6 +15,7 @@ export interface PreviewSource {
   location?: { source?: string; name?: string; live?: unknown } | null;
   poll?: { question?: string } | null;
   contact?: { name?: string } | null;
+  event?: { title?: string; cancelledAt?: number } | null;
 }
 
 const MAX_TEXT = 50;
@@ -23,6 +24,7 @@ export function messagePreview(message: PreviewSource): string {
   if (message.deletedForEveryone) return '🚫 This message was deleted';
   if (message.viewOnce) return message.viewedAt ? 'Opened' : message.viewOnce === 'voice' ? '🎤 Voice message (view once)' : '📷 Photo (view once)';
   if (message.poll) return `Poll: ${String(message.poll.question || '')}`.slice(0, 80);
+  if (message.event) return `${message.event.cancelledAt ? 'Cancelled event' : 'Event'}: ${String(message.event.title || '')}`.slice(0, 80);
   if (message.contact) return `Contact: ${String(message.contact.name || '')}`.slice(0, 80);
   if (message.location) {
     if (message.location.source === 'live' || message.location.live) return 'Live location';

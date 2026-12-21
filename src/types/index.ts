@@ -75,7 +75,7 @@ export interface Story {
   createdAt: number; expiresAt: number;
 }
 
-export interface MessageAttachment { url: string; name: string; mimeType: string; size: number; }
+export interface MessageAttachment { url: string; name: string; mimeType: string; size: number; caption?: string; duration?: number; width?: number; height?: number; }
 export interface Message {
   id: string; conversationId?: string; // Optional
   senderId: string; receiverId: string;

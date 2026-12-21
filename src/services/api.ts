@@ -134,6 +134,8 @@ export interface DirectMessage {
   poll?: import('./chatCards').ChatPoll;
   /** Echat Chat: a shared contact (an Echat account, or a phone-book contact the sender picked). */
   contact?: import('./chatCards').ChatContact;
+  /** Echat Chat: an event with everyone's answers. */
+  event?: import('./chatCards').ChatEvent;
 }
 
 import type { ChatSettingsData } from './chatSettings';

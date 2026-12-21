@@ -16,6 +16,7 @@ import type { Express, Request, Response } from 'express';
 import { db } from './db.js';
 import { realAvatar } from './avatar.js';
 import { isChatMuted } from './chatSettings.js';
+import { cleanAttachmentList } from './chatAttachments.js';
 import { messagePreview } from './messagePreview.js';
 import type { GroupMessageRecord } from './persistence.js';
 import { cardFromBody, liveIsActive, presentCards, type ChatCardsApi } from './chatCards.js';
@@ -114,20 +115,6 @@ export function presentGroup(group: ChatGroup, viewerId: string) {
   };
 }
 
-/** Attachments the app sent: https or /uploads/ links only, max 10. */
-function cleanAttachments(raw: unknown): GroupMessageRecord['attachments'] | null {
-  if (raw === undefined || raw === null) return [];
-  if (!Array.isArray(raw) || raw.length > 10) return null;
-  const out: NonNullable<GroupMessageRecord['attachments']> = [];
-  for (const value of raw) {
-    if (!value || typeof value !== 'object') return null;
-    const { url, name, mimeType, size } = value as Record<string, unknown>;
-    if (typeof url !== 'string' || (!/^https:\/\//i.test(url) && !url.startsWith('/uploads/')) || url.length > 2000) return null;
-    if (typeof name !== 'string' || typeof mimeType !== 'string' || typeof size !== 'number' || !Number.isFinite(size) || size < 0) return null;
-    out.push({ url, name: name.slice(0, 180), mimeType: mimeType.slice(0, 120), size });
-  }
-  return out;
-}
 
 export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
   const createdRecently = new Map<string, number[]>();
@@ -395,13 +382,15 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
     { const existing = await alreadySent(); if (existing) return res.status(200).json(presentGroupMessage(existing, user.id)); }
     if (clientId && sendsInFlight.has(messageId)) return res.status(409).json({ error: 'This message is already being sent.', code: 'already-sending' });
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
-    const attachments = cleanAttachments(req.body?.attachments);
-    if (!attachments) return res.status(400).json({ error: 'One or more attachments are invalid' });
+    // Files: checked by the shared rules (server/chatAttachments.ts): links, type, size, captions.
+    const files = cleanAttachmentList(req.body?.attachments);
+    if ('error' in files) return res.status(400).json({ error: files.error });
+    const attachments = files.attachments;
     // Echat Chat cards: a location (field sharedLocation), a poll or a contact, each on its own.
     const card = cardFromBody(req.body, user, Boolean(text || attachments.length));
     if (card && 'error' in card) return res.status(card.status).json({ error: card.error });
-    const { location, poll, contact } = card && !('error' in card) ? card : {} as { location?: undefined; poll?: undefined; contact?: undefined };
-    if (!text && !attachments.length && !location && !poll && !contact) return res.status(400).json({ error: 'Message text or an attachment is required' });
+    const { location, poll, contact, event } = card && !('error' in card) ? card : {} as { location?: undefined; poll?: undefined; contact?: undefined; event?: undefined };
+    if (!text && !attachments.length && !location && !poll && !contact && !event) return res.status(400).json({ error: 'Message text or an attachment is required' });
     if (RESERVED_TEXT.test(text)) return res.status(400).json({ error: 'This kind of message can\'t be sent to a group.' });
     if (text.startsWith('data:')) return res.status(400).json({ error: 'Send photos and files with the attach button.' });
     if (!text.startsWith('[') && text.length > 2000) return res.status(400).json({ error: 'Message must be 2000 characters or fewer' });
@@ -419,6 +408,7 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
       ...(location ? { location } : {}),
       ...(poll ? { poll } : {}),
       ...(contact ? { contact } : {}),
+      ...(event ? { event } : {}),
       ...(replyTo ? { replyTo } : {}),
       ...(req.body?.forwarded === true ? { forwarded: true } : {}),
       createdAt: Date.now()
@@ -428,6 +418,7 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
       try { await db.insertGroupMessage(message); }
       catch (error) { const existing = await alreadySent(); if (existing) return res.status(200).json(presentGroupMessage(existing, user.id)); throw error; }
       if (location?.live) deps.cards?.().liveStarted('group', message);
+      if (event) deps.cards?.().eventCreated('group', message);
       // I have read my own chat up to here.
       const fresh = db.changeChatGroup(group.id, g => { g.lastRead[user.id] = message.createdAt; }) || group;
       tellMembers(fresh, memberId => ({ type: 'chat_group_message', groupId: group.id, groupName: group.name, message: presentGroupMessage(message, memberId) }));
@@ -484,7 +475,7 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
       if (!message.deletedForEveryone) {
         // Live location: sharing stops for good first (timer and session too).
         if (message.location?.live) await deps.cards?.().endLive('group', message._id, 'deleted').catch(() => undefined);
-        await db.updateGroupMessage(message._id, { set: { deletedForEveryone: true, deletedAt: Date.now(), text: '', ...(mine ? {} : { deletedByAdmin: true }) }, unset: ['mediaUrl', 'mediaType', 'attachments', 'audioDuration', 'replyTo', 'editedAt', 'reactions', 'location', 'poll', 'contact'] });
+        await db.updateGroupMessage(message._id, { set: { deletedForEveryone: true, deletedAt: Date.now(), text: '', ...(mine ? {} : { deletedByAdmin: true }) }, unset: ['mediaUrl', 'mediaType', 'attachments', 'audioDuration', 'replyTo', 'editedAt', 'reactions', 'location', 'poll', 'contact', 'event'] });
       }
       return res.json({ success: true, message: await emitUpdate(group, message._id, user.id) });
     }

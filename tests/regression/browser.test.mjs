@@ -1863,7 +1863,10 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     assert.ok(await waitFor(async () => /Saved echat-chat-backup-/.test(await bodyText(page)), 30000), 'backup made');
     assert.ok(await waitFor(() => fs.readdirSync(downloads).some(name => name.endsWith('.echatbackup')), 10000), 'file downloaded');
     const fileName = fs.readdirSync(downloads).find(name => name.endsWith('.echatbackup'));
-    const locked = JSON.parse(fs.readFileSync(path.join(downloads, fileName), 'utf8'));
+    // Chrome may still be writing the file: wait until it is complete (valid JSON).
+    const readLocked = () => { try { return JSON.parse(fs.readFileSync(path.join(downloads, fileName), 'utf8')); } catch { return null; } };
+    const locked = await waitFor(readLocked, 10000);
+    assert.ok(locked, 'the backup file is complete');
     assert.equal(locked.format, 'echat-chat-backup');
     assert.equal(locked.cipher.name, 'AES-GCM');
     assert.ok(!JSON.stringify(locked).includes('Hello') && !JSON.stringify(locked).includes(about), 'the file is locked (no readable text)');

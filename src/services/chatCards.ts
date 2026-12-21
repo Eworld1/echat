@@ -75,6 +75,78 @@ export interface LocationDraft { lat: number; lng: number; name?: string; addres
 /** Where a card goes: a private chat (the other person's id) or a group. */
 export interface CardChat { kind: 'dm' | 'group'; id: string }
 
+/** Echat Chat events (server/chatEvents.ts). */
+export type Rsvp = 'going' | 'maybe' | 'no';
+export interface ChatEvent {
+  id: string;
+  title: string;
+  description?: string;
+  startAt: number;
+  endAt?: number;
+  location?: string;
+  link?: string;
+  imageUrl?: string;
+  extra?: string;
+  creatorId: string;
+  createdAt: number;
+  editedAt?: number;
+  cancelledAt?: number;
+  status: 'upcoming' | 'ongoing' | 'ended' | 'cancelled';
+  counts: Record<Rsvp, number>;
+  responses: Record<Rsvp, string[]>;
+  mine: Rsvp | null;
+  people: Record<string, { name: string; avatar: string }>;
+  rev: number;
+}
+export interface EventDraft { title: string; description?: string; startAt: number; endAt?: number; location?: string; link?: string; imageUrl?: string; extra?: string }
+export const EVENT_MAX_TITLE = 120;
+export const EVENT_MAX_DESCRIPTION = 1500;
+export const EVENT_MAX_EXTRA = 600;
+export const EVENT_MAX_PLACE = 200;
+export const RSVP_LABEL: Record<Rsvp, string> = { going: 'Going', maybe: 'Interested', no: 'Can\'t go' };
+/** An event with no end time counts as running for 3 hours (the server uses the same rule). */
+export const eventEndsAt = (event: Pick<ChatEvent, 'startAt' | 'endAt'>) => event.endAt || event.startAt + 3 * 60 * 60_000;
+export function eventStatusNow(event: ChatEvent, now = Date.now()): ChatEvent['status'] {
+  if (event.cancelledAt || event.status === 'cancelled') return 'cancelled';
+  if (now < event.startAt) return 'upcoming';
+  return now < eventEndsAt(event) ? 'ongoing' : 'ended';
+}
+/** My answer shown at once (the server's answer then replaces it). */
+export function withMyRsvp(event: ChatEvent, next: Rsvp | null, me?: { id: string; name: string; avatar?: string }): ChatEvent {
+  if (!me) return event;
+  const responses: Record<Rsvp, string[]> = { going: event.responses.going.filter(id => id !== me.id), maybe: event.responses.maybe.filter(id => id !== me.id), no: event.responses.no.filter(id => id !== me.id) };
+  if (next) responses[next] = [...responses[next], me.id];
+  return {
+    ...event,
+    mine: next,
+    responses,
+    counts: { going: responses.going.length, maybe: responses.maybe.length, no: responses.no.length },
+    people: event.people[me.id] ? event.people : { ...event.people, [me.id]: { name: me.name, avatar: me.avatar || '' } }
+  };
+}
+export function eventProblem(draft: EventDraft, now = Date.now(), keepStart?: number): string {
+  if (!draft.title.trim()) return 'Write the event name.';
+  if (draft.title.trim().length > EVENT_MAX_TITLE) return `The event name can be up to ${EVENT_MAX_TITLE} characters.`;
+  if (!Number.isFinite(draft.startAt) || draft.startAt <= 0) return 'Choose the date and start time.';
+  if (draft.startAt !== keepStart && draft.startAt < now - 5 * 60_000) return 'The start time has already passed.';
+  if (draft.endAt !== undefined && draft.endAt <= draft.startAt) return 'The end time must be after the start time.';
+  if (draft.link && !/^(https?:\/\/)?[^\s/]+\.[^\s]+$/i.test(draft.link.trim())) return 'The meeting link is not a valid web address.';
+  return '';
+}
+const icsTime = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+const icsText = (value: string) => value.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1');
+/** "Add to calendar": a standard .ics file every phone and computer calendar opens (no account needed). */
+export function eventIcs(event: ChatEvent): string {
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//EWORLD//Echat Chat//EN', 'BEGIN:VEVENT', `UID:${event.id}@echat`, `DTSTAMP:${icsTime(Date.now())}`, `DTSTART:${icsTime(event.startAt)}`, `DTEND:${icsTime(eventEndsAt(event))}`, `SUMMARY:${icsText(event.title)}`];
+  const about = [event.description, event.extra, event.link].filter(Boolean).join('\n\n');
+  if (about) lines.push(`DESCRIPTION:${icsText(about)}`);
+  if (event.location) lines.push(`LOCATION:${icsText(event.location)}`);
+  if (event.link) lines.push(`URL:${event.link}`);
+  if (event.cancelledAt) lines.push('STATUS:CANCELLED');
+  lines.push('END:VEVENT', 'END:VCALENDAR');
+  return lines.join('\r\n');
+}
+
 export const POLL_MAX_QUESTION = 200;
 export const POLL_MAX_OPTION = 100;
 export const POLL_MAX_OPTIONS = 12;
@@ -86,15 +158,15 @@ export const LIVE_CHOICES: { minutes: 15 | 60 | 480; label: string }[] = [
 
 const newClientId = () => `c${crypto.randomUUID().replace(/-/g, '').slice(0, 30)}`;
 
-async function call<T>(path: string, method: 'GET' | 'POST', body: Record<string, unknown> | undefined, fallback: string): Promise<T> {
+async function call<T>(path: string, method: 'GET' | 'POST' | 'PATCH', body: Record<string, unknown> | undefined, fallback: string): Promise<T> {
   const res = await fetch(apiUrl(path), { method, headers: await privateHeaders(), cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}) });
   return readResponse<T>(res, fallback);
 }
 
 /** Send a location or a poll into a chat. Returns the saved message (shaped like any chat message). */
-export async function sendChatCard<M>(chat: CardChat, card: { location: LocationDraft } | { poll: PollDraft } | { contact: ContactDraft }, options: { replyToId?: string; forwarded?: boolean } = {}): Promise<M> {
+export async function sendChatCard<M>(chat: CardChat, card: { location: LocationDraft } | { poll: PollDraft } | { contact: ContactDraft } | { event: EventDraft }, options: { replyToId?: string; forwarded?: boolean } = {}): Promise<M> {
   // The location travels as `sharedLocation` (the server's form checks treat `location` as a profile text field).
-  const body = { ...('location' in card ? { sharedLocation: card.location } : 'poll' in card ? { poll: card.poll } : { contact: card.contact }), clientId: newClientId(), ...(options.replyToId ? { replyToId: options.replyToId } : {}), ...(options.forwarded ? { forwarded: true } : {}) };
+  const body = { ...('location' in card ? { sharedLocation: card.location } : 'poll' in card ? { poll: card.poll } : 'event' in card ? { event: card.event } : { contact: card.contact }), clientId: newClientId(), ...(options.replyToId ? { replyToId: options.replyToId } : {}), ...(options.forwarded ? { forwarded: true } : {}) };
   const path = chat.kind === 'group' ? `/api/chat-groups/${encodeURIComponent(chat.id)}/messages` : `/api/dm/${encodeURIComponent(chat.id)}`;
   const sent = await call<M>(path, 'POST', body, 'Could not send. Please try again.');
   if (chat.kind === 'dm') { invalidateApiReadCache('dm:conversations'); invalidateApiReadCache(`dm:conversation:${chat.id}`); }
@@ -108,6 +180,13 @@ export async function sendChatCard<M>(chat: CardChat, card: { location: Location
 
 export const votePoll = (messageId: string, optionIds: string[]) =>
   call<{ poll: ChatPoll }>(`/api/chat-cards/${encodeURIComponent(messageId)}/vote`, 'POST', { optionIds }, 'Could not save your vote. Please try again.');
+export const rsvpEvent = (messageId: string, response: Rsvp | null) =>
+  call<{ event: ChatEvent }>(`/api/chat-cards/${encodeURIComponent(messageId)}/rsvp`, 'POST', { response }, 'Could not save your answer. Please try again.');
+export const editEvent = (messageId: string, event: EventDraft) =>
+  call<{ event: ChatEvent }>(`/api/chat-cards/${encodeURIComponent(messageId)}/event`, 'PATCH', { event }, 'Could not save the event. Please try again.');
+export const cancelEvent = (messageId: string) =>
+  call<{ event: ChatEvent }>(`/api/chat-cards/${encodeURIComponent(messageId)}/cancel-event`, 'POST', {}, 'Could not cancel the event. Please try again.');
+export const eventAsDraft = (event: ChatEvent): EventDraft => ({ title: event.title, startAt: event.startAt, ...(event.endAt ? { endAt: event.endAt } : {}), ...(event.description ? { description: event.description } : {}), ...(event.location ? { location: event.location } : {}), ...(event.link ? { link: event.link } : {}), ...(event.imageUrl ? { imageUrl: event.imageUrl } : {}), ...(event.extra ? { extra: event.extra } : {}) });
 export const endPoll = (messageId: string) =>
   call<{ poll: ChatPoll }>(`/api/chat-cards/${encodeURIComponent(messageId)}/end-poll`, 'POST', {}, 'Could not end the poll. Please try again.');
 export const searchPlaces = (q: string, near?: { lat: number; lng: number } | null) =>

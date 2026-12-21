@@ -1,10 +1,10 @@
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Bell, BellOff, Camera, Check, ChevronDown, ChevronUp, Image as ImageIcon, Loader2, LogOut, MoreVertical, Pencil, Pin, PinOff, Archive, ArchiveRestore, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, X, MessageCircle, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, FolderOpen, Bell, BellOff, Camera, Check, ChevronDown, ChevronUp, Image as ImageIcon, Loader2, LogOut, MoreVertical, Pencil, Pin, PinOff, Archive, ArchiveRestore, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, X, MessageCircle, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { UserAvatar } from '../UserAvatar';
 import { api, type ChatGroupView, type GroupMessage } from '../../services/api';
-import type { MessageAttachment, User } from '../../types';
+import type { User } from '../../types';
 import { messagePreview } from '../../../server/messagePreview';
 import { friendlyError } from '../../services/friendlyError';
 import { useBackButton } from '../../hooks/useBackButton';
@@ -23,9 +23,11 @@ import { readInlineMedia } from '../../services/inlineMediaStore';
 import { uploadPhoto, PHOTO_ACCEPT } from '../../services/photoUpload';
 import { savedMessage } from '../../utils/saveMedia';
 import { GroupAvatar, firstName, groupNoticeText, listNames } from './GroupBits';
-import { ContactSheet, DayPill, EDIT_WINDOW_MS, LocationSheet, MessageBubble, MessageComposer, PollSheet, dedupeMessages, getMessageAttachments, inferredMimeType, isPlainText, isSendingMessage, startOfDay } from '../../pages/MessagesPage';
+import { ChatMediaLibrary, ContactSheet, DayPill, EDIT_WINDOW_MS, EventSheet, LocationSheet, MessageBubble, MessageComposer, PollSheet, dedupeMessages, getMessageAttachments, isPlainText, isSendingMessage, startOfDay } from '../../pages/MessagesPage';
 import { ChatCardsContext, type ChatCardsEnv } from './ChatCardBubbles';
-import { contactAsDraft, pollAsDraft, sendChatCard, type ContactDraft, type LocationDraft, type PollDraft } from '../../services/chatCards';
+import { contactAsDraft, pollAsDraft, sendChatCard, type ContactDraft, type EventDraft, type LocationDraft, type PollDraft } from '../../services/chatCards';
+import { UploadTray } from './media/UploadTray';
+import { fileProblem, kindOfFile, onMediaSent, photoAsInlineData, queueMedia, type OutgoingMedia } from '../../services/mediaSend';
 
 /**
  * Echat Chat groups (WhatsApp style): New group, the group chat, and Group info.
@@ -287,7 +289,8 @@ export const GroupChatView: React.FC<{
   const [loadError, setLoadError] = useState('');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
-  const [uploadStatus, setUploadStatus] = useState('');
+  // Upload progress now shows in the upload tray above the box (services/mediaSend.ts).
+  const uploadStatus = '';
   const [notice, setNotice] = useState('');
   const [sendError, setSendError] = useState('');
   const [replyTo, setReplyTo] = useState<GroupMessage | null>(null);
@@ -519,30 +522,33 @@ export const GroupChatView: React.FC<{
     catch (err) { if (isConnectionProblem(err)) { queueForLater(clientId, text, reply); setReplyTo(null); return true; } setSendError(friendlyError(err, 'Media could not be sent. Please try again.')); return false; }
     finally { setSending(false); }
   };
+  /** Documents (and photos in older screens): the upload queue shows progress, Retry and Cancel above the box. */
   const sendAttachments = async (files: File[], caption: string): Promise<number> => {
-    if (!files.length || sending) return 0;
-    setSending(true); setSendError('');
-    let sentCount = 0;
-    try {
-      for (let offset = 0; offset < files.length; offset += 10) {
-        const batch = files.slice(offset, offset + 10);
-        const attachments: MessageAttachment[] = [];
-        for (const file of batch) {
-          setUploadStatus(`Uploading ${file.name}…`);
-          const mimeType = inferredMimeType(file);
-          const uploadFile = file.type === mimeType ? file : new File([file], file.name, { type: mimeType });
-          const url = mimeType.startsWith('video/') ? (await api.uploadReelFile(uploadFile, (_percent, status) => setUploadStatus(status || `Uploading ${file.name}…`))).url : await api.uploadFile(uploadFile);
-          attachments.push({ url, name: file.name, mimeType, size: file.size });
-        }
-        setUploadStatus('Sending attachments…');
-        const sent = await api.sendGroupMessage(groupId, sentCount === 0 ? caption : '', attachments, undefined, newClientId());
-        nearBottomRef.current = true; setMessages(p => dedupeMessages([...p, sent]) as GroupMessage[]);
-        sentCount += batch.length;
-      }
-    } catch (err) { setSendError(friendlyError(err, 'Could not send all attachments. Please retry.')); }
-    finally { setUploadStatus(''); setSending(false); }
-    return sentCount;
+    if (!files.length) return 0;
+    const problem = files.map(fileProblem).find(Boolean);
+    if (problem) { setSendError(problem); return 0; }
+    setSendError('');
+    const reply = replyTo;
+    queueMedia({ kind: 'group', id: groupId }, files.map(file => ({ id: newClientId(), file, kind: kindOfFile(file) })), { text: caption, replyToId: reply?._id });
+    if (reply) setReplyTo(null);
+    nearBottomRef.current = true;
+    return files.length;
   };
+  /** Photos / videos from the media screen. Offline: photos wait in the offline queue instead. */
+  const sendMediaItems = (items: OutgoingMedia[]) => {
+    if (!items.length) return;
+    if (!navigator.onLine && items.every(item => item.kind === 'image') && items.length <= 5) {
+      void (async () => { for (const item of items) { const data = await photoAsInlineData(item.file).catch(() => ''); if (data) await sendMedia(`[IMAGE]${data}`); } setNotice('You are offline. The photos will send when you are back online.'); })();
+      return;
+    }
+    const reply = replyTo;
+    queueMedia({ kind: 'group', id: groupId }, items, { replyToId: reply?._id });
+    if (reply) setReplyTo(null);
+    nearBottomRef.current = true;
+  };
+  useEffect(() => onMediaSent((chat, message) => {
+    if (chat.kind === 'group' && chat.id === groupId) setMessages(p => dedupeMessages([...p, message as GroupMessage]) as GroupMessage[]);
+  }), [groupId]);
   const reactTo = async (m: GroupMessage, emoji: string | null) => {
     const before = m.reactions;
     const next = { ...(m.reactions || {}) };
@@ -600,8 +606,9 @@ export const GroupChatView: React.FC<{
   };
 
   // Echat Chat: Location and Poll in this group.
-  const [cardSheet, setCardSheet] = useState<'location' | 'poll' | 'contact' | null>(null);
-  const sendCard = async (card: { location: LocationDraft } | { poll: PollDraft } | { contact: ContactDraft }) => {
+  const [cardSheet, setCardSheet] = useState<'location' | 'poll' | 'contact' | 'event' | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const sendCard = async (card: { location: LocationDraft } | { poll: PollDraft } | { contact: ContactDraft } | { event: EventDraft }) => {
     if (!navigator.onLine) throw new Error('You are offline. Connect to the internet to send this.');
     const reply = replyTo;
     const sent = await sendChatCard<GroupMessage>({ kind: 'group', id: groupId }, card, { replyToId: reply?._id });
@@ -649,6 +656,7 @@ export const GroupChatView: React.FC<{
           <div role="menu" data-testid="group-menu" className="absolute right-0 top-11 z-40 w-60 rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
             {([
               ['info', <Users key="i" size={18} />, 'Group info', () => { setMenuOpen(false); setInfoOpen(true); }],
+              ['media', <FolderOpen key="i" size={18} />, 'Media, links and docs', () => { setMenuOpen(false); setLibraryOpen(true); }],
               ['search', <Search key="i" size={18} />, 'Search', () => { setMenuOpen(false); setSearchOpen(true); setSearchText(''); }],
               ['mute', muted ? <Bell key="i" size={18} /> : <BellOff key="i" size={18} />, muted ? 'Unmute notifications' : 'Mute notifications', () => { setMenuOpen(false); setSheetOpen('mute'); }],
               ['wallpaper', <ImageIcon key="i" size={18} />, 'Chat wallpaper', () => { setMenuOpen(false); setSheetOpen('wallpaper'); }],
@@ -701,16 +709,19 @@ export const GroupChatView: React.FC<{
     {notice && <div role="status" className="shrink-0 border-t border-[#DADDE1] bg-[#E7F1EC] px-4 py-2 text-sm text-[#0B5C3F]">{notice}</div>}
     {sendError && <div role="alert" className="shrink-0 border-t border-rose-100 bg-rose-50 px-4 py-2 text-sm text-rose-700">{sendError}</div>}
     {group && !canSend ? <div data-testid="admins-only-bar" className="z-10 shrink-0 border-t border-slate-200 bg-white px-4 py-3 text-center text-sm text-[#54656F]">Only admins can send messages.</div>
-      : <div className="z-10 shrink-0"><div className="md:hidden"><OfflineQueueBanner uid={myId} compact /></div>
+      : <div className="z-10 shrink-0"><div className="md:hidden"><OfflineQueueBanner uid={myId} compact /></div><UploadTray chat={{ kind: 'group', id: groupId }} />
         <MessageComposer enterIsSend={chatSettings.enterIsSend !== false} key={groupId} focusSignal={focusSignal} editing={Boolean(editing)}
           topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]" /><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={() => { setEditing(null); setDraft(''); }} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16} /></button></div>
             : replyTo ? <ReplyQuote name={replyTo.senderId === myId ? 'You' : replyTo.senderName} preview={`Replying to ${replyTo.senderId === myId ? 'yourself' : firstName(replyTo.senderName)}: ${messagePreview(replyTo)}`} onClose={() => setReplyTo(null)} /> : null}
           value={draft} onChange={setDraft} onSend={() => { myActivity.sent(); return send(); }} onSendMedia={text => { myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files, caption) => { myActivity.sent(); return sendAttachments(files, caption); }}
           sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording}
-          cardActions={chatApp ? { onLocation: () => setCardSheet('location'), onPoll: () => setCardSheet('poll'), onContact: () => { onNeedPeople(); setCardSheet('contact'); } } : undefined}
+          cardActions={chatApp ? { onLocation: () => setCardSheet('location'), onPoll: () => setCardSheet('poll'), onContact: () => { onNeedPeople(); setCardSheet('contact'); }, onEvent: () => setCardSheet('event') } : undefined}
+          onSendMediaItems={sendMediaItems} mediaRecipient={group?.name}
           quickReplies={chatApp && myId ? { uid: myId, recipientName: null } : undefined} /></div>}
     {cardSheet === 'location' && <Suspense fallback={null}><LocationSheet onSend={draft => sendCard({ location: draft })} onClose={() => setCardSheet(null)} /></Suspense>}
     {cardSheet === 'poll' && <Suspense fallback={null}><PollSheet onSend={draft => sendCard({ poll: draft })} onClose={() => setCardSheet(null)} /></Suspense>}
+    {cardSheet === 'event' && <Suspense fallback={null}><EventSheet onSubmit={draft => sendCard({ event: draft })} onClose={() => setCardSheet(null)} /></Suspense>}
+    {libraryOpen && <Suspense fallback={null}><ChatMediaLibrary chat={{ kind: 'group', id: groupId }} title={group?.name || 'Group'} refreshKey={messages[messages.length - 1]?._id} onClose={() => setLibraryOpen(false)} /></Suspense>}
     {cardSheet === 'contact' && <Suspense fallback={null}><ContactSheet people={people} loading={loadingPeople} myId={myId} onSend={async drafts => { for (const contact of drafts) await sendCard({ contact }); }} onClose={() => setCardSheet(null)} /></Suspense>}
     {actionFor && <MessageActionSheet
       preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)}

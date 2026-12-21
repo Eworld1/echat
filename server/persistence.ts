@@ -1,4 +1,5 @@
 import type { StoredContact, StoredLocation, StoredPoll } from './chatCards.js';
+import type { StoredEvent } from './chatEvents.js';
 /**
  * Write-through persistence.
  *
@@ -59,7 +60,8 @@ export interface DirectMessageRecord {
   mediaUrl?: string;
   mediaType?: 'image' | 'video' | 'audio' | 'file';
   audioDuration?: number;
-  attachments?: { url: string; name: string; mimeType: string; size: number }[];
+  /** caption / duration / width / height: optional, from the new media sender (server/chatAttachments.ts). */
+  attachments?: { url: string; name: string; mimeType: string; size: number; caption?: string; duration?: number; width?: number; height?: number }[];
   createdAt: number;
   readAt: number | null;
   /** Set when the sender edits the text (within 15 minutes). */
@@ -89,6 +91,8 @@ export interface DirectMessageRecord {
   poll?: StoredPoll;
   /** Echat Chat: a shared contact (server/chatCards.ts). */
   contact?: StoredContact;
+  /** Echat Chat: an event with its answers (server/chatEvents.ts). */
+  event?: StoredEvent;
 }
 
 /** One message in a group chat. System lines ("Ama added Musa") have `system` and no sender text to edit. */
@@ -100,7 +104,8 @@ export interface GroupMessageRecord {
   mediaUrl?: string;
   mediaType?: 'image' | 'video' | 'audio' | 'file';
   audioDuration?: number;
-  attachments?: { url: string; name: string; mimeType: string; size: number }[];
+  /** caption / duration / width / height: optional, from the new media sender (server/chatAttachments.ts). */
+  attachments?: { url: string; name: string; mimeType: string; size: number; caption?: string; duration?: number; width?: number; height?: number }[];
   createdAt: number;
   editedAt?: number;
   deletedForEveryone?: boolean;
@@ -114,6 +119,7 @@ export interface GroupMessageRecord {
   location?: StoredLocation;
   poll?: StoredPoll;
   contact?: StoredContact;
+  event?: StoredEvent;
   system?: { kind: 'created' | 'added' | 'removed' | 'left' | 'renamed' | 'description' | 'photo' | 'admin' | 'settings'; actorId: string; targetIds?: string[]; detail?: string };
 }
 

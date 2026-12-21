@@ -25,6 +25,7 @@ import type { Express, Request, Response } from 'express';
 import { createStoreFactory, type LearnDoc, type StorageInfo } from './learning/store.js';
 import type { User } from './types.js';
 import { db } from './db.js';
+import { cleanEventInput, presentEvent, registerChatEventRoutes, type StoredEvent } from './chatEvents.js';
 
 // ---------- Stored shapes ----------
 export type LocationSource = 'current' | 'place' | 'pin' | 'live';
@@ -220,10 +221,14 @@ export function presentContact(contact: StoredContact, viewerId?: string): Prese
  * never with text or files, never two cards in one message. null = this message has no card.
  */
 export function cardFromBody(body: Record<string, unknown> | undefined, sender: User, hasOtherContent: boolean):
-  null | { error: string; status: number } | { location?: StoredLocation; poll?: StoredPoll; contact?: StoredContact } {
-  const given = (['sharedLocation', 'poll', 'contact'] as const).filter(key => body?.[key] !== undefined);
+  null | { error: string; status: number } | { location?: StoredLocation; poll?: StoredPoll; contact?: StoredContact; event?: StoredEvent } {
+  const given = (['sharedLocation', 'poll', 'contact', 'event'] as const).filter(key => body?.[key] !== undefined);
   if (!given.length) return null;
-  if (given.length > 1 || hasOtherContent) return { error: 'Send a location, poll or contact on its own.', status: 400 };
+  if (given.length > 1 || hasOtherContent) return { error: 'Send a location, poll, contact or event on its own.', status: 400 };
+  if (given[0] === 'event') {
+    const cleaned = cleanEventInput(body!.event, sender.id);
+    return 'error' in cleaned ? { error: cleaned.error, status: 400 } : { event: cleaned.event };
+  }
   if (given[0] === 'sharedLocation') {
     const cleaned = cleanLocationInput(body!.sharedLocation);
     if ('error' in cleaned) return { error: cleaned.error, status: 400 };
@@ -283,9 +288,10 @@ export function presentPoll(poll: StoredPoll, viewerId?: string): PresentedPoll 
 }
 
 /** Swap stored location / poll for what this viewer may see. Works for private and group messages. */
-export function presentCards<T extends { location?: StoredLocation; poll?: StoredPoll; contact?: StoredContact }>(message: T, viewerId?: string): T {
-  if (!message.location && !message.poll && !message.contact) return message;
+export function presentCards<T extends { location?: StoredLocation; poll?: StoredPoll; contact?: StoredContact; event?: StoredEvent }>(message: T, viewerId?: string): T {
+  if (!message.location && !message.poll && !message.contact && !message.event) return message;
   const out = { ...message } as Record<string, unknown>;
+  if (message.event) out.event = presentEvent(message.event, viewerId);
   if (message.contact) out.contact = presentContact(message.contact, viewerId);
   if (message.location) out.location = presentLocation(message.location);
   if (message.poll) out.poll = presentPoll(message.poll, viewerId);
@@ -299,6 +305,7 @@ export interface CardMessage {
   deletedForEveryone?: boolean;
   location?: StoredLocation;
   poll?: StoredPoll;
+  event?: StoredEvent;
 }
 export interface CardTarget {
   kind: 'dm' | 'group';
@@ -313,11 +320,14 @@ export interface ChatCardDeps {
   findMessage(id: string, viewerId: string): Promise<CardTarget | null>;
   /** Find a message without a viewer (the expiry timer). */
   findAny(kind: 'dm' | 'group', id: string): Promise<CardMessage | null>;
-  save(kind: 'dm' | 'group', id: string, update: { set?: Partial<CardMessage>; unset?: ('location' | 'poll')[] }): Promise<void>;
+  save(kind: 'dm' | 'group', id: string, update: { set?: Partial<CardMessage>; unset?: ('location' | 'poll' | 'event')[] }): Promise<void>;
   /** Send the new version live to everyone in that chat (each person gets their own view). */
   emit(kind: 'dm' | 'group', id: string, message?: CardMessage): Promise<void>;
   /** Tell the chat that live sharing stopped (a short notice, not the coordinates). */
   notifyStopped(kind: 'dm' | 'group', id: string, sender: User): Promise<void>;
+  /** Events: everyone in the chat now, and push + live notice to some of them (muted chats skipped). */
+  members(kind: 'dm' | 'group', message: CardMessage): Promise<string[]>;
+  notify(kind: 'dm' | 'group', message: CardMessage, userIds: string[], body: string, tag: string): Promise<void>;
 }
 
 /** Live location sessions that are still running (so a restart still ends them on time). */
@@ -329,9 +339,13 @@ export interface ChatCardsApi {
   liveStarted(kind: 'dm' | 'group', message: CardMessage): void;
   /** The message was deleted (for everyone, or the sender hid it): end sharing now. */
   endLive(kind: 'dm' | 'group', id: string, reason: 'stopped' | 'deleted'): Promise<void>;
+  /** A new event message was saved: time its reminder (server/chatEvents.ts). */
+  eventCreated(kind: 'dm' | 'group', message: CardMessage): void;
 }
 
 export function registerChatCardRoutes(app: Express, deps: ChatCardDeps): ChatCardsApi {
+  // Events: Going / Interested / Can't go, edit, cancel and reminders (their own module).
+  const events = registerChatEventRoutes(app, deps);
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const sessions = () => liveStore(deps.storage()).collection<LiveSessionDoc>('liveLocations');
 
@@ -582,6 +596,9 @@ export function registerChatCardRoutes(app: Express, deps: ChatCardDeps): ChatCa
     },
     async endLive(kind, id, reason) {
       await finishLive(kind, id, reason);
+    },
+    eventCreated(kind, message) {
+      events.created(kind, message);
     }
   };
 }

@@ -106,7 +106,7 @@ export async function startFakeTranslate() {
     url, state,
     // The test server uses MyMemory (the default provider) through this stand-in; quota pause kept short.
     // MyMemory first, the fake Claude as the backup; pauses kept short so tests can watch them end.
-    env: { TRANSLATE_PROVIDER: 'mymemory', MYMEMORY_ENDPOINT: url, TRANSLATE_FALLBACKS: 'claude', TRANSLATE_ANTHROPIC_API_KEY: FAKE_TRANSLATE_KEY, TRANSLATE_CLAUDE_BASE_URL: url, TRANSLATE_QUOTA_PAUSE_MS: '2500', TRANSLATE_BUSY_PAUSE_MS: '1500', TRANSLATE_RETRY_DELAY_MS: '100', NOMINATIM_URL: url, ECHAT_TEST_LIVE_MINUTE_MS: '400' },
+    env: { TRANSLATE_PROVIDER: 'mymemory', MYMEMORY_ENDPOINT: url, TRANSLATE_FALLBACKS: 'claude', TRANSLATE_ANTHROPIC_API_KEY: FAKE_TRANSLATE_KEY, TRANSLATE_CLAUDE_BASE_URL: url, TRANSLATE_QUOTA_PAUSE_MS: '2500', TRANSLATE_BUSY_PAUSE_MS: '1500', TRANSLATE_RETRY_DELAY_MS: '100', NOMINATIM_URL: url, ECHAT_TEST_LIVE_MINUTE_MS: '400', ECHAT_TEST_EVENT_LEAD_MS: '1500' },
     close: () => new Promise(resolve => server.close(resolve))
   };
 }

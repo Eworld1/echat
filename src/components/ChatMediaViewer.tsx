@@ -12,6 +12,12 @@ export interface ChatAttachmentItem {
   mimeType: string;
   size: number;
   kind: 'image' | 'video' | 'audio' | 'file';
+  /** Optional: the caption under this photo / video, who sent it and when (chat media library). */
+  caption?: string;
+  /** Video length in seconds, when known. */
+  duration?: number;
+  senderName?: string;
+  sentAt?: number;
 }
 
 export type ChatMediaItem = ChatAttachmentItem & { kind: 'image' | 'video' };
@@ -142,7 +148,12 @@ export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, 
         </>}
         {status && <p role="status" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/75 px-3 py-2 text-xs">{status}</p>}
       </section>
-      <p className="shrink-0 truncate bg-black/60 px-4 py-2 text-center text-xs text-white/75">{item.name}</p>
+      {item.caption || item.senderName
+        ? <div className="shrink-0 bg-black/60 px-4 py-2 text-center" data-testid="viewer-details">
+          {item.caption && <p className="mx-auto max-h-20 max-w-2xl overflow-y-auto whitespace-pre-wrap break-words text-[14px] text-white" dir="auto">{item.caption}</p>}
+          {item.senderName && <p className="mt-0.5 truncate text-xs text-white/70">{item.senderName}{item.sentAt ? ` · ${new Date(item.sentAt).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}</p>}
+        </div>
+        : <p className="shrink-0 truncate bg-black/60 px-4 py-2 text-center text-xs text-white/75">{item.name}</p>}
     </div>,
     document.body
   );

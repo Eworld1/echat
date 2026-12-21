@@ -811,6 +811,13 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
             window.dispatchEvent(new CustomEvent('echat:chat-group', { detail: data }));
             break;
+          // Echat Chat events: changed, cancelled, a reminder, or (for the creator) someone answered.
+          // The card itself updates live; this is the small pop-up (muted chats stay quiet).
+          case 'chat_event_notice':
+            if (data.chatId && localStorage.getItem('echat_active_chat') !== data.chatId && !isChatMuted(getChatSettings(user?.id), String(data.chatId))) {
+              alertNewMessage(user?.id, data.chatKind === 'group' ? 'group' : 'chat', { chatId: String(data.chatId), group: data.chatKind === 'group', title: 'Event', sender: '', text: String(data.text || '').slice(0, 160) });
+            }
+            break;
           case 'chat_group_message_updated':
           case 'chat_group_message_hidden':
           case 'chat_group_updated':

@@ -36,6 +36,9 @@ import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './se
 import { registerChatGroupRoutes, visibleTo as groupMessageVisible } from './server/chatGroups.js';
 import { registerChannelRoutes } from './server/channels.js';
 import { registerTranslationRoutes, translationStatus } from './server/translation.js';
+import { cleanAttachmentList } from './server/chatAttachments.js';
+import { presentEvent } from './server/chatEvents.js';
+import { registerChatMediaRoutes } from './server/chatMedia.js';
 import { cardFromBody, liveIsActive, presentCards, presentContact, presentPoll, registerChatCardRoutes, type ChatCardsApi } from './server/chatCards.js';
 import { registerQuickReplyRoutes } from './server/quickReplies.js';
 import { callLogFromDoc, callStillOpen, groupCallFor, missedCallsFromChat, publicCallStatus, type FirestoreCallDoc } from './server/callHistory.js';
@@ -918,7 +921,7 @@ const REAUTH_ERROR = { error: 'Please confirm it\'s you first.', code: 'reauth-r
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
 // '/api/stories': stories (and voice status) are for signed-in members only, never for guests.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies', '/api/chat-media'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -1048,7 +1051,7 @@ async function checkCloudinaryHealth(): Promise<string> {
 /** Unread group chat messages (set when the group routes start). */
 let groupUnread: (userId: string) => Promise<number> = async () => 0;
 /** Echat Chat location / poll messages (server/chatCards.ts); set when the routes are registered. */
-let chatCards: ChatCardsApi = { liveStarted() {}, async endLive() {} };
+let chatCards: ChatCardsApi = { liveStarted() {}, async endLive() {}, eventCreated() {} };
 async function computeUnread(userId: string) {
   const dms = await db.listDirectMessagesForUser(userId).catch(() => []);
   const dmUnread = dms.filter(m => m.senderId !== userId && !(m as { readAt?: number | null }).readAt && visibleDm(userId, m)).length;
@@ -2174,8 +2177,8 @@ function presentDm(m: DirectMessageRecord): DirectMessageRecord {
 function presentDmFor(viewerId: string, m: DirectMessageRecord): DirectMessageRecord {
   // Polls: this person's own choice (never anyone else's in an anonymous poll). Contacts: the photo as their privacy allows this person.
   const base = presentDm(m);
-  const shown = !m.deletedForEveryone && !m.viewOnce && (m.poll || m.contact)
-    ? { ...base, ...(m.poll ? { poll: presentPoll(m.poll, viewerId) } : {}), ...(m.contact ? { contact: presentContact(m.contact, viewerId) } : {}) } as DirectMessageRecord
+  const shown = !m.deletedForEveryone && !m.viewOnce && (m.poll || m.contact || m.event)
+    ? { ...base, ...(m.poll ? { poll: presentPoll(m.poll, viewerId) } : {}), ...(m.contact ? { contact: presentContact(m.contact, viewerId) } : {}), ...(m.event ? { event: presentEvent(m.event, viewerId) } : {}) } as unknown as DirectMessageRecord
     : base;
   if (shown.readAt && m.senderId === viewerId && !db.receiptsShared(m.senderId, m.receiverId)) return { ...shown, readAt: null };
   return shown;
@@ -2272,7 +2275,7 @@ app.post('/api/dm/message/:id/delete', async (req: Request, res: Response) => {
     if (message.senderId !== authUser.id) return res.status(403).json({ error: 'You can only delete your own messages for everyone.' });
     if (!message.deletedForEveryone) {
       const deletedAt = Date.now();
-      const wipe: (keyof DirectMessageRecord)[] = ['mediaUrl', 'mediaType', 'attachments', 'audioDuration', 'replyTo', 'editedAt', 'location', 'poll', 'contact'];
+      const wipe: (keyof DirectMessageRecord)[] = ['mediaUrl', 'mediaType', 'attachments', 'audioDuration', 'replyTo', 'editedAt', 'location', 'poll', 'contact', 'event'];
       // Live location: sharing stops for good (the timer and session go too).
       if (message.location?.live) await chatCards.endLive('dm', message._id, 'deleted').catch(() => undefined);
       if (found.store === 'dm') await db.updateDirectMessage(message._id, { set: { deletedForEveryone: true, deletedAt, text: '' }, unset: wipe });
@@ -2597,31 +2600,10 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
   let mediaUrl = typeof req.body?.mediaUrl === 'string' ? req.body.mediaUrl : '';
   let mediaType = typeof req.body?.mediaType === 'string' ? req.body.mediaType : '';
   const audioDuration = typeof req.body?.audioDuration === 'number' ? req.body.audioDuration : undefined;
-  const rawAttachments: unknown[] = Array.isArray(req.body?.attachments) ? req.body.attachments : [];
-  if (rawAttachments.length > 10) return res.status(400).json({ error: 'Attach up to 10 files per message' });
-  const attachments: { url: string; name: string; mimeType: string; size: number }[] = [];
-  for (const value of rawAttachments) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      return res.status(400).json({ error: 'One or more attachments are invalid' });
-    }
-    const attachment = value as Record<string, unknown>;
-    const { url, name, mimeType, size } = attachment;
-    if (
-      typeof url !== 'string' ||
-      (!/^https:\/\//i.test(url) && !url.startsWith('/uploads/')) ||
-      typeof name !== 'string' ||
-      typeof mimeType !== 'string' ||
-      typeof size !== 'number' ||
-      !Number.isFinite(size) ||
-      size < 0
-    ) return res.status(400).json({ error: 'One or more attachments are invalid' });
-    attachments.push({
-      url,
-      name: name.slice(0, 180),
-      mimeType: mimeType.slice(0, 120),
-      size
-    });
-  }
+  // Files: checked by the shared rules (server/chatAttachments.ts): links, type, size, captions.
+  const files = cleanAttachmentList(req.body?.attachments);
+  if ('error' in files) return res.status(400).json({ error: files.error });
+  const attachments = files.attachments;
   if (!mediaUrl && trimmedText.startsWith('data:')) {
     mediaUrl = trimmedText;
     text = typeof req.body?.caption === 'string' ? req.body.caption.trim() : '';
@@ -2635,8 +2617,8 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
   // Echat Chat cards: a location (sent as sharedLocation: `location` is a profile text field for the form checks), a poll or a contact.
   const card = cardFromBody(req.body, authUser, Boolean(text || mediaUrl || attachments.length));
   if (card && 'error' in card) return res.status(card.status).json({ error: card.error });
-  const { location, poll, contact } = card && !('error' in card) ? card : {} as { location?: undefined; poll?: undefined; contact?: undefined };
-  if (!text && !mediaUrl && attachments.length === 0 && !location && !poll && !contact) return res.status(400).json({ error: 'Message text or an attachment is required' });
+  const { location, poll, contact, event } = card && !('error' in card) ? card : {} as { location?: undefined; poll?: undefined; contact?: undefined; event?: undefined };
+  if (!text && !mediaUrl && attachments.length === 0 && !location && !poll && !contact && !event) return res.status(400).json({ error: 'Message text or an attachment is required' });
   // Marketplace cards (listing, offer, offer accepted / declined) are made only by the Marketplace routes.
   if (/^\[(LISTING|OFFER|OFFER_STATUS|PAYMENT)\]/.test(text)) return res.status(400).json({ error: 'Use the Marketplace buttons to send offers.' });
   if (text && !text.startsWith('data:') && !text.startsWith('[') && text.length > 2000) return res.status(400).json({ error: 'Message must be 2000 characters or fewer' });
@@ -2684,6 +2666,7 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     ...(location ? { location } : {}),
     ...(poll ? { poll } : {}),
     ...(contact ? { contact } : {}),
+    ...(event ? { event } : {}),
     createdAt: Date.now(),
     readAt: null,
     ...(lifetime > 0 ? { expiresAt: Date.now() + lifetime * 1000 } : {}),
@@ -2702,6 +2685,7 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     const receiver = db.getUserById(receiverId);
     if (receiver) {
       if (location?.live) chatCards.liveStarted('dm', message);
+      if (event) chatCards.eventCreated('dm', message);
       socketManager.sendToUser(authUser.id, {
         type: 'direct_message',
         message: presentDmFor(authUser.id, message),
@@ -2713,7 +2697,7 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
         partner: db.sanitizeUser(authUser, receiverId)
       });
       // Never base64 in a notification: voice -> "🎤 Voice message", photo -> "📷 Photo", text -> 50 chars.
-      const preview = viewOnce ? (viewOnce === 'voice' ? 'Voice message (view once)' : 'Photo (view once)') : messagePreview({ text, mediaType, mediaUrl, attachments, location, poll, contact });
+      const preview = viewOnce ? (viewOnce === 'voice' ? 'Voice message (view once)' : 'Photo (view once)') : messagePreview({ text, mediaType, mediaUrl, attachments, location, poll, contact, event });
       // Locked chat (Advanced Security): the notification says only "New message", no name, no words.
       const lockedForReceiver = (receiver.security?.advanced?.lockedChats || []).includes(authUser.id);
       // Muted chat: the message arrives (and counts as unread) but no notification, push or sound.
@@ -2802,6 +2786,44 @@ chatCards = registerChatCardRoutes(app, {
     const message = (known as DirectMessageRecord | undefined) || await db.getDirectMessage(id);
     if (message) emitMessageUpdate(message);
   },
+  // Events: who is in the chat, and push + a live notice (muted chats get no push, like messages).
+  async members(kind, message) {
+    if (kind === 'group') {
+      const full = await db.getGroupMessage(message._id);
+      const group = full ? db.getChatGroup(full.groupId) : undefined;
+      return group ? [...group.members] : [];
+    }
+    const full = await db.getDirectMessage(message._id);
+    return full ? [full.senderId, full.receiverId] : [];
+  },
+  async notify(kind, message, userIds, body, tag) {
+    const ids = [...new Set(userIds)];
+    if (!ids.length) return;
+    if (kind === 'group') {
+      const full = await db.getGroupMessage(message._id);
+      const group = full ? db.getChatGroup(full.groupId) : undefined;
+      if (!group) return;
+      const inGroup = ids.filter(id => group.members.includes(id));
+      inGroup.forEach(id => socketManager.sendToUser(id, { type: 'chat_event_notice', chatKind: 'group', chatId: group.id, messageId: message._id, text: body }));
+      const toPush = inGroup.filter(id => !isChatMuted(db.getUserById(id)?.chatSettings, group.id));
+      if (toPush.length) pushTo(toPush, { kind: 'message', title: group.name, body, url: `/messages?group=${encodeURIComponent(group.id)}`, tag });
+      return;
+    }
+    const full = await db.getDirectMessage(message._id);
+    if (!full) return;
+    for (const id of ids) {
+      if (id !== full.senderId && id !== full.receiverId) continue;
+      const partnerId = id === full.senderId ? full.receiverId : full.senderId;
+      const partner = db.getUserById(partnerId);
+      socketManager.sendToUser(id, { type: 'chat_event_notice', chatKind: 'dm', chatId: partnerId, messageId: message._id, text: body });
+      if (isChatMuted(db.getUserById(id)?.chatSettings, partnerId)) continue;
+      // Locked chat: the notification never says what it is about.
+      const locked = (db.getUserById(id)?.security?.advanced?.lockedChats || []).includes(partnerId);
+      pushTo([id], locked
+        ? { kind: 'message', title: 'eChat', body: 'New message', url: '/messages', tag: 'chat-locked' }
+        : { kind: 'message', title: partner?.name || 'Echat', body, url: `/messages?chat=${encodeURIComponent(partnerId)}`, tag, icon: pushIcon(partner?.avatar) });
+    }
+  },
   async notifyStopped(kind, id, sender) {
     const notice = { type: 'live_location_stopped', messageId: id, senderId: sender.id, senderName: sender.name };
     if (kind === 'group') {
@@ -2812,6 +2834,40 @@ chatCards = registerChatCardRoutes(app, {
     }
     const message = await db.getDirectMessage(id);
     if (message) socketManager.sendToUser(message.receiverId, { ...notice, chatId: sender.id });
+  }
+});
+
+// ----- Echat Chat: Media, links and docs of one chat (server/chatMedia.ts), read from the chat's own messages -----
+registerChatMediaRoutes(app, {
+  getAuthUser: req => getAuthUser(req),
+  nameOf: id => db.getUserById(id)?.name || 'Echat user',
+  async page(viewerId, chat, before, limit) {
+    if (chat.kind === 'group') {
+      const group = db.getChatGroup(chat.id);
+      if (!group || !group.members.includes(viewerId)) return null;
+      const since = Math.max(Number(group.joinedAt[viewerId] || 0) - 1, db.chatClearedAt(viewerId, group.id));
+      const rows = await db.listGroupMessages(group.id, since, limit + 1, before);
+      const hasMore = rows.length > limit;
+      const newestFirst = rows.slice(hasMore ? 1 : 0).reverse().filter(m => groupMessageVisible(viewerId, group, m));
+      return { messages: newestFirst, hasMore };
+    }
+    if (chat.id === viewerId || !db.getUserById(chat.id)) return null;
+    const page = await db.listDirectMessagesPage(viewerId, chat.id, limit + 1, before);
+    const legacy = db.getConversation(viewerId, chat.id).map(legacyAsDirect).filter(m => !before || Number(m.createdAt) < before);
+    const newestFirst = [...page, ...legacy].sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
+    const hasMore = newestFirst.length > limit;
+    return { messages: newestFirst.slice(0, limit).filter(m => visibleDm(viewerId, m)), hasMore };
+  },
+  async findVisible(viewerId, id) {
+    if (id.startsWith('gm_')) {
+      const message = await db.getGroupMessage(id);
+      const group = message ? db.getChatGroup(message.groupId) : undefined;
+      return message && group && !message.system && groupMessageVisible(viewerId, group, message) ? message : null;
+    }
+    const found = await findChatMessage(id);
+    const message = found?.message;
+    if (!message || (message.senderId !== viewerId && message.receiverId !== viewerId) || !visibleDm(viewerId, message)) return null;
+    return message;
   }
 });
 

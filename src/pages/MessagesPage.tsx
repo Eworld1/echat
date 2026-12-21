@@ -1,12 +1,12 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { Archive, ArchiveRestore, ArrowLeft, Ban, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Languages, MessageSquare, Paperclip, SquarePen, MapPin, BarChart3, Zap, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Ban, CalendarDays, FolderOpen, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Languages, MessageSquare, Paperclip, SquarePen, MapPin, BarChart3, Zap, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
 import { profileClick } from '../utils/profileNav';
 import { api, invalidateApiReadCache, type ChatGroupView, type DirectConversation, type DirectMessage, type GroupConversation, type GroupMessage } from '../services/api';
-import type { MessageAttachment, User } from '../types';
+import type { User } from '../types';
 import { assetUrl } from '../services/apiBase';
 import { ChatMediaViewer, downloadChatAttachment, shareChatAttachment, type ChatAttachmentItem, type ChatMediaItem } from '../components/ChatMediaViewer';
 import { marketCardOf, messagePreview } from '../../server/messagePreview';
@@ -35,7 +35,10 @@ import { isLockedChatOpen, openLockedChatForNow, requestPin, saveAdvanced, useAd
 import { ChatWallpaperLayer, DisappearingSheet, GeneralChatSettingsSheet, MuteSheet, WallpaperSheet, disappearingLabel, muteLabel, saveChatSettings } from '../components/chat/ChatSettingsSheets';
 import { OPEN_CHAT_EVENT } from '../services/messageAlerts';
 import { ChatCardsContext, ContactCard, LocationCard, PollCard, type ChatCardsEnv } from '../components/chat/ChatCardBubbles';
-import { contactAsDraft, pollAsDraft, sendChatCard, type ContactDraft, type LocationDraft, type PollDraft } from '../services/chatCards';
+import { EventCard } from '../components/chat/EventCard';
+import { UploadTray } from '../components/chat/media/UploadTray';
+import { durationLabel, fileProblem, isBlockedFile, kindOfFile, onMediaSent, photoAsInlineData, queueMedia, type OutgoingMedia } from '../services/mediaSend';
+import { contactAsDraft, pollAsDraft, sendChatCard, type ContactDraft, type EventDraft, type LocationDraft, type PollDraft } from '../services/chatCards';
 import { fillPlaceholders, matchShortcuts, slashQuery, useQuickReplies, type QuickReply } from '../services/quickReplies';
 
 interface MessagesPageProps {
@@ -72,7 +75,7 @@ export const timeLabel = (timestamp: number) => new Date(timestamp).toLocaleTime
 const MAX_MESSAGE_LENGTH = 2000;
 const INPUT_MAX_HEIGHT = 100;
 export const dedupeMessages = (rows: DirectMessage[]) => { const m = new Map(rows.map(x => [x._id, x])); return [...m.values()].sort((a,b)=>a.createdAt-b.createdAt); };
-const messagesAreEqual = (c: DirectMessage[], n: DirectMessage[]) => c.length===n.length && c.every((msg,i)=>{ const nx=n[i]; return msg._id===nx._id && msg.senderId===nx.senderId && msg.receiverId===nx.receiverId && msg.text===nx.text && msg.mediaUrl===nx.mediaUrl && msg.mediaType===nx.mediaType && JSON.stringify(msg.attachments||[])===JSON.stringify(nx.attachments||[]) && msg.createdAt===nx.createdAt && msg.readAt===nx.readAt && msg.editedAt===nx.editedAt && Boolean(msg.deletedForEveryone)===Boolean(nx.deletedForEveryone) && msg.replyTo?.id===nx.replyTo?.id && msg.viewOnce===nx.viewOnce && msg.viewedAt===nx.viewedAt && JSON.stringify(msg.location||null)===JSON.stringify(nx.location||null) && JSON.stringify(msg.poll||null)===JSON.stringify(nx.poll||null) && JSON.stringify(msg.contact||null)===JSON.stringify(nx.contact||null); });
+const messagesAreEqual = (c: DirectMessage[], n: DirectMessage[]) => c.length===n.length && c.every((msg,i)=>{ const nx=n[i]; return msg._id===nx._id && msg.senderId===nx.senderId && msg.receiverId===nx.receiverId && msg.text===nx.text && msg.mediaUrl===nx.mediaUrl && msg.mediaType===nx.mediaType && JSON.stringify(msg.attachments||[])===JSON.stringify(nx.attachments||[]) && msg.createdAt===nx.createdAt && msg.readAt===nx.readAt && msg.editedAt===nx.editedAt && Boolean(msg.deletedForEveryone)===Boolean(nx.deletedForEveryone) && msg.replyTo?.id===nx.replyTo?.id && msg.viewOnce===nx.viewOnce && msg.viewedAt===nx.viewedAt && JSON.stringify(msg.location||null)===JSON.stringify(nx.location||null) && JSON.stringify(msg.poll||null)===JSON.stringify(nx.poll||null) && JSON.stringify(msg.contact||null)===JSON.stringify(nx.contact||null) && (msg.event?.rev??-1)===(nx.event?.rev??-1) && (msg.event?.status??'')===(nx.event?.status??''); });
 /** Messages per page when a chat opens / for each "Load earlier messages" (slow networks). */
 const CHAT_PAGE = 50;
 export const EDIT_WINDOW_MS = 15 * 60 * 1000;
@@ -107,7 +110,7 @@ export const getMessageAttachments = (message:DirectMessage):ChatAttachmentItem[
   }
   message.attachments?.forEach((attachment,index)=>{
     const kind = attachment.mimeType.startsWith('image/') ? 'image' : attachment.mimeType.startsWith('video/') ? 'video' : attachment.mimeType.startsWith('audio/') ? 'audio' : 'file';
-    add({ id:`${message._id}-attachment-${index}`, url:assetUrl(attachment.url), name:attachment.name, mimeType:attachment.mimeType, size:attachment.size, kind });
+    add({ id:`${message._id}-attachment-${index}`, url:assetUrl(attachment.url), name:attachment.name, mimeType:attachment.mimeType, size:attachment.size, kind, ...(attachment.caption ? { caption:attachment.caption } : {}), ...(attachment.duration ? { duration:attachment.duration } : {}) });
   });
   const text = message.text || '';
   if (text.startsWith('[IMAGE]')) {
@@ -216,6 +219,7 @@ export const MessageBubble: React.FC<{
     <div role="status" aria-label="Photo loading" className="relative grid h-[200px] w-full place-items-center rounded-md bg-[#E9EDEF] text-[#667781]"><Loader2 size={26} className="animate-spin" /><span className="absolute bottom-1.5 right-2"><MessageMeta message={message} isMine={isMine} /></span></div>
   </div>;
   // Echat Chat cards: a poll, a shared place or a live location.
+  if (message.event) return <EventCard messageId={message._id} event={message.event} isMine={isMine} meta={meta} quote={quote} bubbleClass={bubble} sending={isSendingMessage(message)} />;
   if (message.poll) return <PollCard messageId={message._id} poll={message.poll} isMine={isMine} meta={meta} quote={quote} bubbleClass={bubble} sending={isSendingMessage(message)} />;
   if (message.contact) return <ContactCard contact={message.contact} isMine={isMine} meta={meta} quote={quote} bubbleClass={bubble} />;
   if (message.location) return <LocationCard messageId={message._id} location={message.location} isMine={isMine} meta={meta} quote={quote} bubbleClass={bubble} />;
@@ -241,7 +245,7 @@ export const MessageBubble: React.FC<{
 
   const media = attachments.filter(item => item.kind === 'image' || item.kind === 'video');
   const files = attachments.filter(item => item.kind !== 'image' && item.kind !== 'video');
-  const onlyMedia = media.length > 0 && !displayText && !files.length;
+  const onlyMedia = media.length > 0 && !displayText && !files.length && !media[media.length - 1].caption;
   return <div className={`${bubble} ${media.length ? 'w-[280px] max-w-full p-[3px]' : 'px-2 pb-1.5 pt-1.5'}`}>
     {message.autoReply && <AutoReplyLabel />}
     {quote && <div className={media.length ? 'px-1 pt-1' : ''}>{quote}</div>}
@@ -249,9 +253,10 @@ export const MessageBubble: React.FC<{
       <button type="button" onClick={()=>onOpenMedia(item.id)} aria-label={`Open ${item.kind === 'image' ? 'photo' : 'video'} full screen`} className={`relative block w-full overflow-hidden rounded-md bg-black/5 ${index ? 'mt-[3px]' : ''}`}>
         {item.kind === 'image'
           ? <img src={item.url} alt="Photo" loading="lazy" className="block max-h-[340px] min-h-[120px] w-full object-cover"/>
-          : <><video src={item.url} muted playsInline preload="metadata" className="block max-h-[340px] min-h-[120px] w-full bg-black object-cover"/><span className="absolute inset-0 grid place-items-center"><span className="grid h-12 w-12 place-items-center rounded-full bg-black/50 text-white"><Play size={24} fill="currentColor" className="ml-0.5"/></span></span></>}
-        {onlyMedia && index === media.length - 1 && <span className="absolute bottom-1.5 right-2"><MessageMeta message={message} isMine={isMine} light /></span>}
+          : <><video src={item.url} muted playsInline preload="metadata" className="block max-h-[340px] min-h-[120px] w-full bg-black object-cover"/><span className="absolute inset-0 grid place-items-center"><span className="grid h-12 w-12 place-items-center rounded-full bg-black/50 text-white"><Play size={24} fill="currentColor" className="ml-0.5"/></span></span>{item.duration ? <span className="absolute bottom-1.5 left-2 rounded bg-black/55 px-1.5 py-0.5 text-[11px] font-semibold text-white">{durationLabel(item.duration)}</span> : null}</>}
+        {onlyMedia && !item.caption && index === media.length - 1 && <span className="absolute bottom-1.5 right-2"><MessageMeta message={message} isMine={isMine} light /></span>}
       </button>
+      {item.caption && <p className="whitespace-pre-wrap break-words px-1.5 pb-1 pt-1 text-[14px]" dir="auto" data-testid="media-caption-text">{item.caption}</p>}
     </ChatMediaGate>)}
     {files.map(item => <div key={item.id} className={`flex min-w-0 items-center gap-3 rounded-md bg-black/[0.05] p-2 ${media.length ? 'mx-0 mt-[3px]' : 'mb-1'}`}>
       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-white text-[#54656F]">
@@ -276,6 +281,11 @@ export const LocationSheet = lazy(() => import('../components/chat/ChatCardSheet
 export const PollSheet = lazy(() => import('../components/chat/ChatCardSheets').then(module => ({ default: module.PollSheet })));
 export const ContactSheet = lazy(() => import('../components/chat/ChatCardSheets').then(module => ({ default: module.ContactSheet })));
 const CreateGroupSheet = lazy(() => import('../components/chat/GroupChat').then(module => ({ default: module.CreateGroupSheet })));
+/** Camera, photo / video picker (with editor and trimmer), media library and event form: each its own chunk. */
+export const ChatCamera = lazy(() => import('../components/chat/media/ChatCamera').then(module => ({ default: module.ChatCamera })));
+export const MediaComposer = lazy(() => import('../components/chat/media/MediaComposer').then(module => ({ default: module.MediaComposer })));
+export const ChatMediaLibrary = lazy(() => import('../components/chat/media/ChatMediaLibrary').then(module => ({ default: module.ChatMediaLibrary })));
+export const EventSheet = lazy(() => import('../components/chat/ChatEventSheets').then(module => ({ default: module.EventSheet })));
 
 const EmojiPickerPanel = lazy(async () => {
   const { default: Picker, Categories, SkinTonePickerLocation, SuggestionMode, Theme } = await import('emoji-picker-react');
@@ -317,14 +327,18 @@ interface ComposerProps {
   focusSignal?:number;
   /** Chat settings "Enter is send": off = Enter makes a new line. */
   enterIsSend?:boolean;
-  /** Echat Chat only: + menu also offers Location, Poll and Contact. */
-  cardActions?:{ onLocation:()=>void; onPoll:()=>void; onContact:()=>void };
+  /** Echat Chat only: + menu also offers Location, Poll, Contact and Event. */
+  cardActions?:{ onLocation:()=>void; onPoll:()=>void; onContact:()=>void; onEvent?:()=>void };
+  /** Photos / videos from the gallery or camera, checked and captioned in the media screen, go here (upload queue). */
+  onSendMediaItems?:(items:OutgoingMedia[])=>void;
+  /** Shown on the media screen ("To Ama"). */
+  mediaRecipient?:string;
   /** Echat Chat only: the quick reply button and "/" shortcuts. recipientName fills {{name}} (none in groups). */
   quickReplies?:{ uid:string; recipientName?:string|null };
 }
 const iconButton = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#54656F] transition hover:bg-[#F0F2F5] hover:text-[#1A1A1A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40';
 
-export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, onSend, onSendMedia, onSendAttachments, sending, uploadStatus, onTyping, onRecording, topBar, editing, focusSignal, enterIsSend = true, cardActions, quickReplies }) => {
+export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, onSend, onSendMedia, onSendAttachments, sending, uploadStatus, onTyping, onRecording, topBar, editing, focusSignal, enterIsSend = true, cardActions, quickReplies, onSendMediaItems, mediaRecipient }) => {
   // Android keyboards can re-insert the word they were composing right after the box is cleared
   // (the "Ok bro" stays in the box). Ignore that echo, and remount the textarea so the keyboard restarts empty.
   const lastSentRef = useRef<{ text: string; at: number } | null>(null);
@@ -353,9 +367,9 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
   const recSecsRef = useRef(0);
   recSecsRef.current = recSecs;
   useEffect(() => { if (focusSignal) textareaRef.current?.focus(); }, [focusSignal]);
-  const [showCamera, setShowCamera] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const camStreamRef = useRef<MediaStream|null>(null);
+  // The camera (full screen) and the media screen (preview, edit, captions, send).
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [picked, setPicked] = useState<{ files: File[]; fromCamera?: boolean; duration?: number } | null>(null);
   const recRef = useRef<MediaRecorder|null>(null);
   const [recStream, setRecStream] = useState<MediaStream|null>(null);
   // What to do when the recorder stops: listen first (preview), send at once, or throw away.
@@ -395,11 +409,15 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
   useEffect(() => { if(!pickerOpen) return; const onDown=(e:MouseEvent|TouchEvent)=>{ const t=e.target as Node; if(panelRef.current?.contains(t)||emojiButtonRef.current?.contains(t)) return; setPickerOpen(false); }; const onKey=(e:KeyboardEvent)=>{ if(e.key==='Escape') setPickerOpen(false); }; document.addEventListener('mousedown',onDown); document.addEventListener('touchstart',onDown); document.addEventListener('keydown',onKey); return ()=>{ document.removeEventListener('mousedown',onDown); document.removeEventListener('touchstart',onDown); document.removeEventListener('keydown',onKey); }; }, [pickerOpen]);
   useEffect(() => { if(!attachSheetOpen) return; const onDown=(e:MouseEvent|TouchEvent)=>{ const t=e.target as Node; if(attachMenuRef.current?.contains(t)) return; setAttachSheetOpen(false); }; const onKey=(e:KeyboardEvent)=>{ if(e.key==='Escape') setAttachSheetOpen(false); }; document.addEventListener('mousedown',onDown); document.addEventListener('touchstart',onDown); document.addEventListener('keydown',onKey); return ()=>{ document.removeEventListener('mousedown',onDown); document.removeEventListener('touchstart',onDown); document.removeEventListener('keydown',onKey); }; }, [attachSheetOpen]);
   useEffect(() => { if(!notice) return; const t=window.setTimeout(()=>setNotice(''),3000); return ()=>window.clearTimeout(t); }, [notice]);
-  useEffect(() => { if(!showCamera) return; let alive=true; navigator.mediaDevices.getUserMedia({video:true}).then(s=>{ if(!alive) return; camStreamRef.current=s; if(videoRef.current) videoRef.current.srcObject=s; }).catch(()=>setNotice('Camera permission denied. Allow camera in browser.')); return ()=>{ alive=false; camStreamRef.current?.getTracks().forEach(tr=>tr.stop()); camStreamRef.current=null; }; }, [showCamera]);
 
   const insertEmoji = (emoji: string) => { const el=textareaRef.current; const start=el?.selectionStart ?? value.length; const end=el?.selectionEnd ?? value.length; const next=value.slice(0,start)+emoji+value.slice(end); if(next.length>MAX_MESSAGE_LENGTH) return; onChange(next); setCaret({position:start+emoji.length, tick:Date.now()}); };
   const addFiles = (event:React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.currentTarget.files || []);
+    const all = Array.from(event.currentTarget.files || []);
+    // Web pages and SVG drawings can run code when opened: chats never take them (the server refuses them too).
+    const files = all.filter(file => !isBlockedFile(file));
+    if (files.length < all.length) setNotice('Web page and SVG files can\'t be sent in a chat.');
+    const tooBig = files.find(file => kindOfFile(file) === 'file' && fileProblem(file));
+    if (tooBig) setNotice(fileProblem(tooBig));
     if(files.length) setPendingAttachments(current=>[...current,...files.map(file=>({
       id:crypto.randomUUID(),
       file,
@@ -464,19 +482,38 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
     if(!voicePreview||voiceSending) return;
     if(await sendVoiceBlob(voicePreview.blob)) setVoicePreview(null);
   };
-  const takePhoto = () => { const v=videoRef.current; if(!v) return; const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight; c.getContext('2d')?.drawImage(v,0,0); void onSendMedia(`[IMAGE]${c.toDataURL('image/jpeg',0.85)}`); setShowCamera(false); };
+  /** Gallery: the media screen (preview, edit, captions) when this chat has the upload queue; else the old attachment box. */
+  const pickMedia = (event:React.ChangeEvent<HTMLInputElement>) => {
+    if(!onSendMediaItems) { addFiles(event); return; }
+    const files = Array.from(event.currentTarget.files || []);
+    event.currentTarget.value='';
+    setAttachSheetOpen(false);
+    if(files.length) setPicked({ files });
+  };
+  const captured = async (files:File[], meta?:{ duration?:number }) => {
+    setCameraOpen(false);
+    if(onSendMediaItems) { setPicked({ files, fromCamera:true, duration:meta?.duration }); return; }
+    // Older chat screens: a camera photo goes as before (kept in the message, queued when offline).
+    const photo = files.find(file => kindOfFile(file) === 'image');
+    if(photo) { try { await onSendMedia(`[IMAGE]${await photoAsInlineData(photo)}`); } catch { setNotice('Could not send the photo. Please try again.'); } }
+    else setNotice('Videos can be sent from Photo or video.');
+  };
   return (
     <form onSubmit={e=>{e.preventDefault(); void submit();}} className="relative shrink-0 bg-[#F0F2F5] px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-3 md:pb-2">
       {pickerOpen && <div ref={panelRef} className="absolute bottom-full left-2 right-2 z-30 mb-2 max-h-[45dvh] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-md sm:right-auto sm:w-[22rem]"><Suspense fallback={<div className="flex h-40 items-center justify-center text-sm text-slate-500">Loading emojis…</div>}><EmojiPickerPanel onPick={insertEmoji} /></Suspense></div>}
       {attachSheetOpen && <div ref={attachMenuRef} role="menu" aria-label="Attach media" className="absolute bottom-full left-2 z-40 mb-2 w-56 overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
-        <button type="button" role="menuitem" onClick={()=>photoVideoFileRef.current?.click()} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><ImageIcon size={18}/>Photo or video</button>
-        <button type="button" role="menuitem" onClick={()=>fileRef.current?.click()} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><FileText size={18}/>File</button>
-        <button type="button" role="menuitem" onClick={()=>{setAttachSheetOpen(false);setShowCamera(true);}} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><Camera size={18}/>Camera</button>
+        <button type="button" role="menuitem" data-testid="attach-gallery" onClick={()=>photoVideoFileRef.current?.click()} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><ImageIcon size={18}/>Photo or video</button>
+        <button type="button" role="menuitem" data-testid="attach-camera" onClick={()=>{setAttachSheetOpen(false);setCameraOpen(true);}} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><Camera size={18}/>Camera</button>
+        <button type="button" role="menuitem" data-testid="attach-document" onClick={()=>fileRef.current?.click()} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><FileText size={18}/>Document</button>
         {cardActions && <button type="button" role="menuitem" data-testid="attach-location" onClick={()=>{setAttachSheetOpen(false);cardActions.onLocation();}} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><MapPin size={18}/>Location</button>}
         {cardActions && <button type="button" role="menuitem" data-testid="attach-poll" onClick={()=>{setAttachSheetOpen(false);cardActions.onPoll();}} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><BarChart3 size={18}/>Poll</button>}
         {cardActions && <button type="button" role="menuitem" data-testid="attach-contact" onClick={()=>{setAttachSheetOpen(false);cardActions.onContact();}} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><UserRound size={18}/>Contact</button>}
+        {cardActions?.onEvent && <button type="button" role="menuitem" data-testid="attach-event" onClick={()=>{setAttachSheetOpen(false);cardActions.onEvent?.();}} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><CalendarDays size={18}/>Event</button>}
       </div>}
-      {showCamera && <div className="absolute bottom-full left-2 right-2 z-30 mb-2 rounded-lg border bg-black p-2 shadow-md"><video ref={videoRef} autoPlay playsInline className="w-full rounded-xl" /><div className="mt-2 flex justify-center gap-2"><button type="button" onClick={takePhoto} className="rounded-full bg-white px-4 py-2 text-sm font-bold">📸 Take Photo</button><button type="button" onClick={()=>setShowCamera(false)} className="rounded-full bg-slate-700 px-4 py-2 text-sm font-bold text-white">Cancel</button></div></div>}
+      {cameraOpen && <Suspense fallback={null}><ChatCamera onCapture={(files, meta)=>void captured(files, meta)} onClose={()=>setCameraOpen(false)} allowVideo={Boolean(onSendMediaItems)} /></Suspense>}
+      {picked && onSendMediaItems && <Suspense fallback={null}><MediaComposer files={picked.files} cameraDuration={picked.duration} recipientName={mediaRecipient}
+        onRetake={picked.fromCamera ? ()=>{ setPicked(null); setCameraOpen(true); } : undefined}
+        onSend={items=>{ setPicked(null); onSendMediaItems(items); }} onClose={()=>setPicked(null)} /></Suspense>}
       {notice && <p role="status" className="mb-2 px-1 text-xs text-slate-500">{notice}</p>}
       {showSlash && <div role="listbox" aria-label="Quick reply shortcuts" data-testid="slash-suggestions" className="absolute bottom-full left-2 right-2 z-30 mb-2 max-h-[40dvh] overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-md sm:right-auto sm:w-[24rem]">
         {slashMatches.map((reply, index) => <button key={reply.id} type="button" role="option" aria-selected={index === 0} data-testid="slash-option" data-shortcut={reply.shortcut} onMouseDown={e=>e.preventDefault()} onClick={()=>insertQuickReply(reply)} className={`block w-full rounded-md px-3 py-2 text-left hover:bg-[#F0F2F5] ${index === 0 ? 'bg-[#F7F8FA]' : ''}`}>
@@ -514,8 +551,8 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
           <textarea ref={textareaRef} value={value} rows={2} maxLength={MAX_MESSAGE_LENGTH} placeholder="Add a caption…" aria-label="Add a caption" disabled={sending} onChange={event=>onChange(event.target.value.slice(0,MAX_MESSAGE_LENGTH))} className="mt-1 block max-h-[90px] min-h-12 w-full resize-y rounded-xl bg-white px-3 py-2 text-sm font-normal text-slate-900 outline-none focus:ring-2 focus:ring-[#0B5C3F]/30 disabled:opacity-60"/>
         </label>
       </div>}
-      <input ref={photoVideoFileRef} type="file" accept="image/*,video/*" multiple className="hidden" disabled={sending} onChange={addFiles} />
-      <input ref={fileRef} type="file" accept="*/*" multiple className="hidden" disabled={sending} onChange={addFiles} />
+      <input ref={photoVideoFileRef} type="file" accept="image/*,video/*" multiple className="hidden" disabled={sending} onChange={pickMedia} data-testid="gallery-input" />
+      <input ref={fileRef} type="file" accept="*/*" multiple className="hidden" disabled={sending} onChange={addFiles} data-testid="document-input" />
       {recording ? <VoiceRecordingBar seconds={recSecs} stream={recStream} onCancel={()=>stopRecording('discard')} onStop={()=>stopRecording('preview')} onSend={()=>stopRecording('send')} />
       : voicePreview ? <VoiceNotePreview blob={voicePreview.blob} seconds={voicePreview.seconds} sending={voiceSending||sending} onSend={()=>void sendVoicePreview()} onDelete={()=>setVoicePreview(null)} /> :
       <div className="flex min-w-0 items-end gap-0.5 sm:gap-1">
@@ -526,7 +563,7 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
           {quickReplies && !editing && !pendingAttachments.length && <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>{ setPickerOpen(false); setAttachSheetOpen(false); setQuickOpen(o=>!o); }} aria-label="Quick replies" aria-expanded={quickOpen} title="Quick replies" data-testid="quick-reply-button" className={`-my-1 -mr-1.5 ml-1 grid h-8 w-8 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-[#F0F2F5] ${quickOpen?'bg-[#E7F1EC] text-[#0B5C3F]':''}`}><Zap size={18}/></button>}
         </div>
         {hasText && canTranslateDraft ? <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>{ setPickerOpen(false); setTranslateOpen(o=>!o); }} aria-label="Translate before sending" aria-expanded={translateOpen} title="Translate before sending" data-testid="composer-translate" className={`${iconButton} ${translateOpen?'bg-[#E7F1EC] text-[#0B5C3F]':''}`}><Languages size={20}/></button>
-        : !editing && <button type="button" onClick={()=>setShowCamera(s=>!s)} aria-label="Camera" title="Take photo" className={`${iconButton} max-[399px]:hidden`} disabled={sending}><Camera size={21}/></button>}
+        : !editing && <button type="button" onClick={()=>{ setPickerOpen(false); setAttachSheetOpen(false); setCameraOpen(true); }} aria-label="Camera" title="Camera" data-testid="composer-camera" className={`${iconButton} max-[399px]:hidden`} disabled={sending}><Camera size={21}/></button>}
         {hasText || pendingAttachments.length ? <button type="submit" disabled={sending} aria-label={editing ? 'Save edit' : 'Send message'} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B5C3F] text-white hover:bg-[#094A33] disabled:opacity-60">{editing ? <Check size={20}/> : <SendHorizontal size={19}/>}</button>
         : editing ? null
         : <button type="button" onClick={startRecording} aria-label="Record a voice message" title="Voice message" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0B5C3F] text-white hover:bg-[#094A33] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40 focus-visible:ring-offset-2"><MicIcon size={20}/></button>}
@@ -628,7 +665,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const [chatReloadKey, setChatReloadKey] = useState(0);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
-  const [uploadStatus, setUploadStatus] = useState('');
+  // Upload progress now shows in the upload tray above the box (services/mediaSend.ts).
+  const uploadStatus = '';
   const [mediaNotice, setMediaNotice] = useState('');
   const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
   // Messages waiting in the offline queue for the open chat (shown under the chat with Pending / Sending / Failed).
@@ -647,6 +685,12 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const loadingConversationsRef = useRef(false);
   const selectedUserIdRef = useRef(selectedUserId);
   selectedUserIdRef.current = selectedUserId;
+  // The open private chat (like groups do): no pop-up / sound for messages in the chat already on screen.
+  useEffect(() => {
+    if (!selectedUserId) return;
+    try { localStorage.setItem('echat_active_chat', selectedUserId); } catch { /* ignore */ }
+    return () => { try { if (localStorage.getItem('echat_active_chat') === selectedUserId) localStorage.removeItem('echat_active_chat'); } catch { /* ignore */ } };
+  }, [selectedUserId]);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
 
@@ -1044,9 +1088,10 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     window.addEventListener('echat:chat-deleted', onDeleted);
     return () => { window.removeEventListener('echat:messages-expired', onExpired); window.removeEventListener('echat:chat-deleted', onDeleted); };
   }, [loadConversations]);
-  const openChatAction = (action: 'contact' | 'search' | 'mute' | 'wallpaper' | 'disappearing' | 'settings' | 'clear' | 'delete' | 'block') => {
+  const openChatAction = (action: 'contact' | 'media' | 'search' | 'mute' | 'wallpaper' | 'disappearing' | 'settings' | 'clear' | 'delete' | 'block') => {
     setChatMenuOpen(false); setChatActionError('');
     if (action === 'contact' && selectedUser) onViewProfile(selectedUser.id);
+    else if (action === 'media') setLibraryOpen(true);
     else if (action === 'search') { setSearchOpen(true); setSearchText(''); }
     else if (action === 'clear') { setClearError(''); setClearOpen(true); }
     else if (action === 'delete') setDeleteChatOpen(true);
@@ -1213,9 +1258,10 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   }, [conversations, contacts, currentUser?.id]);
   const canEditMessage = (m:DirectMessage) => m.senderId===currentUser?.id && isPlainText(m) && Date.now()-m.createdAt<=EDIT_WINDOW_MS;
   /** Echat Chat: send a location or a poll into this chat (needs a connection: not queued offline). */
-  const [cardSheet, setCardSheet] = useState<'location'|'poll'|'contact'|null>(null);
-  useEffect(() => { setCardSheet(null); }, [selectedUserId]);
-  const sendCard = async (card:{location:LocationDraft}|{poll:PollDraft}|{contact:ContactDraft}) => {
+  const [cardSheet, setCardSheet] = useState<'location'|'poll'|'contact'|'event'|null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  useEffect(() => { setCardSheet(null); setLibraryOpen(false); }, [selectedUserId]);
+  const sendCard = async (card:{location:LocationDraft}|{poll:PollDraft}|{contact:ContactDraft}|{event:EventDraft}) => {
     const to = selectedUserIdRef.current;
     if(!to) throw new Error('Choose a chat first.');
     if(!navigator.onLine) throw new Error('You are offline. Connect to the internet to send this.');
@@ -1262,43 +1308,37 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     setHighlightId(id);
     window.setTimeout(()=>setHighlightId(current=>current===id?null:current), 1600);
   };
+  /** Documents (and photos in older screens): the upload queue shows progress, Retry and Cancel above the box. */
   const sendAttachments = async (files:File[], caption:string):Promise<number> => {
-    if(!selectedUserId||!files.length||sending)return 0;
-    const receiverId=selectedUserId;
-    setSending(true);
+    if(!selectedUserId||!files.length) return 0;
+    const problem = files.map(fileProblem).find(Boolean);
+    if(problem) { setSendError(problem); return 0; }
     setSendError('');
-    let sentCount=0;
-    try {
-      for(let offset=0;offset<files.length;offset+=10) {
-        const batch=files.slice(offset,offset+10);
-        const attachments:MessageAttachment[]=[];
-        for(const file of batch) {
-          setUploadStatus(`Uploading ${file.name}…`);
-          const mimeType=inferredMimeType(file);
-          const uploadFile=file.type===mimeType?file:new File([file],file.name,{type:mimeType});
-          let url:string;
-          if(mimeType.startsWith('video/')) {
-            url=(await api.uploadReelFile(uploadFile,(_percent,status)=>setUploadStatus(status||`Uploading ${file.name}…`))).url;
-          } else {
-            url=await api.uploadFile(uploadFile);
-          }
-          attachments.push({url,name:file.name,mimeType,size:file.size});
-        }
-        setUploadStatus('Sending attachments…');
-        const sent=await api.sendDm(receiverId,sentCount===0?caption:'',attachments,currentUser?.id);
-        updateConversationPreview(sent, selectedUser?.id === receiverId ? selectedUser : conversations.find(item => item.user.id === receiverId)?.user);
-        if(selectedUserIdRef.current===receiverId){isNearBottomRef.current=true;setMessages(current=>dedupeMessages([...current,sent]));}
-        sentCount+=batch.length;
-      }
-    } catch(err) {
-      console.error('[DM] Attachment send failed',err);
-      setSendError('Could not send all attachments. Please retry.');
-    } finally {
-      setUploadStatus('');
-      setSending(false);
-    }
-    return sentCount;
+    const reply=replyTo;
+    queueMedia({ kind:'dm', id:selectedUserId }, files.map(file => ({ id:newClientId(), file, kind:kindOfFile(file) })), { text:caption, replyToId:reply?._id });
+    if(reply) setReplyTo(null);
+    isNearBottomRef.current=true;
+    return files.length;
   };
+  /** Photos / videos from the media screen. Offline: camera-style photos wait in the offline queue instead. */
+  const sendMediaItems = (items:OutgoingMedia[]) => {
+    if(!selectedUserId||!items.length) return;
+    if(!navigator.onLine && items.every(item => item.kind === 'image') && items.length <= 5) {
+      void (async () => { for (const item of items) { const data = await photoAsInlineData(item.file).catch(() => ''); if (data) await sendMedia(`[IMAGE]${data}`); } setMediaNotice('You are offline. The photos will send when you are back online.'); })();
+      return;
+    }
+    const reply=replyTo;
+    queueMedia({ kind:'dm', id:selectedUserId }, items, { replyToId:reply?._id });
+    if(reply) setReplyTo(null);
+    isNearBottomRef.current=true;
+  };
+  // A queued upload finished: the message joins this chat at once (the live update brings it too; no doubles).
+  useEffect(() => onMediaSent((chat, message) => {
+    if(chat.kind!=='dm') return;
+    const sent = message as DirectMessage;
+    if(chat.id===selectedUserIdRef.current) setMessages(current=>dedupeMessages([...current,sent]));
+    setConversations(previous => { const existing = previous.find(row => row.user.id === chat.id); return existing ? [{ ...existing, lastMessage: sent }, ...previous.filter(row => row.user.id !== chat.id)] : previous; });
+  }), []);
   const openMedia = (id:string) => {
     const index=mediaItems.findIndex(item=>item.id===id);
     if(index>=0)setViewerIndex(index);
@@ -1394,6 +1434,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
                 <div role="menu" data-testid="chat-menu" className="absolute right-0 top-11 z-40 max-h-[75dvh] w-60 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
                   {([
                     ['contact', <UserRound key="i" size={18}/>, 'View contact'],
+                    ['media', <FolderOpen key="i" size={18}/>, 'Media, links and docs'],
                     ['search', <Search key="i" size={18}/>, 'Search'],
                     ['mute', chatMuted ? <Bell key="i" size={18}/> : <BellOff key="i" size={18}/>, chatMuted ? 'Unmute notifications' : 'Mute notifications'],
                     ['wallpaper', <ImageIcon key="i" size={18}/>, 'Chat wallpaper'],
@@ -1454,9 +1495,12 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
             <p className="text-sm text-[#54656F]">{`You blocked ${selectedUser.name}. You can't send or get messages and calls.`}</p>
             <button type="button" onClick={()=>void toggleBlock(false)} disabled={chatActionBusy} className="rounded-md px-3 py-1.5 text-sm font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5] disabled:opacity-60">{chatActionBusy ? 'Unblocking…' : 'Unblock'}</button>
           </div> :
-          <div className="z-10 shrink-0"><div className="md:hidden"><OfflineQueueBanner uid={currentUser?.id} compact /></div><MessageComposer enterIsSend={chatSettings.enterIsSend !== false} key={selectedUserId||'none'} focusSignal={focusSignal} editing={Boolean(editing)} topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]"/><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16}/></button></div> : replyTo ? <ReplyQuote name={replyTo.senderId===currentUser?.id ? 'You' : (selectedUser?.name || 'Message')} preview={`Replying to ${replyTo.senderId===currentUser?.id ? 'yourself' : (selectedUser?.name?.split(' ')[0] || 'message')}: ${messagePreview(replyTo)}`} onClose={()=>setReplyTo(null)} /> : null} value={draft} onChange={setDraft} onSend={()=>{ myActivity.sent(); return send(); }} onSendMedia={text=>{ myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files,caption)=>{ myActivity.sent(); return sendAttachments(files,caption); }} sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording} cardActions={isMessenger ? { onLocation:()=>setCardSheet('location'), onPoll:()=>setCardSheet('poll'), onContact:()=>{ setPeopleWanted(true); setCardSheet('contact'); } } : undefined} quickReplies={isMessenger && currentUser?.id ? { uid: currentUser.id, recipientName: selectedUser?.name } : undefined}/></div>}
+          <div className="z-10 shrink-0"><div className="md:hidden"><OfflineQueueBanner uid={currentUser?.id} compact /></div><UploadTray chat={selectedUserId ? { kind:'dm', id:selectedUserId } : null} /><MessageComposer enterIsSend={chatSettings.enterIsSend !== false} key={selectedUserId||'none'} focusSignal={focusSignal} editing={Boolean(editing)} topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]"/><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16}/></button></div> : replyTo ? <ReplyQuote name={replyTo.senderId===currentUser?.id ? 'You' : (selectedUser?.name || 'Message')} preview={`Replying to ${replyTo.senderId===currentUser?.id ? 'yourself' : (selectedUser?.name?.split(' ')[0] || 'message')}: ${messagePreview(replyTo)}`} onClose={()=>setReplyTo(null)} /> : null} value={draft} onChange={setDraft} onSend={()=>{ myActivity.sent(); return send(); }} onSendMedia={text=>{ myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files,caption)=>{ myActivity.sent(); return sendAttachments(files,caption); }} sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording} cardActions={isMessenger ? { onLocation:()=>setCardSheet('location'), onPoll:()=>setCardSheet('poll'), onContact:()=>{ setPeopleWanted(true); setCardSheet('contact'); }, onEvent:()=>setCardSheet('event') } : undefined}
+            onSendMediaItems={sendMediaItems} mediaRecipient={selectedUser?.name} quickReplies={isMessenger && currentUser?.id ? { uid: currentUser.id, recipientName: selectedUser?.name } : undefined}/></div>}
           {cardSheet==='location' && <Suspense fallback={null}><LocationSheet onSend={draft=>sendCard({location:draft})} onClose={()=>setCardSheet(null)} /></Suspense>}
           {cardSheet==='poll' && <Suspense fallback={null}><PollSheet onSend={draft=>sendCard({poll:draft})} onClose={()=>setCardSheet(null)} /></Suspense>}
+          {cardSheet==='event' && <Suspense fallback={null}><EventSheet onSubmit={draft=>sendCard({event:draft})} onClose={()=>setCardSheet(null)} /></Suspense>}
+          {libraryOpen && <Suspense fallback={null}><ChatMediaLibrary chat={{ kind:'dm', id:selectedUser.id }} title={selectedUser.name} refreshKey={messages[messages.length-1]?._id} onClose={()=>setLibraryOpen(false)} /></Suspense>}
           {cardSheet==='contact' && <Suspense fallback={null}><ContactSheet people={forwardPeople} loading={loadingContacts} myId={currentUser?.id} onSend={sendContacts} onClose={()=>setCardSheet(null)} /></Suspense>}
           {actionFor && <MessageActionSheet onReact={canReact(actionFor) ? emoji=>{ const target=actionFor; setActionFor(null); void reactTo(target, emoji); } : undefined} myReaction={actionFor.reactions?.[currentUser?.id||'']} onForward={canForward(actionFor) ? ()=>{ setForwardFor(actionFor); setActionFor(null); } : undefined} onReport={actionFor.senderId!==currentUser?.id && !isSendingMessage(actionFor) && !String(actionFor._id).startsWith('msg_') ? ()=>{ setReportFor(actionFor); setActionFor(null); } : undefined} onTranslate={translateAction ? ()=>{ translateAction.run(); setActionFor(null); } : undefined} translateLabel={translateAction?.label} preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)} onReply={()=>startReply(actionFor)} onCopy={()=>copyMessage(actionFor)} onEdit={()=>startEdit(actionFor)} onDelete={()=>{ const target=actionFor; setActionFor(null); setDeleteError(''); setDeleteFor(target); }} onClose={()=>setActionFor(null)} />}
           {forwardFor && <ForwardSheet preview={messagePreview(forwardFor)} people={forwardPeople} onSend={person=>forwardTo(forwardFor, person)} onClose={()=>setForwardFor(null)} />}
