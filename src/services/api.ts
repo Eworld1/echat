@@ -883,8 +883,8 @@ export const api = {
     return readResponse<import('../types').SiteConfig>(res, 'Could not save welcome page settings');
   },
 
-  async getUserProfile(id: string): Promise<{ user: User; posts: Post[]; reels?: Post[]; friends: User[]; profileLocked?: 'friends' | 'only_me' }> {
-    const res = await fetch(apiUrl(`/api/users/${id}`), { headers: getHeaders() });
+  async getUserProfile(id: string, signal?: AbortSignal): Promise<{ user: User; posts: Post[]; reels?: Post[]; friends: User[]; profileLocked?: 'friends' | 'only_me' }> {
+    const res = await fetch(apiUrl(`/api/users/${id}`), { headers: getHeaders(), signal });
     return readResponse<{ user: User; posts: Post[]; friends: User[] }>(res, 'User not found');
   },
 

@@ -196,6 +196,43 @@ export function registerChatMediaRoutes(app: Express, deps: ChatMediaDeps) {
     }
   });
 
+  /**
+   * GET /api/chat-media/summary?chat=… → how many photos/videos, links and documents the chat has, and
+   * the newest few photos / videos (for Contact info and Group info). A very long chat stops counting
+   * after 4,000 messages ("capped": the app shows "4,000+").
+   */
+  app.get('/api/chat-media/summary', async (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const [kind, ...rest] = String(req.query.chat || '').split(':');
+    const id = rest.join(':');
+    if ((kind !== 'dm' && kind !== 'group') || !/^[\w-]{1,128}$/.test(id)) return res.status(400).json({ error: 'Choose a chat.' });
+    try {
+      const counts = { media: 0, links: 0, docs: 0 };
+      const recent: LibraryItem[] = [];
+      const cache = new Map<string, string>();
+      let before = 0, scanned = 0, more = true;
+      while (more && scanned < SCAN_MAX) {
+        const page = await deps.page(user.id, { kind, id }, before, SCAN_PAGE);
+        if (!page) return res.status(404).json({ error: 'Chat not found' });
+        for (const message of page.messages) {
+          const media = itemsOf(message, 'media', recent.length < 6 ? names(cache, message.senderId) : '');
+          counts.media += media.length;
+          counts.links += itemsOf(message, 'links', '').length;
+          counts.docs += itemsOf(message, 'docs', '').length;
+          for (const item of media) if (recent.length < 6) recent.push(item);
+          before = Number(message.createdAt);
+          scanned += 1;
+        }
+        more = page.hasMore && page.messages.length > 0;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ counts, recent, capped: more });
+    } catch (error) {
+      console.error('[ChatMedia] summary failed:', (error as Error).message);
+      res.status(503).json({ error: 'Could not load this chat\'s media. Please try again.' });
+    }
+  });
+
   /** A camera photo / clip kept inside a message: only for people who can see that message. */
   app.get('/api/chat-media/inline/:messageId', async (req, res) => {
     const user = authed(req, res); if (!user) return;

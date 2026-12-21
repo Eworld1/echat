@@ -154,6 +154,18 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
   };
 
   /** My groups, newest activity first, with the last message I can see and my unread count. */
+  /** Contact info: the groups I share with this person (only groups I am in, so nothing about other groups leaks). */
+  app.get('/api/chat-groups/in-common/:userId', (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const other = String(req.params.userId || '');
+    if (!ID_PATTERN.test(other) || other === user.id) return res.json({ groups: [] });
+    const groups = db.chatGroupsFor(user.id).filter(group => group.members.includes(other))
+      .map(group => ({ id: group.id, name: group.name, photo: realAvatar(group.photo), memberCount: group.members.length }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ groups });
+  });
+
   app.get('/api/chat-groups', async (req, res) => {
     const user = authed(req, res); if (!user) return;
     try {
@@ -509,6 +521,18 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
     if (reason.length < 3) return res.status(400).json({ error: 'Choose why you are reporting this message.' });
     const said = message.deletedForEveryone ? '(deleted)' : messagePreview(message).slice(0, 300);
     const result = deps.reportMessage(user, `${reason}\nGroup "${group.name}" (${group.id}), message (${message._id}) from ${nameOf(message.senderId)} (${message.senderId}): ${said}`, message.senderId);
+    if (result.error) return res.status(429).json({ error: result.error });
+    res.status(201).json({ success: true });
+  });
+
+  /** Report the group itself (its name, photo or what it is for) to the Echat team. Members only. */
+  app.post('/api/chat-groups/:id/report', async (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const group = memberGroup(req, res, user); if (!group) return;
+    const reason = String(req.body?.reason || '').trim().slice(0, 300);
+    if (reason.length < 3) return res.status(400).json({ error: 'Choose why you are reporting this group.' });
+    const owner = group.createdBy || group.admins[0] || user.id;
+    const result = deps.reportMessage(user, `${reason}\nGroup "${group.name}" (${group.id}), created by ${nameOf(owner)} (${owner}), ${group.members.length} members. Description: ${(group.description || '-').slice(0, 300)}`, owner);
     if (result.error) return res.status(429).json({ error: result.error });
     res.status(201).json({ success: true });
   });

@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { Archive, ArchiveRestore, ArrowLeft, Ban, CalendarDays, FolderOpen, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Languages, MessageSquare, Paperclip, SquarePen, MapPin, BarChart3, Zap, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Ban, CalendarDays, FolderOpen, Star, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Languages, MessageSquare, Paperclip, SquarePen, MapPin, BarChart3, Zap, Phone, Play, SendHorizontal, Smile, Video, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
@@ -37,6 +37,7 @@ import { OPEN_CHAT_EVENT } from '../services/messageAlerts';
 import { ChatCardsContext, ContactCard, LocationCard, PollCard, type ChatCardsEnv } from '../components/chat/ChatCardBubbles';
 import { EventCard } from '../components/chat/EventCard';
 import { UploadTray } from '../components/chat/media/UploadTray';
+import { useStarredIds } from '../services/chatInfo';
 import { durationLabel, fileProblem, isBlockedFile, kindOfFile, onMediaSent, photoAsInlineData, queueMedia, type OutgoingMedia } from '../services/mediaSend';
 import { contactAsDraft, pollAsDraft, sendChatCard, type ContactDraft, type EventDraft, type LocationDraft, type PollDraft } from '../services/chatCards';
 import { fillPlaceholders, matchShortcuts, slashQuery, useQuickReplies, type QuickReply } from '../services/quickReplies';
@@ -160,8 +161,9 @@ export const DayPill: React.FC<{ time: number }> = ({ time }) => (
 /** A message shown at once on Send, still on its way to the server (clock instead of a tick). */
 export const isSendingMessage = (message: Pick<DirectMessage, '_id'>) => String(message._id).startsWith('temp_');
 
-const MessageMeta: React.FC<{ message: DirectMessage; isMine: boolean; light?: boolean }> = ({ message, isMine, light }) => (
+const MessageMeta: React.FC<{ message: DirectMessage; isMine: boolean; light?: boolean; starred?: boolean }> = ({ message, isMine, light, starred }) => (
   <span className={`inline-flex items-center gap-1 whitespace-nowrap text-[11px] leading-none ${light ? 'text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.6)]' : 'text-[#667781]'}`}>
+    {starred && <Star size={11} fill="currentColor" aria-label="Starred" data-testid="starred-mark" />}
     {message.editedAt && !message.deletedForEveryone && <span>Edited</span>}
     <span>{timeLabel(message.createdAt)}</span>
     {isMine && (isSendingMessage(message)
@@ -192,7 +194,9 @@ export const MessageBubble: React.FC<{
   myId?: string;
   /** Missed call row: "Call back" (voice or video). */
   onCallBack?: (video: boolean) => void;
-}> = ({message, isMine, tail = false, onOpenMedia, onDownload, onQuoteClick, partnerName, myId, onCallBack}) => {
+  /** I starred this message (a small star next to the time). */
+  starred?: boolean;
+}> = ({message, isMine, tail = false, onOpenMedia, onDownload, onQuoteClick, partnerName, myId, onCallBack, starred}) => {
   // Opened from the phone's saved copy: voice notes / camera photos come back from IndexedDB at once.
   const placeholder = message.text === '[VOICE]' || message.text === '[IMAGE]';
   const [restored, setRestored] = useState<string | null>(null);
@@ -206,7 +210,7 @@ export const MessageBubble: React.FC<{
   const text = message.text || '';
   // Echat Chat only: someone else's words can show translated (the message itself never changes).
   const translation = useMessageTranslation(message._id, wordsOf(message), isMine);
-  const meta = <MessageMeta message={message} isMine={isMine} />;
+  const meta = <MessageMeta message={message} isMine={isMine} starred={starred} />;
   const bubble = `ec-bubble relative rounded-lg text-[14.5px] leading-[19px] text-[#111B21] ${BUBBLE_SHADOW} ${isMine ? 'bg-[#D9FDD3]' : 'bg-white'} ${tail ? (isMine ? 'rounded-tr-none' : 'rounded-tl-none') : ''}`;
   // Room at the end of the last line so the time never covers the words.
   const spacer = <span aria-hidden="true" className="inline-block" style={{ width: (isMine ? 62 : 44) + (message.editedAt ? 40 : 0) }} />;
@@ -254,7 +258,7 @@ export const MessageBubble: React.FC<{
         {item.kind === 'image'
           ? <img src={item.url} alt="Photo" loading="lazy" className="block max-h-[340px] min-h-[120px] w-full object-cover"/>
           : <><video src={item.url} muted playsInline preload="metadata" className="block max-h-[340px] min-h-[120px] w-full bg-black object-cover"/><span className="absolute inset-0 grid place-items-center"><span className="grid h-12 w-12 place-items-center rounded-full bg-black/50 text-white"><Play size={24} fill="currentColor" className="ml-0.5"/></span></span>{item.duration ? <span className="absolute bottom-1.5 left-2 rounded bg-black/55 px-1.5 py-0.5 text-[11px] font-semibold text-white">{durationLabel(item.duration)}</span> : null}</>}
-        {onlyMedia && !item.caption && index === media.length - 1 && <span className="absolute bottom-1.5 right-2"><MessageMeta message={message} isMine={isMine} light /></span>}
+        {onlyMedia && !item.caption && index === media.length - 1 && <span className="absolute bottom-1.5 right-2"><MessageMeta message={message} isMine={isMine} light starred={starred} /></span>}
       </button>
       {item.caption && <p className="whitespace-pre-wrap break-words px-1.5 pb-1 pt-1 text-[14px]" dir="auto" data-testid="media-caption-text">{item.caption}</p>}
     </ChatMediaGate>)}
@@ -285,6 +289,7 @@ const CreateGroupSheet = lazy(() => import('../components/chat/GroupChat').then(
 export const ChatCamera = lazy(() => import('../components/chat/media/ChatCamera').then(module => ({ default: module.ChatCamera })));
 export const MediaComposer = lazy(() => import('../components/chat/media/MediaComposer').then(module => ({ default: module.MediaComposer })));
 export const ChatMediaLibrary = lazy(() => import('../components/chat/media/ChatMediaLibrary').then(module => ({ default: module.ChatMediaLibrary })));
+const ContactInfo = lazy(() => import('../components/chat/info/ContactInfo').then(module => ({ default: module.ContactInfo })));
 export const EventSheet = lazy(() => import('../components/chat/ChatEventSheets').then(module => ({ default: module.EventSheet })));
 
 const EmojiPickerPanel = lazy(async () => {
@@ -1090,7 +1095,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   }, [loadConversations]);
   const openChatAction = (action: 'contact' | 'media' | 'search' | 'mute' | 'wallpaper' | 'disappearing' | 'settings' | 'clear' | 'delete' | 'block') => {
     setChatMenuOpen(false); setChatActionError('');
-    if (action === 'contact' && selectedUser) onViewProfile(selectedUser.id);
+    if (action === 'contact' && selectedUser) { if (isMessenger) setContactInfoOpen(true); else onViewProfile(selectedUser.id); }
     else if (action === 'media') setLibraryOpen(true);
     else if (action === 'search') { setSearchOpen(true); setSearchText(''); }
     else if (action === 'clear') { setClearError(''); setClearOpen(true); }
@@ -1301,6 +1306,31 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     catch(err) { setClearError(friendlyError(err, 'Could not clear this chat.')); }
     finally { setClearBusy(false); }
   };
+  // Echat Chat: Contact info (opens over the chat; the chat, its scroll and the unsent words stay as they are).
+  const [contactInfoOpen, setContactInfoOpen] = useState(false);
+  useEffect(() => { setContactInfoOpen(false); }, [selectedUserId]);
+  const { ids: starredIds, toggle: toggleStar } = useStarredIds(isMessenger && selectedUserId ? { kind:'dm', id:selectedUserId } : null);
+  const canStar = (m:DirectMessage) => !isSendingMessage(m) && !m.deletedForEveryone && !m.viewOnce && !String(m._id).startsWith('msg_');
+  /** Go to a message (starred list): if it is older than what is loaded, the rest of the chat loads first. */
+  const pendingScrollRef = useRef<string|null>(null);
+  const goToMessage = (id:string) => {
+    if (document.getElementById(`msg-${id}`)) { scrollToMessage(id); return; }
+    const partnerId = selectedUserIdRef.current;
+    if (!olderOnServer || !partnerId || !currentUser?.id) { setMediaNotice('The original message is no longer available'); return; }
+    pendingScrollRef.current = id;
+    invalidateApiReadCache(`dm:conversation:${partnerId}`, currentUser.id);
+    void api.getDmConversation(partnerId, currentUser.id).then(rows => {
+      if (selectedUserIdRef.current !== partnerId) return;
+      setOlderOnServer(false);
+      setMessages(previous => dedupeMessages([...rows, ...previous.filter(message => String(message._id).startsWith('temp'))]));
+    }).catch(() => { pendingScrollRef.current = null; setMediaNotice('Could not load the message. Please try again.'); });
+  };
+  useEffect(() => {
+    const id = pendingScrollRef.current;
+    if (!id) return;
+    const frame = window.requestAnimationFrame(() => { if (document.getElementById(`msg-${id}`)) { pendingScrollRef.current = null; scrollToMessage(id); } });
+    return () => window.cancelAnimationFrame(frame);
+  });
   const scrollToMessage = (id:string) => {
     const el=document.getElementById(`msg-${id}`);
     if(!el){ setMediaNotice('The original message is no longer available'); return; }
@@ -1424,7 +1454,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
         </div> : selectedUser ? <>
           <div className="sticky top-0 z-20 flex min-h-[64px] shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-1.5 sm:gap-3 sm:px-5">
             <button type="button" onClick={()=>setSelectedUserId(null)} className="flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-[#1A1A1A] hover:bg-[#F0F2F5] md:hidden" aria-label="Back"><ArrowLeft size={20}/></button>
-            <button type="button" onClick={()=>onViewProfile(selectedUser.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left sm:gap-3"><PresenceAvatar user={selectedUser} size={40} online={onlineSet.has(selectedUser.id)} /><span className="min-w-0 flex-1"><span className="flex min-w-0 items-center gap-1"><span className="truncate text-base font-semibold text-[#1A1A1A]">{selectedUser.name}</span>{chatMuted && <BellOff size={14} className="shrink-0 text-[#667781]" aria-label={muteLabel(Number(chatSettings.muted?.[partnerKey] || 0))} data-testid="chat-muted-icon" />}{disappearSeconds > 0 && <Timer size={14} className="shrink-0 text-[#667781]" aria-label={`Disappearing messages: ${disappearingLabel(disappearSeconds)}`} data-testid="chat-disappearing-icon" />}</span>{!isOnline ? <span className="block text-[11px] text-slate-400">Offline. Reconnect to load messages</span> : !isConnected ? <span className="block text-[11px] text-slate-400">Connecting…</span> : lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen) ? <span className={`block text-[11px] ${onlineSet.has(selectedUser.id) ? 'font-semibold text-emerald-600' : 'text-slate-500'}`}>{lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen)}</span> : null}</span></button>
+            <button type="button" onClick={()=>(isMessenger ? setContactInfoOpen(true) : onViewProfile(selectedUser.id))} data-testid="chat-header-person" className="flex min-w-0 flex-1 items-center gap-2 text-left sm:gap-3"><PresenceAvatar user={selectedUser} size={40} online={onlineSet.has(selectedUser.id)} /><span className="min-w-0 flex-1"><span className="flex min-w-0 items-center gap-1"><span className="truncate text-base font-semibold text-[#1A1A1A]">{selectedUser.name}</span>{chatMuted && <BellOff size={14} className="shrink-0 text-[#667781]" aria-label={muteLabel(Number(chatSettings.muted?.[partnerKey] || 0))} data-testid="chat-muted-icon" />}{disappearSeconds > 0 && <Timer size={14} className="shrink-0 text-[#667781]" aria-label={`Disappearing messages: ${disappearingLabel(disappearSeconds)}`} data-testid="chat-disappearing-icon" />}</span>{!isOnline ? <span className="block text-[11px] text-slate-400">Offline. Reconnect to load messages</span> : !isConnected ? <span className="block text-[11px] text-slate-400">Connecting…</span> : lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen) ? <span className={`block text-[11px] ${onlineSet.has(selectedUser.id) ? 'font-semibold text-emerald-600' : 'text-slate-500'}`}>{lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen)}</span> : null}</span></button>
             <button type="button" onClick={()=>startDmCall('audio')} title="Voice call" aria-label="Voice call" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#54656F] hover:bg-[#F0F2F5] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40"><Phone size={20}/></button>
             <button type="button" onClick={()=>startDmCall('video')} title="Video call" aria-label="Video call" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#54656F] hover:bg-[#F0F2F5] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B5C3F]/40"><Video size={20}/></button>
             <div className="relative">
@@ -1433,7 +1463,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
                 <button type="button" aria-label="Close menu" onClick={()=>setChatMenuOpen(false)} className="fixed inset-0 z-30 cursor-default" />
                 <div role="menu" data-testid="chat-menu" className="absolute right-0 top-11 z-40 max-h-[75dvh] w-60 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
                   {([
-                    ['contact', <UserRound key="i" size={18}/>, 'View contact'],
+                    ['contact', <UserRound key="i" size={18}/>, isMessenger ? 'Contact info' : 'View contact'],
                     ['media', <FolderOpen key="i" size={18}/>, 'Media, links and docs'],
                     ['search', <Search key="i" size={18}/>, 'Search'],
                     ['mute', chatMuted ? <Bell key="i" size={18}/> : <BellOff key="i" size={18}/>, chatMuted ? 'Unmute notifications' : 'Mute notifications'],
@@ -1483,7 +1513,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
                 {newDay&&<DayPill time={m.createdAt}/>}
                 <div className={`flex flex-col ${tail&&!newDay?'mt-2':'mt-0.5'}`}>
                   {m.forwarded && !m.deletedForEveryone && <ForwardedLabel isMine={m.senderId===currentUser?.id} />}
-                  <SwipeableMessage id={m._id} isMine={m.senderId===currentUser?.id} highlighted={highlightId===m._id} onReply={()=>startReply(m)} onLongPress={()=>setActionFor(m)}><MessageBubble message={m} isMine={m.senderId===currentUser?.id} tail={tail} onCallBack={video=>startDmCall(video?'video':'audio')} onOpenMedia={openMedia} onDownload={item=>void downloadAttachment(item)} onShare={item=>void shareAttachment(item)} onQuoteClick={scrollToMessage} partnerName={selectedUser?.name} myId={currentUser?.id}/></SwipeableMessage>
+                  <SwipeableMessage id={m._id} isMine={m.senderId===currentUser?.id} highlighted={highlightId===m._id} onReply={()=>startReply(m)} onLongPress={()=>setActionFor(m)}><MessageBubble message={m} isMine={m.senderId===currentUser?.id} tail={tail} onCallBack={video=>startDmCall(video?'video':'audio')} onOpenMedia={openMedia} onDownload={item=>void downloadAttachment(item)} onShare={item=>void shareAttachment(item)} onQuoteClick={scrollToMessage} partnerName={selectedUser?.name} myId={currentUser?.id} starred={starredIds.has(m._id)}/></SwipeableMessage>
                   {!m.deletedForEveryone && <ReactionChips reactions={m.reactions} myId={currentUser?.id} isMine={m.senderId===currentUser?.id} onToggle={emoji=>void reactTo(m, m.reactions?.[currentUser?.id||'']===emoji?null:emoji)} />}
                 </div>
               </React.Fragment>;
@@ -1500,9 +1530,18 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
           {cardSheet==='location' && <Suspense fallback={null}><LocationSheet onSend={draft=>sendCard({location:draft})} onClose={()=>setCardSheet(null)} /></Suspense>}
           {cardSheet==='poll' && <Suspense fallback={null}><PollSheet onSend={draft=>sendCard({poll:draft})} onClose={()=>setCardSheet(null)} /></Suspense>}
           {cardSheet==='event' && <Suspense fallback={null}><EventSheet onSubmit={draft=>sendCard({event:draft})} onClose={()=>setCardSheet(null)} /></Suspense>}
+          {contactInfoOpen && currentUser && <Suspense fallback={null}><ContactInfo person={selectedUser} myId={currentUser.id} presence={lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen) || ''} blocked={iBlocked} refreshKey={messages[messages.length-1]?._id}
+            onClose={()=>setContactInfoOpen(false)}
+            onCall={type=>{ setContactInfoOpen(false); startDmCall(type); }}
+            onSearch={()=>{ setContactInfoOpen(false); setSearchOpen(true); setSearchText(''); }}
+            onOpenLibrary={()=>setLibraryOpen(true)}
+            onOpenMessage={id=>{ setContactInfoOpen(false); window.setTimeout(()=>goToMessage(id), 60); }}
+            onOpenGroup={id=>{ setContactInfoOpen(false); selectGroup(id); }}
+            onViewProfile={()=>onViewProfile(selectedUser.id)}
+            onBlock={async block=>{ await toggleBlock(block); }} /></Suspense>}
           {libraryOpen && <Suspense fallback={null}><ChatMediaLibrary chat={{ kind:'dm', id:selectedUser.id }} title={selectedUser.name} refreshKey={messages[messages.length-1]?._id} onClose={()=>setLibraryOpen(false)} /></Suspense>}
           {cardSheet==='contact' && <Suspense fallback={null}><ContactSheet people={forwardPeople} loading={loadingContacts} myId={currentUser?.id} onSend={sendContacts} onClose={()=>setCardSheet(null)} /></Suspense>}
-          {actionFor && <MessageActionSheet onReact={canReact(actionFor) ? emoji=>{ const target=actionFor; setActionFor(null); void reactTo(target, emoji); } : undefined} myReaction={actionFor.reactions?.[currentUser?.id||'']} onForward={canForward(actionFor) ? ()=>{ setForwardFor(actionFor); setActionFor(null); } : undefined} onReport={actionFor.senderId!==currentUser?.id && !isSendingMessage(actionFor) && !String(actionFor._id).startsWith('msg_') ? ()=>{ setReportFor(actionFor); setActionFor(null); } : undefined} onTranslate={translateAction ? ()=>{ translateAction.run(); setActionFor(null); } : undefined} translateLabel={translateAction?.label} preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)} onReply={()=>startReply(actionFor)} onCopy={()=>copyMessage(actionFor)} onEdit={()=>startEdit(actionFor)} onDelete={()=>{ const target=actionFor; setActionFor(null); setDeleteError(''); setDeleteFor(target); }} onClose={()=>setActionFor(null)} />}
+          {actionFor && <MessageActionSheet onStar={isMessenger && canStar(actionFor) ? ()=>{ const target=actionFor; setActionFor(null); void toggleStar(target._id).catch(err=>setMediaNotice(friendlyError(err,'Could not save. Please try again.'))); } : undefined} starred={starredIds.has(actionFor._id)} onReact={canReact(actionFor) ? emoji=>{ const target=actionFor; setActionFor(null); void reactTo(target, emoji); } : undefined} myReaction={actionFor.reactions?.[currentUser?.id||'']} onForward={canForward(actionFor) ? ()=>{ setForwardFor(actionFor); setActionFor(null); } : undefined} onReport={actionFor.senderId!==currentUser?.id && !isSendingMessage(actionFor) && !String(actionFor._id).startsWith('msg_') ? ()=>{ setReportFor(actionFor); setActionFor(null); } : undefined} onTranslate={translateAction ? ()=>{ translateAction.run(); setActionFor(null); } : undefined} translateLabel={translateAction?.label} preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)} onReply={()=>startReply(actionFor)} onCopy={()=>copyMessage(actionFor)} onEdit={()=>startEdit(actionFor)} onDelete={()=>{ const target=actionFor; setActionFor(null); setDeleteError(''); setDeleteFor(target); }} onClose={()=>setActionFor(null)} />}
           {forwardFor && <ForwardSheet preview={messagePreview(forwardFor)} people={forwardPeople} onSend={person=>forwardTo(forwardFor, person)} onClose={()=>setForwardFor(null)} />}
           {reportFor && selectedUser && <ReportMessageSheet name={selectedUser.name} onSend={reason=>api.reportDm(reportFor._id, reason)} onClose={()=>setReportFor(null)} onBlock={()=>{ setReportFor(null); void toggleBlock(true); }} />}
           {deleteFor && <DeleteMessageModal canDeleteForEveryone={deleteFor.senderId===currentUser?.id && !deleteFor.deletedForEveryone} busy={deleteBusy} error={deleteError} onEveryone={()=>void confirmDelete('everyone')} onMe={()=>void confirmDelete('me')} onCancel={()=>setDeleteFor(null)} />}

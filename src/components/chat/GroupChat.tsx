@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, FolderOpen, Bell, BellOff, Camera, Check, ChevronDown, ChevronUp, Image as ImageIcon, Loader2, LogOut, MoreVertical, Pencil, Pin, PinOff, Archive, ArchiveRestore, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, X, MessageCircle, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, FolderOpen, Flag, Phone, Star, Video, Bell, BellOff, Camera, Check, ChevronDown, ChevronUp, Image as ImageIcon, Loader2, LogOut, MoreVertical, Pencil, Pin, PinOff, Archive, ArchiveRestore, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, X, MessageCircle, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { UserAvatar } from '../UserAvatar';
@@ -27,6 +27,9 @@ import { ChatMediaLibrary, ContactSheet, DayPill, EDIT_WINDOW_MS, EventSheet, Lo
 import { ChatCardsContext, type ChatCardsEnv } from './ChatCardBubbles';
 import { contactAsDraft, pollAsDraft, sendChatCard, type ContactDraft, type EventDraft, type LocationDraft, type PollDraft } from '../../services/chatCards';
 import { UploadTray } from './media/UploadTray';
+import { MediaSummaryRow, SecurityNote, StarredSheet } from './info/ChatInfoParts';
+import { reportGroup, useStarredIds } from '../../services/chatInfo';
+import { echatConfirm } from '../EchatDialog';
 import { fileProblem, kindOfFile, onMediaSent, photoAsInlineData, queueMedia, type OutgoingMedia } from '../../services/mediaSend';
 
 /**
@@ -122,8 +125,15 @@ const GroupInfoPanel: React.FC<{
   group: ChatGroupView; myId: string; people: Person[]; loadingPeople?: boolean; onNeedPeople: () => void;
   onChanged: (group: ChatGroupView) => void; onClose: () => void; onClear: () => void; onExit: () => void;
   onMessage: (person: Person) => void; onProfile: (id: string) => void; onNotice: (text: string) => void;
-}> = ({ group, myId, people, loadingPeople, onNeedPeople, onChanged, onClose, onClear, onExit, onMessage, onProfile, onNotice }) => {
+  /** Echat Chat: search in the chat, the media library, go to a starred message, call one member. */
+  chatApp?: boolean; refreshKey?: string;
+  onSearch?: () => void; onOpenLibrary?: () => void; onOpenMessage?: (id: string) => void;
+  onCallMember?: (person: Person, type: 'audio' | 'video') => void;
+}> = ({ group, myId, people, loadingPeople, onNeedPeople, onChanged, onClose, onClear, onExit, onMessage, onProfile, onNotice, chatApp, refreshKey, onSearch, onOpenLibrary, onOpenMessage, onCallMember }) => {
   useBackButton(true, onClose, 'group-info');
+  const [memberSearch, setMemberSearch] = useState('');
+  const [infoSheet, setInfoSheet] = useState<null | 'starred' | 'report'>(null);
+  const creator = group.members.find(member => member.id === group.createdBy);
   const amAdmin = group.admins.includes(myId);
   const canEdit = amAdmin || !group.onlyAdminsEdit;
   const chatSettings = useChatSettings(myId);
@@ -171,7 +181,8 @@ const GroupInfoPanel: React.FC<{
     {error && <p role="alert" className="absolute inset-x-4 bottom-24 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
     <button type="button" disabled={!toAdd.length || busy === 'add'} onClick={() => void addPeople()} aria-label="Add" data-testid="add-members-done" className="absolute bottom-[calc(20px+env(safe-area-inset-bottom))] right-4 grid h-14 w-14 place-items-center rounded-full bg-[#0B5C3F] text-white shadow-md disabled:opacity-40">{busy === 'add' ? <Loader2 size={22} className="animate-spin" /> : <Check size={24} />}</button>
   </div>;
-  return <div className={sheet} role="dialog" aria-label="Group info" data-testid="group-info">
+  const shownMembers = memberSearch.trim() ? members.filter(member => member.name.toLowerCase().includes(memberSearch.trim().toLowerCase())) : members;
+  return <div className="fixed inset-0 z-[100] flex flex-col bg-white md:left-auto md:w-[440px] md:border-l md:border-slate-200 md:shadow-xl" role="dialog" aria-label="Group info" data-testid="group-info">
     <header className="flex min-h-[56px] shrink-0 items-center gap-2 border-b border-slate-100 px-2">
       <button type="button" onClick={onClose} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full hover:bg-[#F0F2F5]"><ArrowLeft size={20} /></button>
       <h2 className="flex-1 text-[17px] font-bold text-[#1A1A1A]">Group info</h2>
@@ -186,11 +197,20 @@ const GroupInfoPanel: React.FC<{
         {editing === 'name' ? <div className="flex w-full max-w-sm items-center gap-2"><input autoFocus value={value} maxLength={MAX_NAME} onChange={event => setValue(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void saveText(); }} aria-label="Group name" className="h-10 min-w-0 flex-1 border-b-2 border-[#0B5C3F] text-center text-[18px] outline-none" /><button type="button" onClick={() => void saveText()} aria-label="Save name" className="grid h-9 w-9 place-items-center rounded-full text-[#0B5C3F] hover:bg-[#F0F2F5]">{busy === 'name' ? <Loader2 size={18} className="animate-spin" /> : <Check size={20} />}</button></div>
           : <div className="flex items-center gap-1"><h3 className="text-[20px] font-bold text-[#1A1A1A]" data-testid="group-info-name">{group.name}</h3>{canEdit && <button type="button" onClick={() => { setEditing('name'); setValue(group.name); }} aria-label="Change group name" className="grid h-8 w-8 place-items-center rounded-full text-[#65676B] hover:bg-[#F0F2F5]"><Pencil size={16} /></button>}</div>}
         <p className="text-[13px] text-[#65676B]">Group · {group.members.length} {group.members.length === 1 ? 'member' : 'members'}</p>
+        <p className="text-[12.5px] text-[#667781]" data-testid="group-info-created">Created by {group.createdBy === myId ? 'you' : creator?.name || 'a former member'}{group.createdAt ? ` · ${new Date(group.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}</p>
+        {chatApp && <div className="mt-3 flex justify-center gap-2">
+          {onSearch && <button type="button" onClick={onSearch} data-testid="group-info-search" className="flex min-w-[88px] flex-col items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[13px] font-semibold text-[#0B5C3F] hover:bg-[#F7F8FA]"><Search size={20} />Search</button>}
+          {amAdmin && <button type="button" onClick={() => { onNeedPeople(); setAdding(true); setError(''); }} data-testid="group-info-add" className="flex min-w-[88px] flex-col items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[13px] font-semibold text-[#0B5C3F] hover:bg-[#F7F8FA]"><UserPlus size={20} />Add</button>}
+        </div>}
       </section>
       <section className="mt-2 bg-white px-4 py-3">
         {editing === 'description' ? <div className="flex flex-col gap-2"><textarea autoFocus value={value} maxLength={MAX_DESCRIPTION} onChange={event => setValue(event.target.value)} rows={3} aria-label="Group description" className="w-full resize-none rounded-lg bg-[#F0F2F5] p-2 text-[15px] outline-none" /><div className="flex justify-end gap-2"><button type="button" onClick={() => setEditing(null)} className="h-9 rounded-lg px-3 text-sm font-semibold text-[#65676B] hover:bg-[#F0F2F5]">Cancel</button><button type="button" onClick={() => void saveText()} className="h-9 rounded-lg bg-[#0B5C3F] px-3 text-sm font-semibold text-white">{busy === 'description' ? 'Saving…' : 'Save'}</button></div></div>
           : <button type="button" disabled={!canEdit} onClick={() => { setEditing('description'); setValue(group.description); }} className="block w-full text-left disabled:cursor-default"><span className={`block whitespace-pre-wrap text-[15px] ${group.description ? 'text-[#1A1A1A]' : 'text-[#0B5C3F]'}`}>{group.description || (canEdit ? 'Add group description' : 'No description')}</span></button>}
       </section>
+      {chatApp && onOpenLibrary && <MediaSummaryRow chat={{ kind: 'group', id: group.id }} refreshKey={refreshKey} onOpen={onOpenLibrary} />}
+      {chatApp && <section className="mt-2 bg-white py-1">
+        <button type="button" onClick={() => setInfoSheet('starred')} data-testid="group-starred" className={rowButton}><Star size={20} className="text-[#65676B]" /><span className="flex-1 text-[15px] font-medium text-[#1A1A1A]">Starred messages</span></button>
+      </section>}
       <section className="mt-2 bg-white py-1">
         <button type="button" onClick={() => setSub('mute')} className={rowButton}>{muted ? <BellOff size={20} className="text-[#65676B]" /> : <Bell size={20} className="text-[#65676B]" />}<span className="flex-1"><span className="block text-[15px] font-medium text-[#1A1A1A]">Mute notifications</span><span className="block text-[12px] text-[#65676B]">{muted ? muteLabel(Number(chatSettings.muted?.[group.id] || 0)) : 'Off'}</span></span></button>
         <button type="button" onClick={() => setSub('wallpaper')} className={rowButton}><ImageIcon size={20} className="text-[#65676B]" /><span className="flex-1 text-[15px] font-medium text-[#1A1A1A]">Chat wallpaper</span></button>
@@ -201,16 +221,21 @@ const GroupInfoPanel: React.FC<{
         <Switch on={group.onlyAdminsEdit} busy={busy === 'edit'} label="Only admins can edit group info" note="Name, description and photo" onChange={on => void run('edit', () => api.updateChatGroup(group.id, { onlyAdminsEdit: on }))} />
       </section>}
       <section className="mt-2 bg-white py-1" aria-label="Members">
-        <p className="px-4 pt-2 text-[13px] font-semibold text-[#65676B]">{group.members.length} members</p>
+        <p className="px-4 pt-2 text-[13px] font-semibold text-[#65676B]">{group.members.length} members · {group.admins.length} {group.admins.length === 1 ? 'admin' : 'admins'}</p>
+        {group.members.length > 4 && <div className="px-4 pb-1 pt-2"><input type="search" value={memberSearch} onChange={event => setMemberSearch(event.target.value)} placeholder="Search members" aria-label="Search members" data-testid="member-search" className="h-9 w-full rounded-full bg-[#F0F2F5] px-3 text-[14px] outline-none focus:ring-2 focus:ring-[#0B5C3F]/30" /></div>}
+        {chatApp && <p className="px-4 pb-1 pt-1 text-[12.5px] text-[#667781]">Group calls: call one member, then tap Add person during the call.</p>}
         {amAdmin && <button type="button" onClick={() => { onNeedPeople(); setAdding(true); setError(''); }} data-testid="add-members-row" className={rowButton}><span className="grid h-10 w-10 place-items-center rounded-full bg-[#0B5C3F] text-white"><UserPlus size={19} /></span><span className="flex-1 text-[15px] font-semibold text-[#1A1A1A]">Add members</span></button>}
-        {members.map(member => <button key={member.id} type="button" data-testid="group-member" onClick={() => (member.id === myId ? undefined : setMemberFor(member))} className={rowButton}>
+        {memberSearch.trim() && !shownMembers.length && <p className="px-4 py-3 text-[13.5px] text-[#667781]">No members match.</p>}
+        {shownMembers.map(member => <button key={member.id} type="button" data-testid="group-member" onClick={() => (member.id === myId ? undefined : setMemberFor(member))} className={rowButton}>
           <UserAvatar src={member.avatar} name={member.name} size={40} />
           <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-[#1A1A1A]">{member.id === myId ? 'You' : member.name}</span>
           {group.admins.includes(member.id) && <span className="shrink-0 rounded-md bg-[#E7F1EC] px-2 py-0.5 text-[11px] font-semibold text-[#0B5C3F]">Group admin</span>}
         </button>)}
       </section>
+      {chatApp && <SecurityNote />}
       <section className="mb-6 mt-2 bg-white py-1">
         <button type="button" onClick={() => setConfirm('clear')} className={`${rowButton} text-red-600`}><Trash2 size={20} /><span className="text-[15px] font-medium">Clear chat</span></button>
+        {chatApp && <button type="button" onClick={() => setInfoSheet('report')} data-testid="report-group" className={`${rowButton} text-red-600`}><Flag size={20} /><span className="text-[15px] font-medium">Report group</span></button>}
         <button type="button" onClick={() => setConfirm('exit')} data-testid="exit-group" className={`${rowButton} text-red-600`}><LogOut size={20} /><span className="text-[15px] font-medium">Exit group</span></button>
       </section>
       {error && <p role="alert" className="mx-4 mb-6 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
@@ -219,12 +244,17 @@ const GroupInfoPanel: React.FC<{
       <div role="menu" aria-label={memberFor.name} onClick={event => event.stopPropagation()} className="w-full max-w-sm rounded-t-xl bg-white p-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:rounded-xl">
         <p className="px-4 pb-2 pt-2 text-[15px] font-bold text-[#1A1A1A]">{memberFor.name}</p>
         <button type="button" role="menuitem" onClick={() => { const person = memberFor; setMemberFor(null); onMessage(person); }} className={rowButton}><MessageCircle size={19} className="text-[#0B5C3F]" />Message {firstName(memberFor.name)}</button>
-        <button type="button" role="menuitem" onClick={() => { const id = memberFor.id; setMemberFor(null); onProfile(id); }} className={rowButton}><UserRound size={19} className="text-[#65676B]" />View profile</button>
+        {onCallMember && <button type="button" role="menuitem" data-testid="member-call" onClick={() => { const person = memberFor; setMemberFor(null); onCallMember(person, 'audio'); }} className={rowButton}><Phone size={19} className="text-[#0B5C3F]" />Voice call</button>}
+        {onCallMember && <button type="button" role="menuitem" onClick={() => { const person = memberFor; setMemberFor(null); onCallMember(person, 'video'); }} className={rowButton}><Video size={19} className="text-[#0B5C3F]" />Video call</button>}
+        <button type="button" role="menuitem" onClick={() => { const id = memberFor.id; setMemberFor(null); onProfile(id); }} className={rowButton}><UserRound size={19} className="text-[#65676B]" />View EWorld profile</button>
         {amAdmin && <button type="button" role="menuitem" data-testid="toggle-admin" onClick={() => { const person = memberFor; const make = !group.admins.includes(person.id); setMemberFor(null); void run('admin', () => api.setGroupAdmin(group.id, person.id, make), make ? `${person.name} is now an admin` : `${person.name} is no longer an admin`); }} className={rowButton}><ShieldCheck size={19} className="text-[#65676B]" />{group.admins.includes(memberFor.id) ? 'Dismiss as admin' : 'Make group admin'}</button>}
         {amAdmin && <button type="button" role="menuitem" data-testid="remove-member" onClick={() => { setConfirm({ remove: memberFor }); setMemberFor(null); }} className={`${rowButton} text-red-600`}><UserMinus size={19} />Remove from group</button>}
         <button type="button" onClick={() => setMemberFor(null)} className="mt-1 min-h-12 w-full rounded-lg bg-[#F0F2F5] text-[15px] font-semibold text-[#1A1A1A]">Cancel</button>
       </div>
     </div>}
+    {infoSheet === 'starred' && <StarredSheet chat={{ kind: 'group', id: group.id }} myId={myId} onOpenMessage={id => { setInfoSheet(null); onOpenMessage?.(id); }} onClose={() => setInfoSheet(null)} />}
+    {infoSheet === 'report' && <ReportMessageSheet subject="group" name={group.name} onSend={reason => reportGroup(group.id, reason)} onClose={() => setInfoSheet(null)}
+      confirm={reason => echatConfirm({ title: `Report "${group.name}"?`, message: `The Echat team will review this group for "${reason}". Nobody in the group is told.`, confirmLabel: 'Report' })} />}
     {sub === 'mute' && <MuteSheet uid={myId} partnerId={group.id} partnerName={group.name} onClose={() => setSub(null)} />}
     {sub === 'wallpaper' && <WallpaperSheet uid={myId} partnerId={group.id} partnerName={group.name} onClose={() => setSub(null)} />}
     {confirm === 'clear' && <ConfirmDialog title="Clear this chat?" message="All messages in this group are cleared for you. Others keep theirs." confirmLabel="Clear chat" busy={false} onConfirm={() => { setConfirm(null); onClear(); }} onCancel={() => setConfirm(null)} />}
@@ -281,7 +311,7 @@ export const GroupChatView: React.FC<{
   chatApp?: boolean;
 }> = ({ groupId, initialGroup, people, loadingPeople, onNeedPeople, onBack, onRead, onGroupChanged, onLastMessage, onGone, onMessagePerson, onViewProfile, chatApp = false }) => {
   const { user: me } = useAuth();
-  const { isConnected } = useSocket();
+  const { isConnected, startCall } = useSocket();
   const myId = me?.id || '';
   const [group, setGroup] = useState<ChatGroupView | null>(initialGroup || null);
   const [messages, setMessages] = useState<GroupMessage[]>(() => (myId ? readCachedMessages(myId, groupId) as GroupMessage[] : []));
@@ -462,6 +492,24 @@ export const GroupChatView: React.FC<{
     if (!searchOpen || !q) return [] as string[];
     return shown.filter(m => !m.system && !m.deletedForEveryone && !/^(\[|data:)/.test(m.text || '') && (m.text || '').toLowerCase().includes(q)).map(m => m._id);
   }, [searchOpen, searchText, shown]);
+  // Echat Chat: starred messages in this group (private to me), and going to one of them.
+  const { ids: starredIds, toggle: toggleStar } = useStarredIds(chatApp ? { kind: 'group', id: groupId } : null);
+  const pendingScrollRef = useRef<string | null>(null);
+  const goToMessage = (id: string) => {
+    if (document.getElementById(`msg-${id}`)) { scrollToMessage(id); return; }
+    if (!olderOnServer) { setNotice('The original message is no longer available'); return; }
+    pendingScrollRef.current = id;
+    void api.getGroupMessages(groupId).then(data => {
+      fullLoadedRef.current = true; setOlderOnServer(false);
+      setMessages(previous => dedupeMessages([...data.messages, ...previous.filter(m => isSendingMessage(m))]) as GroupMessage[]);
+    }).catch(() => { pendingScrollRef.current = null; setNotice('Could not load the message. Please try again.'); });
+  };
+  useEffect(() => {
+    const id = pendingScrollRef.current;
+    if (!id) return;
+    const frame = window.requestAnimationFrame(() => { if (document.getElementById(`msg-${id}`)) { pendingScrollRef.current = null; scrollToMessage(id); } });
+    return () => window.cancelAnimationFrame(frame);
+  });
   const scrollToMessage = (id: string) => {
     const el = document.getElementById(`msg-${id}`);
     if (!el) { setNotice('The original message is no longer available'); return; }
@@ -635,9 +683,6 @@ export const GroupChatView: React.FC<{
   const memberLine = group ? listNames(group.members.slice(0, 6).map(member => (member.id === myId ? 'You' : firstName(member.name)))) + (group.members.length > 6 ? '…' : '') : '';
   const chatFont = chatSettings.fontSize || 'medium';
 
-  if (infoOpen && group) return <GroupInfoPanel group={group} myId={myId} people={people} loadingPeople={loadingPeople} onNeedPeople={onNeedPeople}
-    onChanged={next => { setGroup(next); onGroupChanged(next); }} onClose={() => setInfoOpen(false)} onClear={() => void clearChat()} onExit={() => onGone(`You left "${group.name}"`)}
-    onMessage={person => onMessagePerson(person)} onProfile={onViewProfile} onNotice={setNotice} />;
 
   return <ChatCardsContext.Provider value={cardsEnv}>
     <div className="sticky top-0 z-20 flex min-h-[64px] shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-1.5 sm:gap-3 sm:px-5" data-testid="group-chat-header">
@@ -697,7 +742,7 @@ export const GroupChatView: React.FC<{
               {!mine && tail && <button type="button" onClick={() => onViewProfile(m.senderId)} className="mb-0.5 ml-1 self-start truncate text-[12.5px] font-semibold text-[#0B5C3F]" data-testid="group-sender">{m.senderName}</button>}
               {m.forwarded && !m.deletedForEveryone && <ForwardedLabel isMine={mine} />}
               <SwipeableMessage id={m._id} isMine={mine} highlighted={highlightId === m._id} onReply={() => startReply(m)} onLongPress={() => setActionFor(m)}>
-                <MessageBubble message={m.deletedByAdmin ? { ...m, deletedForEveryone: true } : m} isMine={mine} tail={tail} onOpenMedia={openMedia} onDownload={item => void download(item)} onShare={item => void share(item)} onQuoteClick={scrollToMessage} partnerName={m.senderName} myId={myId} />
+                <MessageBubble message={m.deletedByAdmin ? { ...m, deletedForEveryone: true } : m} isMine={mine} tail={tail} onOpenMedia={openMedia} onDownload={item => void download(item)} onShare={item => void share(item)} onQuoteClick={scrollToMessage} partnerName={m.senderName} myId={myId} starred={starredIds.has(m._id)} />
               </SwipeableMessage>
               {!m.deletedForEveryone && <ReactionChips reactions={m.reactions} myId={myId} isMine={mine} onToggle={emoji => void reactTo(m, m.reactions?.[myId] === emoji ? null : emoji)} />}
             </div>
@@ -724,6 +769,7 @@ export const GroupChatView: React.FC<{
     {libraryOpen && <Suspense fallback={null}><ChatMediaLibrary chat={{ kind: 'group', id: groupId }} title={group?.name || 'Group'} refreshKey={messages[messages.length - 1]?._id} onClose={() => setLibraryOpen(false)} /></Suspense>}
     {cardSheet === 'contact' && <Suspense fallback={null}><ContactSheet people={people} loading={loadingPeople} myId={myId} onSend={async drafts => { for (const contact of drafts) await sendCard({ contact }); }} onClose={() => setCardSheet(null)} /></Suspense>}
     {actionFor && <MessageActionSheet
+      onStar={chatApp && !isSendingMessage(actionFor) && !actionFor.deletedForEveryone ? () => { const target = actionFor; setActionFor(null); void toggleStar(target._id).catch(err => setNotice(friendlyError(err, 'Could not save. Please try again.'))); } : undefined} starred={starredIds.has(actionFor._id)}
       preview={messagePreview(actionFor)} canEdit={canEditMessage(actionFor)} canCopy={isPlainText(actionFor)}
       onReact={canReact(actionFor) ? emoji => { const target = actionFor; setActionFor(null); void reactTo(target, emoji); } : undefined} myReaction={actionFor.reactions?.[myId]}
       onForward={canForward(actionFor) ? () => { onNeedPeople(); setForwardFor(actionFor); setActionFor(null); } : undefined}
@@ -742,6 +788,15 @@ export const GroupChatView: React.FC<{
     {sheetOpen === 'mute' && <MuteSheet uid={myId} partnerId={groupId} partnerName={group?.name || 'this group'} onClose={() => setSheetOpen(null)} />}
     {sheetOpen === 'wallpaper' && <WallpaperSheet uid={myId} partnerId={groupId} partnerName={group?.name || 'this group'} onClose={() => setSheetOpen(null)} />}
     {viewerIndex !== null && <ChatMediaViewer items={mediaItems} index={viewerIndex} onIndexChange={setViewerIndex} onClose={() => setViewerIndex(null)} />}
+    {/* Group info opens over the chat: Back returns to the same place with the unsent words kept. */}
+    {infoOpen && group && <GroupInfoPanel group={group} myId={myId} people={people} loadingPeople={loadingPeople} onNeedPeople={onNeedPeople}
+      onChanged={next => { setGroup(next); onGroupChanged(next); }} onClose={() => setInfoOpen(false)} onClear={() => void clearChat()} onExit={() => onGone(`You left "${group.name}"`)}
+      onMessage={person => onMessagePerson(person)} onProfile={onViewProfile} onNotice={setNotice}
+      chatApp={chatApp} refreshKey={messages[messages.length - 1]?._id}
+      onSearch={() => { setInfoOpen(false); setSearchOpen(true); setSearchText(''); }}
+      onOpenLibrary={() => setLibraryOpen(true)}
+      onOpenMessage={id => { setInfoOpen(false); window.setTimeout(() => goToMessage(id), 60); }}
+      onCallMember={(person, type) => { setInfoOpen(false); void startCall(person.id, person.name, person.avatar || '', type); }} />}
   </ChatCardsContext.Provider>;
 };
 

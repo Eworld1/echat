@@ -67,6 +67,33 @@ const BTN = 'flex min-h-9 items-center gap-1.5 rounded-md px-3 py-1.5 text-left 
 const BTN_GREEN = 'bg-[#0B5C3F] text-white hover:bg-[#094A33]';
 const BTN_GREY = 'bg-[#E4E6EB] text-[#1A1A1A] hover:bg-[#D8DADF] dark:bg-white/10 dark:text-white';
 
+type ProfileResponse = { user: User; posts: Post[]; reels?: Post[]; friends: User[]; profileLocked?: 'friends' | 'only_me' };
+const PROFILE_TIMEOUT_MS = 15_000;
+const PROFILE_CACHE_KEY = 'echat_profile_cache_v1';
+const PROFILE_CACHE_MAX = 15;
+/** One request per profile at a time: repeated taps join the request already running. */
+const profileLoads = new Map<string, Promise<ProfileResponse>>();
+function fetchProfile(id: string): Promise<ProfileResponse> {
+  const running = profileLoads.get(id);
+  if (running) return running;
+  const load = api.getUserProfile(id, AbortSignal.timeout(PROFILE_TIMEOUT_MS)).finally(() => profileLoads.delete(id));
+  profileLoads.set(id, load);
+  return load;
+}
+/** The last copy of a few profiles, per signed-in account, on this device (cleared at logout). */
+function readProfileCache(viewerId: string | undefined, id: string): ProfileResponse | null {
+  try { const all = JSON.parse(localStorage.getItem(PROFILE_CACHE_KEY) || '{}'); const hit = all[`${viewerId || 'guest'}:${id}`]; return hit?.data?.user ? hit.data : null; } catch { return null; }
+}
+function saveProfileCache(viewerId: string | undefined, id: string, data: ProfileResponse) {
+  try {
+    const all = JSON.parse(localStorage.getItem(PROFILE_CACHE_KEY) || '{}') as Record<string, { at: number; data: ProfileResponse }>;
+    all[`${viewerId || 'guest'}:${id}`] = { at: Date.now(), data: { ...data, posts: (data.posts || []).slice(0, 20), reels: (data.reels || []).slice(0, 12), friends: (data.friends || []).slice(0, 30) } };
+    const kept = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, PROFILE_CACHE_MAX);
+    const text = JSON.stringify(Object.fromEntries(kept));
+    if (text.length < 600_000) localStorage.setItem(PROFILE_CACHE_KEY, text);
+  } catch { /* storage full: the profile still shows, just not saved */ }
+}
+
 export const ProfileView: React.FC<ProfileViewProps> = ({
   userId,
   onOpenChat,
@@ -107,32 +134,53 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   useBackButton(isEditModalOpen, () => setIsEditModalOpen(false), 'profile-edit');
   useBackButton(Boolean(selectedReel), () => setSelectedReel(null), 'profile-reel');
 
+  /**
+   * Fast profile: the copy saved last time shows at once (name, photo, About, posts), the fresh one loads
+   * in the background. A slow or dead connection gives up after 15 s with Retry (never an endless spinner);
+   * taps while a load is running join it; leaving the page (or opening another profile) cancels it.
+   */
+  const [loadError, setLoadError] = useState('');
+  const ticketRef = React.useRef(0);
+  const applyProfile = (raw: ProfileResponse) => {
+    const data = 'user' in raw && raw.user
+      ? raw
+      : { user: raw as unknown as User, posts: [] as Post[], reels: [] as Post[], friends: [] as User[] };
+    setProfileData({ ...data, posts: data.posts.filter(post => post.type === 'post' && post.isReel !== true && post.videoType !== 'reel'), reels: (data.reels || data.posts.filter(post => post.type === 'reel' || post.isReel === true)).filter(post => post.type === 'reel' || post.isReel === true) });
+    setEditName(data.user.name);
+    setEditDob(data.user.dob || '');
+    setEditDobVisibility(data.user.dobVisibility || 'public');
+    setEditBio(data.user.bio || '');
+    setEditLocation(data.user.location || '');
+    setEditWork(data.user.work || '');
+    setEditEducation(data.user.education || '');
+    setEditAvatar(data.user.avatar);
+    setEditCover(data.user.coverPhoto);
+  };
   const loadProfile = async () => {
-    setIsLoading(true);
+    const ticket = ++ticketRef.current;
+    const id = userId;
+    setIsLoading(true); setLoadError('');
     try {
-      const raw = await api.getUserProfile(userId);
-      const data = 'user' in raw && raw.user
-        ? raw
-        : { user: raw as unknown as User, posts: [] as Post[], reels: [] as Post[], friends: [] as User[] };
-      setProfileData({ ...data, posts: data.posts.filter(post => post.type === 'post' && post.isReel !== true && post.videoType !== 'reel'), reels: (data.reels || data.posts.filter(post => post.type === 'reel' || post.isReel === true)).filter(post => post.type === 'reel' || post.isReel === true) });
-      setEditName(data.user.name);
-      setEditDob(data.user.dob || '');
-      setEditDobVisibility(data.user.dobVisibility || 'public');
-      setEditBio(data.user.bio || '');
-      setEditLocation(data.user.location || '');
-      setEditWork(data.user.work || '');
-      setEditEducation(data.user.education || '');
-      setEditAvatar(data.user.avatar);
-      setEditCover(data.user.coverPhoto);
+      const raw = await fetchProfile(id);
+      if (ticket !== ticketRef.current) return;
+      saveProfileCache(currentUser?.id, id, raw);
+      applyProfile(raw);
     } catch (err) {
+      if (ticket !== ticketRef.current) return;
       console.error('Failed to load profile:', err);
+      setLoadError(navigator.onLine === false ? 'You are offline. Connect to the internet and try again.' : (err as { name?: string })?.name === 'TimeoutError' || (err as { name?: string })?.name === 'AbortError' ? 'The profile is taking too long to load. Check your connection and try again.' : friendlyError(err, 'Could not load this profile.'));
     } finally {
-      setIsLoading(false);
+      if (ticket === ticketRef.current) setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    loadProfile();
+    // Another profile: show its saved copy (if any) straight away, then load the fresh one.
+    const cached = readProfileCache(currentUser?.id, userId);
+    if (cached) applyProfile(cached); else setProfileData(null);
+    void loadProfile();
+    return () => { ticketRef.current += 1; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
   useEffect(() => {
@@ -234,9 +282,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
   };
 
-  if (isLoading || !profileData) {
+  if (!profileData) {
+    if (loadError && !isLoading) {
+      return (
+        <div className="max-w-4xl mx-auto px-6 py-12 text-center" role="alert" data-testid="profile-load-error">
+          <p className="text-[15px] font-semibold text-[#1A1A1A]">Couldn't load this profile</p>
+          <p className="mt-1 text-sm text-[#65676B]">{loadError}</p>
+          <button type="button" onClick={() => void loadProfile()} data-testid="profile-retry" className="mt-4 rounded-md bg-[#0B5C3F] px-5 py-2 text-[15px] font-semibold text-white hover:bg-[#094A33]">Retry</button>
+        </div>
+      );
+    }
     return (
-      <div className="max-w-4xl mx-auto py-12 text-center text-slate-400">
+      <div className="max-w-4xl mx-auto py-12 text-center text-slate-400" data-testid="profile-loading">
         <div className="w-8 h-8 border-4 border-[#0B5C3F] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
         <p className="text-sm">Loading profile...</p>
       </div>
@@ -261,6 +318,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   return (
     <div className="ec-human mx-auto max-w-[1100px] pb-12">
+      {loadError && !isLoading && <div role="status" data-testid="profile-stale" className="mx-3 mt-2 flex items-center gap-2 rounded-md bg-[#FFF3C4] px-3 py-2 text-[13.5px] text-[#54656F]"><span className="flex-1">Showing the saved copy. {loadError}</span><button type="button" onClick={() => void loadProfile()} className="font-semibold text-[#0B5C3F] underline">Retry</button></div>}
       {/* Cover and Avatar Section */}
       <div className="bg-white rounded-b-lg border border-t-0 border-[#DADDE1] overflow-hidden dark:border-white/10">
         {/* Cover Photo */}

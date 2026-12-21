@@ -1,6 +1,6 @@
 import { PreviewLine } from './ChatIcons';
 import React, { useEffect, useRef, useState } from 'react';
-import { Copy, CornerUpLeft, Flag, Forward, Info, Languages, Loader2, Pencil, Reply, Trash2, X } from 'lucide-react';
+import { Copy, CornerUpLeft, Flag, Forward, Info, Languages, Loader2, Pencil, Reply, Trash2, X, Star } from 'lucide-react';
 import { useBackButton } from '../../hooks/useBackButton';
 
 /**
@@ -134,7 +134,10 @@ export const MessageActionSheet: React.FC<{
   /** Echat Chat only: translate someone else's message (label: "Translate" or "Show original"). */
   onTranslate?: () => void;
   translateLabel?: string;
-}> = ({ preview, canEdit, canCopy, onReply, onCopy, onEdit, onDelete, onClose, onReact, myReaction, onForward, onReport, onInfo, onTranslate, translateLabel = 'Translate' }) => {
+  /** Echat Chat: Star / Unstar (my private list of starred messages). */
+  onStar?: () => void;
+  starred?: boolean;
+}> = ({ preview, canEdit, canCopy, onReply, onCopy, onEdit, onDelete, onClose, onReact, myReaction, onForward, onReport, onInfo, onTranslate, translateLabel = 'Translate', onStar, starred }) => {
   useBackButton(true, onClose);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
@@ -154,6 +157,7 @@ export const MessageActionSheet: React.FC<{
         <p className="flex min-w-0 px-4 pb-2 pt-2 text-xs text-[#65676B]"><PreviewLine text={preview} /></p>
         <button type="button" role="menuitem" onClick={onReply} className={item}><Reply size={19} className="text-[#0B5C3F]" />Reply</button>
         {onForward && <button type="button" role="menuitem" onClick={onForward} className={item}><Forward size={19} className="text-[#0B5C3F]" />Forward</button>}
+        {onStar && <button type="button" role="menuitem" onClick={onStar} className={item} data-testid="message-star"><Star size={19} className="text-[#F5B400]" fill={starred ? 'currentColor' : 'none'} />{starred ? 'Unstar' : 'Star'}</button>}
         {canCopy && <button type="button" role="menuitem" onClick={onCopy} className={item}><Copy size={19} className="text-[#65676B]" />Copy</button>}
         {onTranslate && <button type="button" role="menuitem" onClick={onTranslate} className={item} data-testid="message-translate"><Languages size={19} className="text-[#0B5C3F]" />{translateLabel}</button>}
         {canEdit && <button type="button" role="menuitem" onClick={onEdit} className={item}><Pencil size={19} className="text-[#65676B]" />Edit</button>}
@@ -192,12 +196,19 @@ export const ForwardedLabel: React.FC<{ isMine: boolean }> = ({ isMine }) => (
 const REPORT_REASONS = ['Spam or scam', 'Harassment or bullying', 'Hate speech', 'Nudity or sexual content', 'Violence or threats', 'Something else'];
 
 /** Report a message: pick a reason, it goes to the Echat team with what the message said. */
-export const ReportMessageSheet: React.FC<{ name: string; onSend: (reason: string) => Promise<void>; onClose: () => void; onBlock?: () => void }> = ({ name, onSend, onClose, onBlock }) => {
+export const ReportMessageSheet: React.FC<{ name: string; onSend: (reason: string) => Promise<void>; onClose: () => void; onBlock?: () => void;
+  /** What is reported: a message (default), the person, or the group. */
+  subject?: 'message' | 'person' | 'group';
+  /** Asked after a reason is chosen; false = nothing is sent. */
+  confirm?: (reason: string) => Promise<boolean>;
+}> = ({ name, onSend, onClose, onBlock, subject = 'message', confirm }) => {
   useBackButton(true, onClose);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
+  const what = subject === 'person' ? 'this person' : subject === 'group' ? 'this group' : 'this message';
   const send = async (reason: string) => {
+    if (confirm && !(await confirm(reason))) return;
     setBusy(reason); setError('');
     try { await onSend(reason); setDone(true); }
     catch (err) { setError(err instanceof Error ? err.message : 'Could not send the report.'); }
@@ -205,14 +216,14 @@ export const ReportMessageSheet: React.FC<{ name: string; onSend: (reason: strin
   };
   return (
     <div className="fixed inset-0 z-[125] flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose} role="presentation">
-      <div role="dialog" aria-modal="true" aria-label="Report message" data-testid="report-sheet" onClick={event => event.stopPropagation()} className="w-full max-w-sm rounded-t-xl bg-white p-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:rounded-xl sm:pb-2">
+      <div role="dialog" aria-modal="true" aria-label={`Report ${subject}`} data-testid="report-sheet" onClick={event => event.stopPropagation()} className="w-full max-w-sm rounded-t-xl bg-white p-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:rounded-xl sm:pb-2">
         {done ? <div className="px-4 py-5 text-center">
           <p className="text-[17px] font-bold text-[#1A1A1A]">Thanks for reporting</p>
-          <p className="mt-1 text-[14px] text-[#65676B]">The Echat team will look at this message. {name} won't know you reported it.</p>
+          <p className="mt-1 text-[14px] text-[#65676B]">The Echat team will look at {what}. {subject === 'group' ? 'The group' : name} won't know you reported it.</p>
           {onBlock && <button type="button" onClick={onBlock} className="mt-4 h-11 w-full rounded-lg bg-[#F0F2F5] text-[15px] font-semibold text-[#C62828]">Block {name}</button>}
           <button type="button" onClick={onClose} className="mt-2 h-11 w-full rounded-lg bg-[#0B5C3F] text-[15px] font-semibold text-white">Done</button>
         </div> : <>
-          <p className="px-4 pb-1 pt-3 text-[17px] font-bold text-[#1A1A1A]">Why are you reporting this message?</p>
+          <p className="px-4 pb-1 pt-3 text-[17px] font-bold text-[#1A1A1A]">Why are you reporting {what}?</p>
           <p className="px-4 pb-2 text-[13px] text-[#65676B]">{name} won't know you reported it.</p>
           {REPORT_REASONS.map(reason => <button key={reason} type="button" disabled={Boolean(busy)} onClick={() => void send(reason)} data-testid="report-reason" className="flex min-h-12 w-full items-center justify-between rounded-lg px-4 text-left text-[15px] text-[#1A1A1A] hover:bg-[#F0F2F5] disabled:opacity-60">{reason}{busy === reason && <Loader2 size={17} className="animate-spin" />}</button>)}
           {error && <p role="alert" className="px-4 py-2 text-[13px] text-[#C62828]">{error}</p>}

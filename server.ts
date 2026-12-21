@@ -33,12 +33,13 @@ import { createFileStorage } from './server/learning/files.js';
 import { createClassVideoService } from './server/learning/video.js';
 import { LiveChatError, createLiveChat, describe, limitsFromEnv } from './server/liveChat.js';
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './server/chatSettings.js';
-import { registerChatGroupRoutes, visibleTo as groupMessageVisible } from './server/chatGroups.js';
+import { presentGroupMessage, registerChatGroupRoutes, visibleTo as groupMessageVisible } from './server/chatGroups.js';
 import { registerChannelRoutes } from './server/channels.js';
 import { registerTranslationRoutes, translationStatus } from './server/translation.js';
 import { cleanAttachmentList } from './server/chatAttachments.js';
 import { presentEvent } from './server/chatEvents.js';
 import { registerChatMediaRoutes } from './server/chatMedia.js';
+import { registerChatStarRoutes } from './server/chatStars.js';
 import { cardFromBody, liveIsActive, presentCards, presentContact, presentPoll, registerChatCardRoutes, type ChatCardsApi } from './server/chatCards.js';
 import { registerQuickReplyRoutes } from './server/quickReplies.js';
 import { callLogFromDoc, callStillOpen, groupCallFor, missedCallsFromChat, publicCallStatus, type FirestoreCallDoc } from './server/callHistory.js';
@@ -921,7 +922,7 @@ const REAUTH_ERROR = { error: 'Please confirm it\'s you first.', code: 'reauth-r
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
 // '/api/stories': stories (and voice status) are for signed-in members only, never for guests.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies', '/api/chat-media'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies', '/api/chat-media', '/api/chat-stars'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -2156,6 +2157,18 @@ function legacyAsDirect(m: Message): DirectMessageRecord {
 // ----- Chat actions: edit, delete for everyone / for me, clear chat (only for me), reply -----
 const EDIT_WINDOW_MS = 15 * 60 * 1000;
 const MEDIA_TEXT = /^(\[(VOICE|AUDIO|IMAGE|VIDEO|FILE|CALL|SIGNAL)\]|data:|__echat_missed_call__)/;
+/** A private or group message, only if this person can see it right now (else null). */
+async function findVisibleChatMessage(viewerId: string, id: string): Promise<(DirectMessageRecord | GroupMessageRecord) | null> {
+  if (id.startsWith('gm_')) {
+    const message = await db.getGroupMessage(id);
+    const group = message ? db.getChatGroup(message.groupId) : undefined;
+    return message && group && !message.system && groupMessageVisible(viewerId, group, message) ? message : null;
+  }
+  const found = await findChatMessage(id);
+  const message = found?.message;
+  if (!message || (message.senderId !== viewerId && message.receiverId !== viewerId) || !visibleDm(viewerId, message)) return null;
+  return message;
+}
 /** Hidden for this viewer? ("Delete for me", or older than their "Clear chat"). */
 function visibleDm(viewerId: string, m: DirectMessageRecord): boolean {
   const partnerId = m.senderId === viewerId ? m.receiverId : m.senderId;
@@ -2858,17 +2871,32 @@ registerChatMediaRoutes(app, {
     const hasMore = newestFirst.length > limit;
     return { messages: newestFirst.slice(0, limit).filter(m => visibleDm(viewerId, m)), hasMore };
   },
-  async findVisible(viewerId, id) {
-    if (id.startsWith('gm_')) {
-      const message = await db.getGroupMessage(id);
-      const group = message ? db.getChatGroup(message.groupId) : undefined;
-      return message && group && !message.system && groupMessageVisible(viewerId, group, message) ? message : null;
-    }
-    const found = await findChatMessage(id);
-    const message = found?.message;
-    if (!message || (message.senderId !== viewerId && message.receiverId !== viewerId) || !visibleDm(viewerId, message)) return null;
-    return message;
-  }
+  findVisible: (viewerId, id) => findVisibleChatMessage(viewerId, id)
+});
+
+// ----- Echat Chat: starred messages (server/chatStars.ts), private to each person -----
+registerChatStarRoutes(app, {
+  getAuthUser: req => getAuthUser(req),
+  storage: () => db.moduleStorage(),
+  findVisible: (viewerId, id) => findVisibleChatMessage(viewerId, id),
+  present: (viewerId, message) => ('groupId' in message && message.groupId ? presentGroupMessage(message as GroupMessageRecord, viewerId) : presentDmFor(viewerId, message as DirectMessageRecord))
+});
+
+// ----- Echat Chat Contact info: report the person (not one message) to the Echat team -----
+app.post('/api/dm/report-user/:userId', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const subject = db.getUserById(String(req.params.userId || ''));
+  if (!subject || subject.id === authUser.id) return res.status(404).json({ error: 'User not found' });
+  const reason = String(req.body?.reason || '').trim().slice(0, 300);
+  if (reason.length < 3) return res.status(400).json({ error: 'Choose why you are reporting this person.' });
+  const security = authUser.security || {};
+  const recent = (security.reports || []).filter(item => Date.now() - item.at < 60 * 60_000);
+  if (recent.length >= 10) return res.status(429).json({ error: 'You sent many reports this hour. Please wait a little.' });
+  const report = { id: crypto.randomUUID(), at: Date.now(), type: 'A person', subject: `${subject.name || 'Echat user'} (from a chat)`, details: reason };
+  saveSecurity(authUser.id, { ...security, reports: [report, ...(security.reports || [])].slice(0, 50) });
+  notifyAdmins(authUser.id, `Report from ${authUser.name} · The person ${subject.name || 'Echat user'} (${subject.id}) in Echat Chat · ${reason}`, subject.id);
+  res.status(201).json({ success: true });
 });
 
 // ----- Echat Channels (Echat Chat > Updates; its own module and MongoDB collections) -----

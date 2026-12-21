@@ -5,6 +5,7 @@ import { stopAllLiveWatches } from '../services/chatCards';
 import { forgetQuickReplies } from '../services/quickReplies';
 import { forgetMediaJobs } from '../services/mediaSend';
 import { forgetInlineMedia } from '../services/chatMedia';
+import { forgetChatInfo } from '../services/chatInfo';
 import { compressImage } from '../utils/image';
 import { onProfilePictureChanged } from '../services/profilePhotoPosts';
 import { gradientCover } from '../utils/avatar';
@@ -940,6 +941,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Photos and videos still uploading, and private camera photos opened in the media library.
       forgetMediaJobs();
       forgetInlineMedia();
+      // Saved copies of profiles and chat info belong to this account only.
+      try { localStorage.removeItem('echat_profile_cache_v1'); } catch { /* ignore */ }
+      forgetChatInfo();
       setUser(null);
       setIsLoading(false);
     }
