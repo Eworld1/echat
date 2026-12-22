@@ -1459,6 +1459,11 @@ class Database {
     return this.data.messages.filter(m => m.receiverId === userId && m.status !== 'seen' && !m.deletedFor?.includes(userId)).length;
   }
 
+  /** People with older-store messages to this person not seen yet (Read all). */
+  legacyUnreadSenders(userId: string): string[] {
+    return [...new Set(this.data.messages.filter(m => m.receiverId === userId && m.status !== 'seen' && !m.deletedFor?.includes(userId)).map(m => m.senderId))];
+  }
+
   markConversationSeen(viewerId: string, partnerId: string): void {
     let changed = false;
     for (const msg of this.data.messages) {

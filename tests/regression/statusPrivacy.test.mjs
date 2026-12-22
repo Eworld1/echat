@@ -3,7 +3,7 @@
 // server/statusPrivacy.ts, server.ts (/api/stories), server/chatStars.ts, server/chatEvents.ts.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, newAccount, sleep } from '../harness/client.mjs';
+import { call, newAccount, openSocket, sleep, waitFor } from '../harness/client.mjs';
 
 const FS = 'http://127.0.0.1:8085/v1/projects/demo-echat/databases/(default)/documents';
 const CDN = 'https://res.cloudinary.com/demo/image/upload/v1/echat/stories';
@@ -302,5 +302,50 @@ describe('Updates: status privacy (Phase 1)', () => {
     // Leaving the group: its event leaves my list.
     assert.ok((await call(b, 'POST', `/api/chat-groups/${group.id}/leave`)).status < 300);
     assert.deepEqual((await call(b, 'GET', '/api/chat-events')).json.items.map(item => item.event.title), ['Menu Lunch']);
+  });
+
+  it('Read all: every unread private chat and group is read, badges go to 0 on every device, nothing is deleted', async () => {
+    const me = await newAccount('ReadAll Me');
+    const b = await newAccount('ReadAll Bai');
+    const c = await newAccount('ReadAll Chernor');
+    const other = await newAccount('ReadAll Other');
+    for (let i = 0; i < 3; i++) await call(b, 'POST', `/api/dm/${me.uid}`, { text: `From Bai ${i}` });
+    await call(c, 'POST', `/api/dm/${me.uid}`, { text: 'From Chernor' });
+    await call(b, 'POST', `/api/dm/${c.uid}`, { text: 'Bai to Chernor (not mine)' });
+    const group = (await call(b, 'POST', '/api/chat-groups', { name: 'ReadAll Group', memberIds: [me.uid, c.uid] })).json.group;
+    for (let i = 0; i < 2; i++) await call(c, 'POST', `/api/chat-groups/${group.id}/messages`, { text: `Group ${i}` });
+    // Chernor turns read receipts off: he never learns his message was read.
+    assert.equal((await call(c, 'PATCH', '/api/security/privacy', { setting: 'readReceipts', value: 'off' })).status, 200);
+    const before = (await call(me, 'GET', '/api/unread')).json.messages;
+    assert.ok(before >= 6, `unread before: ${before}`);
+    const countMessages = async () => ((await call(me, 'GET', `/api/dm/${b.uid}`)).json.messages || (await call(me, 'GET', `/api/dm/${b.uid}`)).json).length;
+    const bMessagesBefore = await countMessages();
+
+    // Another of my devices is open (socket), and Bai is watching for blue ticks.
+    const myOtherDevice = await openSocket(me);
+    const baiSocket = await openSocket(b);
+    const chernorSocket = await openSocket(c);
+    try {
+      assert.equal((await call(null, 'POST', '/api/chats/read-all', {})).status, 401);
+      const res = await call(me, 'POST', '/api/chats/read-all', {});
+      assert.equal(res.status, 200, JSON.stringify(res.json));
+      assert.deepEqual(res.json, { chats: 2, groups: 1 }, 'Bai, Chernor and the group');
+      assert.equal((await call(me, 'GET', '/api/unread')).json.messages, 0, 'badge is 0');
+      const list = (await call(me, 'GET', '/api/dm/conversations')).json;
+      const rows = Array.isArray(list) ? list : list.conversations || [];
+      assert.ok(rows.length >= 2 && rows.every(row => row.unreadCount === 0), 'every private chat shows 0');
+      assert.ok((await call(me, 'GET', '/api/chat-groups')).json.groups.every(row => row.unreadCount === 0), 'every group shows 0');
+      assert.equal(await countMessages(), bMessagesBefore, 'no message was deleted');
+      assert.ok(await waitFor(async () => myOtherDevice.received.some(m => m.type === 'chats_read_all') && myOtherDevice.received.some(m => m.type === 'unread_counts' && m.messages === 0), 5000), 'my other device clears its list and badge');
+      assert.ok(await waitFor(async () => baiSocket.received.some(m => m.type === 'direct_messages_read' && m.readerId === me.uid), 5000), 'Bai sees blue ticks (receipts on)');
+      // Read receipts off for Chernor: his messages are read for me, but he is not told.
+      await sleep(800);
+      assert.equal(chernorSocket.received.some(m => m.type === 'direct_messages_read' && m.readerId === me.uid), false, 'Chernor (receipts off) gets no blue ticks');
+      // Nothing else changed: Bai's chat with Chernor is still unread for Chernor.
+      assert.ok((await call(c, 'GET', '/api/unread')).json.messages >= 1, 'other people\'s unread messages are untouched');
+      assert.equal((await call(other, 'POST', '/api/chats/read-all', {})).json.chats, 0, 'nothing to read: fine');
+      // Again: nothing left.
+      assert.deepEqual((await call(me, 'POST', '/api/chats/read-all', {})).json, { chats: 0, groups: 0 });
+    } finally { myOtherDevice.close(); baiSocket.close(); chernorSocket.close(); }
   });
 });

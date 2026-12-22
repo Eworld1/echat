@@ -569,6 +569,20 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
       else await emitUpdate(group, id);
     },
     /** Unread group messages for the app badge. */
+    /** Chats ⋮ > Read all: every group with unread messages is read now (same as opening each one). */
+    async readAll(user: User): Promise<number> {
+      let changed = 0;
+      for (const group of db.chatGroupsFor(user.id)) {
+        const since = Math.max(Number(group.lastRead[user.id] || 0), Number(group.joinedAt[user.id] || 0), db.chatClearedAt(user.id, group.id));
+        const unread = await db.countGroupUnread(group.id, since, user.id).catch(() => 0);
+        if (!unread) continue;
+        const at = Date.now();
+        db.changeChatGroup(group.id, g => { g.lastRead[user.id] = at; });
+        if (receiptsOn(user.id)) tellMembers(group, id => (receiptsOn(id) ? { type: 'chat_group_read', groupId: group.id, userId: user.id, at } : null), user.id);
+        changed++;
+      }
+      return changed;
+    },
     async unreadFor(userId: string): Promise<number> {
       let total = 0;
       for (const group of db.chatGroupsFor(userId)) {

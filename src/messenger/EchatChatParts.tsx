@@ -56,7 +56,7 @@ export const ChatTabBar: React.FC<{ tab: ChatTab; onTab: (tab: ChatTab) => void;
             <Icon size={23} strokeWidth={active ? 2.6 : 2} />
             {id === 'updates' && updatesUnread > 0 && <span data-testid="updates-dot" aria-label="New channel updates" className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full bg-[#0B5C3F] ring-2 ring-white" />}
             {id === 'settings' && settingsBadge > 0 && <span data-testid="settings-badge" aria-label={`${settingsBadge} new channel reports`} className="absolute -right-2.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#C62828] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{settingsBadge > 99 ? '99+' : settingsBadge}</span>}
-            {id === 'chats' && unread > 0 && <span className="absolute -right-2.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{unread > 99 ? '99+' : unread}</span>}
+            {id === 'chats' && unread > 0 && <span data-testid="chats-tab-unread" className="absolute -right-2.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{unread > 99 ? '99+' : unread}</span>}
           </span>
           {label}
         </button>

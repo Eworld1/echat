@@ -900,6 +900,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           case 'unread_counts':
             window.dispatchEvent(new CustomEvent('echat:unread', { detail: { messages: Number(data.messages) || 0, notifications: Number(data.notifications) || 0 } }));
             break;
+          // Chats ⋮ > Read all (on this or another of my devices): chat lists clear their unread numbers.
+          case 'chats_read_all':
+            window.dispatchEvent(new Event('echat:chats-read-all'));
+            break;
           case 'channel_post':
           case 'channel_post_updated':
           case 'channel_post_deleted':

@@ -103,3 +103,11 @@ export function openChatAtMessage(chat: string, messageId: string) {
 
 /** Chats ⋮ > New group: MessagesPage opens its New group sheet. */
 export const OPEN_NEW_GROUP_EVENT = 'echat:open-new-group';
+
+/** Chats ⋮ > Read all: every unread private chat and group is marked read (on the server, for all my devices). */
+export const CHATS_READ_ALL_EVENT = 'echat:chats-read-all';
+export async function readAllChats(): Promise<{ chats: number; groups: number }> {
+  const result = await call<{ chats: number; groups: number }>('/api/chats/read-all', 'POST', {}, 'Could not mark your chats as read. Please try again.');
+  window.dispatchEvent(new Event(CHATS_READ_ALL_EVENT));
+  return result;
+}

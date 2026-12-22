@@ -318,7 +318,7 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
     } finally { await desk.browser.close(); }
   });
 
-  it('Chats ⋮ menu: 7 items; New group, Linked devices (log out the other device), Starred, Events, Settings work; Broadcast lists and Read all say Coming soon (phone + desktop)', async () => {
+  it('Chats ⋮ menu: 7 items; New group, Linked devices (log out the other device), Starred, Events, Read all (both devices clear), Settings work; Broadcast lists says Coming soon (phone + desktop)', async () => {
     const ama = await newAccount('Ama Chats Menu');
     const bai = await newAccount('Bai Chats Menu');
     await befriend(ama, bai);
@@ -334,15 +334,35 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
       await login(page, ama, '/chat?from=echat', 'Chats');
       await openMenu(page);
       assert.deepEqual(await page.$$eval('[data-testid=chats-menu] [role=menuitem]', items => items.filter(item => item.offsetParent).map(item => item.innerText.replace(/\s+/g, ' ').trim())),
-        ['New group', 'Broadcast lists Coming soon', 'Linked devices', 'Starred', 'Read all Coming soon', 'Events', 'Settings']);
+        ['New group', 'Broadcast lists Coming soon', 'Linked devices', 'Starred', 'Read all', 'Events', 'Settings']);
       assert.equal(await page.evaluate(() => [...document.querySelectorAll('[data-testid=updates-menu]')].some(el => el.offsetParent)), false, 'Updates items are not on the Chats menu');
       await page.screenshot({ path: path.join(SHOTS, 'chats-menu-phone.png') });
       // Coming soon items do nothing.
-      await click(page, '[data-testid=menu-read-all]');
       await click(page, '[data-testid=menu-broadcast]');
       assert.ok(await has(page, '[data-testid=chats-menu]'), 'menu stays open, nothing happens');
+      await page.keyboard.press('Escape');
+      await click(page, 'button[aria-label="More"]');
+      await page.waitForSelector('[data-testid=chats-menu]', { hidden: true, timeout: 3000 }).catch(() => null);
+
+      // Read all: unread chats on this phone AND on the other device clear, without a refresh.
+      await call(bai, 'POST', `/api/dm/${ama.uid}`, { text: `Unread one ${stamp}` });
+      await call(bai, 'POST', `/api/dm/${ama.uid}`, { text: `Unread two ${stamp}` });
+      const readGroup = (await call(bai, 'POST', '/api/chat-groups', { name: `Read group ${stamp}`, memberIds: [ama.uid] })).json.group;
+      await call(bai, 'POST', `/api/chat-groups/${readGroup.id}/messages`, { text: `Group unread ${stamp}` });
+      for (const p of [page, other.page]) assert.ok(await waitFor(async () => (await p.$$('[data-testid=dm-unread]')).length >= 1 && (await p.$$('[data-testid=group-unread]')).length >= 1, 15000), 'unread numbers show first');
+      assert.ok(await has(page, '[data-testid=chats-tab-unread]'), 'Chats tab badge');
+      await page.screenshot({ path: path.join(SHOTS, 'read-all-before-phone.png') });
+      await openMenu(page);
+      await click(page, '[data-testid=menu-read-all]');
+      assert.ok(await waitFor(async () => /All chats marked as read/.test(await page.$eval('[data-testid=menu-notice]', el => el.innerText).catch(() => '')), 10000), 'confirmation shown');
+      for (const p of [page, other.page]) assert.ok(await waitFor(async () => (await p.$$('[data-testid=dm-unread]')).length === 0 && (await p.$$('[data-testid=group-unread]')).length === 0, 10000), 'no unread numbers left');
+      assert.ok(await waitFor(async () => !(await has(page, '[data-testid=chats-tab-unread]')), 10000), 'Chats tab badge gone');
+      assert.equal((await call(ama, 'GET', '/api/unread')).json.messages, 0, 'saved on the server');
+      assert.ok((await bodyText(page)).includes(`Unread two ${stamp}`), 'messages are still there');
+      await page.screenshot({ path: path.join(SHOTS, 'read-all-after-phone.png') });
 
       // New group: the New group sheet, with my contacts.
+      await openMenu(page);
       await click(page, '[data-testid=menu-new-group]');
       await page.waitForSelector('[data-testid=create-group]', { timeout: 8000 });
       assert.ok(await waitFor(async () => (await bodyText(page)).includes('Bai Chats Menu'), 10000), 'my contacts to pick');

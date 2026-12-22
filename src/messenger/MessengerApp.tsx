@@ -29,7 +29,8 @@ import { readCachedConversations, readCachedMessages, readCachedProfile, saveCac
 import { messagePreview } from '../../server/messagePreview';
 import { resumeLiveSharing } from '../services/chatCards';
 import type { User } from '../types';
-import { OPEN_NEW_GROUP_EVENT, openChatAtMessage } from '../services/statusPrivacy';
+import { OPEN_NEW_GROUP_EVENT, openChatAtMessage, readAllChats } from '../services/statusPrivacy';
+import { friendlyError } from '../services/friendlyError';
 
 const StatusPrivacyScreen = React.lazy(() => import('./updates/StatusPrivacy').then(module => ({ default: module.StatusPrivacyScreen })));
 const AllStarredScreen = React.lazy(() => import('./updates/UpdatesScreens').then(module => ({ default: module.AllStarredScreen })));
@@ -197,6 +198,15 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
     setTab('chats');
     window.setTimeout(() => openChatAtMessage(chat, messageId), 0);
   };
+  // Chats ⋮ > Read all, with a short note of what happened.
+  const [menuNotice, setMenuNotice] = useState('');
+  useEffect(() => { if (!menuNotice) return; const timer = window.setTimeout(() => setMenuNotice(''), 3500); return () => window.clearTimeout(timer); }, [menuNotice]);
+  const readAll = () => {
+    setMenuOpen(false);
+    setMenuNotice('Marking all chats as read…');
+    readAllChats().then(result => setMenuNotice(result.chats + result.groups > 0 ? 'All chats marked as read' : 'No unread chats'))
+      .catch(error => setMenuNotice(friendlyError(error, 'Could not mark your chats as read. Please try again.')));
+  };
   const doLogout = () => { setMenuOpen(false); localStorage.removeItem(CONTINUED_KEY); void logout(); };
   /** Open a chat from Calls / Status / Settings (Contact support): switch to Chats with that person open. */
   const openChat = (partner: User) => {
@@ -240,7 +250,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
           <button type="button" role="menuitem" aria-disabled="true" data-testid="menu-broadcast" className="flex min-h-11 w-full cursor-default items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold text-[#8A8D91]"><Megaphone size={18} /><span className="flex-1">Broadcast lists</span><span className="text-[11px] font-semibold">Coming soon</span></button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('linked-devices'); }} data-testid="menu-linked-devices" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><MonitorSmartphone size={18} /> Linked devices</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('starred'); }} data-testid="menu-chats-starred" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Star size={18} /> Starred</button>
-          <button type="button" role="menuitem" aria-disabled="true" data-testid="menu-read-all" className="flex min-h-11 w-full cursor-default items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold text-[#8A8D91]"><CheckCheck size={18} /><span className="flex-1">Read all</span><span className="text-[11px] font-semibold">Coming soon</span></button>
+          <button type="button" role="menuitem" onClick={readAll} data-testid="menu-read-all" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><CheckCheck size={18} /> Read all</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('events'); }} data-testid="menu-chats-events" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><CalendarDays size={18} /> Events</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab('settings'); }} data-testid="menu-chats-settings" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><SettingsIcon size={18} /> Settings</button>
         </div>}
@@ -283,6 +293,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
         {screen === 'events' && <AllEventsScreen onClose={() => setScreen(null)} onOpen={openAtMessage} />}
         {screen === 'linked-devices' && <LinkedDevicesScreen onClose={() => setScreen(null)} />}
       </React.Suspense>
+      {menuNotice && <p role="status" data-testid="menu-notice" className="fixed bottom-[calc(150px+env(safe-area-inset-bottom))] max-w-[calc(100%-2rem)] text-center left-1/2 z-[130] -translate-x-1/2 rounded-full bg-[#1A1A1A] px-4 py-2 text-[14px] font-semibold text-white">{menuNotice}</p>}
       <CallScreen />
       <MessagePopupHost onOpen={() => setTab('chats')} />
       {installOpen && <InstallChatSheet onClose={() => setInstallOpen(false)} />}

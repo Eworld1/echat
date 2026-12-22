@@ -122,6 +122,7 @@ const loginLimit = rateLimit('login', 5, 15 * 60 * 1000, 'Too many tries. Please
 app.use(['/api/auth/login', '/api/verify/reset/confirm', '/api/verify/signup/confirm'], loginLimit);
 // Status sharing and Status privacy: generous for people, a wall for scripts.
 app.use('/api/statuses', rateLimit('statuses', 60, 10 * 60 * 1000, 'You shared a lot just now. Please wait a few minutes.', req => String(req.get('x-user-id') || '')));
+app.use('/api/chats/read-all', rateLimit('read-all', 30, 10 * 60 * 1000, 'Please wait a little before trying again.', req => String(req.get('x-user-id') || '')));
 app.use('/api/status-privacy', rateLimit('status-privacy', 120, 10 * 60 * 1000, 'Too many changes. Please wait a few minutes.', req => req.method === 'GET' ? `get:${String(req.get('x-user-id') || '')}` : String(req.get('x-user-id') || '')));
 
 // ----------------- REAL LOGIN CHECK -----------------
@@ -926,7 +927,7 @@ const REAUTH_ERROR = { error: 'Please confirm it\'s you first.', code: 'reauth-r
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
 // '/api/stories': stories (and voice status) are for signed-in members only, never for guests.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies', '/api/chat-media', '/api/chat-stars', '/api/status-privacy', '/api/status-audience', '/api/statuses', '/api/chat-events'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies', '/api/chat-media', '/api/chat-stars', '/api/status-privacy', '/api/status-audience', '/api/statuses', '/api/chat-events', '/api/chats'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -2796,6 +2797,34 @@ const chatGroupRoutes = registerChatGroupRoutes(app, {
   }
 });
 groupUnread = chatGroupRoutes.unreadFor;
+
+// ----- Echat Chat Chats ⋮ > Read all: every unread private chat and group is read now -----
+// The same steps as opening each chat (blue ticks only where read receipts allow), nothing is deleted.
+// Every device of mine gets the new badge and clears its chat list.
+app.post('/api/chats/read-all', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  try {
+    const readAt = Date.now();
+    const dms = await db.listDirectMessagesForUser(authUser.id);
+    const senders = new Set(dms.filter(m => m.senderId !== authUser.id && !(m as { readAt?: number | null }).readAt && visibleDm(authUser.id, m)).map(m => m.senderId));
+    for (const id of db.legacyUnreadSenders(authUser.id)) senders.add(id);
+    for (const senderId of senders) {
+      if (!db.getUserById(senderId)) continue;
+      await db.markDirectMessagesRead(senderId, authUser.id, readAt);
+      db.markConversationSeen(authUser.id, senderId);
+      db.markMessageNotificationsRead(authUser.id, senderId);
+      if (db.receiptsShared(authUser.id, senderId)) socketManager.sendToUser(senderId, { type: 'direct_messages_read', readerId: authUser.id, senderId, readAt });
+    }
+    const groups = await chatGroupRoutes.readAll(authUser);
+    syncUnread(authUser.id);
+    socketManager.sendToUser(authUser.id, { type: 'chats_read_all', at: readAt });
+    res.json({ chats: senders.size, groups });
+  } catch (error) {
+    console.error('[Chats] Read all failed:', (error as Error).message);
+    res.status(503).json({ error: 'Could not mark your chats as read. Please try again.' });
+  }
+});
 
 // ----- Echat Chat quick replies (server/quickReplies.ts): private to each account, on every device -----
 registerQuickReplyRoutes(app, {
