@@ -31,7 +31,8 @@ export interface LibraryPage { items: LibraryItem[]; nextBefore: number | null }
 
 export async function loadLibraryPage(chat: CardChat, type: LibraryType, before?: number | null, limit = 60): Promise<LibraryPage> {
   const query = new URLSearchParams({ chat: `${chat.kind}:${chat.id}`, type, limit: String(limit), ...(before ? { before: String(before) } : {}) });
-  const res = await fetch(apiUrl(`/api/chat-media?${query}`), { headers: await privateHeaders(), cache: 'no-store' });
+  // A time limit, so a dead connection shows "Try again" instead of loading for ever.
+  const res = await fetch(apiUrl(`/api/chat-media?${query}`), { headers: await privateHeaders(), cache: 'no-store', signal: AbortSignal.timeout(25_000) });
   return readResponse<LibraryPage>(res, 'Could not load this chat\'s media. Please try again.');
 }
 

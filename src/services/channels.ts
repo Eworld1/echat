@@ -61,6 +61,8 @@ export const channelsApi = {
     return (await channelCall<{ channel: Channel }>(`${at(id)}/notifications`, 'PATCH', { notify }, 'Could not save. Please try again.')).channel;
   },
   async seen(id: string): Promise<void> { await channelCall(`${at(id)}/seen`, 'POST', {}); },
+  /** Owner / admins: followers and activity of the last days. */
+  async insights(id: string): Promise<ChannelInsights> { return channelCall<ChannelInsights>(`${at(id)}/insights`, 'GET', undefined, 'Could not load insights. Please try again.'); },
   async posts(id: string, before?: number): Promise<{ posts: ChannelPost[]; hasMore: boolean; suspended?: boolean }> {
     const data = await channelCall<{ posts: ChannelPost[]; hasMore?: boolean; suspended?: boolean }>(`${at(id)}/posts${before ? `?before=${before}` : ''}`, 'GET', undefined, 'Could not load updates. Please try again.');
     return { posts: data.posts || [], hasMore: data.hasMore === true, suspended: data.suspended === true };
@@ -117,3 +119,7 @@ export const channelReportsApi = {
     return adminCall(`/reports/${encodeURIComponent(reportId)}/action`, 'POST', { action, note }, 'Could not do this. Please try again.');
   }
 };
+
+export interface ChannelInsights { followers: number; newFollowers7: number; newFollowers30: number; updates: number; updates7: number; reactions7: number }
+/** The link that opens a channel in Echat Chat (people who don't follow it yet can follow from there). */
+export const channelLink = (id: string) => `${window.location.origin}/chat?channel=${encodeURIComponent(id)}`;

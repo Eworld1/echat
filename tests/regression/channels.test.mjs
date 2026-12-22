@@ -36,6 +36,35 @@ describe('channels', () => {
     assert.equal((await call(team, 'POST', '/api/channels', { name: 'Echat Updates' })).status, 201, 'the Echat team may');
   });
 
+  it('insights: followers and activity, for the owner and admins only', async () => {
+    const owner = await newAccount('Insight Owner');
+    const fan = await newAccount('Insight Fan');
+    const fan2 = await newAccount('Insight Fan Two');
+    const channel = await newChannel(owner);
+    for (const person of [fan, fan2]) assert.equal((await call(person, 'POST', `/api/channels/${channel.id}/follow`)).status, 200);
+    const post = (await call(owner, 'POST', `/api/channels/${channel.id}/posts`, { text: 'First update', media: [], clientId: `ins${Date.now().toString(36)}aa` })).json.post;
+    assert.ok(post?.id);
+    assert.ok((await call(fan, 'POST', `/api/channels/${channel.id}/posts/${post.id}/react`, { emoji: '👍' })).status < 300);
+    const insights = await call(owner, 'GET', `/api/channels/${channel.id}/insights`);
+    assert.equal(insights.status, 200, JSON.stringify(insights.json));
+    assert.equal(insights.json.newFollowers7, insights.json.newFollowers30);
+    assert.ok(insights.json.newFollowers7 >= 2, 'the two new followers');
+    assert.equal(insights.json.updates7, 1);
+    assert.equal(insights.json.reactions7, 1);
+    assert.equal(insights.json.followers, (await call(owner, 'GET', `/api/channels/${channel.id}`)).json.channel.followerCount);
+    assert.equal((await call(fan, 'GET', `/api/channels/${channel.id}/insights`)).status, 403, 'followers can\'t see insights');
+    assert.equal((await call(null, 'GET', `/api/channels/${channel.id}/insights`)).status, 401);
+  });
+
+  it('the live connection answers pings (so phones can replace a dead connection)', async () => {
+    const person = await newAccount('Ping Person');
+    const socket = await openSocket(person);
+    try {
+      socket.ws.send(JSON.stringify({ type: 'ping' }));
+      assert.ok(await waitFor(async () => socket.received.some(message => message.type === 'pong'), 5000), 'pong');
+    } finally { socket.close(); }
+  });
+
   it('only 3 new channels a day per person', async () => {
     const owner = await newAccount('Busy Owner');
     for (let i = 0; i < 3; i++) await newChannel(owner);

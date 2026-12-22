@@ -223,13 +223,15 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
     window.setTimeout(() => openChatAtMessage(chat, messageId), 0);
   };
   // Chats ⋮ > Read all, with a short note of what happened.
-  const [menuNotice, setMenuNotice] = useState('');
-  useEffect(() => { if (!menuNotice) return; const timer = window.setTimeout(() => setMenuNotice(''), 3500); return () => window.clearTimeout(timer); }, [menuNotice]);
+  // One short toast at a time (a new one replaces the old one), gone by itself; errors can offer "Try again".
+  const [menuNotice, setMenuNoticeState] = useState<{ text: string; retry?: () => void; id: number } | null>(null);
+  const setMenuNotice = (text: string, retry?: () => void) => setMenuNoticeState({ text, retry, id: Date.now() });
+  useEffect(() => { if (!menuNotice) return; const timer = window.setTimeout(() => setMenuNoticeState(null), menuNotice.retry ? 6000 : 3000); return () => window.clearTimeout(timer); }, [menuNotice]);
   const readAll = () => {
     setMenuOpen(false);
-    setMenuNotice('Marking all chats as read…');
+    // No "working on it" message: it is quick, and the badges clear by themselves. Only the result shows.
     readAllChats().then(result => setMenuNotice(result.chats + result.groups > 0 ? 'All chats marked as read' : 'No unread chats'))
-      .catch(error => setMenuNotice(friendlyError(error, 'Could not mark your chats as read. Please try again.')));
+      .catch(error => { console.warn('[Read all] failed:', error); setMenuNotice(friendlyError(error, 'Could not mark your chats as read.'), readAll); });
   };
   const doLogout = () => { setMenuOpen(false); localStorage.removeItem(CONTINUED_KEY); void logout(); };
   /** Open a chat from Calls / Status / Settings (Contact support): switch to Chats with that person open. */
@@ -306,10 +308,12 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
       {tab !== 'chats' && (
         <div className="flex h-[100dvh] flex-col">
           <EchatChatHeader title={TAB_TITLES[tab]} right={headerButtons} />
+          <div key={tab} className="ec-tab-in flex min-h-0 flex-1 flex-col">
           {tab === 'calls' && <CallsTab onOpenChat={openChat} />}
           {tab === 'updates' && <UpdatesTab onOpenChat={openChat} newStatus={newStatus} />}
           {tab === 'channels' && <ChannelsTab openChannelId={openChannelId} onChannelsUnread={setChannelsUnread} createChannel={createChannel} />}
           {tab === 'settings' && <SettingsTab user={user} standalone={standalone} canInstall={canInstall} onInstall={() => setInstallOpen(true)} onLogout={doLogout} onOpenChat={openChat} reportsCount={reportsCount} onReportsCount={setReportsCount} onLinkedDevices={() => setScreen('linked-devices')} />}
+          </div>
           {tabBar}
         </div>
       )}
@@ -320,7 +324,10 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
         {screen === 'linked-devices' && <LinkedDevicesScreen onClose={() => setScreen(null)} />}
         {screen === 'broadcasts' && <BroadcastListsScreen onClose={() => setScreen(null)} />}
       </React.Suspense>
-      {menuNotice && <p role="status" data-testid="menu-notice" className="fixed bottom-[calc(150px+env(safe-area-inset-bottom))] max-w-[calc(100%-2rem)] text-center left-1/2 z-[130] -translate-x-1/2 rounded-full bg-[#1A1A1A] px-4 py-2 text-[14px] font-semibold text-white">{menuNotice}</p>}
+      {menuNotice && <div key={menuNotice.id} role="status" aria-live="polite" data-testid="menu-notice" className="ec-toast fixed bottom-[calc(96px+env(safe-area-inset-bottom))] left-1/2 z-[130] flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-2xl bg-[#1A1A1A]/95 px-4 py-2.5 text-[14px] font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.25)]">
+        <span className="min-w-0">{menuNotice.text}</span>
+        {menuNotice.retry && <button type="button" onClick={() => { const again = menuNotice.retry; setMenuNoticeState(null); again?.(); }} data-testid="menu-notice-retry" className="shrink-0 font-bold text-[#7DDBA8]">Try again</button>}
+      </div>}
       <CallScreen />
       <MessagePopupHost onOpen={() => setTab('chats')} />
       {installOpen && <InstallChatSheet onClose={() => setInstallOpen(false)} />}

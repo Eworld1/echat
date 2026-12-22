@@ -1,0 +1,24 @@
+/*
+ * Echat Chat only (loaded by src/messenger/main.tsx, never by the main Echat app).
+ *
+ * Font: Inter everywhere. If Inter can't load, fall back to the phone's standard UI font by name (Roboto on
+ * Android, San Francisco on iPhone) and NOT to "system-ui": on many Android phones system-ui is the font the
+ * owner picked in Settings, often a decorative or handwriting style, which made Echat Chat hard to read.
+ */
+html, body, .ec-human, .ec-human :is(button, input, textarea, select) {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Short messages ("All chats marked as read"): slide up softly, never jump. */
+@keyframes ec-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.ec-toast { animation: ec-toast-in 180ms ease-out; }
+
+/* Tabs: the new section fades in instead of popping. */
+@keyframes ec-tab-in { from { opacity: 0; } to { opacity: 1; } }
+.ec-tab-in { animation: ec-tab-in 140ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ec-toast, .ec-tab-in { animation: none; }
+}

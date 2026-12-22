@@ -1079,7 +1079,8 @@ let groupUnread: (userId: string) => Promise<number> = async () => 0;
 /** Echat Chat location / poll messages (server/chatCards.ts); set when the routes are registered. */
 let chatCards: ChatCardsApi = { liveStarted() {}, async endLive() {}, eventCreated() {} };
 async function computeUnread(userId: string) {
-  const dms = await db.listDirectMessagesForUser(userId).catch(() => []);
+  // Only the unread messages sent to me (light copies), not every message I ever had.
+  const dms = await db.listUnreadDirectHeadsFor(userId).catch(() => []);
   const dmUnread = dms.filter(m => m.senderId !== userId && !(m as { readAt?: number | null }).readAt && visibleDm(userId, m)).length;
   const groupsUnread = await groupUnread(userId).catch(() => 0);
   return {
@@ -2422,31 +2423,38 @@ app.get('/api/dm/conversations', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
   try {
-    const messages = [...await db.listDirectMessagesForUser(authUser.id), ...db.listLegacyMessagesForUser(authUser.id).map(legacyAsDirect)]
-      .filter(message => visibleDm(authUser.id, message)).map(message => presentDmFor(authUser.id, message));
-    const latestByPartner = new Map<string, typeof messages[number]>();
+    // Light copies of every message (who / when / read / hidden), then the full text only of each chat's last
+    // message. Old voice notes and photos live inside message text, so reading them all made the list slow.
+    const legacy = db.listLegacyMessagesForUser(authUser.id).map(legacyAsDirect);
+    const heads = [...await db.listDirectMessageHeadsForUser(authUser.id), ...legacy].filter(message => visibleDm(authUser.id, message));
+    const latestByPartner = new Map<string, DirectMessageRecord>();
+    const unreadByPartner = new Map<string, number>();
     // The product a chat is about (latest listing / offer card), for the photo in the Messages list.
     const marketByPartner = new Map<string, { at: number; listingId: string; title: string; photo: string; price: number }>();
-    for (const message of messages) {
+    for (const message of heads) {
       const partnerId = message.senderId === authUser.id ? message.receiverId : message.senderId;
       const current = latestByPartner.get(partnerId);
-      if (!current || message.createdAt > current.createdAt) latestByPartner.set(partnerId, message);
-      const card = marketCardOf(message.text);
-      if (card && (card.type === 'listing' || card.type === 'offer') && (marketByPartner.get(partnerId)?.at || 0) < message.createdAt) {
-        marketByPartner.set(partnerId, { at: message.createdAt, listingId: card.listingId, title: card.title, photo: card.photo, price: card.price });
+      if (!current || Number(message.createdAt) > Number(current.createdAt)) latestByPartner.set(partnerId, message);
+      if (message.senderId === partnerId && message.receiverId === authUser.id && message.readAt === null) unreadByPartner.set(partnerId, (unreadByPartner.get(partnerId) || 0) + 1);
+      const card = typeof message.text === 'string' ? marketCardOf(message.text) : null;
+      if (card && (card.type === 'listing' || card.type === 'offer') && (marketByPartner.get(partnerId)?.at || 0) < Number(message.createdAt)) {
+        marketByPartner.set(partnerId, { at: Number(message.createdAt), listingId: card.listingId, title: card.title, photo: card.photo, price: card.price });
       }
     }
-    const conversations = [...latestByPartner.entries()].map(([partnerId, lastMessage]) => {
+    const legacyIds = new Set(legacy.map(message => message._id));
+    const full = new Map((await db.getDirectMessagesByIds([...latestByPartner.values()].filter(message => !legacyIds.has(message._id)).map(message => message._id))).map(message => [message._id, message]));
+    const conversations = [...latestByPartner.entries()].map(([partnerId, head]) => {
       const partner = db.getUserById(partnerId);
       if (!partner) return null;
+      const lastMessage = presentDmFor(authUser.id, full.get(head._id) || head);
       return {
         user: db.sanitizeUser(partner, authUser.id),
         lastMessage,
         ...(marketByPartner.has(partnerId) ? { market: (({ at: _at, ...rest }) => rest)(marketByPartner.get(partnerId)!) } : {}),
-        unreadCount: messages.filter(message => message.senderId === partnerId && message.receiverId === authUser.id && message.readAt === null).length
+        unreadCount: unreadByPartner.get(partnerId) || 0
       };
     }).filter((item): item is NonNullable<typeof item> => Boolean(item))
-      .sort((a, b) => b.lastMessage.createdAt - a.lastMessage.createdAt);
+      .sort((a, b) => Number(b.lastMessage.createdAt) - Number(a.lastMessage.createdAt));
     return res.json({ conversations });
   } catch (error) {
     console.error('[DM] Could not list conversations:', error);
@@ -2867,16 +2875,16 @@ app.post('/api/chats/read-all', async (req: Request, res: Response) => {
   if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
   try {
     const readAt = Date.now();
-    const dms = await db.listDirectMessagesForUser(authUser.id);
+    const dms = await db.listUnreadDirectHeadsFor(authUser.id);
     const senders = new Set(dms.filter(m => m.senderId !== authUser.id && !(m as { readAt?: number | null }).readAt && visibleDm(authUser.id, m)).map(m => m.senderId));
     for (const id of db.legacyUnreadSenders(authUser.id)) senders.add(id);
-    for (const senderId of senders) {
-      if (!db.getUserById(senderId)) continue;
+    // All chats at once (each is one database update), not one after another.
+    await Promise.all([...senders].filter(senderId => db.getUserById(senderId)).map(async senderId => {
       await db.markDirectMessagesRead(senderId, authUser.id, readAt);
       db.markConversationSeen(authUser.id, senderId);
       db.markMessageNotificationsRead(authUser.id, senderId);
       if (db.receiptsShared(authUser.id, senderId)) socketManager.sendToUser(senderId, { type: 'direct_messages_read', readerId: authUser.id, senderId, readAt });
-    }
+    }));
     const groups = await chatGroupRoutes.readAll(authUser);
     syncUnread(authUser.id);
     socketManager.sendToUser(authUser.id, { type: 'chats_read_all', at: readAt });

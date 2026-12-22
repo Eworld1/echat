@@ -213,4 +213,84 @@ describe('Echat Chat iPhone-style redesign (real browser)', { skip: !CHROME && '
       } finally { await b.browser.close(); }
     }
   });
+
+  it('polish: clean font, no technical messages on open, quiet Read all, Updates empty state, channel share + insights, media library, offline and back (phone)', async () => {
+    const me = await newAccount('Ola Polish');
+    const ama = await newAccount('Ama Polish');
+    await befriend(me, ama);
+    const stamp = Date.now().toString(36);
+    await call(ama, 'POST', `/api/dm/${me.uid}`, { text: '', attachments: [{ url: `${CDN}/polish.png`, name: 'polish.png', mimeType: 'image/png', size: 100 }] });
+    await call(ama, 'POST', `/api/dm/${me.uid}`, { text: `Unread polish ${stamp}` });
+    const channel = (await call(me, 'POST', '/api/channels', { name: `Polish Channel ${stamp}`, description: 'For the test' })).json.channel;
+    const phone = await openBrowser(SIZES.phone);
+    try {
+      const { page, errors, browser } = phone;
+      await browser.defaultBrowserContext().overridePermissions(stack.webUrl, ['clipboard-read', 'clipboard-write']);
+      const seen = new Set();
+      await page.exposeFunction('__sawText', text => seen.add(text));
+      await page.evaluateOnNewDocument(() => {
+        // Remember every short message that ever shows (toasts, header lines), to be sure no technical one did.
+        setInterval(() => { const text = document.body?.textContent || ''; for (const word of ['Marking', 'signal timed out', 'Signal timed out', 'Connecting…', 'Loading conversations']) if (text.includes(word)) window.__sawText(word); }, 500);
+      });
+      await login(page, me, '/chat?from=echat', `Unread polish ${stamp}`);
+      await sleep(4000);
+      // The font: Inter first, never the phone's own "system-ui" font.
+      const font = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
+      assert.match(font, /^"?Inter"?,/);
+      assert.equal(/system-ui/.test(font), false, 'no system-ui fallback');
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll('link[href*="family=Inter"]')].length), 1, 'Inter is loaded on the Echat Chat page');
+
+      // Read all: only the result, no "Marking…".
+      await click(page, 'button[aria-label="More"]');
+      await page.waitForSelector('[data-testid=menu-read-all]', { timeout: 5000 });
+      await click(page, '[data-testid=menu-read-all]');
+      assert.ok(await waitFor(async () => /All chats marked as read/.test(await page.$eval('[data-testid=menu-notice]', el => el.innerText).catch(() => '')), 10000));
+      assert.ok(await waitFor(async () => !(await page.$('[data-testid=menu-notice]')), 6000), 'the toast goes away by itself');
+      assert.equal((await call(me, 'GET', '/api/unread')).json.messages, 0, 'saved on the server');
+
+      // Updates with no statuses from friends: a clear message, not a blank row.
+      await click(page, '[data-testid=chat-tab-updates]');
+      await page.waitForSelector('[data-testid=status-empty]', { timeout: 10000 });
+
+      // Channels: info > Share (link copied) and Insights.
+      await click(page, '[data-testid=chat-tab-channels]');
+      assert.ok(await waitFor(async () => (await page.$$('[data-testid=channel-row]')).length > 0, 10000));
+      await clickText(page, '[data-testid=channel-row]', `Polish Channel ${stamp}`);
+      await page.waitForSelector('[data-testid=channel-info-open]', { timeout: 10000 });
+      await click(page, '[data-testid=channel-info-open]');
+      await page.waitForSelector('[data-testid=channel-share]', { timeout: 5000 });
+      // (Phones open their share menu; this test browser would open a system window, so it takes the copy path.)
+      await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }));
+      await click(page, '[data-testid=channel-share]');
+      // Copied, or (when the browser won't copy by itself) the link shown with a Copy button.
+      assert.ok(await waitFor(async () => /Link copied/.test(await page.$eval('[data-testid=channel-share-note]', el => el.innerText).catch(() => '')) || (await bodyText(page)).includes(`/chat?channel=${channel.id}`), 5000), 'the channel link is shared');
+      if ((await bodyText(page)).includes(`/chat?channel=${channel.id}`)) { await page.keyboard.press('Escape'); await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.offsetParent && /^(Close|Done|Cancel)$/.test(b.innerText.trim())).pop()?.click()); await sleep(300); }
+      await click(page, '[data-testid=channel-insights-open]');
+      assert.ok(await waitFor(async () => (await page.$$eval('[data-testid=channel-insight]', tiles => tiles.filter(t => /\d/.test(t.innerText)).length)) === 6, 8000), '6 insight numbers');
+      await page.screenshot({ path: path.join(SHOTS, 'polish-channel-insights-phone.png') });
+      for (let i = 0; i < 3; i++) { await page.goBack(); await sleep(400); }
+
+      // Media library of Ama's chat: the photo shows (grey tiles while loading, never a blank screen).
+      await click(page, '[data-testid=chat-tab-chats]');
+      await clickText(page, 'aside button', 'Ama Polish');
+      await page.waitForSelector('textarea[aria-label="Type a message"]', { timeout: 10000 });
+      await click(page, 'button[aria-label="Chat options"]');
+      await page.evaluate(() => [...document.querySelectorAll('[data-testid=chat-menu] [role=menuitem]')].find(b => /Media, links and docs/.test(b.textContent))?.click());
+      await page.waitForSelector('[data-testid=chat-media-library]', { timeout: 8000 });
+      assert.ok(await waitFor(async () => (await page.$$('[data-testid=library-thumb]')).length === 1, 10000), 'the photo is in Media');
+      await page.goBack(); await sleep(400);
+
+      // Offline, a message comes in, back online: it shows without a refresh.
+      await page.setOfflineMode(true);
+      await sleep(1500);
+      await call(ama, 'POST', `/api/dm/${me.uid}`, { text: `While you were offline ${stamp}` });
+      await sleep(1500);
+      await page.setOfflineMode(false);
+      assert.ok(await waitFor(async () => (await bodyText(page)).includes(`While you were offline ${stamp}`), 30000), 'caught up after reconnecting');
+      assert.equal(seen.has('Marking'), false, 'never "Marking…"');
+      assert.equal(seen.has('signal timed out') || seen.has('Signal timed out'), false, 'never "signal timed out"');
+      assert.equal(seen.has('Loading conversations'), false, 'skeleton rows, not "Loading conversations…"');
+      assert.deepEqual(errors.filter(message => !/Failed to fetch/.test(message)), [], 'no page errors');
+    } finally { await phone.browser.close(); }
+  });
 });

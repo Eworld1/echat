@@ -35,6 +35,11 @@ export interface PersistenceDriver {
   getFile?(name: string): Promise<{ mime: string; data: Buffer } | null>;
   /** Isolated direct-message storage; deliberately excluded from snapshot sync. */
   listDirectMessagesForUser?(userId: string): Promise<DirectMessageRecord[]>;
+  /** Light copies of all my messages (no message bodies, except market cards / old story replies) for the chat list. */
+  listDirectMessageHeadsForUser?(userId: string): Promise<DirectMessageRecord[]>;
+  /** Light copies of the messages sent to me that are not read yet (unread counts, Read all). */
+  listUnreadDirectHeadsFor?(userId: string): Promise<DirectMessageRecord[]>;
+  getDirectMessagesByIds?(ids: string[]): Promise<DirectMessageRecord[]>;
   listDirectMessagesBetween?(userA: string, userB: string): Promise<DirectMessageRecord[]>;
   listDirectMessagesPage?(userA: string, userB: string, limit: number, before: number): Promise<DirectMessageRecord[]>;
   insertDirectMessage?(message: DirectMessageRecord): Promise<void>;

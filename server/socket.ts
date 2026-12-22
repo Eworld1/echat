@@ -500,6 +500,12 @@ export class SocketManager {
         break;
       }
 
+      // Heartbeat: answer so the phone knows this connection is really alive (and can replace a dead one).
+      case 'ping': {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'pong', t: Date.now() }));
+        break;
+      }
+
       case 'call_relay_join': {
         const userId = this.userIdOf(ws);
         const callId = typeof payload.callId === 'string' ? payload.callId.slice(0, 128) : '';

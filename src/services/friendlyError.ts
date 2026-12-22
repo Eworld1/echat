@@ -14,7 +14,9 @@ const TECHNICAL = new RegExp([
   'unauthenticated', 'permission[- _]denied', 'insufficient permissions', 'quota', 'deadline', 'auth/', 'storage/',
   'econn', 'etimedout', '\\bcors\\b', 'webhook', 'bucket', 'requires an index', 'no document', 'id token', 'access token',
   'connection token', 'internal', 'stripe', 'flutterwave', 'anthropic', 'claude', 'openai', 'password hash', 'bcrypt',
-  'sqlite', 'postgres', 'mongo', 'redis', 'turn relay', 'webrtc', 'ice candidate', 'sdp', 'abort', 'chunk', 'mime'
+  'sqlite', 'postgres', 'mongo', 'redis', 'turn relay', 'webrtc', 'ice candidate', 'sdp', 'abort', 'chunk', 'mime',
+  // The browser's own words when a request takes too long ("signal timed out", TimeoutError).
+  'timed out', 'timeouterror'
 ].join('|'), 'i');
 const FILE_PATH = /(^|[\s(])\/[a-z0-9_.-]+\/[a-z0-9_./-]*|\.(tsx?|jsx?|json|html)\b|[a-z]:\\/;
 
@@ -53,6 +55,8 @@ export function friendlyError(error: unknown, fallback = GENERIC_ERROR): string 
     : typeof error === 'object' && error && 'message' in error ? String((error as { message?: unknown }).message || '') : '';
   if (code === 'permission-denied') return 'Please sign in again, then try once more.';
   if (code === 'unavailable' || code === 'deadline-exceeded') return friendlyFor('could not reach', fallback);
+  // A request that took too long (AbortSignal.timeout): a plain "could not connect", never "signal timed out".
+  if ((error instanceof DOMException || (error instanceof Error)) && (error as Error).name === 'TimeoutError') return friendlyFor('timed out', fallback);
   if (error instanceof DOMException && error.name === 'AbortError') return fallback && !isTechnicalMessage(fallback) ? fallback : GENERIC_ERROR;
   return cleanMessage(message, fallback);
 }

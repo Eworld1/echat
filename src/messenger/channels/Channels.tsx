@@ -5,13 +5,13 @@
  * Every screen closes with the phone's Back button (useBackButton).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Bell, BellOff, Camera, Check, ChevronRight, Copy, FileText, Flag, Languages, Loader2, LogOut, Megaphone, MoreVertical, Paperclip, Pencil, Play, Plus, Search, SendHorizontal, ShieldCheck, Smile, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
-import { CHANNEL_EVENT, CHANNEL_REACTIONS, REPORT_REASONS, channelsApi, newChannelClientId, type Channel, type ChannelEventDetail, type ChannelMedia, type ChannelPerson, type ChannelPost } from '../../services/channels';
+import { AlertTriangle, ArrowLeft, BarChart3, Bell, BellOff, Camera, Share2, Check, ChevronRight, Copy, FileText, Flag, Languages, Loader2, LogOut, Megaphone, MoreVertical, Paperclip, Pencil, Play, Plus, Search, SendHorizontal, ShieldCheck, Smile, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
+import { CHANNEL_EVENT, CHANNEL_REACTIONS, REPORT_REASONS, channelLink, channelsApi, type ChannelInsights, newChannelClientId, type Channel, type ChannelEventDetail, type ChannelMedia, type ChannelPerson, type ChannelPost } from '../../services/channels';
 import { api } from '../../services/api';
 import { PHOTO_ACCEPT, uploadPhoto } from '../../services/photoUpload';
 import { cloudinaryVideoPoster } from '../../services/upload';
 import { friendlyError } from '../../services/friendlyError';
-import { echatConfirm } from '../../components/EchatDialog';
+import { echatConfirm, echatCopyLink } from '../../components/EchatDialog';
 import { UserAvatar } from '../../components/UserAvatar';
 import { ChatMediaViewer, type ChatMediaItem } from '../../components/ChatMediaViewer';
 import { useBackButton } from '../../hooks/useBackButton';
@@ -625,6 +625,23 @@ const InfoRow: React.FC<{ icon: React.ElementType; label: string; onClick: () =>
 const ChannelInfo: React.FC<{ channel: Channel; onClose: () => void; onChange: (c: Channel) => void; onDeleted: () => void; onReport: () => void }> = ({ channel, onClose, onChange, onDeleted, onReport }) => {
   const [editing, setEditing] = useState(false);
   const [addingAdmin, setAddingAdmin] = useState(false);
+  const [showInsights, setShowInsights] = useState(false);
+  // Share: the phone's share menu (WhatsApp, SMS…), or copy the link on a computer.
+  const [shareNote, setShareNote] = useState('');
+  const shareChannel = async () => {
+    const url = channelLink(channel.id);
+    const text = `Follow ${channel.name} on Echat Chat`;
+    try {
+      if (navigator.share) { await navigator.share({ title: channel.name, text, url }); return; }
+      await navigator.clipboard.writeText(`${text}: ${url}`);
+      setShareNote('Link copied');
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return; // closed the share menu
+      // The browser would not copy by itself: show the link with a Copy button instead.
+      void echatCopyLink(url, 'Share this channel');
+    }
+    window.setTimeout(() => setShareNote(''), 2500);
+  };
   const [error, setError] = useState('');
   useBackButton(true, onClose, 'channel-info');
   useBackButton(editing, () => setEditing(false), 'channel-info-edit');
@@ -659,6 +676,9 @@ const ChannelInfo: React.FC<{ channel: Channel; onClose: () => void; onChange: (
             right={<span className="text-[14px] font-normal text-[#65676B]">{channel.notify === 'muted' ? 'Muted' : 'All updates'}</span>}
             onClick={() => void run(async () => onChange(await channelsApi.setNotify(channel.id, channel.notify === 'muted' ? 'all' : 'muted')))} />}
           {channel.role && <InfoRow icon={Pencil} label="Edit channel info" testId="channel-edit-open" onClick={() => setEditing(true)} />}
+          <InfoRow icon={Share2} label="Share channel" testId="channel-share" onClick={() => void shareChannel()}
+            right={shareNote ? <span className="text-[13px] font-semibold text-[#0B5C3F]" data-testid="channel-share-note">{shareNote}</span> : undefined} />
+          {channel.role && <InfoRow icon={BarChart3} label="Insights" testId="channel-insights-open" onClick={() => setShowInsights(true)} />}
         </div>
         {channel.role && channel.owner && (
           <div className="border-t-8 border-[#F0F2F5] py-2" data-testid="channel-admins">
@@ -681,6 +701,45 @@ const ChannelInfo: React.FC<{ channel: Channel; onClose: () => void; onChange: (
         </div>
       </div>
       {addingAdmin && <AddAdminSheet channel={channel} onClose={() => setAddingAdmin(false)} onChange={c => { onChange(c); setAddingAdmin(false); }} />}
+      {showInsights && <InsightsScreen channel={channel} onClose={() => setShowInsights(false)} />}
+    </Screen>
+  );
+};
+
+/** Owner / admins: how the channel is doing (followers and activity, from the channel's own records). */
+const InsightsScreen: React.FC<{ channel: Channel; onClose: () => void }> = ({ channel, onClose }) => {
+  useBackButton(true, onClose);
+  const [data, setData] = useState<ChannelInsights | null>(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    setError('');
+    channelsApi.insights(channel.id).then(result => { if (alive) setData(result); }).catch(err => { if (alive) setError(friendlyError(err, 'Could not load insights.')); });
+    return () => { alive = false; };
+  }, [channel.id, attempt]);
+  const tiles: [string, number | undefined, string][] = [
+    ['Followers', data?.followers, 'Now'],
+    ['New followers', data?.newFollowers7, 'Last 7 days'],
+    ['New followers', data?.newFollowers30, 'Last 30 days'],
+    ['Updates', data?.updates7, 'Last 7 days'],
+    ['Reactions', data?.reactions7, 'Last 7 days'],
+    ['All updates', data?.updates, 'Since the start']
+  ];
+  return (
+    <Screen title={<p className="truncate text-[19px] font-bold">Insights</p>} onBack={onClose} testId="channel-insights">
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <p className="text-[14px] text-[#65676B]">{channel.name}</p>
+        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error} <button type="button" onClick={() => setAttempt(n => n + 1)} className="font-semibold underline">Retry</button></p>}
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          {tiles.map(([label, value, when]) => <div key={`${label}${when}`} className="rounded-2xl bg-[#F0F2F5] p-4" data-testid="channel-insight">
+            <p className="text-[13px] font-semibold text-[#65676B]">{label}</p>
+            {data ? <p className="mt-1 text-[26px] font-extrabold text-[#1A1A1A]">{value ?? 0}</p> : <span className="mt-2 block h-7 w-12 animate-pulse rounded bg-[#E4E6EB]" />}
+            <p className="text-[12px] text-[#65676B]">{when}</p>
+          </div>)}
+        </div>
+        <p className="mt-4 text-[12.5px] text-[#65676B]">Only the owner and admins see these numbers.</p>
+      </div>
     </Screen>
   );
 };

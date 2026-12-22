@@ -742,13 +742,21 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setTimeout(() => { void sendAuth(true); }, 1500 * authTries);
     };
 
+    // Mobile networks can leave a connection that looks open but is dead (nothing arrives, no "closed").
+    // The server answers every ping with a pong: once it has, 60 seconds of silence means the connection is
+    // gone, so it is closed and a new one opens (which also loads anything missed).
+    let lastHeard = Date.now();
+    let serverAnswersPings = false;
     ws.onopen = () => {
       retry = 0;
+      lastHeard = Date.now();
       setIsConnected(true);
       registerActivitySocket(payload => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload)); });
       void sendAuth(false);
       heartbeat = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' }));
+        if (ws.readyState !== WebSocket.OPEN) return;
+        if (serverAnswersPings && Date.now() - lastHeard > 60000) { console.warn('[Socket] no answer for 60 s: reconnecting'); try { ws.close(); } catch { /* closing anyway */ } return; }
+        ws.send(JSON.stringify({ type: 'ping' }));
       }, 25000);
     };
 
@@ -766,12 +774,14 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     ws.onmessage = async (event) => {
+      lastHeard = Date.now();
       if (typeof event.data !== 'string') {
         if (event.data instanceof ArrayBuffer) relayEventRef.current({ binary: event.data });
         return;
       }
       try {
         const data = JSON.parse(event.data);
+        if (data?.type === 'pong') { serverAnswersPings = true; return; }
         if (typeof data?.type === 'string' && data.type.startsWith('call_relay_')) { relayEventRef.current({ json: data }); return; }
         if (typeof data?.type === 'string' && (data.type.startsWith('conf_') || data.type === 'call_peer_state' || data.type === 'call-switch-type' || data.type === 'call_video_signal')) { groupEventRef.current(data); return; }
         // Signed in again after a reconnect: take my seat in the group call back.

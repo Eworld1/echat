@@ -6,6 +6,19 @@ import { COLLECTIONS } from './persistence.js';
  * One Mongo collection per Echat collection, one document per item, keyed by its id.
  * mongoose is imported lazily so the app still starts when MONGO_URI is not configured.
  */
+/**
+ * The chat list needs who / when / read / hidden for every message, but the full text of almost none: old voice
+ * notes and camera photos are stored inside the text (base64) and made the list slow. The text comes along only
+ * for Marketplace cards (the product photo in the list) and old story replies (they are hidden from chats).
+ */
+const HEAD_PROJECTION = {
+  _id: 1, senderId: 1, receiverId: 1, createdAt: 1, readAt: 1, deletedFor: 1, deletedForEveryone: 1,
+  text: { $cond: [{ $or: [
+    { $regexMatch: { input: { $ifNull: ['$text', ''] }, regex: '^\\[(LISTING|OFFER)\\]' } },
+    { $regexMatch: { input: { $toString: '$_id' }, regex: '^msg_' } }
+  ] }, '$text', '$$REMOVE'] }
+};
+
 export class MongoDriver implements PersistenceDriver {
   readonly name = 'MongoDB';
   private mongoose: typeof import('mongoose') | null = null;
@@ -105,6 +118,29 @@ export class MongoDriver implements PersistenceDriver {
 
   async listDirectMessagesForUser(userId: string): Promise<DirectMessageRecord[]> {
     return this.directMessages().find({ $or: [{ senderId: userId }, { receiverId: userId }] }).sort({ createdAt: -1 }).toArray();
+  }
+
+  /**
+   * The chat list needs who / when / read / hidden for every message, but the full text of almost none: old voice
+   * notes and camera photos are stored inside the text (base64) and made the list slow. The text comes along only
+   * for Marketplace cards (the product photo in the list) and old story replies (they are hidden from chats).
+   */
+  async listDirectMessageHeadsForUser(userId: string): Promise<DirectMessageRecord[]> {
+    return this.directMessages().aggregate([
+      { $match: { $or: [{ senderId: userId }, { receiverId: userId }] } },
+      { $sort: { createdAt: -1 } },
+      { $project: HEAD_PROJECTION }
+    ]).toArray() as unknown as DirectMessageRecord[];
+  }
+  async listUnreadDirectHeadsFor(userId: string): Promise<DirectMessageRecord[]> {
+    return this.directMessages().aggregate([
+      { $match: { receiverId: userId, readAt: null } },
+      { $project: HEAD_PROJECTION }
+    ]).toArray() as unknown as DirectMessageRecord[];
+  }
+  async getDirectMessagesByIds(ids: string[]): Promise<DirectMessageRecord[]> {
+    if (!ids.length) return [];
+    return this.directMessages().find({ _id: { $in: ids } } as never).toArray();
   }
 
   async listDirectMessagesBetween(userA: string, userB: string): Promise<DirectMessageRecord[]> {

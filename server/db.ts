@@ -324,6 +324,23 @@ class Database {
       .sort((a, b) => Number((a as any).createdAt || 0) - Number((b as any).createdAt || 0));
   }
 
+  /** Light copies of all my messages for the chat list (Mongo: no message bodies; local file: the messages). */
+  async listDirectMessageHeadsForUser(userId: string): Promise<DirectMessageRecord[]> {
+    if (this.driver?.listDirectMessageHeadsForUser) return this.driver.listDirectMessageHeadsForUser(userId);
+    return this.listDirectMessagesForUser(userId);
+  }
+  /** Messages sent to this person and not read yet (light copies on Mongo). */
+  async listUnreadDirectHeadsFor(userId: string): Promise<DirectMessageRecord[]> {
+    if (this.driver?.listUnreadDirectHeadsFor) return this.driver.listUnreadDirectHeadsFor(userId);
+    return this.getDirectMessages().filter(m => this.dmRecipient(m) === userId && !(m as { readAt?: number | null }).readAt);
+  }
+  async getDirectMessagesByIds(ids: string[]): Promise<DirectMessageRecord[]> {
+    if (!ids.length) return [];
+    if (this.driver?.getDirectMessagesByIds) return this.driver.getDirectMessagesByIds(ids);
+    const wanted = new Set(ids);
+    return this.getDirectMessages().filter(m => wanted.has(m._id));
+  }
+
   /** One chat, newest first: up to `limit` messages older than `before` (0 = from the newest). */
   async listDirectMessagesPage(userA: string, userB: string, limit: number, before: number): Promise<DirectMessageRecord[]> {
     if (this.driver?.listDirectMessagesPage) return this.driver.listDirectMessagesPage(userA, userB, limit, before);

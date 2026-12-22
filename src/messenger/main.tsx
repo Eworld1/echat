@@ -4,6 +4,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import { PreferencesProvider } from '../context/PreferencesContext.tsx';
 import { MessengerRoot } from './MessengerApp.tsx';
 import '../index.css';
+import './echat-chat.css';
 import { installAvatarFallback } from '../utils/avatar';
 import { UpdateToast } from '../components/UpdateToast.tsx';
 import { startUpdateChecks } from '../services/appUpdate';

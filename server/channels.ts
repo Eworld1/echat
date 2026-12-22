@@ -548,6 +548,26 @@ export function registerChannelRoutes(app: Express, deps: ChannelDeps) {
     res.json({ people });
   }));
 
+  /**
+   * Channel insights (owner and admins): followers now and new in the last 7 / 30 days, updates posted, and
+   * reactions in the last 7 days. Counted from the channel's own records (nothing extra is stored).
+   */
+  app.get('/api/channels/:id/insights', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    needRole(channel, user, ['owner', 'admin'], 'Only the channel owner and admins can see insights.');
+    const now = Date.now();
+    const week = now - 7 * 86_400_000;
+    const month = now - 30 * 86_400_000;
+    const [newFollowers7, newFollowers30, updates7, reactions7] = await Promise.all([
+      follows().count({ channelId: channel.id }, { field: 'createdAt', gt: week }),
+      follows().count({ channelId: channel.id }, { field: 'createdAt', gt: month }),
+      posts().count({ channelId: channel.id, state: 'live' }, { field: 'createdAt', gt: week }),
+      reactions().count({ channelId: channel.id }, { field: 'createdAt', gt: week })
+    ]);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ followers: channel.followerCount, newFollowers7, newFollowers30, updates: channel.postCount, updates7, reactions7 });
+  }));
+
   app.delete('/api/channels/:id/admins/:userId', route(async (req, res, user) => {
     const channel = await visibleChannel(req.params.id, user);
     const targetId = String(req.params.userId || '');

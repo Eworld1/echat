@@ -93,7 +93,8 @@ export const ChatMediaLibrary: React.FC<{
   const [order, setOrder] = useState<'newest' | 'oldest'>('newest');
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [next, setNext] = useState<number | null>(null);
-  const [loading, setLoading] = useState(false);
+  // Starts as loading: no "No photos yet" flash before the first answer.
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [viewer, setViewer] = useState<{ items: ChatMediaItem[]; index: number } | null>(null);
@@ -193,6 +194,10 @@ export const ChatMediaLibrary: React.FC<{
     <div className="min-h-0 flex-1 overflow-y-auto" data-testid="library-list">
       {error && <div className="m-4 rounded-md bg-red-50 p-3 text-sm text-red-700">{error} <button type="button" onClick={() => void load(true)} className="font-semibold underline">Retry</button></div>}
       {!loading && !error && !items.length && <p className="mt-16 px-6 text-center text-[14px] text-[#667781]" data-testid="library-empty">{empty}</p>}
+      {/* First load: grey tiles where the photos will be (not an empty screen). */}
+      {loading && !items.length && !error && (tab === 'media'
+        ? <div className="grid grid-cols-3 gap-0.5 p-0.5 sm:grid-cols-4" aria-label="Loading" data-testid="library-skeleton">{Array.from({ length: 12 }, (_, index) => <span key={index} className="aspect-square animate-pulse bg-[#E9EDEF]" />)}</div>
+        : <div className="space-y-3 p-4" aria-label="Loading" data-testid="library-skeleton">{Array.from({ length: 5 }, (_, index) => <div key={index} className="flex items-center gap-3"><span className="h-12 w-12 animate-pulse rounded-md bg-[#E9EDEF]" /><span className="h-4 flex-1 animate-pulse rounded bg-[#E9EDEF]" /></div>)}</div>)}
       {tab === 'media' && groups.map(group => <section key={group.label}>
         <h3 className="sticky top-0 z-10 bg-white/95 px-4 py-2 text-[12.5px] font-semibold uppercase tracking-wide text-[#667781]">{group.label}</h3>
         <div className="grid grid-cols-3 gap-0.5 sm:grid-cols-4 lg:grid-cols-6">{group.items.map(item => <Thumb key={item.id} item={item} onOpen={() => void openMedia(item)} />)}</div>
@@ -208,7 +213,7 @@ export const ChatMediaLibrary: React.FC<{
         {canPreviewDoc(item) && <button type="button" onClick={() => openDoc(item)} data-testid="doc-open" className="h-9 rounded-full px-3 text-[13px] font-semibold text-[#0B5C3F] hover:bg-[#E7F1EC]">Open</button>}
         <button type="button" onClick={() => void download(item)} aria-label={`Download ${item.name}`} data-testid="doc-download" className="grid h-9 w-9 place-items-center rounded-full text-[#54656F] hover:bg-[#F0F2F5]"><Download size={18} /></button>
       </div>)}</div>}
-      {loading && <p className="flex items-center justify-center gap-2 py-6 text-sm text-[#667781]" role="status"><Loader2 size={16} className="animate-spin" />Loading…</p>}
+      {loading && items.length > 0 && <p className="flex items-center justify-center gap-2 py-6 text-sm text-[#667781]" role="status"><Loader2 size={16} className="animate-spin" />Loading more…</p>}
       {next && !loading && order === 'newest' && <div ref={sentinelRef} className="flex justify-center py-4"><button type="button" onClick={() => void load(false)} data-testid="library-more" className="rounded-full bg-[#F0F2F5] px-4 py-2 text-[13px] font-semibold text-[#0B5C3F]">Load more</button></div>}
     </div>
     {notice && <p role="status" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-[#1A1A1A] px-4 py-2 text-[13px] text-white">{notice}</p>}

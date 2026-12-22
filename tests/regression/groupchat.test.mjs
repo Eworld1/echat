@@ -165,6 +165,28 @@ describe('group chat messages on MongoDB', () => {
       await driver.insertDirectMessage({ _id: 'dm_page_x', senderId: 'pa', receiverId: 'pc', text: 'other chat', createdAt: 2003, readAt: null });
       assert.deepEqual((await driver.listDirectMessagesPage('pa', 'pb', 3, 0)).map(m => m._id), ['dm_page_4', 'dm_page_3', 'dm_page_2'], 'newest first, only this chat');
       assert.deepEqual((await driver.listDirectMessagesPage('pb', 'pa', 3, 2003)).map(m => m._id), ['dm_page_2', 'dm_page_1'], 'older than a time');
+      // Chat list / unread / Read all: light copies (no big bodies), except Marketplace cards and old story replies.
+      const bigVoice = `[VOICE]data:audio/webm;base64,${'A'.repeat(200000)}`;
+      await driver.insertDirectMessage({ _id: 'dm_head_voice', senderId: 'pb', receiverId: 'pa', text: bigVoice, createdAt: 2010, readAt: null });
+      await driver.insertDirectMessage({ _id: 'dm_head_card', senderId: 'pb', receiverId: 'pa', text: '[LISTING]{"listingId":"l1"}', createdAt: 2011, readAt: 2012 });
+      await driver.insertDirectMessage({ _id: 'msg_old_story', senderId: 'pb', receiverId: 'pa', text: 'Replied to your story', createdAt: 2013, readAt: null });
+      const heads = await driver.listDirectMessageHeadsForUser('pa');
+      assert.deepEqual(heads.map(m => m._id).sort(), ['dm_head_card', 'dm_head_voice', 'dm_page_1', 'dm_page_2', 'dm_page_3', 'dm_page_4', 'dm_page_x', 'msg_old_story'], 'all my messages');
+      assert.ok(heads.every((m, i) => i === 0 || heads[i - 1].createdAt >= m.createdAt), 'newest first');
+      const byId = Object.fromEntries(heads.map(m => [m._id, m]));
+      assert.equal(byId.dm_head_voice.text, undefined, 'no voice note body');
+      assert.equal(byId.dm_page_4.text, undefined, 'no ordinary text either');
+      assert.equal(byId.dm_head_card.text, '[LISTING]{"listingId":"l1"}', 'Marketplace cards keep their text');
+      assert.equal(byId.msg_old_story.text, 'Replied to your story', 'old story replies keep their text');
+      assert.equal(byId.dm_head_voice.readAt, null);
+      assert.equal(byId.dm_head_card.readAt, 2012);
+      const unread = await driver.listUnreadDirectHeadsFor('pa');
+      assert.deepEqual(unread.map(m => m._id).sort(), ['dm_head_voice', 'dm_page_2', 'dm_page_4', 'msg_old_story'], 'only unread messages sent to me');
+      assert.equal(unread.find(m => m._id === 'dm_head_voice').text, undefined);
+      const full = await driver.getDirectMessagesByIds(['dm_head_voice', 'missing']);
+      assert.equal(full.length, 1);
+      assert.equal(full[0].text, bigVoice, 'the full message when it is the one shown');
+      assert.deepEqual(await driver.getDirectMessagesByIds([]), []);
       assert.equal(await driver.countGroupUnread(g, 1001, 'me'), 3, 'others\' messages after 1001, no notices, not my own');
       await driver.updateGroupMessage('gm_3', { addDeletedFor: 'me' });
       await driver.updateGroupMessage('gm_4', { set: { deletedForEveryone: true, text: '' }, unset: ['reactions'] });

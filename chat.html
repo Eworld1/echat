@@ -15,14 +15,19 @@
     <meta name="apple-mobile-web-app-title" content="Echat Chat" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="application-name" content="Echat Chat" />
+    <!-- The same clean font as Echat (Inter). Without it phones used their own system font, which on many
+         Android phones is a decorative / handwriting style. "swap": text shows at once, Inter replaces it. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
-      /* Splash shown while Echat Chat loads (no web fonts: low data). */
-      #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #fff; font: 700 17px system-ui, sans-serif; color: #1A1A1A; }
+      /* Splash shown while Echat Chat loads. */
+      #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #fff; font: 700 17px 'Inter', -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color: #1A1A1A; }
       #boot img { width: 96px; height: 96px; }
       #boot small { color: #65676B; font-weight: 600; font-size: 12px; letter-spacing: .18em; }
     </style>
   </head>
-  <body class="bg-white text-slate-900 antialiased" style="font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+  <body class="bg-white text-slate-900 antialiased" style="font-family: 'Inter', -apple-system, 'Segoe UI', Roboto, Arial, sans-serif">
     <div id="root"><div id="boot"><img src="/chat/icon-192.png" alt="" /><span>Echat Chat</span><small>by EWORLD</small></div></div>
     <script type="module" src="/src/messenger/main.tsx"></script>
   </body>
