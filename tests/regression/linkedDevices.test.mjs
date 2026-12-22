@@ -118,6 +118,37 @@ describe('Linked devices', () => {
     } finally { linkedSocket.ws.close(); }
   });
 
+  it('"Log out of this device" logs out only that device; the phone and other linked devices keep working', { timeout: 120_000 }, async () => {
+    const owner = await newAccount('Link Self Logout');
+    const linkOne = async () => {
+      const deviceId = newDeviceId();
+      const start = (await pair('start', { deviceId })).json;
+      await call(owner, 'POST', '/api/link-device/inspect', { pairingId: start.pairingId });
+      await call(owner, 'POST', '/api/link-device/approve', { pairingId: start.pairingId });
+      const token = await signInWith((await pair('claim', { pairingId: start.pairingId, secret: start.secret, deviceId })).json.token);
+      await sleep(1100); // each device gets its own login time
+      return { deviceId, token };
+    };
+    const laptop = await linkOne();
+    const tablet = await linkOne();
+    const as = (device, path) => call(owner, 'GET', path, undefined, { token: device.token, device: device.deviceId });
+    assert.equal((await as(laptop, '/api/dm/conversations')).status, 200);
+    assert.equal((await as(tablet, '/api/dm/conversations')).status, 200);
+    const tabletSocket = await socketAs(owner, tablet.token, tablet.deviceId);
+    try {
+      assert.ok(tabletSocket.ok);
+      // The laptop taps "Log out of this device".
+      const out = await call(owner, 'POST', '/api/security/sessions/current/logout', undefined, { token: laptop.token, device: laptop.deviceId });
+      assert.equal(out.status, 200, JSON.stringify(out.json));
+      assert.equal((await as(laptop, '/api/dm/conversations')).json.code, 'session-revoked', 'the laptop is logged out');
+      assert.equal((await as(tablet, '/api/dm/conversations')).status, 200, 'the tablet keeps working');
+      assert.equal(tabletSocket.isClosed(), false, 'the tablet stays connected');
+      assert.equal((await call(owner, 'GET', '/api/dm/conversations')).status, 200, 'the phone keeps working');
+      const left = (await call(owner, 'GET', '/api/security')).json.sessions.map(item => item.id);
+      assert.ok(left.includes(tablet.deviceId) && !left.includes(laptop.deviceId), 'only the laptop left the list');
+    } finally { tabletSocket.ws.close(); }
+  });
+
   it('a pairing expires after 60 seconds and can be cancelled from either side', { timeout: 120_000 }, async () => {
     const owner = await newAccount('Link Expire');
     const deviceId = newDeviceId();
