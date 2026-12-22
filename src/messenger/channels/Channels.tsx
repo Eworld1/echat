@@ -165,9 +165,10 @@ export const ChannelsSection: React.FC<{ openChannelId?: string | null; onUnread
   const close = () => { setOpened(null); void load(); };
 
   return (
-    <section className="border-t-8 border-[#F0F2F5]" data-testid="channels-section">
-      <div className="flex items-center gap-1 px-4 pb-1 pt-3">
-        <h2 className="flex-1 text-[17px] font-bold text-[#1A1A1A]">Channels</h2>
+    <section data-testid="channels-section">
+      {/* The tab's big title already says "Channels": this row keeps Find and New channel. */}
+      <div className="flex items-center gap-1 px-4 pb-1 pt-1">
+        <h2 className="flex-1 text-[15px] font-semibold text-[#65676B]">Your channels</h2>
         <button type="button" onClick={() => setOpened({ kind: 'discover' })} aria-label="Find channels" title="Find channels" data-testid="channels-find" className="grid h-10 w-10 place-items-center rounded-full text-[#1A1A1A] hover:bg-[#F0F2F5]"><Search size={21} /></button>
         <button type="button" onClick={() => setOpened({ kind: 'create' })} aria-label="New channel" title="New channel" data-testid="channels-create" className="grid h-10 w-10 place-items-center rounded-full text-[#1A1A1A] hover:bg-[#F0F2F5]"><Plus size={23} /></button>
       </div>

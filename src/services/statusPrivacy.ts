@@ -111,3 +111,10 @@ export async function readAllChats(): Promise<{ chats: number; groups: number }>
   window.dispatchEvent(new Event(CHATS_READ_ALL_EVENT));
   return result;
 }
+
+/** Chats header (+): open the New chat screen (MessagesPage). */
+export const OPEN_NEW_CHAT_EVENT = 'echat:open-new-chat';
+/** New chat screen actions handled by the Echat Chat shell (other tabs / the main app). */
+export type NewChatAction = 'channel' | 'status' | 'find-people';
+export const NEW_CHAT_ACTION_EVENT = 'echat:new-chat-action';
+export const newChatAction = (action: NewChatAction) => window.dispatchEvent(new CustomEvent(NEW_CHAT_ACTION_EVENT, { detail: action }));

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, CircleDot, Download, FileText, HelpCircle, Home, Info, LogOut, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Settings as SettingsIcon, ShieldAlert, UserRound, Users, Video, X, MonitorSmartphone } from 'lucide-react';
+import { ChevronRight, CircleDashed, Download, Radio, FileText, HelpCircle, Home, Info, LogOut, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, ShieldAlert, UserRound, Users, Video, X, MonitorSmartphone } from 'lucide-react';
 import { CHAT_LOGO } from './chatBase';
 import { UserAvatar } from '../components/UserAvatar';
 import { api, type CallHistoryItem } from '../services/api';
@@ -12,8 +12,12 @@ import type { User } from '../types';
 
 const StoriesBar = lazyPage(() => import('../components/StoriesBar').then(module => ({ default: module.StoriesBar })));
 
-/** 'updates' = WhatsApp-style Updates: Status on top, Channels below (it was the Status tab). */
-export type ChatTab = 'chats' | 'calls' | 'updates' | 'settings';
+/**
+ * Bottom tabs, iPhone (WhatsApp-style) order: Updates (Status) · Calls · Channels · Chats · You (the Settings
+ * tab; its id stays 'settings' so old links and shortcuts still open it).
+ */
+export type ChatTab = 'chats' | 'calls' | 'updates' | 'channels' | 'settings';
+export const TAB_TITLES: Record<ChatTab, string> = { updates: 'Updates', calls: 'Calls', channels: 'Channels', chats: 'Chats', settings: 'You' };
 
 /** Echat Chat → main Echat (Home feed, posts, Marketplace…): same tab in the browser, beside it in the installed app. */
 export const openEchat = (path = '/home', standalone = false) => {
@@ -21,47 +25,63 @@ export const openEchat = (path = '/home', standalone = false) => {
   else window.location.assign(path);
 };
 
-/** Green Echat Chat bar: the official Echat Chat logo, "Echat Chat" + "by EWORLD", and the buttons on the right. */
+/**
+ * Top of every tab, iPhone style: a light bar with the official Echat Chat logo, "Echat Chat" and "by EWORLD"
+ * plus the buttons on the right, then the tab's big title (Chats, Updates…), like iOS large titles.
+ */
 export const EchatChatHeader: React.FC<{ title?: string; right?: React.ReactNode }> = ({ title, right }) => (
-  <header className="flex shrink-0 items-center gap-2.5 bg-[#0B5C3F] px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] text-white">
-    <img src={CHAT_LOGO} alt="Echat Chat" width={36} height={36} className="h-9 w-9 shrink-0 rounded-[10px] ring-1 ring-white/60" />
-    <div className="min-w-0 flex-1 leading-none">
-      <p className="truncate text-[21px] font-bold">{title || 'Echat Chat'}</p>
-      <p className="mt-1 text-[10.5px] font-semibold tracking-[0.14em] text-white/80">by EWORLD</p>
+  <header className="shrink-0 bg-white/95 px-4 pt-[max(10px,env(safe-area-inset-top))] backdrop-blur supports-[backdrop-filter]:bg-white/85" data-testid="echat-chat-header">
+    <div className="flex h-11 items-center gap-2.5">
+      <img src={CHAT_LOGO} alt="Echat Chat" width={30} height={30} className="h-[30px] w-[30px] shrink-0 rounded-[9px]" />
+      <div className="min-w-0 flex-1 leading-none">
+        <p className="truncate text-[15px] font-bold text-[#0B5C3F]">Echat Chat</p>
+        <p className="mt-0.5 text-[9.5px] font-semibold tracking-[0.14em] text-[#65676B]">by EWORLD</p>
+      </div>
+      {right}
     </div>
-    {right}
+    <h1 className="truncate pb-2 pt-1 text-[32px] font-extrabold leading-tight tracking-tight text-[#1A1A1A]" data-testid="echat-chat-title">{title || 'Chats'}</h1>
   </header>
 );
 
-export const HeaderButton: React.FC<{ label: string; onClick: () => void; children: React.ReactNode; testId?: string }> = ({ label, onClick, children, testId }) => (
-  <button type="button" onClick={onClick} aria-label={label} title={label} data-testid={testId} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white hover:bg-white/10 active:bg-white/15">{children}</button>
+/** Round header button (iPhone style): grey circle, dark icon; `primary` = the green "+". */
+export const HeaderButton: React.FC<{ label: string; onClick: () => void; children: React.ReactNode; testId?: string; primary?: boolean }> = ({ label, onClick, children, testId, primary }) => (
+  <button type="button" onClick={onClick} aria-label={label} title={label} data-testid={testId}
+    className={`grid h-9 w-9 shrink-0 place-items-center rounded-full transition active:scale-95 ${primary ? 'bg-[#0B5C3F] text-white hover:bg-[#094A33]' : 'bg-[#F0F2F5] text-[#1A1A1A] hover:bg-[#E4E6EB]'}`}>{children}</button>
 );
 
 const TABS: { id: ChatTab; label: string; icon: React.ElementType }[] = [
-  { id: 'chats', label: 'Chats', icon: MessageCircle },
+  { id: 'updates', label: 'Updates', icon: CircleDashed },
   { id: 'calls', label: 'Calls', icon: Phone },
-  { id: 'updates', label: 'Updates', icon: CircleDot },
-  { id: 'settings', label: 'Settings', icon: SettingsIcon }
+  { id: 'channels', label: 'Channels', icon: Radio },
+  { id: 'chats', label: 'Chats', icon: MessageCircle },
+  { id: 'settings', label: 'You', icon: UserRound }
 ];
 
-/** Bottom tabs: Chats · Calls · Status · Settings. The open tab is green with a bolder icon. */
-export const ChatTabBar: React.FC<{ tab: ChatTab; onTab: (tab: ChatTab) => void; unread?: number; updatesUnread?: number; settingsBadge?: number }> = ({ tab, onTab, unread = 0, updatesUnread = 0, settingsBadge = 0 }) => (
-  <nav aria-label="Echat Chat" className="grid h-[calc(60px+env(safe-area-inset-bottom))] shrink-0 grid-cols-4 border-t border-[#DADDE1] bg-white pb-[env(safe-area-inset-bottom)]">
-    {TABS.map(({ id, label, icon: Icon }) => {
-      const active = tab === id;
-      return (
-        <button key={id} type="button" onClick={() => onTab(id)} aria-current={active ? 'page' : undefined} data-testid={`chat-tab-${id}`}
-          className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[12px] font-semibold active:bg-[#F0F2F5] ${active ? 'text-[#0B5C3F]' : 'text-[#65676B]'}`}>
-          <span className="relative">
-            <Icon size={23} strokeWidth={active ? 2.6 : 2} />
-            {id === 'updates' && updatesUnread > 0 && <span data-testid="updates-dot" aria-label="New channel updates" className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full bg-[#0B5C3F] ring-2 ring-white" />}
-            {id === 'settings' && settingsBadge > 0 && <span data-testid="settings-badge" aria-label={`${settingsBadge} new channel reports`} className="absolute -right-2.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#C62828] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{settingsBadge > 99 ? '99+' : settingsBadge}</span>}
-            {id === 'chats' && unread > 0 && <span data-testid="chats-tab-unread" className="absolute -right-2.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{unread > 99 ? '99+' : unread}</span>}
-          </span>
-          {label}
-        </button>
-      );
-    })}
+/**
+ * Bottom tabs (iPhone style): five sections, a rounded green pill behind the open one, badges kept
+ * (unread chats, new channel updates, channel reports). "You" shows your own photo.
+ */
+export const ChatTabBar: React.FC<{ tab: ChatTab; onTab: (tab: ChatTab) => void; unread?: number; channelsUnread?: number; settingsBadge?: number; me?: Pick<User, 'avatar' | 'name'> | null }> = ({ tab, onTab, unread = 0, channelsUnread = 0, settingsBadge = 0, me }) => (
+  <nav aria-label="Echat Chat" className="shrink-0 border-t border-[#E4E6EB] bg-white/95 px-1.5 pb-[max(6px,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur supports-[backdrop-filter]:bg-white/85">
+    <div className="mx-auto grid max-w-xl grid-cols-5">
+      {TABS.map(({ id, label, icon: Icon }) => {
+        const active = tab === id;
+        return (
+          <button key={id} type="button" onClick={() => onTab(id)} aria-current={active ? 'page' : undefined} aria-label={label} data-testid={`chat-tab-${id}`}
+            className={`group flex min-w-0 flex-col items-center gap-0.5 rounded-2xl py-1 text-[11px] font-semibold transition-colors active:bg-[#F0F2F5] ${active ? 'text-[#0B5C3F]' : 'text-[#65676B]'}`}>
+            <span className={`relative grid h-8 w-14 place-items-center rounded-full transition-colors duration-200 ${active ? 'bg-[#E7F3EE]' : ''}`}>
+              {id === 'settings' && me
+                ? <span className={`block rounded-full ${active ? 'ring-2 ring-[#0B5C3F]' : ''}`}><UserAvatar src={me.avatar} name={me.name || 'You'} size={24} /></span>
+                : <Icon size={23} strokeWidth={active ? 2.5 : 2} />}
+              {id === 'channels' && channelsUnread > 0 && <span data-testid="channels-dot" aria-label="New channel updates" className="absolute right-3 top-0.5 h-2.5 w-2.5 rounded-full bg-[#0B5C3F] ring-2 ring-white" />}
+              {id === 'settings' && settingsBadge > 0 && <span data-testid="settings-badge" aria-label={`${settingsBadge} new channel reports`} className="absolute right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#C62828] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{settingsBadge > 99 ? '99+' : settingsBadge}</span>}
+              {id === 'chats' && unread > 0 && <span data-testid="chats-tab-unread" className="absolute right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{unread > 99 ? '99+' : unread}</span>}
+            </span>
+            <span className="truncate">{label}</span>
+          </button>
+        );
+      })}
+    </div>
   </nav>
 );
 
@@ -345,15 +365,21 @@ const ChannelReportsPage = lazyPage(() => import('./channels/ChannelReports').th
 const ChannelsSection = lazyPage(() => import('./channels/Channels').then(module => ({ default: module.ChannelsSection })));
 
 /** Updates tab (like WhatsApp): Status (Echat Stories, 24 hours) on top, Channels below. */
-export const UpdatesTab: React.FC<{ onOpenChat: (user: User) => void; openChannelId?: string | null; onChannelsUnread?: (count: number) => void; createChannel?: number }> = ({ onOpenChat, openChannelId, onChannelsUnread, createChannel }) => (
+export const UpdatesTab: React.FC<{ onOpenChat: (user: User) => void; newStatus?: number }> = ({ onOpenChat, newStatus }) => (
   <div className="min-h-0 flex-1 overflow-y-auto" data-testid="updates-tab">
     <div data-testid="status-tab">
-      <h2 className="px-4 pb-1 pt-3 text-[17px] font-bold text-[#1A1A1A]">Status</h2>
+      <h2 className="px-4 pb-1 pt-1 text-[20px] font-bold text-[#1A1A1A]">Status</h2>
       <p className="px-4 pb-2 text-[14px] text-[#65676B]">Photos and videos your friends share for 24 hours. Tap a status to view it, or add your own.</p>
       <React.Suspense fallback={<div className="h-[170px]" />}>
-        <div className="px-3 pt-1"><StoriesBar onOpenChatWithUser={onOpenChat} surface="chat" /></div>
+        <div className="px-3 pt-1"><StoriesBar onOpenChatWithUser={onOpenChat} surface="chat" createRequest={newStatus} /></div>
       </React.Suspense>
     </div>
+  </div>
+);
+
+/** Channels: its own tab now (it was under Updates). The same channels, posts, settings and reports. */
+export const ChannelsTab: React.FC<{ openChannelId?: string | null; onChannelsUnread?: (count: number) => void; createChannel?: number }> = ({ openChannelId, onChannelsUnread, createChannel }) => (
+  <div className="min-h-0 flex-1 overflow-y-auto" data-testid="channels-tab">
     <React.Suspense fallback={<div className="h-40" />}>
       <ChannelsSection openChannelId={openChannelId} onUnread={onChannelsUnread} createRequest={createChannel} />
     </React.Suspense>

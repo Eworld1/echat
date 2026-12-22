@@ -20,7 +20,10 @@ interface StoriesBarProps {
   onOpenChatWithUser?: (user: User) => void;
   /** Echat Chat Updates ('chat') or the EWorld stories row (default). Each shows the statuses meant for it. */
   surface?: 'chat' | 'eworld';
+  /** Echat Chat New chat > New status: each new number opens the "Create story" choices once. */
+  createRequest?: number;
 }
+let handledCreateRequest = 0;
 /** A status shows where it was shared (none saved = both places, like every older story). */
 const showsOn = (placements: string[] | undefined, surface: 'chat' | 'eworld') => !placements || placements.length === 0 || placements.includes(surface);
 const statusExtras = (story: { closeFriends?: boolean; allowSharing?: boolean; resharedFrom?: ViewerStory['resharedFrom']; sharedPost?: ViewerStory['sharedPost'] }) => ({
@@ -111,7 +114,7 @@ function fromLegacy(story: Story): ViewerStory {
 }
 
 /** Stories row (Feed + Reels): new Firebase stories and older stories, one bubble per person. */
-export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld' }) => {
+export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', createRequest = 0 }) => {
   const { user } = useAuth();
   const { onStoryCreated } = useSocket();
   const uid = auth.currentUser?.uid || user?.id || '';
@@ -133,6 +136,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld' }) =>
   }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   useBackButton(menuOpen, () => setMenuOpen(false));
+  useEffect(() => { if (createRequest > handledCreateRequest) { handledCreateRequest = createRequest; setMenuOpen(true); } }, [createRequest]);
   const [studioOpen, setStudioOpen] = useState(false);
   const [textOpen, setTextOpen] = useState(false);
   const [storyToast, setStoryToast] = useState('');

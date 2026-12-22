@@ -176,8 +176,11 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
       await openMenu(page);
       await click(page, '[data-testid=menu-create-channel]');
       await page.waitForSelector('[data-testid=channel-create]', { timeout: 10000 });
+      assert.equal(await page.$eval('[data-testid=chat-tab-channels]', el => el.getAttribute('aria-current')), 'page', 'Create channel opens on the Channels tab');
       await page.goBack();
       await page.waitForSelector('[data-testid=channel-create]', { hidden: true, timeout: 5000 });
+      await click(page, '[data-testid=chat-tab-updates]');
+      await page.waitForSelector('[data-testid=updates-tab]', { timeout: 5000 });
       await openMenu(page);
       await click(page, '[data-testid=menu-updates-settings]');
       await page.waitForSelector('[data-testid=settings-tab]', { timeout: 5000 });
@@ -349,6 +352,7 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
       for (const [tabId, expected] of [
         ['updates', ['Create channel', 'Status privacy', 'Starred', 'Events', 'Settings', ...bottomItems]],
         ['calls', ['Open Echat', 'Settings', 'Install Echat Chat', 'Log out']],
+        ['channels', ['Open Echat', 'Settings', 'Install Echat Chat', 'Log out']],
         ['settings', bottomItems]
       ]) {
         await click(page, 'button[aria-label="More"]');

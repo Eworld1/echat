@@ -742,17 +742,17 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     } finally { await fresh.browser.close(); }
   });
 
-  it('Channels on the Updates tab: create, post, edit, follow, live update, translate, react, report, info, Back (phone + desktop)', async () => {
+  it('Channels on its own tab: create, post, edit, follow, live update, translate, react, report, info, Back (phone + desktop)', async () => {
     const postsOfChannel = async (person, id) => (await call(person, 'GET', `/api/channels/${id}/posts`)).json.posts;
     const owner = await newAccount('Channel UI Owner');
     const fan = await newAccount('Channel UI Fan');
     const signIn = async (page, person) => {
-      await page.goto(`${stack.webUrl}/chat?from=echat&tab=updates`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${stack.webUrl}/chat?from=echat&tab=channels`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('#echat-login-email', { timeout: 20000 });
       await page.type('#echat-login-email', person.email);
       await page.type('#echat-current-password', person.password);
       await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
-      await page.waitForSelector('[data-testid=updates-tab]', { timeout: 20000 });
+      await page.waitForSelector('[data-testid=channels-tab]', { timeout: 20000 });
       await page.waitForSelector('[data-testid=channels-section]', { timeout: 15000 });
     };
     const ownerApp = await openBrowser(SIZES.phone);
@@ -761,9 +761,8 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       // Owner: the Updates tab has Status on top and Channels below; make a channel.
       const { page } = ownerApp;
       await signIn(page, owner);
-      const order = await page.evaluate(() => { const s = document.querySelector('[data-testid=status-tab]'); const c = document.querySelector('[data-testid=channels-section]'); return Boolean(s.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); });
-      assert.ok(order, 'Status first, Channels below');
-      assert.match(await page.$eval('[data-testid=chat-tab-updates]', el => el.innerText), /Updates/);
+      // Channels has its own bottom tab now (WhatsApp-style iPhone layout).
+      assert.match(await page.$eval('[data-testid=chat-tab-channels]', el => el.innerText), /Channels/);
       await page.evaluate(() => document.querySelector('[data-testid=channels-create]').click());
       await page.waitForSelector('[data-testid=channel-create]', { timeout: 8000 });
       await page.type('[data-testid=channel-name]', 'Bo Market Prices');
@@ -830,11 +829,11 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       await fp.screenshot({ path: path.join(SHOTS, 'echat-chat-channel-follower-desktop.png') });
       assert.ok(await noOverflow(fp) <= 1, 'fits the desktop');
 
-      // Unread dot on the Updates tab: the fan is on Chats when a new update comes.
+      // Unread dot on the Channels tab: the fan is on Chats when a new update comes.
       await fp.goBack(); await fp.goBack(); await sleep(400);
       await fp.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]').click());
       await call(owner, 'POST', `/api/channels/${channelId}/posts`, { text: 'Fish: Le 60 a pound' });
-      assert.ok(await waitFor(async () => Boolean(await fp.$('[data-testid=updates-dot]')), 10000), 'a dot on Updates');
+      assert.ok(await waitFor(async () => Boolean(await fp.$('[data-testid=channels-dot]')), 10000), 'a dot on Channels');
 
       // Owner: channel info shows the admins section; phone Back closes info, then the channel.
       await page.evaluate(() => document.querySelector('[data-testid=channel-info-open]').click());
@@ -1712,11 +1711,13 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       await typeAndSend(b, `Group reply ${stamp}`);
       assert.ok(await waitFor(async () => ((await call(ama, 'GET', `/api/chat-groups/${group.id}/messages`)).json.messages || []).some(m => m.text === `Group reply ${stamp}`), 10000), 'group reply saved for Ama');
 
-      // 6) Updates: Ama's status is on top; her channel below with a new update, translated on hold.
+      // 6) Updates: Ama's status; then the Channels tab: her channel with a new update, translated on hold.
       const update = (await call(ama, 'POST', `/api/channels/${channel.id}/posts`, { text: `Bonjour les amis ${stamp}` })).json.post;
       await click(b, '[data-testid=chat-tab-updates]');
       await b.waitForSelector('[data-testid=updates-tab]', { timeout: 10000 });
       assert.ok(await waitFor(() => b.evaluate(() => [...document.querySelectorAll('[data-testid=status-tab] [data-testid=story-card]')].some(c => /Ama Together/.test(c.getAttribute('aria-label') || ''))), 15000), 'Ama\'s status shows in Status');
+      await click(b, '[data-testid=chat-tab-channels]');
+      await b.waitForSelector('[data-testid=channels-tab]', { timeout: 10000 });
       assert.ok(await waitFor(async () => Boolean(await b.$('[data-testid=channels-section] [data-testid=channel-row]')), 10000), 'channel in my list');
       await click(b, '[data-testid=channels-section] [data-testid=channel-row]');
       await b.waitForSelector(`[data-post-id="${update.id}"]`, { timeout: 10000 });
@@ -1768,7 +1769,7 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     await page.goBack(); // phone Back closes the page
     await sleep(500);
     await page.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]')?.click());
-    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=new-chat-fab]')), 5000), 'Chats tab with the New chat button');
+    assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=new-chat]')), 5000), 'Chats tab with the New chat (+) button');
     await page.screenshot({ path: path.join(SHOTS, 'echat-chat-chats-phone.png') });
     assert.ok(await noOverflow(page) <= 1, 'not wider than the phone');
     const crashes = errors.slice(before).filter(message => !/^Failed to fetch$/.test(message));
