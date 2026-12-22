@@ -336,6 +336,31 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
       assert.deepEqual(await page.$$eval('[data-testid=chats-menu] [role=menuitem]', items => items.filter(item => item.offsetParent).map(item => item.innerText.replace(/\s+/g, ' ').trim())),
         ['New group', 'Broadcast lists', 'Linked devices', 'Starred', 'Read all', 'Events', 'Settings']);
       assert.equal(await page.evaluate(() => [...document.querySelectorAll('[data-testid=updates-menu]')].some(el => el.offsetParent)), false, 'Updates items are not on the Chats menu');
+      // The whole menu on every tab: nothing twice (Settings once), Open Echat / Install / Log out once.
+      const wholeMenu = () => page.$$eval('[data-testid=header-menu] [role=menuitem]', items => items.filter(item => item.offsetParent).map(item => item.innerText.replace(/\s+/g, ' ').trim()));
+      const expectMenu = async (tabName, expected) => {
+        const items = await wholeMenu();
+        assert.deepEqual(items, expected, `${tabName} menu`);
+        assert.equal(new Set(items).size, items.length, `${tabName}: nothing appears twice`);
+      };
+      const bottomItems = ['Open Echat', 'Install Echat Chat', 'Log out'];
+      await expectMenu('Chats', ['New group', 'Broadcast lists', 'Linked devices', 'Starred', 'Read all', 'Events', 'Settings', ...bottomItems]);
+      await page.screenshot({ path: path.join(SHOTS, 'chats-menu-clean-phone.png') });
+      for (const [tabId, expected] of [
+        ['updates', ['Create channel', 'Status privacy', 'Starred', 'Events', 'Settings', ...bottomItems]],
+        ['calls', ['Open Echat', 'Settings', 'Install Echat Chat', 'Log out']],
+        ['settings', bottomItems]
+      ]) {
+        await click(page, 'button[aria-label="More"]');
+        await click(page, `[data-testid=chat-tab-${tabId}]`);
+        await sleep(400);
+        await openMenu(page);
+        await expectMenu(tabId, expected);
+      }
+      await click(page, 'button[aria-label="More"]');
+      await click(page, '[data-testid=chat-tab-chats]');
+      await sleep(400);
+      await openMenu(page);
       await page.screenshot({ path: path.join(SHOTS, 'chats-menu-phone.png') });
       // Broadcast lists opens its screen (its own test is below).
       await click(page, '[data-testid=menu-broadcast]');

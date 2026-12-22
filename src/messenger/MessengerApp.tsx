@@ -263,7 +263,8 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
         </div>}
         <p className="truncate px-3 py-2 text-sm font-bold">{user.name}</p>
         <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); openEchat('/home', standalone); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Home size={18} /> Open Echat</button>
-        <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab('settings'); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><SettingsIcon size={18} /> Settings</button>
+        {/* Chats and Updates have Settings in their own part of this menu; on Settings it would go nowhere. */}
+        {tab === 'calls' && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab('settings'); }} data-testid="menu-settings" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><SettingsIcon size={18} /> Settings</button>}
         {canInstall && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setInstallOpen(true); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]" data-testid="menu-install"><Download size={18} /> Install Echat Chat</button>}
         <button type="button" role="menuitem" onClick={doLogout} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"><LogOut size={18} /> Log out</button>
       </div>}
