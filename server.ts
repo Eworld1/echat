@@ -40,6 +40,7 @@ import { cleanAttachmentList } from './server/chatAttachments.js';
 import { presentEvent } from './server/chatEvents.js';
 import { registerChatMediaRoutes } from './server/chatMedia.js';
 import { canSeeServerStory, placementsFor, registerStatusRoutes, statusAudience, statusView } from './server/statusPrivacy.js';
+import { registerBroadcastRoutes } from './server/broadcasts.js';
 import { registerChatStarRoutes } from './server/chatStars.js';
 import { cardFromBody, liveIsActive, presentCards, presentContact, presentPoll, registerChatCardRoutes, type ChatCardsApi } from './server/chatCards.js';
 import { registerQuickReplyRoutes } from './server/quickReplies.js';
@@ -122,6 +123,7 @@ const loginLimit = rateLimit('login', 5, 15 * 60 * 1000, 'Too many tries. Please
 app.use(['/api/auth/login', '/api/verify/reset/confirm', '/api/verify/signup/confirm'], loginLimit);
 // Status sharing and Status privacy: generous for people, a wall for scripts.
 app.use('/api/statuses', rateLimit('statuses', 60, 10 * 60 * 1000, 'You shared a lot just now. Please wait a few minutes.', req => String(req.get('x-user-id') || '')));
+app.use('/api/broadcasts/:id/send', rateLimit('broadcast-send', 30, 10 * 60 * 1000, 'You sent many broadcasts just now. Please wait a few minutes.', req => String(req.get('x-user-id') || '')));
 app.use('/api/chats/read-all', rateLimit('read-all', 30, 10 * 60 * 1000, 'Please wait a little before trying again.', req => String(req.get('x-user-id') || '')));
 app.use('/api/status-privacy', rateLimit('status-privacy', 120, 10 * 60 * 1000, 'Too many changes. Please wait a few minutes.', req => req.method === 'GET' ? `get:${String(req.get('x-user-id') || '')}` : String(req.get('x-user-id') || '')));
 
@@ -927,7 +929,7 @@ const REAUTH_ERROR = { error: 'Please confirm it\'s you first.', code: 'reauth-r
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
 // '/api/stories': stories (and voice status) are for signed-in members only, never for guests.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies', '/api/chat-media', '/api/chat-stars', '/api/status-privacy', '/api/status-audience', '/api/statuses', '/api/chat-events', '/api/chats'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies', '/api/chat-media', '/api/chat-stars', '/api/status-privacy', '/api/status-audience', '/api/statuses', '/api/chat-events', '/api/chats', '/api/broadcasts'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -2148,19 +2150,35 @@ app.post('/api/stories/:id/view', (req: Request, res: Response) => {
   } : null });
 });
 
+/** Send a request to this same server as the signed-in person (their own headers), through the normal route. */
+async function asSamePerson(req: Request, path: string, body: Record<string, unknown>) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  for (const [name, value] of Object.entries(req.headers)) if (/^x-/.test(name) && typeof value === 'string') headers[name] = value;
+  const answer = await fetch(`http://127.0.0.1:${PORT}${path}`, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+  return { status: answer.status, json: await answer.json().catch(() => ({})) };
+}
+
+// ----- Echat Chat > Chats ⋮ > Broadcast lists (server/broadcasts.ts): one message, sent privately to each person -----
+registerBroadcastRoutes(app, {
+  getAuthUser: req => getAuthUser(req),
+  storage: () => db.moduleStorage(),
+  sendDm: (req, toUserId, body) => asSamePerson(req, `/api/dm/${encodeURIComponent(toUserId)}`, body),
+  async readFor(ownerId, messageId) {
+    const message = await db.getDirectMessage(messageId);
+    if (!message || message.senderId !== ownerId || message.deletedForEveryone) return { saved: false, read: false };
+    return { saved: true, read: Boolean(message.readAt) && db.receiptsShared(ownerId, message.receiverId) };
+  }
+});
+
 // ----- Echat Chat > Updates: Status privacy, close friends, reshare / forward, feed post → status (server/statusPrivacy.ts) -----
 registerStatusRoutes(app, {
   getAuthUser: req => getAuthUser(req),
   firestore: () => firestore,
   shareablePhoto: user => (String(user.privacySettings?.profilePhotoVisibility || 'public') === 'public' ? realAvatar(user.avatar) : ''),
   announce: story => announceStory(story),
-  async sendAs(req, target, body) {
+  sendAs(req, target, body) {
     // Through the normal send route, so every chat rule (blocked, who can message, groups, limits) applies.
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    for (const [name, value] of Object.entries(req.headers)) if (/^x-/.test(name) && typeof value === 'string') headers[name] = value;
-    const path = target.kind === 'group' ? `/api/chat-groups/${encodeURIComponent(target.id)}/messages` : `/api/dm/${encodeURIComponent(target.id)}`;
-    const answer = await fetch(`http://127.0.0.1:${PORT}${path}`, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
-    return { status: answer.status, json: await answer.json().catch(() => ({})) };
+    return asSamePerson(req, target.kind === 'group' ? `/api/chat-groups/${encodeURIComponent(target.id)}/messages` : `/api/dm/${encodeURIComponent(target.id)}`, body);
   }
 });
 

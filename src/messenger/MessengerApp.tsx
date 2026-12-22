@@ -36,7 +36,8 @@ const StatusPrivacyScreen = React.lazy(() => import('./updates/StatusPrivacy').t
 const AllStarredScreen = React.lazy(() => import('./updates/UpdatesScreens').then(module => ({ default: module.AllStarredScreen })));
 const AllEventsScreen = React.lazy(() => import('./updates/UpdatesScreens').then(module => ({ default: module.AllEventsScreen })));
 const LinkedDevicesScreen = React.lazy(() => import('./chats/LinkedDevices').then(module => ({ default: module.LinkedDevicesScreen })));
-type UpdatesScreen = null | 'status-privacy' | 'starred' | 'events' | 'linked-devices';
+const BroadcastListsScreen = React.lazy(() => import('./chats/Broadcasts').then(module => ({ default: module.BroadcastListsScreen })));
+type UpdatesScreen = null | 'status-privacy' | 'starred' | 'events' | 'linked-devices' | 'broadcasts';
 
 const CONTINUED_KEY = 'echat_messenger_continued';
 
@@ -246,8 +247,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
       {menuOpen && <div role="menu" data-testid="header-menu" className="absolute right-0 top-11 z-40 w-60 rounded-lg border border-slate-200 bg-white p-1.5 text-[#1A1A1A] shadow-md">
         {tab === 'chats' && <div className="border-b border-slate-200 pb-1.5" data-testid="chats-menu">
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); window.dispatchEvent(new Event(OPEN_NEW_GROUP_EVENT)); }} data-testid="menu-new-group" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Users size={18} /> New group</button>
-          {/* Not built yet (next steps): shown so nothing is hidden, but they do nothing and say so. */}
-          <button type="button" role="menuitem" aria-disabled="true" data-testid="menu-broadcast" className="flex min-h-11 w-full cursor-default items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold text-[#8A8D91]"><Megaphone size={18} /><span className="flex-1">Broadcast lists</span><span className="text-[11px] font-semibold">Coming soon</span></button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('broadcasts'); }} data-testid="menu-broadcast" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Megaphone size={18} /> Broadcast lists</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('linked-devices'); }} data-testid="menu-linked-devices" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><MonitorSmartphone size={18} /> Linked devices</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('starred'); }} data-testid="menu-chats-starred" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Star size={18} /> Starred</button>
           <button type="button" role="menuitem" onClick={readAll} data-testid="menu-read-all" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><CheckCheck size={18} /> Read all</button>
@@ -292,6 +292,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
         {screen === 'starred' && <AllStarredScreen myId={user.id} onClose={() => setScreen(null)} onOpen={openAtMessage} />}
         {screen === 'events' && <AllEventsScreen onClose={() => setScreen(null)} onOpen={openAtMessage} />}
         {screen === 'linked-devices' && <LinkedDevicesScreen onClose={() => setScreen(null)} />}
+        {screen === 'broadcasts' && <BroadcastListsScreen onClose={() => setScreen(null)} />}
       </React.Suspense>
       {menuNotice && <p role="status" data-testid="menu-notice" className="fixed bottom-[calc(150px+env(safe-area-inset-bottom))] max-w-[calc(100%-2rem)] text-center left-1/2 z-[130] -translate-x-1/2 rounded-full bg-[#1A1A1A] px-4 py-2 text-[14px] font-semibold text-white">{menuNotice}</p>}
       <CallScreen />

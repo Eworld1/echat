@@ -318,7 +318,7 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
     } finally { await desk.browser.close(); }
   });
 
-  it('Chats ⋮ menu: 7 items; New group, Linked devices (log out the other device), Starred, Events, Read all (both devices clear), Settings work; Broadcast lists says Coming soon (phone + desktop)', async () => {
+  it('Chats ⋮ menu: 7 items; New group, Linked devices (log out the other device), Starred, Events, Read all (both devices clear), Broadcast lists, Settings work (phone + desktop)', async () => {
     const ama = await newAccount('Ama Chats Menu');
     const bai = await newAccount('Bai Chats Menu');
     await befriend(ama, bai);
@@ -334,15 +334,14 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
       await login(page, ama, '/chat?from=echat', 'Chats');
       await openMenu(page);
       assert.deepEqual(await page.$$eval('[data-testid=chats-menu] [role=menuitem]', items => items.filter(item => item.offsetParent).map(item => item.innerText.replace(/\s+/g, ' ').trim())),
-        ['New group', 'Broadcast lists Coming soon', 'Linked devices', 'Starred', 'Read all', 'Events', 'Settings']);
+        ['New group', 'Broadcast lists', 'Linked devices', 'Starred', 'Read all', 'Events', 'Settings']);
       assert.equal(await page.evaluate(() => [...document.querySelectorAll('[data-testid=updates-menu]')].some(el => el.offsetParent)), false, 'Updates items are not on the Chats menu');
       await page.screenshot({ path: path.join(SHOTS, 'chats-menu-phone.png') });
-      // Coming soon items do nothing.
+      // Broadcast lists opens its screen (its own test is below).
       await click(page, '[data-testid=menu-broadcast]');
-      assert.ok(await has(page, '[data-testid=chats-menu]'), 'menu stays open, nothing happens');
-      await page.keyboard.press('Escape');
-      await click(page, 'button[aria-label="More"]');
-      await page.waitForSelector('[data-testid=chats-menu]', { hidden: true, timeout: 3000 }).catch(() => null);
+      await page.waitForSelector('[data-testid=broadcast-lists]', { timeout: 8000 });
+      await page.goBack();
+      await page.waitForSelector('[data-testid=broadcast-lists]', { hidden: true, timeout: 5000 });
 
       // Read all: unread chats on this phone AND on the other device clear, without a refresh.
       await call(bai, 'POST', `/api/dm/${ama.uid}`, { text: `Unread one ${stamp}` });
@@ -409,5 +408,82 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
       await page.waitForSelector('[data-testid=settings-tab]', { timeout: 5000 });
       assert.deepEqual(errors.filter(message => !/Failed to fetch/.test(message)), [], 'no page errors');
     } finally { await phone.browser.close(); await other.browser.close(); }
+  });
+
+  it('Broadcast lists: create (pick people, name), send privately, sent / read info, edit recipients, rename, delete (phone + desktop)', async () => {
+    const owner = await newAccount('Ola Broadcast');
+    const ama = await newAccount('Ama Broadcast');
+    const bai = await newAccount('Bai Broadcast');
+    for (const friend of [ama, bai]) await befriend(owner, friend);
+    const stamp = Date.now().toString(36);
+    const phone = await openBrowser(SIZES.phone);
+    const desk = await openBrowser(SIZES.desktop);
+    try {
+      const { page, errors } = phone;
+      await login(page, owner, '/chat?from=echat', 'Chats');
+      await openMenu(page);
+      await click(page, '[data-testid=menu-broadcast]');
+      await page.waitForSelector('[data-testid=broadcast-lists-empty]', { timeout: 10000 });
+      // New list: choose Ama and Bai, then the name.
+      await click(page, '[data-testid=broadcast-new]');
+      await page.waitForSelector('[data-testid=status-contact-picker]', { timeout: 5000 });
+      assert.equal((await page.$$('[data-testid=picker-person]')).length, 2, 'my two contacts');
+      await clickText(page, '[data-testid=picker-person]', 'Ama');
+      await clickText(page, '[data-testid=picker-person]', 'Bai');
+      await click(page, '[data-testid=picker-save]');
+      await page.waitForSelector('[data-testid=broadcast-name-input]', { timeout: 5000 });
+      await page.type('[data-testid=broadcast-name-input]', `Family ${stamp}`);
+      await click(page, '[data-testid=broadcast-name-save]');
+      await page.waitForSelector('[data-testid=broadcast-chat]', { timeout: 10000 });
+      assert.match(await page.$eval('[data-testid=broadcast-recipients]', el => el.innerText), /2 recipients/);
+      // Send one message: each person gets it privately.
+      await page.type('[data-testid=broadcast-text]', `Hello everyone ${stamp}`);
+      await click(page, '[data-testid=broadcast-send]');
+      await page.waitForSelector('[data-testid=broadcast-notice]', { timeout: 20000 });
+      assert.match(await page.$eval('[data-testid=broadcast-notice]', el => el.innerText), /Sent to 2 people/);
+      assert.ok(await waitFor(async () => /Sent to 2 of 2 · Read by 0/.test(await page.$eval('[data-testid=broadcast-status]', el => el.innerText).catch(() => '')), 8000));
+      await page.screenshot({ path: path.join(SHOTS, 'broadcast-chat-phone.png') });
+      // Ama sees it as a normal chat with Ola (desktop), and reading it shows "Read by 1".
+      await login(desk.page, ama, `/chat?from=echat&chat=${owner.uid}`, `Hello everyone ${stamp}`);
+      assert.equal((await bodyText(desk.page)).includes('Bai Broadcast'), false, 'Ama can\'t see who else got it');
+      const baiChat = (await call(bai, 'GET', `/api/dm/${owner.uid}`)).json;
+      assert.ok((Array.isArray(baiChat) ? baiChat : baiChat.messages).some(m => m.text === `Hello everyone ${stamp}`), 'Bai got it in his private chat');
+      // Back out and in again to refresh the counts.
+      await page.goBack();
+      await page.waitForSelector('[data-testid=broadcast-chat]', { hidden: true, timeout: 5000 });
+      await clickText(page, '[data-testid=broadcast-row]', `Family ${stamp}`);
+      assert.ok(await waitFor(async () => /Read by 1/.test(await page.$eval('[data-testid=broadcast-status]', el => el.innerText).catch(() => '')), 10000), 'Read by 1');
+      await click(page, '[data-testid=broadcast-message]');
+      await page.waitForSelector('[data-testid=broadcast-info]', { timeout: 5000 });
+      assert.match(await page.$eval('[data-testid=broadcast-info]', el => el.innerText), /Ama Broadcast\s*Read[\s\S]*Bai Broadcast\s*Sent/);
+      await page.goBack();
+      await page.waitForSelector('[data-testid=broadcast-info]', { hidden: true, timeout: 5000 });
+      // Edit recipients: take Bai off.
+      await click(page, '[data-testid=broadcast-menu]');
+      await click(page, '[data-testid=broadcast-edit-people]');
+      await page.waitForSelector('[data-testid=status-contact-picker]', { timeout: 5000 });
+      await clickText(page, '[data-testid=picker-person]', 'Bai');
+      await click(page, '[data-testid=picker-save]');
+      await page.waitForSelector('[data-testid=status-contact-picker]', { hidden: true, timeout: 8000 });
+      assert.ok(await waitFor(async () => /1 recipient\b/.test(await page.$eval('[data-testid=broadcast-recipients]', el => el.innerText)), 5000));
+      // Rename.
+      await click(page, '[data-testid=broadcast-menu]');
+      await click(page, '[data-testid=broadcast-rename]');
+      await page.waitForSelector('[data-testid=broadcast-name-input]', { timeout: 5000 });
+      await setValue(page, '[data-testid=broadcast-name-input]', `Close family ${stamp}`);
+      await click(page, '[data-testid=broadcast-name-save]');
+      assert.ok(await waitFor(async () => (await bodyText(page)).includes(`Close family ${stamp}`), 8000));
+      const saved = (await call(owner, 'GET', '/api/broadcasts')).json.lists[0];
+      assert.deepEqual({ name: saved.name, people: saved.recipients.map(p => p.name) }, { name: `Close family ${stamp}`, people: ['Ama Broadcast'] }, 'saved on the server');
+      // Delete (confirm): the list is gone, the sent message stays in Ama's chat.
+      await click(page, '[data-testid=broadcast-menu]');
+      await click(page, '[data-testid=broadcast-delete]');
+      await sleep(600);
+      await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.offsetParent && b.innerText.trim() === 'Delete' && !b.closest('[role=menu]')).pop()?.click());
+      await page.waitForSelector('[data-testid=broadcast-lists-empty]', { timeout: 10000 });
+      const amaChat = (await call(ama, 'GET', `/api/dm/${owner.uid}`)).json;
+      assert.ok((Array.isArray(amaChat) ? amaChat : amaChat.messages).some(m => m.text === `Hello everyone ${stamp}`), 'the message stays');
+      assert.deepEqual(errors.filter(message => !/Failed to fetch/.test(message)), [], 'no page errors');
+    } finally { await phone.browser.close(); await desk.browser.close(); }
   });
 });
