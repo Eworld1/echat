@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
 import express from 'express';
+import { before as nodeBefore, after as nodeAfter } from 'node:test';
 import { RUN } from '../harness/stack.mjs';
 
 fs.mkdirSync(RUN, { recursive: true });
@@ -16,6 +17,22 @@ process.on('exit', () => { try { fs.unlinkSync(bundle); } catch { /* ignore */ }
 /** Which storage the Learning tests use (shown in the test output). */
 export const TEST_STORAGE = process.env.ECHAT_TEST_MONGO_URI ? 'MongoDB' : 'JSON files';
 
+/**
+ * Time limits for the test MongoDB. Without them one stalled call on a slow or dropped connection waits
+ * forever and the whole test run hangs; with them it fails within a minute with a clear MongoDB error.
+ * They're generous: on a slow home connection one call can take over 10 seconds.
+ */
+export const TEST_MONGO_OPTIONS = { serverSelectionTimeoutMS: 30_000, connectTimeoutMS: 30_000, socketTimeoutMS: 60_000 };
+
+/** Longest a Learning test group may take before it fails instead of hanging (remote test DB). */
+export const SUITE_TIMEOUT = 8 * 60_000;
+/**
+ * before/after with a time limit. A group's timeout doesn't cover its setup step on Node 20, so a setup
+ * stuck on the database would otherwise hang the run; with a limit it fails and the cleanup still runs.
+ */
+export const before = fn => nodeBefore(fn, { timeout: 5 * 60_000 });
+export const after = fn => nodeAfter(fn, { timeout: 2 * 60_000 });
+
 export async function learningServer({ users, storage, mode = 'on', files = { r2: null, status: () => 'not-configured' }, video } = {}) {
   process.env.LEARNING_ENABLED = mode;
   // With ECHAT_TEST_MONGO_URI every Learning test runs on a real MongoDB: a brand-new database per test
@@ -23,7 +40,7 @@ export async function learningServer({ users, storage, mode = 'on', files = { r2
   let mongo = null;
   if (!storage && process.env.ECHAT_TEST_MONGO_URI) {
     const { MongoClient } = await import('mongodb');
-    const client = await MongoClient.connect(process.env.ECHAT_TEST_MONGO_URI);
+    const client = await MongoClient.connect(process.env.ECHAT_TEST_MONGO_URI, TEST_MONGO_OPTIONS);
     const db = client.db(`echat_learning_test_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`);
     mongo = { client, db };
   }
@@ -66,5 +83,5 @@ export async function learningServer({ users, storage, mode = 'on', files = { r2
     const dir = path.join(info.dataDir, 'learning');
     return fs.readdirSync(dir).map(name => fs.readFileSync(path.join(dir, name), 'utf8')).join('\n');
   };
-  return { req, upload, send, info, base, savedText, close: async () => { server.close(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); if (mongo) { await mongo.db.dropDatabase().catch(() => {}); await mongo.client.close(); } } };
+  return { req, upload, send, info, base, savedText, close: async () => { server.close(); server.closeAllConnections(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); if (mongo) { await mongo.db.dropDatabase().catch(() => {}); await mongo.client.close(); } } };
 }

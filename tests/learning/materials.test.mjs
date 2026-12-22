@@ -1,8 +1,8 @@
 // eChat Learning, Stage 4a: lessons and lesson files (upload, type checks, view / download links,
 // download permission, search, bookmarks), with the R2 stand-in.
-import { describe, it, before, after } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { L, learningServer } from './helpers.mjs';
+import { L, learningServer, SUITE_TIMEOUT, before, after } from './helpers.mjs';
 import { startFakeR2 } from '../harness/fakeR2.mjs';
 
 const users = { tia: { id: 'tia', name: 'Tia Teacher' }, ann: { id: 'ann', name: 'Ann Learner' }, out: { id: 'out', name: 'Outsider' }, boss: { id: 'boss', name: 'Platform Admin', admin: true } };
@@ -10,7 +10,7 @@ const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(2048, 65)]);
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(4096, 1)]);
 const EXE = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(2048, 0)]);
 
-describe('lessons and files', () => {
+describe('lessons and files', { timeout: SUITE_TIMEOUT }, () => {
   let fake, s, req, upload, courseId, lessonId, pdf;
   before(async () => {
     fake = await startFakeR2();
@@ -21,7 +21,7 @@ describe('lessons and files', () => {
     await req('tia', 'POST', `/courses/${courseId}/publish`);
     await req('ann', 'POST', `/courses/${courseId}/enroll`);
   });
-  after(async () => { await s.close(); await fake.close(); });
+  after(async () => { await Promise.allSettled([s?.close(), fake?.close()]); });
 
   it('lessons start as drafts the learners can\'t see; publishing tells them', async () => {
     const created = await req('tia', 'POST', `/courses/${courseId}/lessons`, { title: 'Cells', body: 'What a cell is' });

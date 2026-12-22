@@ -1,13 +1,13 @@
 // eChat Learning module on its own: the on/off switch, permissions, input checks, limits, storage.
 // Runs against JSON-file storage always, and against a real MongoDB too when ECHAT_TEST_MONGO_URI is set.
-import { describe, it, before, after } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 
-import { L } from './helpers.mjs';
+import { L, SUITE_TIMEOUT, TEST_MONGO_OPTIONS, before, after } from './helpers.mjs';
 
 describe('permissions', () => {
   const learner = { userId: 'u1', isPlatformAdmin: false };
@@ -50,7 +50,7 @@ describe('permissions', () => {
 });
 
 async function routeSuite(label, storageFor) {
-  describe(`routes (${label})`, () => {
+  describe(`routes (${label})`, { timeout: SUITE_TIMEOUT }, () => {
     let server, base, storage;
     const users = { ann: { id: 'ann', name: 'Ann Learner' }, bob: { id: 'bob', name: 'Bob Learner' }, boss: { id: 'boss', name: 'Platform Admin', admin: true } };
     before(async () => {
@@ -164,7 +164,7 @@ describe('storage down', () => {
 if (process.env.ECHAT_TEST_MONGO_URI) {
   const { MongoClient } = await import('mongodb');
   await routeSuite('MongoDB', async () => {
-    const client = await MongoClient.connect(process.env.ECHAT_TEST_MONGO_URI);
+    const client = await MongoClient.connect(process.env.ECHAT_TEST_MONGO_URI, TEST_MONGO_OPTIONS);
     const db = client.db(`echat_learning_test_${Date.now().toString(36)}`);
     return { info: { mode: 'mongodb', database: () => db }, close: async () => { await db.dropDatabase(); await client.close(); } };
   });

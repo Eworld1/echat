@@ -1,10 +1,10 @@
 // eChat Learning, Stage 5: live classes. Scheduling, starting, joining tickets (checked with LiveKit's own
 // verifier), who may do what, attendance, ending, auto-ending, moderation and the LiveKit setup check.
 // LiveKit's room service is the local stand-in; no real video is sent.
-import { describe, it, before, after } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TokenVerifier } from 'livekit-server-sdk';
-import { L, learningServer } from './helpers.mjs';
+import { L, learningServer, SUITE_TIMEOUT, before, after } from './helpers.mjs';
 import { startFakeLiveKit, FAKE_LIVEKIT_KEYS } from '../harness/fakeLiveKit.mjs';
 
 const users = {
@@ -14,7 +14,7 @@ const users = {
 };
 const verifier = new TokenVerifier(FAKE_LIVEKIT_KEYS.LIVEKIT_API_KEY, FAKE_LIVEKIT_KEYS.LIVEKIT_API_SECRET);
 
-describe('live classes', () => {
+describe('live classes', { timeout: SUITE_TIMEOUT }, () => {
   let fake, s, req, courseId, service;
   const C = id => `/courses/${courseId}/classes/${id}`;
   before(async () => {
@@ -28,7 +28,7 @@ describe('live classes', () => {
     for (const who of ['tom', 'ann', 'bob']) await req(who, 'POST', `/courses/${courseId}/enroll`);
     await req('tia', 'PATCH', `/courses/${courseId}/members/tom`, { role: 'teaching_assistant' });
   });
-  after(async () => { await s.close(); await fake.close(); });
+  after(async () => { await Promise.allSettled([s?.close(), fake?.close()]); });
 
   it('the setup check reports problems in one word', async () => {
     assert.equal(L.readLiveKitConfig({}).status, 'not-configured');

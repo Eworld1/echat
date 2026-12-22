@@ -32,5 +32,5 @@ export async function startFakeLiveKit() {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `ws://127.0.0.1:${server.address().port}`;
-  return { url, state, env: { LIVEKIT_URL: url, ...FAKE_LIVEKIT_KEYS }, close: () => new Promise(resolve => server.close(resolve)) };
+  return { url, state, env: { LIVEKIT_URL: url, ...FAKE_LIVEKIT_KEYS }, close: () => new Promise(resolve => { server.close(() => resolve()); server.closeAllConnections(); }) };
 }

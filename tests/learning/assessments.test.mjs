@@ -1,9 +1,9 @@
 // eChat Learning, Stage 4b: assignments (deadlines, late work, text + file submissions), grading with
 // feedback (who may grade, who sees grades), quizzes (hidden answers, server marking, attempt limits) and
 // the dashboard's "due" list and average. Files go to the R2 stand-in.
-import { describe, it, before, after } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { L, learningServer } from './helpers.mjs';
+import { L, learningServer, SUITE_TIMEOUT, before, after } from './helpers.mjs';
 import { startFakeR2 } from '../harness/fakeR2.mjs';
 
 const users = {
@@ -14,7 +14,7 @@ const users = {
 const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(2048, 65)]);
 const EXE = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(2048, 0)]);
 
-describe('assignments, grading and quizzes', () => {
+describe('assignments, grading and quizzes', { timeout: SUITE_TIMEOUT }, () => {
   let fake, s, req, send, courseId, essay;
   const A = id => `/courses/${courseId}/assignments/${id}`;
   before(async () => {
@@ -27,7 +27,7 @@ describe('assignments, grading and quizzes', () => {
     for (const who of ['tom', 'ann', 'bob']) assert.equal((await req(who, 'POST', `/courses/${courseId}/enroll`)).status, 200);
     assert.equal((await req('tia', 'PATCH', `/courses/${courseId}/members/tom`, { role: 'teaching_assistant' })).status, 200);
   });
-  after(async () => { await s.close(); await fake.close(); });
+  after(async () => { await Promise.allSettled([s?.close(), fake?.close()]); });
 
   it('the team makes assignments as drafts; learners only see published ones', async () => {
     const created = await req('tia', 'POST', `/courses/${courseId}/assignments`, { title: 'Lab report', instructions: 'Describe the experiment.', maxPoints: 10, dueAt: Date.now() + 86_400_000 });

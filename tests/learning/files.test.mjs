@@ -24,7 +24,7 @@ describe('file storage settings', () => {
 describe('file storage (R2 stand-in)', () => {
   let fake, endpoint;
   before(async () => { fake = await startFakeR2(); endpoint = fake.endpoint; });
-  after(() => fake.close());
+  after(() => fake?.close());
 
   it('connection check writes, reads back and deletes a test file', async () => {
     const storage = L.createFileStorage(env, endpoint);

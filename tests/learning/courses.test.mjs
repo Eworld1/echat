@@ -1,17 +1,17 @@
 // eChat Learning, Stage 3: courses, joining, members, roles and moderation (permissions enforced on the server).
-import { describe, it, before, after } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { learningServer } from './helpers.mjs';
+import { learningServer, SUITE_TIMEOUT, before, after } from './helpers.mjs';
 
 const users = {
   tia: { id: 'tia', name: 'Tia Teacher' }, ann: { id: 'ann', name: 'Ann Learner' }, bob: { id: 'bob', name: 'Bob Learner' },
   tom: { id: 'tom', name: 'Tom Assistant' }, out: { id: 'out', name: 'Outsider' }, boss: { id: 'boss', name: 'Platform Admin', admin: true }
 };
 
-describe('courses', () => {
+describe('courses', { timeout: SUITE_TIMEOUT }, () => {
   let s, req, courseId, code;
   before(async () => { s = await learningServer({ users }); req = s.req; });
-  after(() => s.close());
+  after(() => s?.close());
 
   it('anyone can create a course; it starts as a draft with them as course admin', async () => {
     const res = await req('tia', 'POST', '/courses', { title: 'Intro to Web Design', summary: 'HTML and CSS basics', description: 'Week 1: HTML\nWeek 2: CSS', category: 'Technology', level: 'beginner' });

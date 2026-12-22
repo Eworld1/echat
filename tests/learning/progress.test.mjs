@@ -1,8 +1,8 @@
 // eChat Learning, Stage 6: progress (lessons done, work handed in, quizzes taken, classes attended,
 // grades), the dashboard totals, and the teaching team's course report + spreadsheet download.
-import { describe, it, before, after } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { L, learningServer } from './helpers.mjs';
+import { L, learningServer, SUITE_TIMEOUT, before, after } from './helpers.mjs';
 import { startFakeLiveKit } from '../harness/fakeLiveKit.mjs';
 
 const users = {
@@ -11,7 +11,7 @@ const users = {
   cat: { id: 'cat', name: 'Cat Latecomer' }, out: { id: 'out', name: 'Outsider' }, boss: { id: 'boss', name: 'Platform Admin', admin: true }
 };
 
-describe('progress and reports', () => {
+describe('progress and reports', { timeout: SUITE_TIMEOUT }, () => {
   let fake, s, req, courseId, lessonA, lessonB, draftLesson, assignment, quiz, questionId;
   const base = () => `/courses/${courseId}`;
   before(async () => {
@@ -41,7 +41,7 @@ describe('progress and reports', () => {
     await req('ann', 'POST', `${base()}/classes/${live}/join`);
     await req('tia', 'POST', `${base()}/classes/${live}/end`);
   });
-  after(async () => { await s.close(); await fake.close(); });
+  after(async () => { await Promise.allSettled([s?.close(), fake?.close()]); });
 
   it('learners mark published lessons done; nobody else can', async () => {
     assert.equal((await req('ann', 'POST', `${base()}/lessons/${lessonA}/done`, {})).status, 200);
