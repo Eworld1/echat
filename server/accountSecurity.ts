@@ -21,9 +21,11 @@ export interface SessionRecord {
   lastSeen: number;
   revokedAt?: number;      // logged out from Security settings: refused until a new login on that device
   twoFactorOkAt?: number;  // this device passed the 2-step check
+  authTime?: number;       // when this device's current login happened (from its token): unlinking refuses that login everywhere
+  linked?: boolean;        // added with Linked devices > Link a device (QR), approved from another of the owner's devices
 }
 
-export interface LoginEvent { at: number; deviceId: string; name: string; ip: string; country: string; kind: 'login' | 'password-changed' | '2fa-on' | '2fa-off' | 'logout-device' | 'logout-others' }
+export interface LoginEvent { at: number; deviceId: string; name: string; ip: string; country: string; kind: 'login' | 'password-changed' | '2fa-on' | '2fa-off' | 'logout-device' | 'logout-others' | 'device-linked' }
 
 export interface AccountSecurity {
   totpSecret?: string;       // encrypted
@@ -47,6 +49,8 @@ export interface AccountSecurity {
   failedLogins?: Record<string, { count: number; first: number; name: string }>;
   /** 3 wrong passwords from a new device: for 24 hours every NEW device must enter a code emailed to the owner. */
   lockdown?: { at: number; device: string };
+  /** Logins of devices that were logged out / unlinked: refused even without a device id (newest 100). */
+  revokedAuthTimes?: number[];
 }
 
 export interface AdvancedSecurity {

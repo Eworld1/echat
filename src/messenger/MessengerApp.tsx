@@ -1,6 +1,6 @@
 import { PreviewLine } from '../components/chat/ChatIcons';
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CalendarDays, CheckCheck, Download, Home, Lock, LogOut, Megaphone, MonitorSmartphone, MoreVertical, Radio, SendHorizontal, Settings as SettingsIcon, Star, Users } from 'lucide-react';
+import { ArrowLeft, CalendarDays, CheckCheck, Download, Home, Lock, LogOut, Megaphone, MonitorSmartphone, MoreVertical, QrCode, Radio, SendHorizontal, Settings as SettingsIcon, Star, Users } from 'lucide-react';
 import { useBackButton } from '../hooks/useBackButton';
 import { useUnreadCounts } from '../services/unread';
 import { CallsTab, ChatTabBar, EchatChatHeader, HeaderButton, SettingsTab, UpdatesTab, openEchat, useChannelReportsCount, useChannelsUnread, type ChatTab } from './EchatChatParts';
@@ -65,11 +65,19 @@ const Boot: React.FC<{ label?: string }> = ({ label = 'Echat Chat' }) => (
  * forgot password, phone and email checks all work here). Same account, no second login system.
  */
 const AuthScreen = React.lazy(() => import('../components/AuthModal').then(module => ({ default: module.AuthModal })));
+const LinkWithQr = React.lazy(() => import('./chats/LinkWithQr').then(module => ({ default: module.LinkWithQr })));
 const MessengerLogin: React.FC = () => {
   const cached = readCachedProfile();
+  // Linked devices: log in here by scanning a QR code with the phone that is already logged in (no password).
+  const [linking, setLinking] = useState(false);
   return (
     <React.Suspense fallback={<Boot />}>
-      <AuthScreen isOpen brand="chat" welcomeName={cached?.name?.split(' ')[0] || undefined} />
+      <AuthScreen isOpen brand="chat" welcomeName={cached?.name?.split(' ')[0] || undefined} extraLogin={
+        <button type="button" onClick={() => setLinking(true)} data-testid="link-with-qr-button" className="mx-auto flex items-center gap-1.5 text-[14px] font-semibold text-[#1A1A1A] hover:text-[#0B5C3F]">
+          <QrCode size={16} className="text-[#0B5C3F]" />Link with QR code
+        </button>
+      } />
+      {linking && <LinkWithQr onClose={() => setLinking(false)} />}
     </React.Suspense>
   );
 };
@@ -284,7 +292,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
           <EchatChatHeader title={tab === 'calls' ? 'Calls' : tab === 'updates' ? 'Updates' : 'Settings'} right={headerButtons} />
           {tab === 'calls' && <CallsTab onOpenChat={openChat} />}
           {tab === 'updates' && <UpdatesTab onOpenChat={openChat} openChannelId={openChannelId} onChannelsUnread={setChannelsUnread} createChannel={createChannel} />}
-          {tab === 'settings' && <SettingsTab user={user} standalone={standalone} canInstall={canInstall} onInstall={() => setInstallOpen(true)} onLogout={doLogout} onOpenChat={openChat} reportsCount={reportsCount} onReportsCount={setReportsCount} />}
+          {tab === 'settings' && <SettingsTab user={user} standalone={standalone} canInstall={canInstall} onInstall={() => setInstallOpen(true)} onLogout={doLogout} onOpenChat={openChat} reportsCount={reportsCount} onReportsCount={setReportsCount} onLinkedDevices={() => setScreen('linked-devices')} />}
           {tabBar}
         </div>
       )}

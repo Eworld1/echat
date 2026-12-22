@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, CircleDot, Download, FileText, HelpCircle, Home, Info, LogOut, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Settings as SettingsIcon, ShieldAlert, UserRound, Users, Video, X } from 'lucide-react';
+import { ChevronRight, CircleDot, Download, FileText, HelpCircle, Home, Info, LogOut, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Settings as SettingsIcon, ShieldAlert, UserRound, Users, Video, X, MonitorSmartphone } from 'lucide-react';
 import { CHAT_LOGO } from './chatBase';
 import { UserAvatar } from '../components/UserAvatar';
 import { api, type CallHistoryItem } from '../services/api';
@@ -379,7 +379,7 @@ type HubPageName = import('./ChatSettingsHub').HubPage | 'security-full';
  * Settings tab: profile, then sections A–G (each opens its own page, see ChatSettingsHub), then Open Echat,
  * Install, support, legal and Log out. Everything here is real and saved on the account.
  */
-export const SettingsTab: React.FC<{ user: User; standalone: boolean; canInstall: boolean; onInstall: () => void; onLogout: () => void; onOpenChat: (user: User) => void; reportsCount?: number; onReportsCount?: (count: number) => void }> = ({ user, standalone, canInstall, onInstall, onLogout, onOpenChat, reportsCount = 0, onReportsCount }) => {
+export const SettingsTab: React.FC<{ user: User; standalone: boolean; canInstall: boolean; onInstall: () => void; onLogout: () => void; onOpenChat: (user: User) => void; reportsCount?: number; onReportsCount?: (count: number) => void; onLinkedDevices?: () => void }> = ({ user, standalone, canInstall, onInstall, onLogout, onOpenChat, reportsCount = 0, onReportsCount, onLinkedDevices }) => {
   const [page, setPage] = useState<HubPageName | null>(null);
   const [reportsOpen, setReportsOpen] = useState(false);
   const team = isEchatTeam(user);
@@ -415,6 +415,7 @@ export const SettingsTab: React.FC<{ user: User; standalone: boolean; canInstall
         </button>
       </div>}
       <div className="border-t border-[#E4E6EB] py-1">
+        {onLinkedDevices && <Row icon={MonitorSmartphone} title="Linked devices" text="Phones and computers using your account" onClick={onLinkedDevices} testId="settings-linked-devices" />}
         <Row icon={UserRound} title="My profile on Echat" text="Posts, photos and friends" onClick={() => go(`/profile?user=${encodeURIComponent(user.id)}`)} />
         <Row icon={Home} title="Open Echat" text="Feed, posts, Marketplace and more. Same account." onClick={() => go('/home')} testId="settings-open-echat" />
         {canInstall && <Row icon={Download} title="Install Echat Chat" text="Its own app with the green icon. Same account." onClick={onInstall} testId="settings-install" />}

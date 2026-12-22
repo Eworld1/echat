@@ -734,7 +734,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const sendAuth = async (fresh: boolean) => {
       await auth.authStateReady().catch(() => {});
       const idToken = await (auth.currentUser?.getIdToken(fresh).catch(() => '') ?? Promise.resolve(''));
-      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'auth', userId: user.id, idToken }));
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'auth', userId: user.id, idToken, deviceId: deviceId() }));
     };
     retryAuthRef.current = () => {
       if (authTries >= 4 || ws.readyState !== WebSocket.OPEN) return;

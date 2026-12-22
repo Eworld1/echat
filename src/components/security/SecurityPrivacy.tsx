@@ -31,7 +31,7 @@ const timeAgo = (at: number) => {
   if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
   return new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
 };
-const EVENT_LABEL: Record<string, string> = { login: 'Logged in', 'password-changed': 'Password changed', '2fa-on': 'Two-factor authentication turned on', '2fa-off': 'Two-factor authentication turned off', 'logout-device': 'Logged out a device', 'logout-others': 'Logged out all other devices' };
+const EVENT_LABEL: Record<string, string> = { login: 'Logged in', 'password-changed': 'Password changed', '2fa-on': 'Two-factor authentication turned on', '2fa-off': 'Two-factor authentication turned off', 'logout-device': 'Logged out a device', 'logout-others': 'Logged out all other devices', 'device-linked': 'Linked a new device (QR code)' };
 
 /* ---------- design pieces (the photo) ---------- */
 const Icon: React.FC<{ children: React.ReactNode }> = ({ children }) => (

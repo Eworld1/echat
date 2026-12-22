@@ -41,6 +41,7 @@ import { presentEvent } from './server/chatEvents.js';
 import { registerChatMediaRoutes } from './server/chatMedia.js';
 import { canSeeServerStory, placementsFor, registerStatusRoutes, statusAudience, statusView } from './server/statusPrivacy.js';
 import { registerBroadcastRoutes } from './server/broadcasts.js';
+import { registerDevicePairing } from './server/devicePairing.js';
 import { registerChatStarRoutes } from './server/chatStars.js';
 import { cardFromBody, liveIsActive, presentCards, presentContact, presentPoll, registerChatCardRoutes, type ChatCardsApi } from './server/chatCards.js';
 import { registerQuickReplyRoutes } from './server/quickReplies.js';
@@ -124,6 +125,10 @@ app.use(['/api/auth/login', '/api/verify/reset/confirm', '/api/verify/signup/con
 // Status sharing and Status privacy: generous for people, a wall for scripts.
 app.use('/api/statuses', rateLimit('statuses', 60, 10 * 60 * 1000, 'You shared a lot just now. Please wait a few minutes.', req => String(req.get('x-user-id') || '')));
 app.use('/api/broadcasts/:id/send', rateLimit('broadcast-send', 30, 10 * 60 * 1000, 'You sent many broadcasts just now. Please wait a few minutes.', req => String(req.get('x-user-id') || '')));
+// Linked devices: a new device may ask for a QR code now and then; polling its status is cheap.
+app.use('/api/link-pair/start', rateLimit('link-start', 60, 10 * 60 * 1000, 'Too many QR codes from this network. Please wait a few minutes.'));
+app.use('/api/link-pair', rateLimit('link-pair', 600, 10 * 60 * 1000, 'Please wait a little and try again.'));
+app.use('/api/link-device', rateLimit('link-device', 60, 10 * 60 * 1000, 'Please wait a little before linking another device.', req => String(req.get('x-user-id') || '')));
 app.use('/api/chats/read-all', rateLimit('read-all', 30, 10 * 60 * 1000, 'Please wait a little before trying again.', req => String(req.get('x-user-id') || '')));
 app.use('/api/status-privacy', rateLimit('status-privacy', 120, 10 * 60 * 1000, 'Too many changes. Please wait a few minutes.', req => req.method === 'GET' ? `get:${String(req.get('x-user-id') || '')}` : String(req.get('x-user-id') || '')));
 
@@ -929,7 +934,7 @@ const REAUTH_ERROR = { error: 'Please confirm it\'s you first.', code: 'reauth-r
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
 // '/api/stories': stories (and voice status) are for signed-in members only, never for guests.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies', '/api/chat-media', '/api/chat-stars', '/api/status-privacy', '/api/status-audience', '/api/statuses', '/api/chat-events', '/api/chats', '/api/broadcasts'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies', '/api/chat-media', '/api/chat-stars', '/api/status-privacy', '/api/status-audience', '/api/statuses', '/api/chat-events', '/api/chats', '/api/broadcasts', '/api/link-device'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -937,7 +942,20 @@ app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.Next
   if (await tokenOwnsUser(authUser.id, String(req.get('x-firebase-id-token') || ''))) return next();
   return res.status(401).json({ error: 'Your session expired. Please log in again.', code: 'session-expired' });
 });
-socketManager.authVerifier = tokenOwnsUser;
+/**
+ * Live connection sign-in: the token must belong to this person, and this device / login must not have been
+ * logged out or unlinked (Linked devices). The socket remembers its device so unlinking closes it at once.
+ */
+socketManager.authVerifier = async (userId, token, deviceId) => {
+  if (!await tokenOwnsUser(userId, token)) return false;
+  const decoded = await verifyIdTokenCached(token).catch(() => null);
+  if (!decoded) return false;
+  const security = db.getUserById(userId)?.security || {};
+  if ((security.revokedAuthTimes || []).includes(decoded.authTime)) return false;
+  const session = deviceId ? security.sessions?.[deviceId] : undefined;
+  if (session?.revokedAt && decoded.authTime <= session.revokedAt) return false;
+  return { authTime: decoded.authTime };
+};
 
 // ----------------- UPLOAD RELAY (networks that block api.cloudinary.com) -----------------
 // Some mobile networks (Orange SL) cannot reach api.cloudinary.com from the phone, but they reach this
@@ -2157,6 +2175,31 @@ async function asSamePerson(req: Request, path: string, body: Record<string, unk
   const answer = await fetch(`http://127.0.0.1:${PORT}${path}`, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
   return { status: answer.status, json: await answer.json().catch(() => ({})) };
 }
+
+// ----- Echat Chat > Linked devices > Link a device (server/devicePairing.ts): QR pairing approved on the owner's phone -----
+registerDevicePairing(app, {
+  getAuthUser: req => getAuthUser(req),
+  validDeviceId: value => validDeviceId(value),
+  requestInfo: req => requestInfo(req.headers as Record<string, string>, req.ip || ''),
+  lockedForNewDevices: user => lockdownActive(user.security || {}, Date.now()),
+  linkSession(owner, deviceId, device, req) {
+    const fresh = db.getUserById(owner.id) || owner;
+    const security = fresh.security || {};
+    const now = Date.now();
+    // Its own session, trusted because the owner approved it from a logged-in device (no 2-step code needed).
+    const session: SessionRecord = { id: deviceId, name: device.name, ip: req.ip || '', country: device.country, createdAt: now, lastSeen: now, twoFactorOkAt: now, linked: true };
+    const next = addHistory({ ...security, sessions: { ...(security.sessions || {}), [deviceId]: session } }, { at: now, deviceId, name: device.name, ip: req.ip || '', country: device.country, kind: 'device-linked' });
+    saveSecurity(owner.id, next);
+    sendLoginAlert({ ...fresh, security: next }, session, 'New device linked');
+    socketManager.sendToUser(owner.id, { type: 'device_linked', deviceId, name: device.name });
+  },
+  async signInToken(owner) {
+    const adminAuth = getFirebaseAdminAuth();
+    if (!adminAuth) throw new Error('Firebase Admin is not set up');
+    return adminAuth.createCustomToken(owner.firebaseUid || owner.id);
+  },
+  userById: id => db.getUserById(id)
+});
 
 // ----- Echat Chat > Chats ⋮ > Broadcast lists (server/broadcasts.ts): one message, sent privately to each person -----
 registerBroadcastRoutes(app, {
@@ -3378,6 +3421,8 @@ function securityGate(req: Request, userId: string, tokenAuthTime: number, path:
   const security: AccountSecurity = user.security || {};
   const deviceId = validDeviceId(req.get('x-device-id'));
   const needsCode = { status: 403, body: { error: 'Enter your 2-step login code to continue.', code: '2fa-required' } };
+  // A login that was logged out / unlinked stays refused, even if the device stops sending its device id.
+  if ((security.revokedAuthTimes || []).includes(tokenAuthTime)) return { status: 401, body: { error: 'This device was logged out of your eChat account. Please log in again.', code: 'session-revoked' } };
   if (!deviceId) return twoFactorOn(security) && !TWO_STEP_ALLOWED.test(path) ? needsCode : null;
   const now = Date.now();
   const info = requestInfo(req.headers as Record<string, string>, req.ip || '');
@@ -3392,6 +3437,8 @@ function securityGate(req: Request, userId: string, tokenAuthTime: number, path:
   }
   let changed = newLogin;
   if (!newLogin && now - session.lastSeen > 5 * 60_000) { session = { ...session, ...info, lastSeen: now }; changed = true; }
+  // Remember which login this device uses now (a newer login on the same device replaces it).
+  if (tokenAuthTime && (!session.authTime || tokenAuthTime > session.authTime)) { session = { ...session, authTime: tokenAuthTime }; changed = true; }
   if (changed) {
     const hadOthers = Object.values(sessions).some(item => item.id !== deviceId && !item.revokedAt);
     sessions[deviceId] = session;
@@ -3423,7 +3470,7 @@ const securityView = (user: User, req: Request) => {
     loginAlerts: saved.login_alerts !== 'off',
     twoFactor: { authenticator: Boolean(security.totpEnabled), email: Boolean(security.emailCodes), recoveryCodesLeft: (security.recoveryCodes || []).length },
     sessions: Object.values(security.sessions || {}).filter(item => !item.revokedAt).sort((a, b) => b.lastSeen - a.lastSeen)
-      .map(item => ({ id: item.id === device ? 'current' : item.id, name: item.name, country: countryName(item.country), network: maskIp(item.ip), lastSeen: item.lastSeen, createdAt: item.createdAt, current: item.id === device })),
+      .map(item => ({ id: item.id === device ? 'current' : item.id, name: item.name, country: countryName(item.country), network: maskIp(item.ip), lastSeen: item.lastSeen, createdAt: item.createdAt, current: item.id === device, ...(item.linked ? { linked: true } : {}) })),
     history: (security.history || []).map(item => ({ at: item.at, kind: item.kind, name: item.name, country: countryName(item.country), network: maskIp(item.ip), current: item.deviceId === device })),
     privacy: { ...privacyView(user), profile: asChoice(saved.privacy_profile), posts: asChoice(saved.privacy_posts), reels: asChoice(saved.privacy_reels), messages: asChoice(saved.privacy_messages), calls: asChoice(saved.privacy_calls) },
     blockedCount: (JSON.parse(saved.blocked_users || '[]') as string[]).length,
@@ -3913,9 +3960,19 @@ function revokeDevices(user: User, ids: string[], req: Request, kind: 'logout-de
   const security = user.security || {};
   const sessions = { ...(security.sessions || {}) };
   const now = Date.now();
-  for (const id of ids) if (sessions[id]) sessions[id] = { ...sessions[id], revokedAt: now, twoFactorOkAt: undefined };
-  saveSecurity(user.id, addHistory({ ...security, sessions }, historyEvent(req, kind)));
+  const loginTimes: number[] = [];
+  for (const id of ids) if (sessions[id]) {
+    if (sessions[id].authTime) loginTimes.push(sessions[id].authTime!);
+    sessions[id] = { ...sessions[id], revokedAt: now, twoFactorOkAt: undefined };
+  }
+  // That device's login is refused everywhere from now on (a new login or a new link on it works again).
+  // Never the login of the device doing this (two logins in the same second would otherwise look alike).
+  const mine = sessions[currentDevice(req)]?.authTime;
+  const revokedAuthTimes = [...new Set([...loginTimes.filter(time => time !== mine), ...(security.revokedAuthTimes || [])])].slice(0, 100);
+  saveSecurity(user.id, addHistory({ ...security, sessions, revokedAuthTimes }, historyEvent(req, kind)));
   for (const id of ids) socketManager.sendToUser(user.id, { type: 'session_revoked', deviceId: id });
+  // And its live connections close now (it stops getting messages at once).
+  for (const id of ids) socketManager.closeDevice(user.id, id, sessions[id]?.authTime);
 }
 app.post('/api/security/sessions/logout-others', async (req: Request, res: Response) => {
   const user = await securityUser(req, res, { recentLogin: true }); if (!user) return;

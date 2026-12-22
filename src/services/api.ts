@@ -140,7 +140,7 @@ export interface DirectMessage {
 
 import type { ChatSettingsData } from './chatSettings';
 import { readAdvanced, requestPin, type AdvancedView } from './advancedSecurity';
-export interface SecuritySession { id: string; name: string; country: string; network: string; lastSeen: number; createdAt: number; current: boolean }
+export interface SecuritySession { id: string; name: string; country: string; network: string; lastSeen: number; createdAt: number; current: boolean; linked?: boolean }
 export interface SecurityEvent { at: number; kind: 'login' | 'password-changed' | '2fa-on' | '2fa-off' | 'logout-device' | 'logout-others'; name: string; country: string; network: string; current: boolean }
 export interface AccountEmailView { email: string; status: 'verified' | 'unverified' | 'none'; google: boolean; pending: string; canChange: boolean; sendingAvailable: boolean; twoStep: boolean }
 export type PrivacyChoice = 'public' | 'friends' | 'only_me';

@@ -68,7 +68,21 @@ export class SocketManager {
    * Checks that the Firebase ID token sent with "auth" belongs to this user. Without it anyone could
    * claim another person's id and receive their private messages live.
    */
-  public authVerifier?: (userId: string, idToken: string) => Promise<boolean>;
+  public authVerifier?: (userId: string, idToken: string, deviceId: string) => Promise<false | { authTime: number }>;
+  /** Which phone / browser (and which login on it) each signed-in socket is: closed at once when that device is unlinked. */
+  private socketDevice = new WeakMap<WebSocket, { deviceId: string; authTime: number }>();
+
+  /** Linked devices > Log out: close that device's live connections now (same device id, or the same login). */
+  public closeDevice(userId: string, deviceId: string, authTime?: number) {
+    for (const ws of [...(this.userSockets.get(userId) || [])]) {
+      const meta = this.socketDevice.get(ws);
+      if (!meta) continue;
+      if ((deviceId && meta.deviceId === deviceId) || (authTime && meta.authTime === authTime)) {
+        try { ws.send(JSON.stringify({ type: 'session_revoked', deviceId: meta.deviceId })); } catch { /* closing anyway */ }
+        try { ws.close(4001, 'device logged out'); } catch { /* already closed */ }
+      }
+    }
+  }
 
   private userIdOf(ws: WebSocket): string | undefined {
     for (const [uid, set] of this.userSockets) if (set.has(ws)) return uid;
@@ -473,9 +487,15 @@ export class SocketManager {
         const { userId, idToken } = payload;
         if (!userId || typeof userId !== 'string') return;
         if (!this.authVerifier) { this.registerSocket(ws, userId, setCurrentUser); break; }
+        const deviceId = typeof payload.deviceId === 'string' && /^[\w-]{6,80}$/.test(payload.deviceId) ? payload.deviceId : '';
         const fail = () => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'auth_failed' })); };
-        void this.authVerifier(userId, typeof idToken === 'string' ? idToken : '')
-          .then(ok => { if (!ok) fail(); else if (ws.readyState === WebSocket.OPEN) this.registerSocket(ws, userId, setCurrentUser); })
+        void this.authVerifier(userId, typeof idToken === 'string' ? idToken : '', deviceId)
+          .then(ok => {
+            if (!ok) { fail(); return; }
+            if (ws.readyState !== WebSocket.OPEN) return;
+            this.socketDevice.set(ws, { deviceId, authTime: ok.authTime });
+            this.registerSocket(ws, userId, setCurrentUser);
+          })
           .catch(fail);
         break;
       }
