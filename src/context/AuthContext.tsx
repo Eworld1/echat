@@ -942,7 +942,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       forgetMediaJobs();
       forgetInlineMedia();
       // Saved copies of profiles and chat info belong to this account only.
-      try { localStorage.removeItem('echat_profile_cache_v1'); } catch { /* ignore */ }
+      try { localStorage.removeItem('echat_profile_cache_v1'); localStorage.removeItem('echat_recent_shares_v1'); } catch { /* ignore */ }
       forgetChatInfo();
       setUser(null);
       setIsLoading(false);

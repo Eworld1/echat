@@ -56,13 +56,36 @@ export const statusFields = (audience: NewStatusAudience) => ({
 export const newRequestId = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
 
 export type StatusSource = 'firestore' | 'server';
+/** The server's answer to a new status: where it lives, and the status itself (shown at once). */
+export interface NewStatusResult { source: StatusSource; id: string; story?: Record<string, unknown> }
+/** A status I just made through the server: the stories rows add it now instead of waiting for Firestore. */
+export const STORY_ADDED_EVENT = 'echat:story-added';
+/** Kept on this device until Firestore delivers it (a reload on a slow phone still shows it). */
+export const RECENT_SHARES_KEY = 'echat_recent_shares_v1';
+export function recentShares(): NewStatusResult[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENT_SHARES_KEY) || '[]') as NewStatusResult[];
+    return Array.isArray(list) ? list.filter(item => item?.story && Number(item.story.expiresAt) > Date.now()) : [];
+  } catch { return []; }
+}
+const announce = (result: NewStatusResult) => {
+  if (result?.id && result.story) {
+    if (result.source === 'firestore') {
+      try { localStorage.setItem(RECENT_SHARES_KEY, JSON.stringify([...recentShares().filter(item => item.id !== result.id), result].slice(-20))); } catch { /* storage full */ }
+    }
+    window.dispatchEvent(new CustomEvent(STORY_ADDED_EVENT, { detail: result }));
+  }
+  return result;
+};
+/** Sharing can be slow on a weak connection: wait longer than other calls (the request id makes a retry safe). */
+const SHARE_WAIT_MS = 45_000;
 export const reshareStatus = (source: StatusSource, id: string, requestId: string) =>
-  call<{ source: StatusSource; id: string }>('/api/statuses/reshare', 'POST', { source, id, requestId }, 'Could not reshare. Please try again.');
+  call<NewStatusResult>('/api/statuses/reshare', 'POST', { source, id, requestId }, 'Could not reshare. Please try again.', AbortSignal.timeout(SHARE_WAIT_MS)).then(announce);
 export interface ForwardTarget { kind: 'dm' | 'group'; id: string; name: string; avatar?: string }
 export const forwardStatus = (source: StatusSource, id: string, to: ForwardTarget[], requestId: string) =>
   call<{ sent: number; results: { kind: string; id: string; ok: boolean; error?: string }[] }>('/api/statuses/forward', 'POST', { source, id, requestId, to: to.map(item => ({ kind: item.kind, id: item.id })) }, 'Could not forward. Please try again.');
 export const sharePostToStatus = (postId: string, target: 'chat' | 'eworld', caption: string, requestId: string) =>
-  call<{ source: StatusSource; id: string }>('/api/statuses/share-post', 'POST', { postId, target, caption, requestId }, 'Could not share. Please try again.');
+  call<NewStatusResult>('/api/statuses/share-post', 'POST', { postId, target, caption, requestId }, 'Could not share. Please try again.', AbortSignal.timeout(SHARE_WAIT_MS)).then(announce);
 
 // ---------- All starred messages / all events (Updates menu) ----------
 export interface AllStarredItem { messageId: string; starredAt: number; chat: string; chatName: string; chatAvatar: string; message: DirectMessage | GroupMessage }

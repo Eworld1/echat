@@ -225,7 +225,7 @@ export function toReel(id: string, data: DocumentData): Reel {
   };
 }
 
-function toStory(id: string, data: DocumentData): Story {
+export function toStory(id: string, data: DocumentData): Story {
   return {
     ...toEdit(data),
     id,

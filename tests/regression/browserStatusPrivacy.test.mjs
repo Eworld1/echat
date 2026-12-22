@@ -22,6 +22,7 @@ async function openBrowser(viewport) {
   const page = await browser.newPage();
   await page.setViewport(viewport);
   const errors = [];
+  const hold = { listen: false };
   page.on('pageerror', error => errors.push(error.message));
   await page.exposeFunction('__resign', token => (token ? resign(token) : token));
   await page.evaluateOnNewDocument(() => {
@@ -40,11 +41,13 @@ async function openBrowser(viewport) {
     const url = request.url();
     if (url.startsWith('https://res.cloudinary.com/')) return request.respond({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
     if (/^https?:/.test(url) && !/localhost|127\.0\.0\.1/.test(url)) return request.abort();
+    // A slow phone: Firestore's live updates never arrive.
+    if (hold.listen && url.includes('/Listen/channel')) return request.abort();
     const headers = { ...request.headers() };
     if (headers['x-firebase-id-token']) headers['x-firebase-id-token'] = resign(headers['x-firebase-id-token']);
     request.continue({ headers });
   });
-  return { browser, page, errors };
+  return { browser, page, errors, hold };
 }
 const bodyText = page => page.evaluate(() => document.body.innerText);
 const closePrompts = page => page.evaluate(() => [...document.querySelectorAll('button')].filter(b => /stay here|not now|remind me later/i.test(b.textContent || '') || /dismiss|close install/i.test(b.getAttribute('aria-label') || '')).forEach(b => b.click()));
@@ -276,5 +279,42 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
       assert.match(await page.$eval('[data-testid=viewer-shared-post]', el => el.innerText), /Shared from Ola Status's post/);
       assert.ok((await bodyText(page)).includes(`My caption ${stamp}`));
     } finally { await bob.browser.close(); }
+  });
+
+  it('Share to EWorld Story: the shared photo is in my story at once, even when Firestore live updates are slow (desktop)', async () => {
+    const admin = await newAccount('Echat Admin Grace');
+    const me = await newAccount('Grace Sharer');
+    await befriend(admin, me);
+    const stamp = Date.now().toString(36);
+    await call(me, 'POST', '/api/stories', { type: 'text', text: `Old story ${stamp}`, backgroundGradient: '#0B5C3F' });
+    const post = (await call(admin, 'POST', '/api/posts', { content: `Grace 👑 ${stamp}`, privacy: 'public', mediaUrls: [`${CDN}/grace.jpg`], mediaType: 'image' })).json;
+    const desk = await openBrowser(SIZES.desktop);
+    try {
+      const { page, errors, hold } = desk;
+      await login(page, me, '/home', 'Feeds');
+      assert.ok(await waitFor(async () => (await storyCards(page)).some(label => label.startsWith('Your story')), 15000), 'my old story');
+      await page.goto(`${stack.webUrl}/?post=${encodeURIComponent(post.id || post.post?.id)}`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => (await bodyText(page)).includes(`Grace 👑 ${stamp}`), 20000), 'post opens');
+      await closePrompts(page);
+      hold.listen = true; // from now on, no live Firestore updates reach this page
+      await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.offsetParent && /^share$/i.test(b.innerText.trim())).pop()?.click());
+      await page.waitForSelector('[data-testid=share-to-eworld-story]', { timeout: 8000 });
+      await click(page, '[data-testid=share-to-eworld-story]');
+      await page.waitForSelector('[data-testid=status-share-confirm]', { timeout: 5000 });
+      await click(page, '[data-testid=status-share-confirm]');
+      await page.waitForSelector('[data-testid=status-share-done]', { timeout: 15000 });
+      assert.match(await page.$eval('[data-testid=status-share-done]', el => el.innerText), /Shared to your EWorld story/);
+      // Back to the feed without reloading: "Your story" already shows the Grace photo.
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => document.querySelector('button[aria-label="Close"]')?.click());
+      await page.goBack();
+      const graceInMyStory = () => waitFor(async () => page.evaluate(() => [...document.querySelectorAll('[data-testid=story-card]')].some(card => /^Your story/.test(card.getAttribute('aria-label') || '') && card.querySelector('img[src*="grace.jpg"]'))), 10000);
+      assert.ok(await graceInMyStory(), 'the shared photo is in Your story at once');
+      // Refreshing the feed (still no live updates) keeps it there.
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await closePrompts(page);
+      assert.ok(await graceInMyStory(), 'still there after a refresh');
+      assert.deepEqual(errors.filter(message => !/Failed to fetch|Listen|offline|unavailable/i.test(message)), [], 'no page errors');
+    } finally { await desk.browser.close(); }
   });
 });

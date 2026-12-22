@@ -59,18 +59,26 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
   const [statusDone, setStatusDone] = useState<Record<string, boolean>>({});
   const requestIds = useRef<Record<string, string>>({});
   const canStatus = canReshare && post.privacy !== 'only_me' && original.mediaType !== 'audio';
+  // A weak connection can take a while: say so after a few seconds (the share keeps going).
+  const [statusSlow, setStatusSlow] = useState(false);
+  const [statusNotice, setStatusNotice] = useState('');
   const shareToStatus = async () => {
     if (!statusTarget || statusBusy) return;
-    setStatusBusy(true); setStatusError('');
+    setStatusBusy(true); setStatusError(''); setStatusNotice(''); setStatusSlow(false);
     const target = statusTarget;
     requestIds.current[target] = requestIds.current[target] || newRequestId();
+    const slowTimer = window.setTimeout(() => setStatusSlow(true), 6000);
     try {
       await sharePostToStatus(post.id, target, statusCaption.trim(), requestIds.current[target]);
       delete requestIds.current[target];
       setStatusDone(current => ({ ...current, [target]: true }));
+      setStatusNotice(target === 'chat' ? 'Shared to your EChat Chat status.' : 'Shared to your EWorld story. It is in your story now.');
       setStatusTarget(''); setStatusCaption('');
-    } catch (err) { setStatusError(friendlyError(err, 'Could not share. Please try again.')); }
-    finally { setStatusBusy(false); }
+    } catch (err) {
+      const timedOut = /timed? ?out|abort/i.test(String((err as Error)?.name) + String((err as Error)?.message));
+      setStatusError(timedOut ? 'Your connection is slow and we could not confirm the share yet. Tap Try again: it will not be posted twice.' : friendlyError(err, 'Could not share. Please try again.'));
+    }
+    finally { window.clearTimeout(slowTimer); setStatusBusy(false); setStatusSlow(false); }
   };
 
   const shareToTimeline = async () => {
@@ -91,13 +99,13 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
   };
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 sm:items-center sm:p-4" onClick={() => !busy && onClose()}>
+    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 sm:items-center sm:p-4" onClick={() => !busy && !statusBusy && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="Share post" className="ec-human max-h-[92dvh] w-full max-w-[520px] overflow-y-auto rounded-t-2xl bg-white pb-[max(1rem,env(safe-area-inset-bottom))] text-[#1A1A1A] sm:rounded-2xl" onClick={ev => ev.stopPropagation()}>
         <div className="sticky top-0 z-10 bg-white pt-2">
           <div className="mx-auto h-1 w-9 rounded-full bg-[#CED0D4] sm:hidden" aria-hidden="true" />
           <div className="relative flex items-center justify-center border-b border-[#E4E6EB] px-4 py-3">
             <h3 className="text-[17px] font-bold">Share</h3>
-            <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#65676B] hover:bg-[#D8DADF]"><X size={20} /></button>
+            <button type="button" onClick={onClose} disabled={statusBusy} aria-label="Close" className="absolute right-3 disabled:opacity-50 grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#65676B] hover:bg-[#D8DADF]"><X size={20} /></button>
           </div>
         </div>
 
@@ -151,6 +159,7 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
         <div className="mt-4 border-t border-[#E4E6EB] px-4 pt-3" data-testid="share-to-status">
           {!statusTarget ? <>
             <p className="text-[17px] font-bold">Status and story</p>
+            {statusNotice && <p role="status" data-testid="status-share-done" className="mt-2 flex items-center gap-2 rounded-lg bg-[#E7F3EE] px-3 py-2 text-[14px] font-semibold text-[#0B5C3F]"><Check size={16} />{statusNotice}</p>}
             {canStatus ? <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button type="button" onClick={() => { setStatusTarget('chat'); setStatusError(''); }} data-testid="share-to-chat-status" className="flex min-h-12 items-center gap-2.5 rounded-lg border border-[#DADDE1] px-3 text-left text-[14px] font-semibold hover:bg-[#F0F2F5]">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#E7F3EE] text-[#0B5C3F]"><CircleDashed size={18} /></span>
@@ -175,6 +184,7 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
               <p className="px-3 pt-2 text-[12px] font-semibold text-[#65676B]">Shared from {original.author?.name || 'eChat user'}'s post</p>
               <p className="line-clamp-3 whitespace-pre-wrap break-words px-3 pb-2.5 pt-1 text-[13px]">{original.content}</p>
             </div>
+            {statusSlow && statusBusy && <p role="status" data-testid="status-share-slow" className="mt-2 text-[13px] text-[#65676B]">Still sharing… your connection is slow. Please keep this open.</p>}
             {statusError && <p role="alert" className="mt-2 text-sm font-semibold text-[#C62828]">{statusError}</p>}
             <div className="mt-3 flex justify-end">
               <button type="button" onClick={() => void shareToStatus()} disabled={statusBusy} data-testid="status-share-confirm" className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#0B5C3F] px-5 text-sm font-semibold text-white hover:bg-[#094A33] disabled:opacity-60">

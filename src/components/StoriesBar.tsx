@@ -10,7 +10,8 @@ import { CreateStoryModal } from './CreateStoryModal';
 import { CreateStudio } from './reels/CreateStudio';
 import { StoryViewer, type StoryGroup, type StoryMusic, type ViewerStory } from './reels/StoryViewer';
 import { StoryComposer, type StoryComposerMode } from './reels/StoryComposer';
-import { DEFAULT_EDIT, listenStories, type Story as FireStory } from '../services/reels/reelsStore';
+import { DEFAULT_EDIT, listenStories, toStory, type Story as FireStory } from '../services/reels/reelsStore';
+import { STORY_ADDED_EVENT, recentShares, type NewStatusResult } from '../services/statusPrivacy';
 import { useLiveProfiles } from '../services/liveProfiles';
 import { useBackButton } from '../hooks/useBackButton';
 
@@ -164,6 +165,24 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld' }) =>
   }, [loadLegacy, onStoryCreated]);
 
   useEffect(() => listenStories(uid, setFireStories, error => console.warn('[Stories] Could not load stories:', error.message)), [uid]);
+  // A status I just shared through the server (feed post, reshare): shown now. Firestore's live update
+  // can take a while on a weak connection; when it arrives it simply replaces this copy.
+  const [justAdded, setJustAdded] = useState<FireStory[]>(() => recentShares().map(item => toStory(item.id, item.story!)).filter(story => story.userId === uid));
+  useEffect(() => {
+    const onAdded = (event: Event) => {
+      const result = (event as CustomEvent<NewStatusResult>).detail;
+      if (!result?.story) return;
+      if (result.source === 'firestore') {
+        const story = toStory(result.id, result.story);
+        setJustAdded(current => [...current.filter(item => item.id !== story.id), story]);
+      } else {
+        const story = result.story as unknown as Story;
+        setLegacyStories(current => [story, ...current.filter(item => item.id !== story.id)]);
+      }
+    };
+    window.addEventListener(STORY_ADDED_EVENT, onAdded);
+    return () => window.removeEventListener(STORY_ADDED_EVENT, onAdded);
+  }, []);
 
   useEffect(() => {
     if (!storyToast) return;
@@ -174,7 +193,8 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld' }) =>
   const rawGroups = useMemo<StoryGroup[]>(() => {
     const now = Date.now();
     const all = [
-      ...fireStories.filter(story => story.expiresAt > now && showsOn(story.placements, surface)).map(fromFirestore),
+      ...[...fireStories, ...justAdded.filter(extra => !fireStories.some(story => story.id === extra.id))]
+        .filter(story => story.expiresAt > now && showsOn(story.placements, surface)).map(fromFirestore),
       ...legacyStories.filter(story => showsOn(story.placements, surface)).map(fromLegacy)
     ];
     // Older stories the server already marked as viewed by me count as seen.
@@ -195,7 +215,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld' }) =>
       if (unseenA !== unseenB) return unseenA - unseenB;
       return (b.stories[b.stories.length - 1]?.createdAt || 0) - (a.stories[a.stories.length - 1]?.createdAt || 0);
     });
-  }, [fireStories, legacyStories, seen, uid, user, surface]);
+  }, [fireStories, justAdded, legacyStories, seen, uid, user, surface]);
   // Live names/photos on the story rings and in the viewer (not the copies saved with each story).
   const liveAuthors = useLiveProfiles(rawGroups.map(group => group.authorId));
   const groups = useMemo(() => rawGroups.map(group => {

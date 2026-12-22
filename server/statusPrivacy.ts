@@ -199,6 +199,14 @@ function postPhotos(post: Post): string[] {
   return list.map(httpsUrl).filter(Boolean).slice(0, 10);
 }
 
+/** A new server status as its owner gets it from /api/stories (without the audience list or retry key). */
+function ownServerStory(story: Story) {
+  const { allowedViewers: _list, requestKey: _key, ...shown } = story;
+  void _list; void _key;
+  const author = db.getUserById(story.authorId);
+  return { ...shown, viewers: [], author: author ? db.sanitizeUser(author, story.authorId) : { name: 'Echat user', avatar: '' } };
+}
+
 const EDIT_DEFAULTS = { trimStart: 0, trimEnd: 0, speed: 1, filter: 'normal', overlays: [], musicVolume: 0.8, originalVolume: 1, soundId: '', soundName: '', soundArtist: '', soundUrl: '', effects: [] };
 
 export function registerStatusRoutes(app: Express, deps: StatusDeps) {
@@ -309,7 +317,7 @@ export function registerStatusRoutes(app: Express, deps: StatusDeps) {
       if (original.kind === 'text') {
         const story = db.addStory({ id: `story_rs${key.slice(0, 14)}`, authorId: user.id, type: 'text', text: original.text, backgroundGradient: original.background, viewers: [], createdAt: now, expiresAt: now + STORY_TTL_MS, allowedViewers: serverIds, placements, closeFriends: kind === 'close_friends', allowSharing, audience: kind, resharedFrom, requestKey: `rs:${key}` });
         deps.announce(story);
-        return res.status(201).json({ source: 'server', id: story.id });
+        return res.status(201).json({ source: 'server', id: story.id, story: ownServerStory(story) });
       }
       const data = original.firestoreData || {};
       const fields: Record<string, unknown> = {
@@ -327,7 +335,8 @@ export function registerStatusRoutes(app: Express, deps: StatusDeps) {
       };
       if (!fields.mediaUrl) throw new StatusError(400, 'This status can\'t be reshared.');
       const id = await writeFirestoreStory(`rs_${key}`, fields);
-      res.status(201).json({ source: 'firestore', id });
+      // The new status goes back with the answer, so the phone shows it at once (no wait for Firestore).
+      res.status(201).json({ source: 'firestore', id, story: { ...fields, id } });
     } catch (error) { fail(res, error, 'reshare'); }
   });
 
@@ -401,7 +410,7 @@ export function registerStatusRoutes(app: Express, deps: StatusDeps) {
         if (!words) throw new StatusError(400, 'This post has nothing to share.');
         const story = db.addStory({ id: `story_sp${key.slice(0, 14)}`, authorId: user.id, type: 'text', text: words.slice(0, 700), backgroundGradient: '#0B5C3F', viewers: [], createdAt: now, expiresAt: now + STORY_TTL_MS, allowedViewers: serverIds, placements, closeFriends: false, allowSharing, audience: kind, sharedPost, requestKey: `sp:${key}` });
         deps.announce(story);
-        return res.status(201).json({ source: 'server', id: story.id });
+        return res.status(201).json({ source: 'server', id: story.id, story: ownServerStory(story) });
       }
       const fields: Record<string, unknown> = {
         ...EDIT_DEFAULTS,
@@ -413,7 +422,8 @@ export function registerStatusRoutes(app: Express, deps: StatusDeps) {
         statusAudience: kind, closeFriends: false, allowSharing, sharedPost, ...(placements ? { placements } : {})
       };
       const id = await writeFirestoreStory(`sp_${key}`, fields);
-      res.status(201).json({ source: 'firestore', id });
+      // The new status goes back with the answer, so the phone shows it at once (no wait for Firestore).
+      res.status(201).json({ source: 'firestore', id, story: { ...fields, id } });
     } catch (error) { fail(res, error, 'share post'); }
   });
 }
