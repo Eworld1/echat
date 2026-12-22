@@ -100,3 +100,6 @@ export const OPEN_CHAT_MESSAGE_EVENT = 'echat:open-chat-message';
 export function openChatAtMessage(chat: string, messageId: string) {
   window.dispatchEvent(new CustomEvent(OPEN_CHAT_MESSAGE_EVENT, { detail: { chat, messageId } }));
 }
+
+/** Chats ⋮ > New group: MessagesPage opens its New group sheet. */
+export const OPEN_NEW_GROUP_EVENT = 'echat:open-new-group';

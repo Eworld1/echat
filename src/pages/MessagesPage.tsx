@@ -38,7 +38,7 @@ import { ChatCardsContext, ContactCard, LocationCard, PollCard, type ChatCardsEn
 import { EventCard } from '../components/chat/EventCard';
 import { UploadTray } from '../components/chat/media/UploadTray';
 import { useStarredIds } from '../services/chatInfo';
-import { OPEN_CHAT_MESSAGE_EVENT } from '../services/statusPrivacy';
+import { OPEN_CHAT_MESSAGE_EVENT, OPEN_NEW_GROUP_EVENT } from '../services/statusPrivacy';
 import { durationLabel, fileProblem, isBlockedFile, kindOfFile, onMediaSent, photoAsInlineData, queueMedia, type OutgoingMedia } from '../services/mediaSend';
 import { contactAsDraft, pollAsDraft, sendChatCard, type ContactDraft, type EventDraft, type LocationDraft, type PollDraft } from '../services/chatCards';
 import { fillPlaceholders, matchShortcuts, slashQuery, useQuickReplies, type QuickReply } from '../services/quickReplies';
@@ -1354,6 +1354,12 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     window.addEventListener(OPEN_CHAT_MESSAGE_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_CHAT_MESSAGE_EVENT, onOpen);
   });
+  // Echat Chat ⋮ > New group: the same New group sheet as New chat > New group.
+  useEffect(() => {
+    const onNewGroup = () => { setPeopleWanted(true); setCreateGroupOpen(true); };
+    window.addEventListener(OPEN_NEW_GROUP_EVENT, onNewGroup);
+    return () => window.removeEventListener(OPEN_NEW_GROUP_EVENT, onNewGroup);
+  }, []);
   useEffect(() => {
     const jump = jumpRef.current;
     if (!jump || selectedUserId !== jump.partnerId) return;

@@ -1,6 +1,6 @@
 import { PreviewLine } from '../components/chat/ChatIcons';
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CalendarDays, Download, Home, Lock, LogOut, MoreVertical, Radio, SendHorizontal, Settings as SettingsIcon, Star } from 'lucide-react';
+import { ArrowLeft, CalendarDays, CheckCheck, Download, Home, Lock, LogOut, Megaphone, MonitorSmartphone, MoreVertical, Radio, SendHorizontal, Settings as SettingsIcon, Star, Users } from 'lucide-react';
 import { useBackButton } from '../hooks/useBackButton';
 import { useUnreadCounts } from '../services/unread';
 import { CallsTab, ChatTabBar, EchatChatHeader, HeaderButton, SettingsTab, UpdatesTab, openEchat, useChannelReportsCount, useChannelsUnread, type ChatTab } from './EchatChatParts';
@@ -29,12 +29,13 @@ import { readCachedConversations, readCachedMessages, readCachedProfile, saveCac
 import { messagePreview } from '../../server/messagePreview';
 import { resumeLiveSharing } from '../services/chatCards';
 import type { User } from '../types';
-import { openChatAtMessage } from '../services/statusPrivacy';
+import { OPEN_NEW_GROUP_EVENT, openChatAtMessage } from '../services/statusPrivacy';
 
 const StatusPrivacyScreen = React.lazy(() => import('./updates/StatusPrivacy').then(module => ({ default: module.StatusPrivacyScreen })));
 const AllStarredScreen = React.lazy(() => import('./updates/UpdatesScreens').then(module => ({ default: module.AllStarredScreen })));
 const AllEventsScreen = React.lazy(() => import('./updates/UpdatesScreens').then(module => ({ default: module.AllEventsScreen })));
-type UpdatesScreen = null | 'status-privacy' | 'starred' | 'events';
+const LinkedDevicesScreen = React.lazy(() => import('./chats/LinkedDevices').then(module => ({ default: module.LinkedDevicesScreen })));
+type UpdatesScreen = null | 'status-privacy' | 'starred' | 'events' | 'linked-devices';
 
 const CONTINUED_KEY = 'echat_messenger_continued';
 
@@ -233,6 +234,16 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
     <div className="relative">
       <HeaderButton label="More" onClick={() => setMenuOpen(open => !open)}><MoreVertical size={21} /></HeaderButton>
       {menuOpen && <div role="menu" data-testid="header-menu" className="absolute right-0 top-11 z-40 w-60 rounded-lg border border-slate-200 bg-white p-1.5 text-[#1A1A1A] shadow-md">
+        {tab === 'chats' && <div className="border-b border-slate-200 pb-1.5" data-testid="chats-menu">
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); window.dispatchEvent(new Event(OPEN_NEW_GROUP_EVENT)); }} data-testid="menu-new-group" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Users size={18} /> New group</button>
+          {/* Not built yet (next steps): shown so nothing is hidden, but they do nothing and say so. */}
+          <button type="button" role="menuitem" aria-disabled="true" data-testid="menu-broadcast" className="flex min-h-11 w-full cursor-default items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold text-[#8A8D91]"><Megaphone size={18} /><span className="flex-1">Broadcast lists</span><span className="text-[11px] font-semibold">Coming soon</span></button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('linked-devices'); }} data-testid="menu-linked-devices" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><MonitorSmartphone size={18} /> Linked devices</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('starred'); }} data-testid="menu-chats-starred" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Star size={18} /> Starred</button>
+          <button type="button" role="menuitem" aria-disabled="true" data-testid="menu-read-all" className="flex min-h-11 w-full cursor-default items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold text-[#8A8D91]"><CheckCheck size={18} /><span className="flex-1">Read all</span><span className="text-[11px] font-semibold">Coming soon</span></button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('events'); }} data-testid="menu-chats-events" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><CalendarDays size={18} /> Events</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab('settings'); }} data-testid="menu-chats-settings" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><SettingsIcon size={18} /> Settings</button>
+        </div>}
         {tab === 'updates' && <div className="border-b border-slate-200 pb-1.5" data-testid="updates-menu">
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setCreateChannel(n => n + 1); }} data-testid="menu-create-channel" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Radio size={18} /> Create channel</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('status-privacy'); }} data-testid="menu-status-privacy" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Lock size={18} /> Status privacy</button>
@@ -270,6 +281,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
         {screen === 'status-privacy' && <StatusPrivacyScreen onClose={() => setScreen(null)} />}
         {screen === 'starred' && <AllStarredScreen myId={user.id} onClose={() => setScreen(null)} onOpen={openAtMessage} />}
         {screen === 'events' && <AllEventsScreen onClose={() => setScreen(null)} onOpen={openAtMessage} />}
+        {screen === 'linked-devices' && <LinkedDevicesScreen onClose={() => setScreen(null)} />}
       </React.Suspense>
       <CallScreen />
       <MessagePopupHost onOpen={() => setTab('chats')} />

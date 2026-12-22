@@ -317,4 +317,77 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
       assert.deepEqual(errors.filter(message => !/Failed to fetch|Listen|offline|unavailable/i.test(message)), [], 'no page errors');
     } finally { await desk.browser.close(); }
   });
+
+  it('Chats ⋮ menu: 7 items; New group, Linked devices (log out the other device), Starred, Events, Settings work; Broadcast lists and Read all say Coming soon (phone + desktop)', async () => {
+    const ama = await newAccount('Ama Chats Menu');
+    const bai = await newAccount('Bai Chats Menu');
+    await befriend(ama, bai);
+    const stamp = Date.now().toString(36);
+    const msg = (await call(bai, 'POST', `/api/dm/${ama.uid}`, { text: `Menu star ${stamp}` })).json;
+    await call(ama, 'PUT', `/api/chat-stars/${msg._id}`, { on: true });
+    const phone = await openBrowser(SIZES.phone);
+    const other = await openBrowser(SIZES.desktop);
+    try {
+      const { page, errors } = phone;
+      // A second device on the same account.
+      await login(other.page, ama, '/chat?from=echat', 'Chats');
+      await login(page, ama, '/chat?from=echat', 'Chats');
+      await openMenu(page);
+      assert.deepEqual(await page.$$eval('[data-testid=chats-menu] [role=menuitem]', items => items.filter(item => item.offsetParent).map(item => item.innerText.replace(/\s+/g, ' ').trim())),
+        ['New group', 'Broadcast lists Coming soon', 'Linked devices', 'Starred', 'Read all Coming soon', 'Events', 'Settings']);
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll('[data-testid=updates-menu]')].some(el => el.offsetParent)), false, 'Updates items are not on the Chats menu');
+      await page.screenshot({ path: path.join(SHOTS, 'chats-menu-phone.png') });
+      // Coming soon items do nothing.
+      await click(page, '[data-testid=menu-read-all]');
+      await click(page, '[data-testid=menu-broadcast]');
+      assert.ok(await has(page, '[data-testid=chats-menu]'), 'menu stays open, nothing happens');
+
+      // New group: the New group sheet, with my contacts.
+      await click(page, '[data-testid=menu-new-group]');
+      await page.waitForSelector('[data-testid=create-group]', { timeout: 8000 });
+      assert.ok(await waitFor(async () => (await bodyText(page)).includes('Bai Chats Menu'), 10000), 'my contacts to pick');
+      await page.goBack();
+      await page.waitForSelector('[data-testid=create-group]', { hidden: true, timeout: 5000 });
+
+      // Linked devices: this phone and the other device; log the other one out.
+      await openMenu(page);
+      await click(page, '[data-testid=menu-linked-devices]');
+      await page.waitForSelector('[data-testid=linked-device]', { timeout: 10000 });
+      // This phone, the desktop browser, and the test's own API helper (also a "device" of this account).
+      assert.ok(await waitFor(async () => (await page.$$('[data-testid=linked-device]')).length >= 2, 8000), 'this phone and the other device');
+      assert.match(await page.$eval('[data-testid=linked-device-status]', el => el.innerText), /This device/);
+      await page.screenshot({ path: path.join(SHOTS, 'linked-devices-phone.png') });
+      // Log out every other device (confirming each time).
+      for (let i = 0; i < 4 && (await page.$$('[data-testid=linked-device]')).length > 1; i++) {
+        const before = (await page.$$('[data-testid=linked-device]')).length;
+        await click(page, '[data-testid=linked-device-logout]');
+        await sleep(600);
+        await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.offsetParent && b.innerText.trim() === 'Log out' && !b.closest('[data-testid=linked-device]')).pop()?.click());
+        assert.ok(await waitFor(async () => (await page.$$('[data-testid=linked-device]')).length === before - 1, 10000), 'one device fewer');
+      }
+      assert.equal((await page.$$('[data-testid=linked-device]')).length, 1, 'only this device left');
+      assert.ok(await has(page, '[data-testid=linked-devices-empty]'));
+      // The other device loses access: it is sent back to the login screen.
+      await other.page.reload({ waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => Boolean(await other.page.$('#echat-login-email')), 25000), 'the removed device is logged out');
+      await page.goBack();
+      await page.waitForSelector('[data-testid=linked-devices]', { hidden: true, timeout: 5000 });
+
+      // Starred and Events open their screens; Settings opens Settings.
+      await openMenu(page);
+      await click(page, '[data-testid=menu-chats-starred]');
+      await page.waitForSelector('[data-testid=all-starred-item]', { timeout: 10000 });
+      await page.goBack();
+      await page.waitForSelector('[data-testid=all-starred]', { hidden: true, timeout: 5000 });
+      await openMenu(page);
+      await click(page, '[data-testid=menu-chats-events]');
+      await page.waitForSelector('[data-testid=all-events]', { timeout: 10000 });
+      await page.goBack();
+      await page.waitForSelector('[data-testid=all-events]', { hidden: true, timeout: 5000 });
+      await openMenu(page);
+      await click(page, '[data-testid=menu-chats-settings]');
+      await page.waitForSelector('[data-testid=settings-tab]', { timeout: 5000 });
+      assert.deepEqual(errors.filter(message => !/Failed to fetch/.test(message)), [], 'no page errors');
+    } finally { await phone.browser.close(); await other.browser.close(); }
+  });
 });
