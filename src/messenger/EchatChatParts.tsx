@@ -377,7 +377,6 @@ export const UpdatesTab: React.FC<{ onOpenChat: (user: User) => void; newStatus?
   <div className="min-h-0 flex-1 overflow-y-auto" data-testid="updates-tab">
     <div data-testid="status-tab">
       <h2 className="px-4 pb-1 pt-1 text-[20px] font-bold text-[#1A1A1A]">Status</h2>
-      <p className="px-4 pb-2 text-[14px] text-[#65676B]">Photos and videos your friends share for 24 hours. Tap a status to view it, or add your own.</p>
       <React.Suspense fallback={<div className="h-[170px]" />}>
         <div className="px-3 pt-1"><StoriesBar onOpenChatWithUser={onOpenChat} surface="chat" createRequest={newStatus} /></div>
       </React.Suspense>

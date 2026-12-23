@@ -300,8 +300,6 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
               );
             })}
           </div>
-          {/* Echat Chat Updates: say why the row is empty (never a blank screen). */}
-          {surface === 'chat' && otherGroups.length === 0 && <p data-testid="status-empty" className="px-1 pb-3 text-[13.5px] text-[#65676B]">No status updates from your friends yet. Tap <b>Create story</b> to share a photo, video, voice note or text for 24 hours.</p>}
           {/* Computers: round arrows to scroll the row, like Facebook */}
           {canLeft && <button type="button" onClick={() => scrollRow(-1)} aria-label="Previous stories" className="absolute left-2 top-[calc(50%-6px)] hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white text-[#1A1A1A] shadow-[0_1px_4px_rgba(0,0,0,0.3)] md:grid"><ChevronLeft size={22} /></button>}
           {canRight && <button type="button" onClick={() => scrollRow(1)} aria-label="More stories" className="absolute right-2 top-[calc(50%-6px)] hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white text-[#1A1A1A] shadow-[0_1px_4px_rgba(0,0,0,0.3)] md:grid"><ChevronRight size={22} /></button>}

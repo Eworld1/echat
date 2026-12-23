@@ -248,9 +248,29 @@ describe('Echat Chat iPhone-style redesign (real browser)', { skip: !CHROME && '
       assert.ok(await waitFor(async () => !(await page.$('[data-testid=menu-notice]')), 6000), 'the toast goes away by itself');
       assert.equal((await call(me, 'GET', '/api/unread')).json.messages, 0, 'saved on the server');
 
-      // Updates with no statuses from friends: a clear message, not a blank row.
+      // Updates with no statuses from friends: Status heading, then the Create story card right under it,
+      // and nothing else (the two explanatory texts were removed on request).
       await click(page, '[data-testid=chat-tab-updates]');
-      await page.waitForSelector('[data-testid=status-empty]', { timeout: 10000 });
+      await page.waitForSelector('[data-testid=status-tab] [data-testid=create-story-card]', { visible: true, timeout: 10000 });
+      const updates = await page.$eval('[data-testid=status-tab]', el => el.innerText);
+      assert.doesNotMatch(updates, /Photos and videos your friends share|No status updates from your friends/, 'explanatory texts gone');
+      assert.match(updates, /Status[\s\S]*Create story/);
+      const gaps = await page.evaluate(() => {
+        const heading = document.querySelector('[data-testid=status-tab] h2').getBoundingClientRect();
+        const card = document.querySelector('[data-testid=status-tab] [data-testid=create-story-card]').getBoundingClientRect();
+        const tab = document.querySelector('[data-testid=status-tab]').getBoundingClientRect();
+        return { underHeading: Math.round(card.top - heading.bottom), belowCard: Math.round(tab.bottom - card.bottom) };
+      });
+      assert.ok(gaps.underHeading >= 0 && gaps.underHeading <= 16, `card sits right under the Status heading ${JSON.stringify(gaps)}`);
+      assert.ok(gaps.belowCard <= 32, `no big gap left below the card ${JSON.stringify(gaps)}`);
+      assert.equal(await page.$('[data-testid=status-empty]'), null);
+      await page.screenshot({ path: path.join(SHOTS, 'updates-clean-iphone.png') });
+      // The + card still opens Create story.
+      await click(page, '[data-testid=status-tab] [data-testid=create-story-card]');
+      assert.ok(await waitFor(async () => Boolean(await page.$('[role=dialog][aria-label="Add to story"]')), 5000), 'Create story opens');
+      await page.evaluate(() => document.querySelector('[role=dialog][aria-label="Add to story"] button[aria-label="Close"]').click());
+      assert.ok(await waitFor(async () => !(await page.$('[role=dialog][aria-label="Add to story"]')), 5000));
+      assert.deepEqual(await page.$$eval('nav[aria-label="Echat Chat"] [data-testid^=chat-tab-]', items => items.filter(item => item.offsetParent).map(item => item.getAttribute('aria-label'))), ['Updates', 'Calls', 'Channels', 'Chats', 'You'], 'bottom tabs unchanged');
 
       // Channels: info > Share (link copied) and Insights.
       await click(page, '[data-testid=chat-tab-channels]');
