@@ -36,7 +36,9 @@ export const MarketHome: React.FC<Props> = ({ listings: allListings, loading, er
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-3 pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-8">
-      <header className="space-y-3 rounded-lg bg-white p-3 sm:p-4">
+      {/* Top of Marketplace: on phones a full-width white header (title, search, sections, categories) like an
+          app screen, not a floating card; on bigger screens a white box. */}
+      <header className="space-y-3 bg-white px-3 pt-3 max-sm:-mx-2 max-sm:-mt-4 max-sm:border-b max-sm:border-[#DADDE1] sm:rounded-lg sm:border sm:border-[#DADDE1] sm:px-4 sm:pt-4">
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-[26px] font-bold tracking-tight text-[#050505]">Marketplace</h1>
           <button type="button" onClick={() => onNavigate('/marketplace/sell')} className="ec-btn-blue hidden min-h-9 items-center gap-1.5 rounded-md px-4 text-[15px] font-semibold sm:flex"><Plus size={17} />Create new listing</button>
@@ -55,6 +57,15 @@ export const MarketHome: React.FC<Props> = ({ listings: allListings, loading, er
           </button>
         </div>
         <MarketNav active={categoriesView ? 'categories' : 'browse'} onNavigate={onNavigate} savedCount={favorites.size} />
+        {/* Categories: text tabs with a green line under the open one (the section pills above are actions). */}
+        <div className="-mx-3 flex overflow-x-auto border-t border-[#E4E6EB] px-1 [scrollbar-width:none] sm:-mx-4 sm:px-2" role="tablist" aria-label="Categories">
+          {['All', ...CATEGORIES].map(category => (
+            <button key={category} type="button" role="tab" aria-selected={filters.category === category} onClick={() => update({ category })}
+              className={`shrink-0 border-b-[3px] px-2.5 py-2.5 text-[15px] font-semibold transition-colors ${filters.category === category ? 'border-[#0B5C3F] text-[#0B5C3F]' : 'border-transparent text-[#65676B] hover:text-[#050505]'}`}>
+              {category}
+            </button>
+          ))}
+        </div>
       </header>
 
       {panelOpen && (
@@ -94,15 +105,6 @@ export const MarketHome: React.FC<Props> = ({ listings: allListings, loading, er
         </section>
       )}
 
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="tablist" aria-label="Categories">
-        {['All', ...CATEGORIES].map(category => (
-          <button key={category} type="button" role="tab" aria-selected={filters.category === category} onClick={() => update({ category })}
-            className={`flex min-h-9 shrink-0 items-center rounded-full px-3.5 text-[15px] font-semibold transition ${filters.category === category ? 'bg-[#E7F1EC] text-[#0B5C3F]' : 'bg-[#E4E6EB] text-[#050505] hover:bg-[#D8DADF]'}`}>
-            {category}
-          </button>
-        ))}
-      </div>
-
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
 
       {categoriesView ? (
@@ -136,8 +138,6 @@ export const MarketHome: React.FC<Props> = ({ listings: allListings, loading, er
             : results.map(item => <ListingCard key={item.id} item={item} saved={favorites.has(item.id)} onToggleSave={() => onToggleFavorite(item)} onOpen={() => onNavigate(`/marketplace/listing/${encodeURIComponent(item.id)}`)} />)}
       </div>
       </>}
-
-      <button type="button" onClick={() => onNavigate('/marketplace/sell')} className="fixed bottom-[calc(var(--ec-nav-space)+4px)] right-4 z-30 flex min-h-12 items-center gap-2 rounded-full bg-[#0B5C3F] px-5 text-sm font-bold text-white sm:hidden"><Plus size={19} />Sell</button>
     </div>
   );
 };
