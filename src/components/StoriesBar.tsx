@@ -5,7 +5,7 @@ import { api } from '../services/api';
 import { auth } from '../services/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
-import { ChevronLeft, ChevronRight, Images, Mic, Plus, Shapes, Star, Type, X, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Images, Mic, MoreHorizontal, Plus, Shapes, Star, Type, X, Play } from 'lucide-react';
 import { CreateStoryModal } from './CreateStoryModal';
 import { CreateStudio } from './reels/CreateStudio';
 import { StoryViewer, type StoryGroup, type StoryMusic, type ViewerStory } from './reels/StoryViewer';
@@ -41,6 +41,16 @@ const SEEN_GREY = '#BCC0C4';
 const CARD = 'relative h-auto w-[clamp(80px,23vw,160px)] shrink-0 snap-start overflow-hidden aspect-[4/7]';
 /** 16px corners, set inline: the flat eChat theme rounds big corners down to 8px. */
 const CARD_STYLE: React.CSSProperties = { borderRadius: 16 };
+
+/**
+ * eChat Home (Facebook Stories): flat white section, ~110 x 200 cards (a bit narrower on small phones so part
+ * of the 4th card shows), 12px corners, Facebook-blue ring and +. Echat Chat Updates keeps its own cards.
+ */
+const FB_BLUE = '#1877F2';
+const FB_CARD = 'relative w-[clamp(96px,27vw,110px)] shrink-0 snap-start overflow-hidden aspect-[11/20]';
+const FB_CARD_STYLE: React.CSSProperties = { borderRadius: 12 };
+/** "Hide" (the X) lasts for this visit only; nothing is deleted. */
+const HIDE_STORIES_KEY = 'echat_hide_feed_stories';
 
 /** What a story card shows as its background: the person's latest story. */
 const StoryCardBackground: React.FC<{ story: ViewerStory | undefined }> = ({ story }) => {
@@ -137,6 +147,11 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
   const [menuOpen, setMenuOpen] = useState(false);
   useBackButton(menuOpen, () => setMenuOpen(false));
   useEffect(() => { if (createRequest > handledCreateRequest) { handledCreateRequest = createRequest; setMenuOpen(true); } }, [createRequest]);
+  const fb = surface === 'eworld';
+  const [hiddenForNow, setHiddenForNow] = useState(() => { try { return sessionStorage.getItem(HIDE_STORIES_KEY) === '1'; } catch { return false; } });
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  useBackButton(optionsOpen, () => setOptionsOpen(false));
+  const hideForNow = () => { try { sessionStorage.setItem(HIDE_STORIES_KEY, '1'); } catch { /* storage unavailable */ } setOptionsOpen(false); setHiddenForNow(true); };
   const [studioOpen, setStudioOpen] = useState(false);
   const [textOpen, setTextOpen] = useState(false);
   const [storyToast, setStoryToast] = useState('');
@@ -261,21 +276,26 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
 
   if (!user) return null;
   const ownGroup = ownGroupIndex >= 0 ? groups[ownGroupIndex] : null;
+  const card = fb ? FB_CARD : CARD;
+  const cardStyle = fb ? FB_CARD_STYLE : CARD_STYLE;
+  const plusColor = fb ? FB_BLUE : BRAND_GREEN;
+  const ringColor = fb ? FB_BLUE : BRAND_GREEN;
 
   return (
     <>
       {storyToast && <div role="status" aria-live="polite" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[210] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-medium text-white">{storyToast}</div>}
+      {!(fb && hiddenForNow) && <StoriesSection fb={fb} onCreate={() => setMenuOpen(true)} onOptions={() => setOptionsOpen(true)} onHide={hideForNow}>
         <div className="relative">
           <div ref={rowRef} onScroll={updateArrows} data-testid="story-cards" className="flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain scroll-smooth pb-3 scrollbar-none select-none [scrollbar-width:none] [-webkit-overflow-scrolling:touch]">
             {/* Create story: my photo fills the whole card, dark at the bottom, big green +, "Create story" */}
-            <button type="button" onClick={() => setMenuOpen(true)} aria-label="Create story" data-testid="create-story-card" style={CARD_STYLE} className={`${CARD} bg-[#242526] text-left`}>
+            <button type="button" onClick={() => setMenuOpen(true)} aria-label="Create story" data-testid="create-story-card" style={cardStyle} className={`${card} bg-[#242526] text-left`}>
               <span data-testid="create-story-photo" className="absolute inset-0 overflow-hidden">
                 <UserAvatar src={user.avatar} name={user.name || ''} fill shape="square" className="!rounded-none" imgClassName="h-full w-full object-cover" />
               </span>
               <span className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/80 via-black/45 to-transparent" />
               <span className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-1 px-1 pb-2 text-white sm:gap-1.5 sm:pb-2.5">
-                <span className="grid h-8 w-8 place-items-center rounded-full border-[3px] border-white text-white sm:h-10 sm:w-10" style={{ background: BRAND_GREEN }}><Plus size={18} strokeWidth={3} className="sm:h-[22px] sm:w-[22px]" /></span>
-                <span data-testid="create-story-label" className="text-center text-[11px] font-bold leading-tight text-white sm:text-[12px]">Create story</span>
+                <span className="grid h-8 w-8 place-items-center rounded-full border-[3px] border-white text-white sm:h-10 sm:w-10" style={{ background: plusColor }}><Plus size={18} strokeWidth={3} className="sm:h-[22px] sm:w-[22px]" /></span>
+                <span data-testid="create-story-label" className={`text-center font-bold leading-tight text-white ${fb ? 'text-[13px]' : 'text-[11px] sm:text-[12px]'}`}>Create story</span>
               </span>
             </button>
 
@@ -285,17 +305,21 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
               const unseen = group.stories.some(story => !seen.has(story.key));
               const own = group.authorId === uid;
               return (
-                <button key={group.authorId} type="button" onClick={() => setViewerGroup(index)} aria-label={`${own ? 'Your' : `${group.authorName}'s`} story${unseen ? ', not seen' : ', seen'}`} data-testid="story-card" data-seen={unseen ? 'false' : 'true'} style={CARD_STYLE} className={`${CARD} bg-[#3A3B3C] text-left`}>
+                <button key={group.authorId} type="button" onClick={() => setViewerGroup(index)} aria-label={`${own ? 'Your' : `${group.authorName}'s`} story${unseen ? ', not seen' : ', seen'}`} data-testid="story-card" data-seen={unseen ? 'false' : 'true'} style={cardStyle} className={`${card} bg-[#3A3B3C] text-left`}>
                   <StoryCardBackground story={latest} />
                   {latest?.closeFriends
                     ? <span title="Close friends" aria-label="Close friends" data-testid="story-close-friends" className="absolute right-1.5 top-2 grid h-5 w-5 place-items-center rounded-full text-white sm:right-2 sm:top-2.5 sm:h-6 sm:w-6" style={{ background: BRAND_GREEN }}><Star size={11} fill="currentColor" /></span>
                     : latest?.kind === 'video' && <span aria-hidden="true" className="absolute right-1.5 top-2 grid h-5 w-5 sm:right-2 sm:top-2.5 sm:h-6 sm:w-6 place-items-center rounded-full bg-black/45 text-white"><Play size={11} fill="currentColor" className="ml-px" /></span>}
                   {/* Profile photo with a ring: blue = not seen yet, grey = seen */}
-                  <span data-testid="story-ring" className="absolute left-1.5 top-1.5 block h-8 w-8 rounded-full p-[2.5px] sm:left-2 sm:top-2 sm:h-10 sm:w-10 sm:p-[3px]" style={{ background: unseen ? BRAND_GREEN : SEEN_GREY }}>
-                    <UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-[#242526]" />
-                  </span>
-                  <span className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/75 to-transparent" />
-                  <span data-testid="story-name" className="absolute inset-x-0 bottom-0 line-clamp-2 break-words px-1.5 pb-1.5 text-[11px] font-bold leading-tight text-white sm:px-2 sm:pb-2 sm:text-[12px]">{own ? 'Your story' : (group.authorName || 'eChat member')}</span>
+                  {fb
+                    ? <span data-testid="story-ring" className="absolute left-2 top-2 block h-10 w-10 rounded-full p-[3px]" style={{ background: unseen ? ringColor : SEEN_GREY }}>
+                        <UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-white" />
+                      </span>
+                    : <span data-testid="story-ring" className="absolute left-1.5 top-1.5 block h-8 w-8 rounded-full p-[2.5px] sm:left-2 sm:top-2 sm:h-10 sm:w-10 sm:p-[3px]" style={{ background: unseen ? ringColor : SEEN_GREY }}>
+                        <UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-[#242526]" />
+                      </span>}
+                  <span className={`absolute inset-x-0 bottom-0 bg-gradient-to-t to-transparent ${fb ? 'h-2/5 from-black/60' : 'h-1/3 from-black/75'}`} />
+                  <span data-testid="story-name" className={`absolute inset-x-0 bottom-0 line-clamp-2 break-words font-bold leading-tight text-white ${fb ? 'px-2 pb-2 text-left text-[13px]' : 'px-1.5 pb-1.5 text-[11px] sm:px-2 sm:pb-2 sm:text-[12px]'}`}>{own ? 'Your story' : (group.authorName || 'eChat member')}</span>
                 </button>
               );
             })}
@@ -304,6 +328,18 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
           {canLeft && <button type="button" onClick={() => scrollRow(-1)} aria-label="Previous stories" className="absolute left-2 top-[calc(50%-6px)] hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white text-[#1A1A1A] shadow-[0_1px_4px_rgba(0,0,0,0.3)] md:grid"><ChevronLeft size={22} /></button>}
           {canRight && <button type="button" onClick={() => scrollRow(1)} aria-label="More stories" className="absolute right-2 top-[calc(50%-6px)] hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white text-[#1A1A1A] shadow-[0_1px_4px_rgba(0,0,0,0.3)] md:grid"><ChevronRight size={22} /></button>}
         </div>
+      </StoriesSection>}
+
+      {optionsOpen && (
+        <div className="fixed inset-0 z-[215] flex items-end justify-center bg-black/50 sm:items-center" role="dialog" aria-modal="true" aria-label="Stories options" onClick={() => setOptionsOpen(false)}>
+          <div className="w-full max-w-sm space-y-1 rounded-t-lg bg-white p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-lg dark:bg-[#242526]" onClick={event => event.stopPropagation()} data-testid="stories-options">
+            <div className="flex items-center justify-between"><h2 className="text-[17px] font-semibold text-[#1A1A1A] dark:text-white">Stories</h2><button type="button" onClick={() => setOptionsOpen(false)} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button></div>
+            <button type="button" onClick={() => { setOptionsOpen(false); setMenuOpen(true); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><Plus size={18} /></span>Create story</button>
+            {ownGroup && <button type="button" onClick={() => { setOptionsOpen(false); setViewerGroup(ownGroupIndex); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><Play size={18} /></span>View your story</button>}
+            <button type="button" onClick={hideForNow} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><X size={18} /></span>Hide stories for now<span className="ml-auto text-xs font-normal text-[#65676B]">until you reopen eChat</span></button>
+          </div>
+        </div>
+      )}
 
       {menuOpen && (
         <div className="fixed inset-0 z-[215] flex items-end justify-center bg-black/50 sm:items-center" role="dialog" aria-modal="true" aria-label="Add to story" onClick={() => setMenuOpen(false)}>
@@ -340,5 +376,24 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
         onStoryCreated={() => { setStoryToast('Story shared successfully'); void loadLegacy(); }}
       />
     </>
+  );
+};
+
+/**
+ * eChat Home only: the flat white "Stories" section with its header (blue +, Stories, more, hide), like the
+ * Facebook home feed. Echat Chat Updates (fb = false) gets the row exactly as before, without a header.
+ */
+const StoriesSection: React.FC<{ fb: boolean; onCreate: () => void; onOptions: () => void; onHide: () => void; children: React.ReactNode }> = ({ fb, onCreate, onOptions, onHide, children }) => {
+  if (!fb) return <>{children}</>;
+  return (
+    <section aria-label="Stories" data-testid="feed-stories" className="rounded-lg border border-[#E4E6EB] bg-white px-3 pt-2.5 dark:border-white/10 dark:bg-[#242526]">
+      <div className="mb-2 flex items-center gap-2" data-testid="stories-header">
+        <button type="button" onClick={onCreate} aria-label="Create story" data-testid="stories-header-create" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white" style={{ background: FB_BLUE }}><Plus size={20} strokeWidth={2.8} /></button>
+        <h2 className="flex-1 text-[17px] font-bold text-[#1A1A1A] dark:text-white">Stories</h2>
+        <button type="button" onClick={onOptions} aria-label="Stories options" data-testid="stories-more" className="grid h-9 w-9 place-items-center rounded-full text-[#65676B] hover:bg-[#F0F2F5] dark:text-slate-300 dark:hover:bg-white/10"><MoreHorizontal size={22} /></button>
+        <button type="button" onClick={onHide} aria-label="Hide stories" data-testid="stories-hide" className="grid h-9 w-9 place-items-center rounded-full text-[#65676B] hover:bg-[#F0F2F5] dark:text-slate-300 dark:hover:bg-white/10"><X size={22} /></button>
+      </div>
+      {children}
+    </section>
   );
 };

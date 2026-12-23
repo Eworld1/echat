@@ -313,9 +313,8 @@ export const Feed: React.FC<FeedProps> = ({
       </div>
 
       {/* 24-Hour Stories: Facebook-style cards */}
-      <div className="ec-frost ec-frost-card px-3 pt-3" data-testid="feed-stories">
-        <StoriesBar onOpenChatWithUser={onOpenChat} />
-      </div>
+      {/* Stories (Facebook style): flat white section with its own header; hidden for this visit if closed. */}
+      <StoriesBar onOpenChatWithUser={onOpenChat} />
 
       {user && <DraftBanner scope={`personal:${user.id}`} onContinue={draft => { setComposerDraft({ text: draft.text, files: draft.files }); setIsCreateModalOpen(true); }} />}
       {user && <PendingPostCards scope={`personal:${user.id}`} authorName={user.name} authorAvatar={avatarSrc(user.avatar, user.name)} />}

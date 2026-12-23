@@ -92,14 +92,15 @@ describe('eChat Home glass redesign (real browser)', { skip: !CHROME && 'Chrome 
       assert.ok(await page.$('[data-testid=feed-composer].ec-frost'), 'glass composer');
       assert.deepEqual(await page.$$eval('[data-testid=composer-actions] > *', items => items.map(el => [el.classList.contains('ec-frost-btn'), el.innerText.trim(), Math.round(el.getBoundingClientRect().height)])),
         [[true, 'Photo', 44], [true, 'Video', 44], [true, 'Voice', 44], [true, 'Live', 44]], 'four equal glass buttons');
-      assert.ok(await page.$('[data-testid=feed-stories].ec-frost'), 'glass stories tray');
+      // Stories: since the Facebook-style Stories change (2026-12-23) a flat white section, no glass.
+      assert.equal(await page.$eval('[data-testid=feed-stories]', el => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)', 'flat white stories section');
       assert.ok(await waitFor(async () => (await bodyText(page)).includes('Create story') && (await page.$$('[data-testid=feed-stories] img, [data-testid=feed-stories] [role=button], [data-testid=feed-stories] button')).length > 1, 10000), 'stories tray filled');
       const card = await page.$eval('.ec-home-feed > [id^="post-"]', el => ({ radius: getComputedStyle(el).borderTopLeftRadius, shadow: getComputedStyle(el).boxShadow, text: el.innerText }));
       assert.equal(card.radius, '22px');
       assert.match(card.shadow, /inset/, 'glass highlight on post cards');
       assert.match(card.text, new RegExp(`Grace ${stamp}`));
-      // Backdrop blur where it's supported (Chrome) on the header, composer, tray and bar.
-      const blurs = await page.evaluate(() => ['header[data-home-glass]', '[data-testid=feed-composer]', '[data-testid=feed-stories]', '[data-testid=bottom-nav]'].map(sel => { const style = getComputedStyle(document.querySelector(sel)); return style.backdropFilter || style.webkitBackdropFilter || 'none'; }));
+      // Backdrop blur where it's supported (Chrome) on the header, composer and bar.
+      const blurs = await page.evaluate(() => ['header[data-home-glass]', '[data-testid=feed-composer]', '[data-testid=bottom-nav]'].map(sel => { const style = getComputedStyle(document.querySelector(sel)); return style.backdropFilter || style.webkitBackdropFilter || 'none'; }));
       assert.ok(blurs.every(value => /blur\(20px\)/.test(value)), `frosted blur: ${JSON.stringify(blurs)}`);
 
       // Floating bar: five tabs, off the edges, above the bottom, real unread count.

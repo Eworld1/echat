@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { UserAvatar } from '../UserAvatar';
-import { Bookmark, Forward, Heart, MessageCircle, MoreHorizontal, Music2 } from 'lucide-react';
+import { Forward, MessageCircle, MoreHorizontal, Music2, ThumbsUp } from 'lucide-react';
 import { PauseBars } from './PauseBars';
 import { followCreator, listenFollowingState, unfollowCreator } from '../../services/liveDiscovery';
 import { MediaPlayer, type MediaPlayerHandle } from './MediaPlayer';
@@ -50,8 +50,11 @@ interface ReelViewProps {
   hold?: boolean;
 }
 
+/** Facebook blue, set inline (the eChat theme repaints blue classes green). */
+const FB_BLUE = '#1877F2';
+
 /** One full-screen Reel (TikTok-style): double-tap like, right action bar, creator + caption + sound marquee. */
-export const ReelView: React.FC<ReelViewProps> = ({ reel, active, autoplay: autoplayPref = true, nearby, muted, viewer, liked, saved, onLike, onSave, onComments, onShare, onSound, onMore, onViewProfile, onSoundBlocked, onActivePlayer, hold = false }) => {
+export const ReelView: React.FC<ReelViewProps> = ({ reel, active, autoplay: autoplayPref = true, nearby, muted, viewer, liked, onLike, onComments, onShare, onSound, onMore, onViewProfile, onSoundBlocked, onActivePlayer, hold = false }) => {
   const creator = useAuthor(reel.creatorId, { name: reel.creatorName, avatar: reel.creatorAvatar });
   // Low Data Mode: never autoplay; each video shows a cover (thumbnail + Play + size) until tapped.
   const [lowData] = useLowDataMode();
@@ -61,6 +64,21 @@ export const ReelView: React.FC<ReelViewProps> = ({ reel, active, autoplay: auto
   const [paused, setPaused] = useState(false);
   const player = useRef<MediaPlayerHandle>(null);
   const [hearts, setHearts] = useState<{ id: number; x: number; y: number }[]>([]);
+  // Caption: two lines first, "more" shows the rest (Facebook Reels).
+  const [captionOpen, setCaptionOpen] = useState(false);
+  const [captionLong, setCaptionLong] = useState(false);
+  const captionRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const el = captionRef.current;
+    if (!el || captionOpen) return;
+    // Measured again whenever the caption box changes size (fonts loading, the slide getting its height).
+    const measure = () => setCaptionLong(el.scrollHeight > el.clientHeight + 2);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [reel.caption, reel.hashtags, captionOpen]);
   const [following, setFollowing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
   const lastTap = useRef(0);
@@ -138,14 +156,14 @@ export const ReelView: React.FC<ReelViewProps> = ({ reel, active, autoplay: auto
       <div className="absolute inset-0 z-10 select-none" onClick={onTap} onContextMenu={event => event.preventDefault()} data-testid="reel-tap-area" aria-hidden="true" />
       {paused && active && !gated && <PauseBars className="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2" />}
 
-      {hearts.map(heart => <Heart key={heart.id} size={96} className="pointer-events-none absolute z-30 fill-[#E41E3F] text-[#E41E3F]" style={{ left: `${heart.x}%`, top: `${heart.y}%`, animation: 'echatHeartPop 1s ease-out forwards' }} />)}
+      {hearts.map(heart => <ThumbsUp key={heart.id} size={96} className="pointer-events-none absolute z-30" style={{ color: FB_BLUE, fill: FB_BLUE, left: `${heart.x}%`, top: `${heart.y}%`, animation: 'echatHeartPop 1s ease-out forwards' }} />)}
 
       {/* right action bar */}
       <div className="absolute bottom-5 right-1.5 z-30 flex flex-col items-center gap-4" data-testid="reel-actions">
-        {actionButton(liked ? 'Unlike' : 'Like', <Heart size={32} strokeWidth={2.2} className={liked ? 'fill-[#E41E3F] text-[#E41E3F]' : 'fill-white text-white'} />, () => onLike(!liked), compact(reel.likesCount), liked)}
+        {/* Facebook Reels rail: Like · Comment · Share · More. Save is in More (unchanged). */}
+        {actionButton(liked ? 'Unlike' : 'Like', <ThumbsUp size={31} strokeWidth={2.2} style={liked ? { color: FB_BLUE, fill: FB_BLUE } : { fill: 'white' }} />, () => onLike(!liked), compact(reel.likesCount), liked)}
         {actionButton('Comments', <MessageCircle size={31} strokeWidth={2.2} />, onComments, compact(reel.commentsCount))}
         {actionButton('Share', <Forward size={32} strokeWidth={2.2} />, onShare, 'Share')}
-        {actionButton(saved ? 'Remove from Saved Reels' : 'Save to Saved Reels', <Bookmark size={30} strokeWidth={2.2} className="fill-white text-white" />, () => onSave(!saved), saved ? 'Saved' : 'Save', saved)}
         {actionButton('More', <MoreHorizontal size={30} strokeWidth={2.4} />, onMore)}
       </div>
 
@@ -159,19 +177,21 @@ export const ReelView: React.FC<ReelViewProps> = ({ reel, active, autoplay: auto
           {viewer && !isOwn && <button type="button" disabled={followBusy} onClick={() => void toggleFollow()} className="min-h-8 shrink-0 rounded-md border-2 border-white px-3 text-[14px] font-bold text-white">{following ? 'Following' : 'Follow'}</button>}
         </div>
         {(reel.caption || reel.hashtags.length > 0) && (
-          <p className="mt-2.5 line-clamp-3 whitespace-pre-wrap break-words text-[15px] font-medium leading-snug drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]">
+          <p ref={captionRef} data-testid="reel-caption" className={`mt-2.5 whitespace-pre-wrap break-words text-[15px] font-medium leading-snug drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)] ${captionOpen ? 'max-h-[40vh] overflow-y-auto' : 'line-clamp-2'}`}>
             <RichText text={reel.caption} dark />
             {reel.hashtags.filter(tag => !reel.caption.toLowerCase().includes(tag)).map(tag => <span key={tag} role="link" tabIndex={0} onClick={event => { event.stopPropagation(); openHashtag(tag); }} onKeyDown={event => { if (event.key === 'Enter') openHashtag(tag); }} className="cursor-pointer font-semibold ec-tag-dark hover:underline"> {tag}</span>)}
           </p>
         )}
-        <button type="button" onClick={sound ? onSound : undefined} disabled={!sound} className="mt-2 flex max-w-[90%] items-center gap-1.5 overflow-hidden text-[13px] font-medium text-white/90 disabled:cursor-default" aria-label={sound ? `Sound: ${sound.name}. Open sound options` : `Original audio by ${creator.name}`}>
+        {(captionLong || captionOpen) && <button type="button" onClick={() => setCaptionOpen(open => !open)} data-testid="reel-caption-more" className="mt-0.5 text-[14px] font-semibold text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]">{captionOpen ? 'less' : '... more'}</button>}
+        {/* Music line only when the reel really has audio (a chosen sound, or a video's own sound). */}
+        {sound && <button type="button" onClick={onSound} className="mt-2 flex max-w-[90%] items-center gap-1.5 overflow-hidden text-[13px] font-medium text-white/90 disabled:cursor-default" aria-label={`Sound: ${sound.kind === 'original' ? 'Original audio' : sound.name}. Open sound options`}>
           <Music2 size={15} className="shrink-0" />
           <span className="relative min-w-0 flex-1 overflow-hidden whitespace-nowrap">
             {sound && sound.kind !== 'original'
               ? <span className="inline-block" style={{ animation: active ? 'echatMarquee 8s linear infinite' : 'none' }}>{sound.name} · {sound.artist}&nbsp;&nbsp;&nbsp;&nbsp;{sound.name} · {sound.artist}&nbsp;&nbsp;&nbsp;&nbsp;</span>
-              : <span className="block truncate">Original audio · {creator.name}</span>}
+              : <span className="block truncate">Original audio</span>}
           </span>
-        </button>
+        </button>}
       </div>
     </div>
   );

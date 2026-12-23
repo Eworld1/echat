@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { ArrowLeft, Music2, Film, RefreshCw, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Camera, Music2, Film, RefreshCw, Search, Volume2, VolumeX } from 'lucide-react';
 import { api } from '../services/api';
 import { auth } from '../services/firebase';
 import type { Post } from '../types';
@@ -254,23 +254,31 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
   const isLoading = (loading && !hasLoaded.current) || !reelsReady;
 
   const goBack = () => { if (onBack) onBack(); else window.history.back(); };
+  const openSearch = () => {
+    window.history.pushState({ echatApp: true, tab: 'search' }, '', '/search');
+    window.dispatchEvent(new Event('echat:navigate'));
+  };
 
   // Phones: a full-height black Reels screen between the top of the screen and the bottom navigation
   // (it never goes under the bottom nav). Desktop: the same layout in a centred phone-shaped column.
   return <div className="fixed inset-x-0 top-0 bottom-[var(--ec-nav-space)] z-[45] flex flex-col bg-black text-white min-[769px]:relative min-[769px]:inset-auto min-[769px]:bottom-auto min-[769px]:z-auto min-[769px]:mx-auto min-[769px]:h-[calc(100dvh-140px)] min-[769px]:min-h-[520px] min-[769px]:w-full min-[769px]:max-w-[460px] min-[769px]:overflow-hidden min-[769px]:rounded-lg min-[1025px]:h-[calc(100dvh-100px)]">
     {successToast && <div role="status" aria-live="polite" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[95] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-semibold text-white">{successToast}</div>}
 
-    {/* Top bar (Facebook Reels): back, "Reels", speaker. Sound is changed ONLY here, never by tapping the video. */}
-    <header className="flex shrink-0 items-center gap-1 px-1.5 pb-1 pt-[max(0.25rem,env(safe-area-inset-top))]">
+    {/* Top bar (Facebook Reels): back, "Reels", search, camera, speaker, on top of the video (a light shade
+        keeps the white icons readable). Sound is changed ONLY here, never by tapping the video. */}
+    <header className="absolute inset-x-0 top-0 z-40 flex items-center gap-1 bg-gradient-to-b from-black/45 to-transparent px-1.5 pb-4 pt-[max(0.25rem,env(safe-area-inset-top))]">
       <button type="button" onClick={() => (tab !== 'foryou' ? setTab('foryou') : goBack())} aria-label="Back" className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10"><ArrowLeft size={24} /></button>
       <h1 className="flex-1 text-[19px] font-bold">{tab === 'saved' ? 'Saved reels' : 'Reels'}</h1>
+      {/* Search (eChat search) and camera (Create reel): both open real screens. */}
+      <button type="button" onClick={openSearch} aria-label="Search" title="Search" data-testid="reels-search" className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10"><Search size={24} /></button>
+      <button type="button" onClick={() => openStudio()} aria-label="Create reel" title="Create reel" data-testid="reels-camera" className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10"><Camera size={24} /></button>
       <button type="button" onClick={toggleMuted} aria-pressed={!muted} data-testid="reels-sound" aria-label={muted ? 'Sound off. Tap to turn sound on' : 'Sound on. Tap to mute'} title={muted ? 'Sound off' : 'Sound on'}
         className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10">
         {muted ? <VolumeX size={25} /> : <Volume2 size={25} />}
       </button>
     </header>
 
-    {loadError && items.length === 0 && <div role="alert" className="mx-2 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-rose-500/15 px-3 py-2 text-sm text-rose-100"><span>{loadError}</span><button type="button" onClick={() => void load()} className="min-h-10 rounded-md bg-[#E41E3F] px-3 font-semibold text-white">Try again</button></div>}
+    {loadError && items.length === 0 && <div role="alert" className="mx-2 mb-2 mt-[calc(56px+env(safe-area-inset-top))] flex flex-wrap items-center justify-between gap-2 rounded-md bg-rose-500/15 px-3 py-2 text-sm text-rose-100"><span>{loadError}</span><button type="button" onClick={() => void load()} className="min-h-10 rounded-md bg-[#E41E3F] px-3 font-semibold text-white">Try again</button></div>}
 
     {isLoading ? <div className="grid flex-1 place-items-center text-sm text-white/70"><span className="flex flex-col items-center gap-3"><span className="h-10 w-10 animate-spin rounded-full border-4 border-white/25 border-t-white" />Loading Reels…</span></div>
       : items.length === 0 ? <div className="grid flex-1 place-items-center p-8 text-center"><div><Film size={34} className="mx-auto mb-2 text-white/60" /><p className="font-bold text-white">{emptyMessage[tab]}</p>{tab !== 'saved' && <button onClick={() => openStudio()} className="mt-4 rounded-md bg-[#0B5C3F] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#094A33]">Create reel</button>}</div></div>

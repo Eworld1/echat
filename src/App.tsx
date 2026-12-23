@@ -141,6 +141,29 @@ export function MainApp() {
   const previousLoggedIn = useRef(false);
   const handleProfileMenuChange = useCallback(() => {}, []);
   currentViewRef.current = currentView;
+  // Reels opened from Home (a feed Reel card, or the Reels tab): Home stays mounted, hidden, so coming back
+  // shows the same posts at the same place with no reload (Facebook). lastFeedY = where Home was scrolled.
+  const [feedKept, setFeedKept] = useState(false);
+  const feedKeptRef = useRef(false); feedKeptRef.current = feedKept;
+  const lastFeedY = useRef(0);
+  useEffect(() => {
+    const onScroll = () => { if (currentViewRef.current === 'feed') lastFeedY.current = window.scrollY; };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  const lastViewRef = useRef(currentView);
+  useEffect(() => {
+    const before = lastViewRef.current;
+    lastViewRef.current = currentView;
+    if (currentView === 'reels' && before === 'feed') { setFeedKept(true); return; }
+    if (currentView === 'feed' && before === 'reels' && feedKeptRef.current) {
+      const y = lastFeedY.current;
+      [0, 60, 200].forEach(delay => window.setTimeout(() => { if (currentViewRef.current === 'feed') window.scrollTo({ top: y }); }, delay));
+    }
+    if (currentView !== 'reels') setFeedKept(false);
+  }, [currentView]);
+  /** Going Home -> Reels or Reels -> kept Home: no jump to the top (Home keeps its own place). */
+  const keepsFeedPlace = (from: AppView, to: AppView) => (from === 'feed' && to === 'reels') || (from === 'reels' && to === 'feed' && feedKeptRef.current);
   useEffect(() => {
     const syncRoute = (event?: Event) => {
       // Phone Back is decided only by the Back handler below (Marketplace stack, Home…). Reacting here too
@@ -359,7 +382,7 @@ export function MainApp() {
           }, 4000);
         }
       }, 350);
-    } else {
+    } else if (!keepsFeedPlace(currentView, view)) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
@@ -471,7 +494,7 @@ export function MainApp() {
         currentViewRef.current = 'feed';
         previousViewRef.current = 'feed';
         window.history.pushState({ echatApp: true, tab: 'feed' }, '', `${window.location.pathname}${window.location.search}`);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (!keepsFeedPlace(view, 'feed')) window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
       // Already on Home: Back does nothing (no toast, the app never closes). Put the back-stop entry back.
@@ -582,7 +605,8 @@ export function MainApp() {
         {/* Central Stage */}
         <main className={`box-border mx-auto w-full min-w-0 flex-1 px-2 py-4 sm:px-4 lg:px-6 ${pageWidth(currentView)}`}>
           {/* TEMP DISABLED FOR V2 ROLLBACK: V2 route renderer remains in EchatV2App.tsx for reactivation. */}
-          {currentView === 'feed' && (
+          {(currentView === 'feed' || feedKept) && (
+            <div className={currentView === 'feed' ? 'contents' : 'hidden'} data-testid="feed-holder">
             <Feed
               onOpenChat={handleOpenChat}
               onViewProfile={(uid) => handleNavigate('profile', uid)}
@@ -594,6 +618,7 @@ export function MainApp() {
                 window.dispatchEvent(new Event('echat:navigate'));
               }}
             />
+            </div>
           )}
 
           {currentView === 'search' && <SearchPage onViewProfile={uid => handleNavigate('profile', uid)} onOpenListing={id => navigateMarket(`/marketplace/listing/${id}`)} onNavigate={view => handleNavigate(view)} />}
