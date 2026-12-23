@@ -74,7 +74,7 @@ const V2MarketOrders = lazyPage(() => import('./pages/v2/V2MarketOrders').then(m
 function BottomTab({ label, icon: Icon, active, onClick, badge = 0, ariaLabel, expanded }: { label: string; icon: typeof Home; active: boolean; onClick: () => void; badge?: number; ariaLabel?: string; expanded?: boolean }) {
   return (
     <button type="button" onClick={onClick} aria-label={ariaLabel} aria-current={active && expanded === undefined ? 'page' : undefined} aria-expanded={expanded}
-      className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-semibold active:bg-[#F0F2F5] max-[359px]:text-[10px] dark:active:bg-white/10 ${active ? 'text-[#0B5C3F] dark:text-[#6fcf9f]' : 'text-[#65676B] dark:text-slate-400'}`}>
+      className={`flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold transition-colors duration-200 max-[359px]:text-[10px] max-[359px]:tracking-tight ${active ? 'text-[#0B5C3F] dark:text-[#6fcf9f]' : 'text-[#65676B] dark:text-slate-400'}`}>
       <span className="relative">
         <Icon size={22} strokeWidth={active ? 2.6 : 2} />
         {badge > 0 && <span className="absolute -right-2.5 -top-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white dark:ring-[#242526]">{badgeLabel(badge)}</span>}
@@ -521,6 +521,9 @@ export function MainApp() {
     setIsGoLiveOpen(false);
   };
 
+  // Which bottom tab is active (same rules as each tab's own highlight); -1 = none of the five.
+  const activeBottomTab = mobileMenuOpen ? 4 : currentView === 'feed' ? 0 : currentView === 'reels' ? 1 : currentView === 'marketplace' || currentView === 'orders' ? 2 : currentView === 'messages' ? 3 : -1;
+
   if (!splashHidden) return <SplashScreen leaving={splashElapsed && !isLoading} />;
 
   // Still signing in (first time on this phone, no saved profile yet): the same plain splash, no text.
@@ -563,7 +566,7 @@ export function MainApp() {
 
       {/* Main Layout Container */}
       {/* Facebook desktop layout: left menu pinned left, right column pinned right, the page in the middle. */}
-      <div className="flex w-full flex-1 justify-between gap-0 pb-20 lg:pb-0">
+      <div className="flex w-full flex-1 justify-between gap-0 pb-[var(--ec-nav-space)] min-[769px]:pb-0">
         {/* Left Sidebar (Desktop) */}
         <LeftSidebar
           currentView={currentView}
@@ -697,12 +700,18 @@ export function MainApp() {
         {<div className="hidden min-[1100px]:block"><RightSidebar onOpenChat={handleOpenChat} onViewProfile={uid => handleNavigate('profile', uid)} onWatchLive={stream => setActiveViewerStream(stream)} onOpenLive={() => handleNavigate('live')} /></div>}
       </div>
 
-      <nav aria-label="Mobile navigation" className="ec-human fixed inset-x-0 bottom-0 z-40 grid h-[calc(56px+env(safe-area-inset-bottom))] grid-cols-5 border-t border-[#DADDE1] bg-white pb-[env(safe-area-inset-bottom)] min-[769px]:hidden dark:border-white/10 dark:bg-[#242526]">
-        <BottomTab label="Home" icon={Home} active={!mobileMenuOpen && currentView === 'feed'} onClick={() => handleNavigate('feed')} />
-        <BottomTab label="Reels" icon={Film} active={!mobileMenuOpen && currentView === 'reels'} onClick={() => handleNavigate('reels')} />
-        <BottomTab label="Marketplace" icon={ShoppingBag} active={!mobileMenuOpen && (currentView === 'marketplace' || currentView === 'orders')} onClick={() => navigateMarket('/marketplace')} />
-        <BottomTab label="Messages" icon={MessageSquare} active={!mobileMenuOpen && currentView === 'messages'} onClick={openMessagesTab} badge={unread.messages} ariaLabel={unread.messages ? `Messages, ${unread.messages} unread` : 'Messages'} />
-        <BottomTab label="Menu" icon={Menu} active={mobileMenuOpen} onClick={() => setMobileMenuOpen(true)} expanded={mobileMenuOpen} />
+      {/* Floating glass bottom bar. The green pill slides (CSS transform) to whichever tab is really active;
+          on pages that aren't one of the five tabs it fades out. */}
+      <nav aria-label="Mobile navigation" data-testid="bottom-nav" className="ec-human ec-frost-strong fixed bottom-[calc(10px+env(safe-area-inset-bottom))] left-3 right-3 z-40 mx-auto h-[62px] max-w-[520px] rounded-full p-1.5 min-[769px]:hidden">
+        <span aria-hidden="true" data-testid="bottom-nav-pill" className="ec-nav-pill pointer-events-none absolute bottom-1.5 left-1.5 top-1.5 w-[calc((100%-12px)/5)] rounded-full bg-[#0B5C3F]/12 dark:bg-[#6fcf9f]/18"
+          style={{ transform: `translateX(${Math.max(activeBottomTab, 0) * 100}%)`, opacity: activeBottomTab < 0 ? 0 : 1 }} />
+        <div className="relative grid h-full grid-cols-5">
+          <BottomTab label="Home" icon={Home} active={!mobileMenuOpen && currentView === 'feed'} onClick={() => handleNavigate('feed')} />
+          <BottomTab label="Reels" icon={Film} active={!mobileMenuOpen && currentView === 'reels'} onClick={() => handleNavigate('reels')} />
+          <BottomTab label="Marketplace" icon={ShoppingBag} active={!mobileMenuOpen && (currentView === 'marketplace' || currentView === 'orders')} onClick={() => navigateMarket('/marketplace')} />
+          <BottomTab label="Messages" icon={MessageSquare} active={!mobileMenuOpen && currentView === 'messages'} onClick={openMessagesTab} badge={unread.messages} ariaLabel={unread.messages ? `Messages, ${unread.messages} unread` : 'Messages'} />
+          <BottomTab label="Menu" icon={Menu} active={mobileMenuOpen} onClick={() => setMobileMenuOpen(true)} expanded={mobileMenuOpen} />
+        </div>
       </nav>
 
       {/* Floating Messenger Window */}

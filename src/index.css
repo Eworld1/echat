@@ -3,6 +3,7 @@
 @import "./dark.css";
 @import "./styles/echat-brand.css";
 @import "./styles/echat-human.css";
+@import "./styles/echat-frost.css";
 
 /* dark: utilities follow the in-app theme switch (html.dark), not just the phone setting */
 @custom-variant dark (&:where(.dark, .dark *));

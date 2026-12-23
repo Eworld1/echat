@@ -263,7 +263,7 @@ export const Feed: React.FC<FeedProps> = ({
   if (activePage) return <PageHome key={activePage.id} page={activePage} onGoLive={onOpenGoLive} onOpenPage={pageId => onOpenPage?.(pageId)} />;
 
   return (
-    <div className="ec-human max-w-[620px] mx-auto pb-16 space-y-3" onTouchStart={event => { touchStartY.current = window.scrollY <= 4 ? event.touches[0]?.clientY ?? null : null; }} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}>
+    <div className="ec-human ec-home-feed max-w-[620px] mx-auto pb-16 space-y-3" onTouchStart={event => { touchStartY.current = window.scrollY <= 4 ? event.touches[0]?.clientY ?? null : null; }} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}>
       {(pullDistance > 0 || isRefreshing) && (
         <div className="flex justify-center overflow-hidden transition-[height]" style={{ height: isRefreshing ? 44 : pullDistance * 0.6 }} aria-live="polite">
           <span className="mt-1 grid h-9 w-9 place-items-center rounded-full border border-[#DADDE1] bg-white text-[#0B5C3F]">
@@ -277,20 +277,20 @@ export const Feed: React.FC<FeedProps> = ({
       {onWatchLive && <LiveFeedBanner onWatch={onWatchLive} onSeeAll={() => onOpenSection?.('live')} />}
 
       {/* Post Composer Card: avatar + "What's on your mind?" + Photo / Video (opens the gallery straight away) */}
-      <div className="rounded-lg border border-[#DADDE1] bg-white p-3 dark:border-white/10 dark:bg-[#242526]" data-testid="feed-composer">
+      <div className="ec-frost ec-frost-card p-3" data-testid="feed-composer">
         <div className="flex items-center gap-2">
           <UserAvatar src={user?.avatar} name={user?.name || 'You'} size={40} onClick={() => user && onViewProfile(user.id)} />
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="flex-1 rounded-full bg-[#F0F2F5] px-4 py-2.5 text-left text-[15px] text-[#65676B] transition-colors hover:bg-[#E4E6EB] cursor-pointer dark:bg-white/5 dark:text-slate-400 dark:hover:bg-white/10"
+            className="ec-frost-btn ec-frost-pill min-h-11 flex-1 px-4 py-2.5 text-left text-[15px] text-[#65676B] cursor-pointer dark:text-slate-400"
           >
             {t('composer_mind', { name: user?.name?.split(' ')[0] || '' })}
           </button>
         </div>
         {/* Photo | Video | Voice Note | Go Live — all four, always (do not remove any of them). */}
-        <div className="mt-3 grid grid-cols-4 gap-1.5 text-[13px] font-semibold text-[#1A1A1A] sm:text-[15px] dark:text-slate-200" data-testid="composer-actions">
+        <div className="mt-3 grid grid-cols-4 gap-2 max-[359px]:gap-1 max-[359px]:text-[12px] max-[359px]:[&>*]:gap-1 max-[359px]:[&>*]:px-0.5 max-[359px]:[&_svg]:h-[17px] max-[359px]:[&_svg]:w-[17px] text-[13px] font-semibold text-[#1A1A1A] sm:text-[15px] dark:text-slate-200" data-testid="composer-actions">
           {([['photo', 'Photo', 'Photo', 'image/*', <Image key="i" size={21} className="shrink-0 text-[#45BD62]" />], ['video', 'Video', 'Video', 'video/*', <Video key="v" size={21} className="shrink-0" style={{ color: '#1877F2' }} />]] as const).map(([kind, label, short, accept, icon]) => (
-            <label key={kind} className="flex h-11 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#F0F2F5] px-1 transition-colors hover:bg-[#E4E6EB] dark:bg-white/5 dark:hover:bg-white/10">
+            <label key={kind} className="ec-frost-btn ec-frost-tile flex h-11 min-w-0 cursor-pointer items-center justify-center gap-1.5 px-1">
               {icon}<span className="truncate"><span className="sm:hidden">{short}</span><span className="hidden sm:inline">{label}</span></span>
               <input type="file" accept={accept} multiple={kind === 'photo'} className="hidden" data-testid={`composer-${kind}`} onChange={event => {
                 const files = Array.from(event.target.files || []);
@@ -302,18 +302,18 @@ export const Feed: React.FC<FeedProps> = ({
             </label>
           ))}
           <button type="button" data-testid="composer-voice" aria-label="Voice note" onClick={() => { setCreateWithVoice(true); setIsCreateModalOpen(true); }}
-            className="flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg bg-[#F0F2F5] px-1 transition-colors hover:bg-[#E4E6EB] dark:bg-white/5 dark:hover:bg-white/10">
+            className="ec-frost-btn ec-frost-tile flex h-11 min-w-0 items-center justify-center gap-1.5 px-1">
             <Mic size={21} className="shrink-0 text-[#0B5C3F] dark:text-[#6fcf9f]" /><span className="truncate"><span className="sm:hidden">Voice</span><span className="hidden sm:inline">Voice note</span></span>
           </button>
           <button type="button" data-testid="composer-live" aria-label="Go Live" onClick={onOpenGoLive}
-            className="flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg bg-[#F0F2F5] px-1 transition-colors hover:bg-[#E4E6EB] dark:bg-white/5 dark:hover:bg-white/10">
+            className="ec-frost-btn ec-frost-tile flex h-11 min-w-0 items-center justify-center gap-1.5 px-1">
             <Radio size={21} className="shrink-0 text-[#E41E3F]" /><span className="truncate"><span className="sm:hidden">Live</span><span className="hidden sm:inline">Go Live</span></span>
           </button>
         </div>
       </div>
 
       {/* 24-Hour Stories: Facebook-style cards */}
-      <div className="rounded-lg border border-[#DADDE1] bg-white px-3 pt-3 dark:border-white/10 dark:bg-[#242526]">
+      <div className="ec-frost ec-frost-card px-3 pt-3" data-testid="feed-stories">
         <StoriesBar onOpenChatWithUser={onOpenChat} />
       </div>
 

@@ -137,7 +137,7 @@ export const MarketHome: React.FC<Props> = ({ listings: allListings, loading, er
       </div>
       </>}
 
-      <button type="button" onClick={() => onNavigate('/marketplace/sell')} className="fixed bottom-[calc(72px+env(safe-area-inset-bottom))] right-4 z-30 flex min-h-12 items-center gap-2 rounded-full bg-[#0B5C3F] px-5 text-sm font-bold text-white sm:hidden"><Plus size={19} />Sell</button>
+      <button type="button" onClick={() => onNavigate('/marketplace/sell')} className="fixed bottom-[calc(var(--ec-nav-space)+4px)] right-4 z-30 flex min-h-12 items-center gap-2 rounded-full bg-[#0B5C3F] px-5 text-sm font-bold text-white sm:hidden"><Plus size={19} />Sell</button>
     </div>
   );
 };

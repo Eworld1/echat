@@ -1,0 +1,90 @@
+/*
+ * eChat Home: frosted glass (2026-12-22 redesign). Used only by the Home feed (header, composer, action
+ * buttons, stories tray, post cards) and the main app's floating bottom bar. Named ec-frost because the
+ * older `.ec-human .ec-glass` rule deliberately flattens ec-glass everywhere else.
+ * Without backdrop-filter support the surfaces fall back to near-solid white, so text stays readable.
+ */
+:root {
+  --ec-nav-space: 0px;
+  /* Through variables on purpose: the CSS minifier otherwise merges backdrop-filter into the -webkit- form
+     only, which Chrome / Android ignore (no blur there at all). */
+  --ec-frost-blur: blur(20px) saturate(160%);
+  --ec-frost-blur-sm: blur(12px) saturate(160%);
+}
+@media (max-width: 768px) {
+  /* Room the floating bottom bar takes on phones (bar 62px + 10px gap + a little air). */
+  :root { --ec-nav-space: calc(80px + env(safe-area-inset-bottom)); }
+}
+
+.ec-frost,
+.ec-frost-strong,
+.ec-frost-btn {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .ec-frost {
+    background: rgba(255, 255, 255, 0.65);
+    -webkit-backdrop-filter: var(--ec-frost-blur);
+    backdrop-filter: var(--ec-frost-blur);
+  }
+  /* Stronger white where icons/labels sit over photos (bottom bar, header). */
+  .ec-frost-strong {
+    background: rgba(255, 255, 255, 0.78);
+    -webkit-backdrop-filter: var(--ec-frost-blur);
+    backdrop-filter: var(--ec-frost-blur);
+  }
+  /* Small surfaces inside a glass card: lighter blur, a touch more white. */
+  .ec-frost-btn {
+    background: rgba(255, 255, 255, 0.72);
+    -webkit-backdrop-filter: var(--ec-frost-blur-sm);
+    backdrop-filter: var(--ec-frost-blur-sm);
+  }
+}
+.ec-frost-btn { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9); transition: background-color .15s ease, transform .15s ease; }
+.ec-frost-btn:hover { background: rgba(255, 255, 255, 0.9); }
+.ec-frost-btn:active { transform: scale(0.97); }
+
+/* Dark theme: the same glass, tinted dark. */
+html.dark :is(.ec-frost, .ec-frost-strong, .ec-frost-btn) {
+  background: rgba(36, 37, 38, 0.92);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html.dark .ec-frost { background: rgba(36, 37, 38, 0.7); }
+  html.dark .ec-frost-strong { background: rgba(36, 37, 38, 0.82); }
+  html.dark .ec-frost-btn { background: rgba(58, 59, 60, 0.7); }
+}
+
+/* Radii set here (the flat ec-human rules shrink rounded-2xl/3xl to 8px). */
+.ec-frost-card { border-radius: 22px; }
+.ec-frost-pill { border-radius: 9999px; }
+.ec-frost-tile { border-radius: 16px; }
+
+/* Home post cards: glass on the Home feed only (PostCard is shared with other pages). */
+.ec-home-feed > [id^="post-"] {
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+/* No blur on posts: a long feed of blurred cards is slow on low-end Android, and over the plain page
+   background it looks the same. They keep the glass edge, highlight and soft shadow. */
+html.dark .ec-home-feed > [id^="post-"] { background: rgba(36, 37, 38, 0.86); border-color: rgba(255, 255, 255, 0.08); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+
+/* Floating bottom bar: the green pill slides to the active tab with a transform. */
+.ec-nav-pill {
+  transition: transform .32s cubic-bezier(.32, .72, .25, 1), opacity .2s ease;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ec-nav-pill, .ec-frost-btn { transition: none; }
+}
+
+/* Home header: a glass bar; on phones it floats as a rounded capsule with a small gap from the edges. */
+.ec-home-header { border-bottom: 0; }
+@media (max-width: 768px) {
+  .ec-home-header { margin: 8px 8px 0; top: 8px; border-radius: 22px; }
+}

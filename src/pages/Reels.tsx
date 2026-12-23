@@ -257,7 +257,7 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
 
   // Phones: a full-height black Reels screen between the top of the screen and the bottom navigation
   // (it never goes under the bottom nav). Desktop: the same layout in a centred phone-shaped column.
-  return <div className="fixed inset-x-0 top-0 bottom-[calc(60px+env(safe-area-inset-bottom))] z-[45] flex flex-col bg-black text-white min-[769px]:relative min-[769px]:inset-auto min-[769px]:bottom-auto min-[769px]:z-auto min-[769px]:mx-auto min-[769px]:h-[calc(100dvh-140px)] min-[769px]:min-h-[520px] min-[769px]:w-full min-[769px]:max-w-[460px] min-[769px]:overflow-hidden min-[769px]:rounded-lg min-[1025px]:h-[calc(100dvh-100px)]">
+  return <div className="fixed inset-x-0 top-0 bottom-[var(--ec-nav-space)] z-[45] flex flex-col bg-black text-white min-[769px]:relative min-[769px]:inset-auto min-[769px]:bottom-auto min-[769px]:z-auto min-[769px]:mx-auto min-[769px]:h-[calc(100dvh-140px)] min-[769px]:min-h-[520px] min-[769px]:w-full min-[769px]:max-w-[460px] min-[769px]:overflow-hidden min-[769px]:rounded-lg min-[1025px]:h-[calc(100dvh-100px)]">
     {successToast && <div role="status" aria-live="polite" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[95] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-semibold text-white">{successToast}</div>}
 
     {/* Top bar (Facebook Reels): back, "Reels", speaker. Sound is changed ONLY here, never by tapping the video. */}

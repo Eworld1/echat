@@ -153,7 +153,7 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
   };
 
   return (
-    <div className="mx-auto max-w-5xl pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-8">
+    <div className="mx-auto max-w-5xl pb-[calc(var(--ec-nav-space)+72px)] lg:pb-8">
       <button type="button" onClick={onBack} className="mb-2 flex min-h-10 items-center gap-2 text-sm font-bold text-slate-600 hover:text-slate-900"><ArrowLeft size={18} />Marketplace</button>
       {notice && <div role="status" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[95] -translate-x-1/2 rounded-full bg-slate-900 px-5 py-3 text-sm font-semibold text-white shadow-md">{notice}</div>}
       {error && <p role="alert" className="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
@@ -248,7 +248,7 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
       </div>
 
       {!isOwner && !sold && (
-        <div className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 grid grid-cols-[1fr_1fr_auto] gap-2 border-t border-[#E4E6EB] bg-white p-2 lg:hidden">
+        <div className="fixed inset-x-0 bottom-[var(--ec-nav-space)] z-30 grid grid-cols-[1fr_1fr_auto] gap-2 border-t border-[#E4E6EB] bg-white p-2 lg:hidden">
           {canBuy && <button type="button" onClick={startBuy} className="col-span-3 flex min-h-11 items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[15px] font-semibold text-white"><ShoppingCart size={18} />Buy Now · {formatPrice(listing.price)}</button>}
           <button type="button" onClick={() => void chat()} className="ec-btn-blue flex min-h-11 items-center justify-center gap-2 rounded-md text-[15px] font-semibold"><MessageCircle size={18} />{opening ? <Loader2 size={18} className="animate-spin" /> : null}Message seller</button>
           <button type="button" onClick={() => setOfferOpen(true)} className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-[#E4E6EB] text-[15px] font-semibold text-[#050505]"><HandCoins size={18} />Make offer</button>
