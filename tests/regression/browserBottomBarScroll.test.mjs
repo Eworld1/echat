@@ -130,11 +130,26 @@ describe('eChat bottom bar hides on scroll (real browser)', { skip: !CHROME && '
         await page.evaluate(() => document.querySelector('[data-testid=feed-composer] button').click());
         assert.ok(await waitFor(async () => Boolean(await page.$('button[aria-label="Close composer"]')), 8000), 'post editor open');
         const changesBefore = await page.evaluate(() => window.__barChanges);
-        await cdp.send('Input.synthesizeScrollGesture', { x: 195, y: 422, yDistance: -400, speed: 2000, gestureSourceType: 'touch' });
+        const pageY = await page.evaluate(() => window.scrollY);
+        // Swipes inside the editor (text area, empty space), both ways, fast and slow: the feed behind stays put.
+        for (const [y, distance, speed] of [[422, -400, 2000], [600, -600, 3000], [300, 400, 1500], [700, -300, 600]]) {
+          await cdp.send('Input.synthesizeScrollGesture', { x: 195, y, yDistance: distance, speed, gestureSourceType: 'touch' });
+        }
         await sleep(400);
+        assert.equal(await page.evaluate(() => window.scrollY), pageY, 'the feed behind the post editor does not scroll');
         assert.equal(await page.evaluate(() => window.__barChanges), changesBefore, 'scrolling in the post editor leaves the bar alone');
+        // Typing still works and the editor's own area can scroll if it is taller than the screen.
+        await page.type('textarea', 'Line\n'.repeat(30));
+        assert.ok(await page.$eval('textarea', el => el.value.includes('Line')), 'typing works');
         await page.click('button[aria-label="Close composer"]');
+        // Closing with text asks to keep or discard the draft (existing behaviour): discard.
+        await sleep(300);
+        await page.evaluate(() => [...document.querySelectorAll('button')].find(b => /^discard/i.test(b.innerText.trim()))?.click());
         assert.ok(await waitFor(async () => !(await page.$('button[aria-label="Close composer"]')), 5000), 'post editor closed');
+        assert.equal(await page.evaluate(() => [document.documentElement.style.overflow, document.body.style.overflow].join('|')), '|', 'page unlocked after closing');
+        await page.evaluate(() => window.scrollBy(0, 200));
+        assert.ok(await waitFor(async () => (await page.evaluate(() => window.scrollY)) > pageY, 2000), 'the feed scrolls again after closing');
+        await page.evaluate(y => window.scrollTo(0, y), pageY);
       }
       assert.ok(yBefore > 0);
 

@@ -101,6 +101,17 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
     if (videoOnly && isSubmitting) cancelUpload();
     else onClose();
   }, `create-post-${videoOnly ? 'reel' : 'post'}`);
+  // While the editor is open the feed behind it must not move (same as the photo viewer): lock the page.
+  // The form's own scroll area also keeps its scrolling to itself (overscroll-contain).
+  useEffect(() => {
+    if (!isOpen) return;
+    // Both html and body: which one scrolls the page depends on the browser and the page's overflow rules.
+    const html = document.documentElement.style.overflow;
+    const body = document.body.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    return () => { document.documentElement.style.overflow = html; document.body.style.overflow = body; };
+  }, [isOpen]);
 
   const createPreviewUrl = (file: Blob) => {
     const url = URL.createObjectURL(file);
@@ -522,7 +533,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         )}
 
         {/* Text input */}
-        <div className="p-4 flex-1 overflow-y-auto">
+        <div className="p-4 flex-1 overflow-y-auto overscroll-contain">
           {contentMention.popup}
           <textarea
             ref={contentMention.ref}
