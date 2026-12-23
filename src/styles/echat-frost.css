@@ -88,3 +88,9 @@ html.dark .ec-home-feed > [id^="post-"] { background: rgba(36, 37, 38, 0.86); bo
 @media (max-width: 768px) {
   .ec-home-header { margin: 8px 8px 0; top: 8px; border-radius: 22px; }
 }
+
+/* Bottom bar hide-on-scroll (useHideOnScroll): slides with a transform, so nothing on the page moves. */
+.ec-bottom-bar { transition: transform .3s ease, opacity .3s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .ec-bottom-bar { transition: opacity .15s ease; }
+}

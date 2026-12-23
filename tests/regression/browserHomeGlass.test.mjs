@@ -115,9 +115,14 @@ describe('eChat Home glass redesign (real browser)', { skip: !CHROME && 'Chrome 
       await page.screenshot({ path: path.join(SHOTS, 'home-glass-iphone.png') });
 
       // The last post isn't hidden behind the floating bar.
-      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      await sleep(600);
-      assert.ok(await page.evaluate(() => { const posts = [...document.querySelectorAll('.ec-home-feed > [id^="post-"]')]; const last = posts[posts.length - 1]; const bar = document.querySelector('[data-testid=bottom-nav]').getBoundingClientRect(); return last.getBoundingClientRect().bottom <= bar.top + 1; }), 'last post ends above the bar');
+      for (let i = 0, height = 0; i < 10; i++) {
+        const now = await page.evaluate(() => { window.scrollTo(0, document.documentElement.scrollHeight); return document.documentElement.scrollHeight; });
+        if (now === height) break;
+        height = now;
+        await sleep(1200);
+      }
+      // Measured against where the bar sits when shown (it slides away while scrolling down).
+      assert.ok(await page.evaluate(() => { const posts = [...document.querySelectorAll('.ec-home-feed > [id^="post-"]')]; const last = posts[posts.length - 1]; return last.getBoundingClientRect().bottom <= document.querySelector('[data-testid=bottom-nav]').offsetTop + 1; }), 'last post ends above the bar');
       await page.evaluate(() => window.scrollTo(0, 0));
 
       // The composer still opens the post editor.

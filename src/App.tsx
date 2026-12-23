@@ -30,6 +30,7 @@ import { useReconnectKey } from './services/connection';
 // TEMP DISABLED FOR V2 ROLLBACK: import { UpgradePrompt } from './components/UpgradePrompt';
 import type { AppView } from './components/Navbar';
 import { runTopBackAction, useBackButton } from './hooks/useBackButton';
+import { useHideOnScroll } from './hooks/useHideOnScroll';
 import { ECHAT_V2_ENABLED } from './config/featureFlags';
 // TEMP DISABLED FOR V2 ROLLBACK: import { EchatV2App } from './components/EchatV2App';
 // TEMP DISABLED FOR V2 ROLLBACK: import { EchatV2Boundary } from './components/EchatV2Boundary';
@@ -523,6 +524,9 @@ export function MainApp() {
 
   // Which bottom tab is active (same rules as each tab's own highlight); -1 = none of the five.
   const activeBottomTab = mobileMenuOpen ? 4 : currentView === 'feed' ? 0 : currentView === 'reels' ? 1 : currentView === 'marketplace' || currentView === 'orders' ? 2 : currentView === 'messages' ? 3 : -1;
+  // Facebook-style: the bottom bar slides away while scrolling down the page and comes back on scrolling up
+  // (always shown near the top, on every new page, and while the menu is open).
+  const bottomBarHidden = useHideOnScroll({ resetKey: `${currentView}|${marketRoute}|${profileUserId || ''}`, disabled: mobileMenuOpen });
 
   if (!splashHidden) return <SplashScreen leaving={splashElapsed && !isLoading} />;
 
@@ -702,7 +706,8 @@ export function MainApp() {
 
       {/* Floating glass bottom bar. The green pill slides (CSS transform) to whichever tab is really active;
           on pages that aren't one of the five tabs it fades out. */}
-      <nav aria-label="Mobile navigation" data-testid="bottom-nav" className="ec-human ec-frost-strong fixed bottom-[calc(10px+env(safe-area-inset-bottom))] left-3 right-3 z-40 mx-auto h-[62px] max-w-[520px] rounded-full p-1.5 min-[769px]:hidden">
+      <nav aria-label="Mobile navigation" data-testid="bottom-nav" data-hidden={bottomBarHidden || undefined} className="ec-human ec-frost-strong ec-bottom-bar fixed bottom-[calc(10px+env(safe-area-inset-bottom))] left-3 right-3 z-40 mx-auto h-[62px] max-w-[520px] rounded-full p-1.5 min-[769px]:hidden"
+        style={bottomBarHidden ? { transform: 'translateY(120%)', opacity: 0, pointerEvents: 'none' } : { transform: 'translateY(0)', opacity: 1, pointerEvents: 'auto' }}>
         <span aria-hidden="true" data-testid="bottom-nav-pill" className="ec-nav-pill pointer-events-none absolute bottom-1.5 left-1.5 top-1.5 w-[calc((100%-12px)/5)] rounded-full bg-[#0B5C3F]/12 dark:bg-[#6fcf9f]/18"
           style={{ transform: `translateX(${Math.max(activeBottomTab, 0) * 100}%)`, opacity: activeBottomTab < 0 ? 0 : 1 }} />
         <div className="relative grid h-full grid-cols-5">
