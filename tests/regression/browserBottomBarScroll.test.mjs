@@ -94,7 +94,8 @@ describe('eChat bottom bar hides on scroll (real browser)', { skip: !CHROME && '
       const hiddenLook = await barStyle(page);
       assert.equal(hiddenLook.opacity, '0');
       assert.equal(hiddenLook.pointer, 'none', 'hidden bar can\'t be tapped by mistake');
-      assert.match(hiddenLook.transform, /matrix\(1, 0, 0, 1, 0, 7[0-9](\.\d+)?\)/, `slid down 120% (${hiddenLook.transform})`);
+      // The flat bar (57px with its top line) slides down by its own height.
+      assert.match(hiddenLook.transform, /matrix\(1, 0, 0, 1, 0, (5[5-9]|6[0-9])(\.\d+)?\)/, `slid down 100% (${hiddenLook.transform})`);
       assert.equal(hiddenLook.transition, '0.3s, 0.3s');
       assert.equal(await page.evaluate(() => document.documentElement.scrollHeight), heightBefore, 'no layout jump');
 

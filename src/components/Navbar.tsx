@@ -501,13 +501,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   // Page mode: the Page's own unread notifications; Pages have no inbox, so no message badge.
   const unreadNotificationsCount = activePage ? notifications.filter(n => !n.read && isPageNotification(n, activePage.id)).length : liveUnread.notifications;
   const unreadMessageCount = activePage ? 0 : liveUnread.messages;
-  // Home only: the frosted-glass header (other pages keep the flat white bar).
-  const homeGlass = currentView === 'feed';
   // Same count on the installed app's icon (cleared when everything is read).
   useEffect(() => { setAppBadge(unreadNotificationsCount + unreadMessageCount); }, [unreadNotificationsCount, unreadMessageCount]);
 
   return (
-    <header className={`ec-human sticky top-0 ${showProfileMenu ? 'z-[100]' : 'z-30'} ${homeGlass ? 'ec-frost-strong ec-home-header' : 'border-b border-[#DADDE1] bg-white dark:border-white/10 dark:bg-[#242526]'}`} data-home-glass={homeGlass || undefined}>
+    <header className={`ec-human sticky top-0 ${showProfileMenu ? 'z-[100]' : 'z-30'} border-b border-[#DADDE1] bg-white dark:border-white/10 dark:bg-[#242526]`}>
       <div className="mx-auto grid h-auto w-full grid-cols-[80px_minmax(0,1fr)_auto] max-[768px]:grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[56px_48px] items-center gap-x-2 px-3 sm:px-4 max-[768px]:grid-rows-[56px] min-[1025px]:grid-cols-[auto_minmax(200px,280px)_minmax(320px,1fr)_minmax(200px,auto)] min-[1025px]:grid-rows-[64px]">
         
         {/* Left: Brand Logo & Global Search Bar */}
@@ -1150,16 +1148,16 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
 
           {/* Phone: search icon -> full-screen search */}
-          <button type="button" onClick={() => setShowSearchDropdown(true)} aria-label="Search" className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#1A1A1A] min-[769px]:hidden dark:text-white ${homeGlass ? 'ec-frost-btn' : 'hover:bg-[#F0F2F5] dark:hover:bg-white/10'}`}><Search size={homeGlass ? 21 : 23} strokeWidth={2.4} /></button>
+          <button type="button" onClick={() => setShowSearchDropdown(true)} aria-label="Search" className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#1A1A1A] min-[769px]:hidden dark:text-white hover:bg-[#F0F2F5] dark:hover:bg-white/10`}><Search size={23} strokeWidth={2.4} /></button>
 
           {/* Phone: bell with red badge -> Notifications tab (the desktop bell above is hidden on phones) */}
           <button
             type="button"
             onClick={() => onNavigate('notifications')}
             aria-label={unreadNotificationsCount ? `Notifications, ${unreadNotificationsCount} unread` : 'Notifications'}
-            className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition min-[769px]:hidden ${homeGlass ? 'ec-frost-btn text-[#1A1A1A] dark:text-white' : currentView === 'notifications' ? 'text-[#0B5C3F]' : 'text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/10'}`}
+            className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition min-[769px]:hidden ${currentView === 'notifications' ? 'text-[#0B5C3F]' : 'text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/10'}`}
           >
-            <Bell size={homeGlass ? 21 : 23} strokeWidth={2.4} fill={currentView === 'notifications' ? 'currentColor' : 'none'} />
+            <Bell size={23} strokeWidth={2.4} fill={currentView === 'notifications' ? 'currentColor' : 'none'} />
             {unreadNotificationsCount > 0 && (
               <span className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold leading-none text-white ring-2 ring-white">{badgeLabel(unreadNotificationsCount)}</span>
             )}

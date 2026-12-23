@@ -277,20 +277,20 @@ export const Feed: React.FC<FeedProps> = ({
       {onWatchLive && <LiveFeedBanner onWatch={onWatchLive} onSeeAll={() => onOpenSection?.('live')} />}
 
       {/* Post Composer Card: avatar + "What's on your mind?" + Photo / Video (opens the gallery straight away) */}
-      <div className="ec-frost ec-frost-card p-3" data-testid="feed-composer">
+      <div className="rounded-lg border border-[#DADDE1] bg-white px-3 pb-1 pt-3 dark:border-white/10 dark:bg-[#242526]" data-testid="feed-composer">
         <div className="flex items-center gap-2">
           <UserAvatar src={user?.avatar} name={user?.name || 'You'} size={40} onClick={() => user && onViewProfile(user.id)} />
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="ec-frost-btn ec-frost-pill min-h-11 flex-1 px-4 py-2.5 text-left text-[15px] text-[#65676B] cursor-pointer dark:text-slate-400"
+            className="min-h-10 flex-1 cursor-pointer rounded-full bg-[#F0F2F5] px-4 py-2 text-left text-[15px] text-[#65676B] hover:bg-[#E4E6EB] dark:bg-white/10 dark:text-slate-400"
           >
             {t('composer_mind', { name: user?.name?.split(' ')[0] || '' })}
           </button>
         </div>
         {/* Photo | Video | Voice Note | Go Live — all four, always (do not remove any of them). */}
-        <div className="mt-3 grid grid-cols-4 gap-2 max-[359px]:gap-1 max-[359px]:text-[12px] max-[359px]:[&>*]:gap-1 max-[359px]:[&>*]:px-0.5 max-[359px]:[&_svg]:h-[17px] max-[359px]:[&_svg]:w-[17px] text-[13px] font-semibold text-[#1A1A1A] sm:text-[15px] dark:text-slate-200" data-testid="composer-actions">
+        <div className="mt-3 grid grid-cols-4 gap-1 border-t border-[#E4E6EB] pt-1 dark:border-white/10 max-[359px]:gap-0 max-[359px]:text-[12px] max-[359px]:[&>*]:gap-1 max-[359px]:[&>*]:px-0.5 max-[359px]:[&_svg]:h-[17px] max-[359px]:[&_svg]:w-[17px] text-[13px] font-semibold text-[#65676B] sm:text-[15px] dark:text-slate-300" data-testid="composer-actions">
           {([['photo', 'Photo', 'Photo', 'image/*', <Image key="i" size={21} className="shrink-0 text-[#45BD62]" />], ['video', 'Video', 'Video', 'video/*', <Video key="v" size={21} className="shrink-0" style={{ color: '#1877F2' }} />]] as const).map(([kind, label, short, accept, icon]) => (
-            <label key={kind} className="ec-frost-btn ec-frost-tile flex h-11 min-w-0 cursor-pointer items-center justify-center gap-1.5 px-1">
+            <label key={kind} className="flex h-10 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-md px-1 hover:bg-[#F0F2F5] dark:hover:bg-white/10">
               {icon}<span className="truncate"><span className="sm:hidden">{short}</span><span className="hidden sm:inline">{label}</span></span>
               <input type="file" accept={accept} multiple={kind === 'photo'} className="hidden" data-testid={`composer-${kind}`} onChange={event => {
                 const files = Array.from(event.target.files || []);
@@ -302,11 +302,11 @@ export const Feed: React.FC<FeedProps> = ({
             </label>
           ))}
           <button type="button" data-testid="composer-voice" aria-label="Voice note" onClick={() => { setCreateWithVoice(true); setIsCreateModalOpen(true); }}
-            className="ec-frost-btn ec-frost-tile flex h-11 min-w-0 items-center justify-center gap-1.5 px-1">
+            className="flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-md px-1 hover:bg-[#F0F2F5] dark:hover:bg-white/10">
             <Mic size={21} className="shrink-0 text-[#0B5C3F] dark:text-[#6fcf9f]" /><span className="truncate"><span className="sm:hidden">Voice</span><span className="hidden sm:inline">Voice note</span></span>
           </button>
           <button type="button" data-testid="composer-live" aria-label="Go Live" onClick={onOpenGoLive}
-            className="ec-frost-btn ec-frost-tile flex h-11 min-w-0 items-center justify-center gap-1.5 px-1">
+            className="flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-md px-1 hover:bg-[#F0F2F5] dark:hover:bg-white/10">
             <Radio size={21} className="shrink-0 text-[#E41E3F]" /><span className="truncate"><span className="sm:hidden">Live</span><span className="hidden sm:inline">Go Live</span></span>
           </button>
         </div>

@@ -1,5 +1,5 @@
-// eChat Home (main app) frosted-glass redesign in a real browser: the glass header, composer, four action
-// buttons, stories tray and post cards; the floating bottom bar with the sliding green pill that follows the
+// eChat Home (main app) in a real browser, flat since the UI quality audit (2026-12-23, glass removed): white
+// header, composer, four action buttons, stories and post cards; the flat bottom bar with the sliding green line that follows the
 // real active tab, the real Messages unread count (hidden at zero), the composer and tabs still working, no
 // overflow on phone / tablet / desktop, and other pages keeping their flat header. Nothing leaves this computer.
 import { describe, it } from 'node:test';
@@ -85,27 +85,25 @@ describe('eChat Home glass redesign (real browser)', { skip: !CHROME && 'Chrome 
       await page.setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1');
       await login(page, me, `Grace ${stamp}`);
 
-      // The six areas wear the glass; logo and name kept.
-      assert.ok(await page.$('header[data-home-glass].ec-frost-strong'), 'glass header on Home');
+      // Flat like Facebook (glass removed 2026-12-23): white header, composer and bar, no blur; logo and name kept.
+      const flat = await page.evaluate(() => ['header', '[data-testid=feed-composer]', '[data-testid=bottom-nav]'].map(sel => { const style = getComputedStyle(document.querySelector(sel)); return { bg: style.backgroundColor, blur: style.backdropFilter || style.webkitBackdropFilter || 'none' }; }));
+      assert.ok(flat.every(item => item.bg === 'rgb(255, 255, 255)' && !/blur/.test(item.blur)), `flat white, no blur: ${JSON.stringify(flat)}`);
+      assert.equal(await page.$('.ec-frost, .ec-frost-strong, .ec-frost-btn'), null, 'no glass anywhere on eChat Home');
       assert.match(await page.$eval('header', el => el.innerText), /eChat/);
-      for (const label of ['Search', 'Notifications']) assert.ok(await page.$(`header button.ec-frost-btn[aria-label^="${label}"]`), `${label} is a round glass button`);
-      assert.ok(await page.$('[data-testid=feed-composer].ec-frost'), 'glass composer');
-      assert.deepEqual(await page.$$eval('[data-testid=composer-actions] > *', items => items.map(el => [el.classList.contains('ec-frost-btn'), el.innerText.trim(), Math.round(el.getBoundingClientRect().height)])),
-        [[true, 'Photo', 44], [true, 'Video', 44], [true, 'Voice', 44], [true, 'Live', 44]], 'four equal glass buttons');
+      for (const label of ['Search', 'Notifications']) assert.ok(await page.$(`header button[aria-label^="${label}"]`), `${label} button`);
+      assert.deepEqual(await page.$$eval('[data-testid=composer-actions] > *', items => items.map(el => [el.innerText.trim(), Math.round(el.getBoundingClientRect().height), getComputedStyle(el).borderTopWidth])),
+        [['Photo', 40, '0px'], ['Video', 40, '0px'], ['Voice', 40, '0px'], ['Live', 40, '0px']], 'four plain, equal action buttons (no boxes)');
       // Stories: since the Facebook-style Stories change (2026-12-23) a flat white section, no glass.
       assert.equal(await page.$eval('[data-testid=feed-stories]', el => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)', 'flat white stories section');
       assert.ok(await waitFor(async () => (await bodyText(page)).includes('Create story') && (await page.$$('[data-testid=feed-stories] img, [data-testid=feed-stories] [role=button], [data-testid=feed-stories] button')).length > 1, 10000), 'stories tray filled');
-      const card = await page.$eval('.ec-home-feed > [id^="post-"]', el => ({ radius: getComputedStyle(el).borderTopLeftRadius, shadow: getComputedStyle(el).boxShadow, text: el.innerText }));
-      assert.equal(card.radius, '22px');
-      assert.match(card.shadow, /inset/, 'glass highlight on post cards');
+      const card = await page.$eval('.ec-home-feed > [id^="post-"]', el => ({ radius: parseFloat(getComputedStyle(el).borderTopLeftRadius), shadow: getComputedStyle(el).boxShadow, text: el.innerText }));
+      assert.ok(card.radius <= 8, `post cards: 8px corners at most (${card.radius})`);
+      assert.doesNotMatch(card.shadow, /inset/, 'no glass highlight on post cards');
       assert.match(card.text, new RegExp(`Grace ${stamp}`));
-      // Backdrop blur where it's supported (Chrome) on the header, composer and bar.
-      const blurs = await page.evaluate(() => ['header[data-home-glass]', '[data-testid=feed-composer]', '[data-testid=bottom-nav]'].map(sel => { const style = getComputedStyle(document.querySelector(sel)); return style.backdropFilter || style.webkitBackdropFilter || 'none'; }));
-      assert.ok(blurs.every(value => /blur\(20px\)/.test(value)), `frosted blur: ${JSON.stringify(blurs)}`);
 
-      // Floating bar: five tabs, off the edges, above the bottom, real unread count.
-      const nav = await page.$eval('[data-testid=bottom-nav]', el => { const box = el.getBoundingClientRect(); return { left: box.left, right: window.innerWidth - box.right, bottom: window.innerHeight - box.bottom, radius: getComputedStyle(el).borderTopLeftRadius }; });
-      assert.ok(nav.left >= 8 && nav.right >= 8 && nav.bottom >= 8, `floats off the edges ${JSON.stringify(nav)}`);
+      // Bottom bar: full width at the very bottom, square, a thin line on top; five tabs, real unread count.
+      const nav = await page.$eval('[data-testid=bottom-nav]', el => { const box = el.getBoundingClientRect(); return { left: box.left, right: window.innerWidth - box.right, bottom: Math.round(window.innerHeight - box.bottom), radius: getComputedStyle(el).borderTopLeftRadius, line: getComputedStyle(el).borderTopWidth }; });
+      assert.deepEqual(nav, { left: 0, right: 0, bottom: 0, radius: '0px', line: '1px' }, 'flat full-width bar');
       assert.deepEqual((await tabBoxes(page)).map(item => item.label), ['Home', 'Reels', 'Marketplace', 'Messages', 'Menu']);
       assert.ok(await waitFor(async () => (await page.$eval('nav[aria-label="Mobile navigation"]', el => el.innerText)).includes('2'), 15000), 'Messages badge shows the 2 unread');
       assert.equal(await page.$eval('nav[aria-label="Mobile navigation"] button[aria-label^="Messages"]', el => el.getAttribute('aria-label')), 'Messages, 2 unread');
@@ -137,7 +135,7 @@ describe('eChat Home glass redesign (real browser)', { skip: !CHROME && 'Chrome 
       assert.ok(await tab(page, 'Reels'));
       assert.ok(await settled(page, 1), 'pill slid to Reels');
       assert.equal(new URL(page.url()).pathname, '/reels');
-      assert.ok(await waitFor(async () => !(await page.$('header[data-home-glass]')), 5000), 'other pages keep the flat header');
+      assert.equal(await page.$('header[data-home-glass]'), null, 'the same flat header everywhere');
       await page.screenshot({ path: path.join(SHOTS, 'home-glass-reels-iphone.png') });
       assert.ok(await waitFor(() => tab(page, 'Marketplace'), 5000));
       assert.ok(await settled(page, 2), `pill slid to Marketplace: ${JSON.stringify(await pill(page))} ${JSON.stringify(await tabBoxes(page))} ${page.url()}`);
@@ -171,7 +169,7 @@ describe('eChat Home glass redesign (real browser)', { skip: !CHROME && 'Chrome 
         const { page, errors } = run;
         await login(page, ama, `Grace ${stamp}`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${name}: no sideways scroll`);
-        assert.ok(await page.$('[data-testid=feed-composer].ec-frost'), `${name}: glass composer`);
+        assert.ok(await page.$('[data-testid=feed-composer]'), `${name}: composer`);
         const navShown = await page.$eval('[data-testid=bottom-nav]', el => getComputedStyle(el).display !== 'none');
         assert.equal(navShown, name === 'small-phone', `${name}: bottom bar ${name === 'small-phone' ? 'shown' : 'hidden'}`);
         if (navShown) {
