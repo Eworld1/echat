@@ -694,7 +694,7 @@ export const GroupChatView: React.FC<{
 
 
   return <ChatCardsContext.Provider value={cardsEnv}>
-    <div className="sticky top-0 z-20 flex min-h-[64px] shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-1.5 sm:gap-3 sm:px-5" data-testid="group-chat-header">
+    <div className="ec-conv-header sticky top-0 z-20 flex min-h-[64px] shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-1.5 sm:gap-3 sm:px-5" data-testid="group-chat-header">
       <button type="button" onClick={onBack} className="flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-[#1A1A1A] hover:bg-[#F0F2F5] md:hidden" aria-label="Back"><ArrowLeft size={20} /></button>
       <button type="button" onClick={() => setInfoOpen(true)} className="flex min-w-0 flex-1 items-center gap-2 text-left sm:gap-3" aria-label="Group info">
         <GroupAvatar photo={group?.photo} name={group?.name || 'Group'} size={40} />
@@ -724,7 +724,7 @@ export const GroupChatView: React.FC<{
         </>}
       </div>
     </div>
-    <ChatActivityIndicator activity={activity} isGroup className="shrink-0 border-b border-slate-100 bg-white" />
+    {!chatApp && <ChatActivityIndicator activity={activity} isGroup className="shrink-0 border-b border-slate-100 bg-white" />}
     {searchOpen && <div data-testid="chat-search" className="flex shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-2 py-1.5">
       <button type="button" onClick={() => { setSearchOpen(false); setSearchText(''); }} aria-label="Close search" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-[#F0F2F5]"><ArrowLeft size={19} /></button>
       <input autoFocus type="search" value={searchText} onChange={e => setSearchText(e.target.value)} placeholder="Search in this group" aria-label="Search in this group" className="h-9 min-w-0 flex-1 rounded-full bg-[#F0F2F5] px-3 text-[15px] outline-none focus:ring-2 focus:ring-[#0B5C3F]/30" />
@@ -762,9 +762,10 @@ export const GroupChatView: React.FC<{
     </div>
     {notice && <div role="status" className="shrink-0 border-t border-[#DADDE1] bg-[#E7F1EC] px-4 py-2 text-sm text-[#0B5C3F]">{notice}</div>}
     {sendError && <div role="alert" className="shrink-0 border-t border-rose-100 bg-rose-50 px-4 py-2 text-sm text-rose-700">{sendError}</div>}
+    {chatApp && <ChatActivityIndicator activity={activity} isGroup className="ec-typing z-10 shrink-0 px-3" />}
     {group && !canSend ? <div data-testid="admins-only-bar" className="z-10 shrink-0 border-t border-slate-200 bg-white px-4 py-3 text-center text-sm text-[#54656F]">Only admins can send messages.</div>
       : <div className="z-10 shrink-0"><div className="md:hidden"><OfflineQueueBanner uid={myId} compact /></div><UploadTray chat={{ kind: 'group', id: groupId }} />
-        <MessageComposer enterIsSend={chatSettings.enterIsSend !== false} key={groupId} focusSignal={focusSignal} editing={Boolean(editing)}
+        <MessageComposer chatApp={chatApp} enterIsSend={chatSettings.enterIsSend !== false} key={groupId} focusSignal={focusSignal} editing={Boolean(editing)}
           topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]" /><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={() => { setEditing(null); setDraft(''); }} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16} /></button></div>
             : replyTo ? <ReplyQuote name={replyTo.senderId === myId ? 'You' : replyTo.senderName} preview={`Replying to ${replyTo.senderId === myId ? 'yourself' : firstName(replyTo.senderName)}: ${messagePreview(replyTo)}`} onClose={() => setReplyTo(null)} /> : null}
           value={draft} onChange={setDraft} onSend={() => { myActivity.sent(); return send(); }} onSendMedia={text => { myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files, caption) => { myActivity.sent(); return sendAttachments(files, caption); }}

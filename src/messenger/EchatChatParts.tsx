@@ -30,7 +30,7 @@ export const openEchat = (path = '/home', standalone = false) => {
  * plus the buttons on the right, then the tab's big title (Chats, Updates…), like iOS large titles.
  */
 export const EchatChatHeader: React.FC<{ title?: string; right?: React.ReactNode }> = ({ title, right }) => (
-  <header className="shrink-0 bg-white/95 px-4 pt-[max(10px,env(safe-area-inset-top))] backdrop-blur supports-[backdrop-filter]:bg-white/85" data-testid="echat-chat-header">
+  <header className="shrink-0 bg-white px-4 pt-[max(10px,env(safe-area-inset-top))]" data-testid="echat-chat-header">
     <div className="flex h-11 items-center gap-2.5">
       <img src={CHAT_LOGO} alt="Echat Chat" width={30} height={30} className="h-[30px] w-[30px] shrink-0 rounded-[9px]" />
       <div className="min-w-0 flex-1 leading-none">
@@ -43,10 +43,10 @@ export const EchatChatHeader: React.FC<{ title?: string; right?: React.ReactNode
   </header>
 );
 
-/** Round header button (iPhone style): grey circle, dark icon; `primary` = the green "+". */
+/** Round header button (iPhone style): frosted-glass circle, dark icon; `primary` = the solid green "+". */
 export const HeaderButton: React.FC<{ label: string; onClick: () => void; children: React.ReactNode; testId?: string; primary?: boolean }> = ({ label, onClick, children, testId, primary }) => (
   <button type="button" onClick={onClick} aria-label={label} title={label} data-testid={testId}
-    className={`grid h-9 w-9 shrink-0 place-items-center rounded-full transition active:scale-95 ${primary ? 'bg-[#0B5C3F] text-white hover:bg-[#094A33]' : 'bg-[#F0F2F5] text-[#1A1A1A] hover:bg-[#E4E6EB]'}`}>{children}</button>
+    className={`grid h-9 w-9 shrink-0 place-items-center rounded-full transition active:scale-95 ${primary ? 'bg-[#0B5C3F] text-white shadow-[0_6px_16px_rgba(11,92,63,0.28),inset_0_1px_0_rgba(255,255,255,0.25)] hover:bg-[#094A33]' : 'ec-frost-btn text-[#1A1A1A]'}`}>{children}</button>
 );
 
 const TABS: { id: ChatTab; label: string; icon: React.ElementType }[] = [
@@ -58,32 +58,40 @@ const TABS: { id: ChatTab; label: string; icon: React.ElementType }[] = [
 ];
 
 /**
- * Bottom tabs (iPhone style): five sections, a rounded green pill behind the open one, badges kept
- * (unread chats, new channel updates, channel reports). "You" shows your own photo.
+ * Bottom tabs (iPhone style): a floating frosted-glass capsule with five sections. A light-green pill slides
+ * (CSS transform) to the open tab; badges kept (unread chats, new channel updates, channel reports).
+ * "You" shows your own photo.
  */
-export const ChatTabBar: React.FC<{ tab: ChatTab; onTab: (tab: ChatTab) => void; unread?: number; channelsUnread?: number; settingsBadge?: number; me?: Pick<User, 'avatar' | 'name'> | null }> = ({ tab, onTab, unread = 0, channelsUnread = 0, settingsBadge = 0, me }) => (
-  <nav aria-label="Echat Chat" className="shrink-0 border-t border-[#E4E6EB] bg-white/95 px-1.5 pb-[max(6px,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur supports-[backdrop-filter]:bg-white/85">
-    <div className="mx-auto grid max-w-xl grid-cols-5">
-      {TABS.map(({ id, label, icon: Icon }) => {
-        const active = tab === id;
-        return (
-          <button key={id} type="button" onClick={() => onTab(id)} aria-current={active ? 'page' : undefined} aria-label={label} data-testid={`chat-tab-${id}`}
-            className={`group flex min-w-0 flex-col items-center gap-0.5 rounded-2xl py-1 text-[11px] font-semibold transition-colors active:bg-[#F0F2F5] ${active ? 'text-[#0B5C3F]' : 'text-[#65676B]'}`}>
-            <span className={`relative grid h-8 w-14 place-items-center rounded-full transition-colors duration-200 ${active ? 'bg-[#E7F3EE]' : ''}`}>
-              {id === 'settings' && me
-                ? <span className={`block rounded-full ${active ? 'ring-2 ring-[#0B5C3F]' : ''}`}><UserAvatar src={me.avatar} name={me.name || 'You'} size={24} /></span>
-                : <Icon size={23} strokeWidth={active ? 2.5 : 2} />}
-              {id === 'channels' && channelsUnread > 0 && <span data-testid="channels-dot" aria-label="New channel updates" className="absolute right-3 top-0.5 h-2.5 w-2.5 rounded-full bg-[#0B5C3F] ring-2 ring-white" />}
-              {id === 'settings' && settingsBadge > 0 && <span data-testid="settings-badge" aria-label={`${settingsBadge} new channel reports`} className="absolute right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#C62828] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{settingsBadge > 99 ? '99+' : settingsBadge}</span>}
-              {id === 'chats' && unread > 0 && <span data-testid="chats-tab-unread" className="absolute right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{unread > 99 ? '99+' : unread}</span>}
-            </span>
-            <span className="truncate">{label}</span>
-          </button>
-        );
-      })}
-    </div>
-  </nav>
-);
+export const ChatTabBar: React.FC<{ tab: ChatTab; onTab: (tab: ChatTab) => void; unread?: number; channelsUnread?: number; settingsBadge?: number; me?: Pick<User, 'avatar' | 'name'> | null }> = ({ tab, onTab, unread = 0, channelsUnread = 0, settingsBadge = 0, me }) => {
+  const index = TABS.findIndex(item => item.id === tab);
+  return (
+    <nav aria-label="Echat Chat" className="shrink-0 bg-white px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-1.5">
+      <div className="ec-frost-strong relative mx-auto h-[62px] max-w-xl rounded-full p-1.5" data-testid="chat-nav-capsule">
+        <span aria-hidden="true" data-testid="chat-nav-pill" className="ec-nav-pill pointer-events-none absolute bottom-1.5 left-1.5 top-1.5 w-[calc((100%-12px)/5)] rounded-full bg-[#0B5C3F]/12"
+          style={{ transform: `translateX(${Math.max(index, 0) * 100}%)`, opacity: index < 0 ? 0 : 1 }} />
+        <div className="relative grid h-full grid-cols-5">
+          {TABS.map(({ id, label, icon: Icon }) => {
+            const active = tab === id;
+            return (
+              <button key={id} type="button" onClick={() => onTab(id)} aria-current={active ? 'page' : undefined} aria-label={label} data-testid={`chat-tab-${id}`}
+                className={`group flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold transition-colors duration-200 max-[359px]:text-[10px] ${active ? 'text-[#0B5C3F]' : 'text-[#65676B]'}`}>
+                <span className="relative grid h-7 w-12 place-items-center">
+                  {id === 'settings' && me
+                    ? <span className={`block rounded-full ${active ? 'ring-2 ring-[#0B5C3F]' : ''}`}><UserAvatar src={me.avatar} name={me.name || 'You'} size={24} /></span>
+                    : <Icon size={23} strokeWidth={active ? 2.5 : 2} />}
+                  {id === 'channels' && channelsUnread > 0 && <span data-testid="channels-dot" aria-label="New channel updates" className="absolute right-2 top-0 h-2.5 w-2.5 rounded-full bg-[#0B5C3F] ring-2 ring-white" />}
+                  {id === 'settings' && settingsBadge > 0 && <span data-testid="settings-badge" aria-label={`${settingsBadge} new channel reports`} className="absolute -right-0.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#C62828] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{settingsBadge > 99 ? '99+' : settingsBadge}</span>}
+                  {id === 'chats' && unread > 0 && <span data-testid="chats-tab-unread" className="absolute -right-0.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{unread > 99 ? '99+' : unread}</span>}
+                </span>
+                <span className="max-w-full truncate">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </nav>
+  );
+};
 
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 /** Day heading above a group of calls: Today, Yesterday, Monday…, then 12 Dec 2026. */

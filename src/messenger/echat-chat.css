@@ -22,3 +22,102 @@ html, body, .ec-human, .ec-human :is(button, input, textarea, select) {
 @media (prefers-reduced-motion: reduce) {
   .ec-toast, .ec-tab-in { animation: none; }
 }
+
+/* ------------------------------------------------------------------------------------------------------
+ * Frosted-glass look (2026-12-22). Echat Chat only: this file never loads in the main eChat app, so the
+ * hook classes below (ec-chat-row, ec-conv-header, ec-bubble-mine…) are plain, unstyled names there.
+ * The base glass (ec-frost, ec-frost-strong, ec-frost-btn) comes from styles/echat-frost.css.
+ * Bubbles get no backdrop blur on purpose: dozens of blurred bubbles make scrolling stutter on low-end
+ * Android, and over the chat background the colours, edge and highlight already give the glass look.
+ * ---------------------------------------------------------------------------------------------------- */
+
+/* Chat list rows: rounded glass cards with a little space between them. */
+.ec-chat-row {
+  margin-bottom: 8px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: background-color .15s ease, transform .15s ease;
+}
+.ec-chat-row:hover { background: rgba(248, 250, 249, 0.96); }
+.ec-chat-row:active { transform: scale(0.99); }
+.ec-chat-row.bg-\[\#E7F1EC\] { background: rgba(231, 243, 238, 0.95); border-color: rgba(11, 92, 63, 0.18); }
+
+/* Conversation header: frosted, no hard line; voice / video in round glass buttons with green icons. */
+.ec-conv-header {
+  border-bottom-color: transparent;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.06), inset 0 -1px 0 rgba(15, 23, 42, 0.04);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .ec-conv-header { background: rgba(255, 255, 255, 0.72); -webkit-backdrop-filter: var(--ec-frost-blur); backdrop-filter: var(--ec-frost-blur); }
+}
+.ec-call-btn {
+  color: #0B5C3F;
+  background: rgba(231, 243, 238, 0.7);
+  border: 1px solid rgba(11, 92, 63, 0.14);
+  box-shadow: 0 2px 10px rgba(11, 92, 63, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  margin-left: 4px;
+}
+.ec-call-btn:hover { background: rgba(231, 243, 238, 0.95); color: #0B5C3F; }
+
+/* Message bubbles. Received: white glass. Sent: light-green glass with a green edge, green time and ticks.
+   Sent bubbles also cover voice notes, call rows, market cards and messages waiting to send. */
+.ec-bubble-theirs {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  border-radius: 16px;
+}
+.ec-bubble-mine,
+[class~="bg-[#D9FDD3]"] {
+  background: rgba(187, 247, 208, 0.65);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  box-shadow: 0 2px 10px rgba(22, 101, 52, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  border-radius: 16px;
+}
+.ec-bubble-theirs.rounded-tl-none { border-top-left-radius: 4px; }
+.ec-bubble-mine.rounded-tr-none { border-top-right-radius: 4px; }
+.ec-bubble-mine .ec-meta,
+[class~="bg-[#D9FDD3]"] .ec-meta { color: #15803D; }
+.ec-bubble-mine .ec-meta svg,
+[class~="bg-[#D9FDD3]"] .ec-meta svg { color: #16A34A; }
+.ec-bubble-theirs .ec-meta { color: #667781; }
+
+/* Date separator: a small glass pill. */
+.ec-daypill {
+  border-radius: 9999px;
+  padding: 3px 12px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* "… is typing": a small white glass bubble just above the message box. */
+.ec-typing > div {
+  display: inline-flex;
+  width: auto;
+  max-width: calc(100% - 8px);
+  margin: 4px 0 2px;
+  border-radius: 16px;
+  border-top-left-radius: 4px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  padding: 6px 12px;
+}
+
+/* Composer: floats over the chat; the solid green send / voice button sits beside the glass pill. */
+.ec-composer { background: transparent; }
+.ec-send-btn { box-shadow: 0 6px 16px rgba(11, 92, 63, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+
+/* Dark theme: same shapes, dark glass. */
+html.dark .ec-chat-row, html.dark .ec-bubble-theirs, html.dark .ec-daypill, html.dark .ec-typing > div { background: rgba(36, 37, 38, 0.9); border-color: rgba(255, 255, 255, 0.08); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); }
+html.dark .ec-conv-header { background: rgba(36, 37, 38, 0.85); }
+html.dark .ec-bubble-mine, html.dark [class~="bg-[#D9FDD3]"] { background: rgba(21, 128, 61, 0.35); border-color: rgba(74, 222, 128, 0.3); }
+html.dark .ec-bubble-mine .ec-meta, html.dark [class~="bg-[#D9FDD3]"] .ec-meta { color: #86EFAC; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ec-chat-row { transition: none; }
+}
