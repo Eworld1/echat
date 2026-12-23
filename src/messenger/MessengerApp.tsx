@@ -1,9 +1,10 @@
 import { PreviewLine } from '../components/chat/ChatIcons';
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CalendarDays, CheckCheck, Download, Home, Lock, LogOut, Megaphone, MonitorSmartphone, MoreHorizontal, Plus, QrCode, Radio, SendHorizontal, Settings as SettingsIcon, Star, Users } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, CalendarDays, CheckCheck, CirclePlus, Download, Home, Lock, LogOut, Megaphone, MonitorSmartphone, MoreHorizontal, Plus, QrCode, Radio, SendHorizontal, Settings as SettingsIcon, Star, Users } from 'lucide-react';
 import { useBackButton } from '../hooks/useBackButton';
 import { useUnreadCounts } from '../services/unread';
-import { CallsTab, ChannelsTab, ChatTabBar, EchatChatHeader, HeaderButton, SettingsTab, TAB_TITLES, UpdatesTab, openEchat, useChannelReportsCount, useChannelsUnread, type ChatTab } from './EchatChatParts';
+import { useStatusCollapse } from './updates/statusCollapse';
+import { CallsTab, CenteredHeader, ChatBrandLine, ChannelsTab, ChatTabBar, EchatChatHeader, FlatHeaderButton, HeaderButton, SettingsTab, TAB_TITLES, UpdatesTab, openEchat, useChannelReportsCount, useChannelsUnread, type ChatTab } from './EchatChatParts';
 import { enqueueMessage, newClientId, useOutbox } from '../services/outbox';
 import { OfflineQueueBanner, QueuedBubble } from '../components/chat/OfflineQueue';
 import { AuthProvider, useAuth } from '../context/AuthContext';
@@ -37,6 +38,7 @@ const AllStarredScreen = React.lazy(() => import('./updates/UpdatesScreens').the
 const AllEventsScreen = React.lazy(() => import('./updates/UpdatesScreens').then(module => ({ default: module.AllEventsScreen })));
 const LinkedDevicesScreen = React.lazy(() => import('./chats/LinkedDevices').then(module => ({ default: module.LinkedDevicesScreen })));
 const BroadcastListsScreen = React.lazy(() => import('./chats/Broadcasts').then(module => ({ default: module.BroadcastListsScreen })));
+const ChatsStatus = React.lazy(() => import('./updates/StatusParts').then(module => ({ default: module.ChatsStatus })));
 type UpdatesScreen = null | 'status-privacy' | 'starred' | 'events' | 'linked-devices' | 'broadcasts';
 
 const CONTINUED_KEY = 'echat_messenger_continued';
@@ -200,6 +202,11 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
   const [openUserId, setOpenUserId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('chat'));
   const [installOpen, setInstallOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Chats: the status row collapses into the header while the chat list (its own scroll box) scrolls.
+  const chatListRef = useRef<HTMLDivElement>(null);
+  const chatsHeaderRef = useRef<HTMLElement>(null);
+  const [statusSlot, setStatusSlot] = useState<HTMLDivElement | null>(null);
+  useStatusCollapse(chatListRef, chatsHeaderRef);
   // Updates tab ⋮: Create channel, Status privacy, Starred, Events, Settings.
   const [screen, setScreen] = useState<UpdatesScreen>(null);
   const [createChannel, setCreateChannel] = useState(0);
@@ -264,13 +271,13 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
     return () => window.removeEventListener(OPEN_PROFILE_EVENT, onProfile);
   }, [standalone]);
 
-  const headerButtons = <>
-    {canInstall && <button type="button" onClick={() => setInstallOpen(true)} data-testid="header-install" className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#E7F3EE] px-3 text-xs font-bold text-[#0B5C3F] transition active:scale-95 hover:bg-[#d9ebe2]"><Download size={15} /> Install</button>}
-    <HeaderButton label="Open Echat" onClick={() => openEchat('/home', standalone)} testId="open-echat"><Home size={19} /></HeaderButton>
-    {tab === 'chats' && <HeaderButton label="New chat" onClick={() => window.dispatchEvent(new Event(OPEN_NEW_CHAT_EVENT))} testId="new-chat" primary><Plus size={21} strokeWidth={2.6} /></HeaderButton>}
-    <div className="relative">
-      <HeaderButton label="More" onClick={() => setMenuOpen(open => !open)}><MoreHorizontal size={20} /></HeaderButton>
-      {menuOpen && <div role="menu" data-testid="header-menu" className="absolute right-0 top-11 z-40 w-64 origin-top-right rounded-2xl border border-[#E4E6EB] bg-white/95 p-1.5 text-[#1A1A1A] shadow-[0_12px_32px_rgba(0,0,0,0.16)] backdrop-blur">
+  // Chats and Updates use the centered header (no logo there), so the menu starts with the official logo.
+  const centeredHeader = tab === 'chats' || tab === 'updates';
+  const menuItems = <>
+        {centeredHeader && <div className="flex items-center gap-2 border-b border-slate-200 px-3 pb-2 pt-1" data-testid="menu-brand">
+          <img src={CHAT_LOGO} alt="" width={24} height={24} className="h-6 w-6 shrink-0 rounded-[7px]" />
+          <span className="min-w-0 leading-none"><span className="block text-[14px] font-bold text-[#0B5C3F]">Echat Chat</span><span className="mt-0.5 block text-[9.5px] font-semibold tracking-[0.14em] text-[#65676B]">by EWORLD</span></span>
+        </div>}
         {tab === 'chats' && <div className="border-b border-slate-200 pb-1.5" data-testid="chats-menu">
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); window.dispatchEvent(new Event(OPEN_NEW_GROUP_EVENT)); }} data-testid="menu-new-group" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Users size={18} /> New group</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('broadcasts'); }} data-testid="menu-broadcast" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Megaphone size={18} /> Broadcast lists</button>
@@ -281,6 +288,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab('settings'); }} data-testid="menu-chats-settings" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><SettingsIcon size={18} /> Settings</button>
         </div>}
         {tab === 'updates' && <div className="border-b border-slate-200 pb-1.5" data-testid="updates-menu">
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setNewStatus(n => n + 1); }} data-testid="menu-new-status" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><CirclePlus size={18} /> New status</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab('channels'); setCreateChannel(n => n + 1); }} data-testid="menu-create-channel" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Radio size={18} /> Create channel</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('status-privacy'); }} data-testid="menu-status-privacy" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Lock size={18} /> Status privacy</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('starred'); }} data-testid="menu-starred" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Star size={18} /> Starred</button>
@@ -288,14 +296,31 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab('settings'); }} data-testid="menu-updates-settings" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><SettingsIcon size={18} /> Settings</button>
         </div>}
         <p className="truncate px-3 py-2 text-sm font-bold">{user.name}</p>
-        <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); openEchat('/home', standalone); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Home size={18} /> Open Echat</button>
+        <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); openEchat('/home', standalone); }} data-testid="menu-open-echat" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Home size={18} /> Open Echat</button>
         {/* Chats and Updates have Settings in their own part of this menu; on You (Settings) it would go nowhere. */}
         {(tab === 'calls' || tab === 'channels') && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab('settings'); }} data-testid="menu-settings" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><SettingsIcon size={18} /> Settings</button>}
         {canInstall && <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setInstallOpen(true); }} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]" data-testid="menu-install"><Download size={18} /> Install Echat Chat</button>}
         <button type="button" role="menuitem" onClick={doLogout} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold text-red-600 hover:bg-red-50"><LogOut size={18} /> Log out</button>
-      </div>}
+  </>;
+  const headerButtons = <>
+    {canInstall && <button type="button" onClick={() => setInstallOpen(true)} data-testid="header-install" className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#E7F3EE] px-3 text-xs font-bold text-[#0B5C3F] transition active:scale-95 hover:bg-[#d9ebe2]"><Download size={15} /> Install</button>}
+    <HeaderButton label="Open Echat" onClick={() => openEchat('/home', standalone)} testId="open-echat"><Home size={19} /></HeaderButton>
+    <div className="relative">
+      <HeaderButton label="More" onClick={() => setMenuOpen(open => !open)}><MoreHorizontal size={20} /></HeaderButton>
+      {menuOpen && <div role="menu" data-testid="header-menu" className="absolute right-0 top-11 z-40 w-64 origin-top-right rounded-2xl border border-[#E4E6EB] bg-white/95 p-1.5 text-[#1A1A1A] shadow-[0_12px_32px_rgba(0,0,0,0.16)] backdrop-blur">{menuItems}</div>}
     </div>
   </>;
+  // Chats / Updates: ⋯ on the left (the same menu, opening to the right), flat like WhatsApp.
+  const leftMenu = (
+    <div className="relative">
+      <FlatHeaderButton label="More" onClick={() => setMenuOpen(open => !open)} testId="header-more" expanded={menuOpen}><MoreHorizontal size={20} /></FlatHeaderButton>
+      {menuOpen && <div role="menu" data-testid="header-menu" className="absolute left-0 top-11 z-40 w-64 origin-top-left rounded-2xl border border-[#E4E6EB] bg-white p-1.5 text-[#1A1A1A] shadow-[0_8px_24px_rgba(0,0,0,0.14)]">{menuItems}</div>}
+    </div>
+  );
+  const chatsHeader = (
+    <CenteredHeader ref={chatsHeaderRef} title="Chats" left={leftMenu} slotRef={setStatusSlot}
+      right={<FlatHeaderButton label="New chat" onClick={() => window.dispatchEvent(new Event(OPEN_NEW_CHAT_EVENT))} testId="new-chat" primary><Plus size={21} strokeWidth={2.6} /></FlatHeaderButton>} />
+  );
   const tabBar = <ChatTabBar tab={tab} onTab={setTab} unread={unread} channelsUnread={channelsUnread} settingsBadge={reportsCount} me={user} />;
 
   return (
@@ -303,11 +328,13 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
     <div className="ec-human min-h-[100dvh] bg-white">
       {/* Chats stays mounted (hidden on the other tabs) so open chats, drafts and live updates are kept. */}
       <div className={tab === 'chats' ? '' : 'hidden'}>
-        <MessagesPage variant="messenger" listHeader={<EchatChatHeader right={headerButtons} />} listFooter={tabBar} initialUserId={openUserId} onViewProfile={id => openEchat(`/profile?user=${encodeURIComponent(id)}`, standalone)} />
+        <MessagesPage variant="messenger" listHeader={chatsHeader} listFooter={tabBar} listScrollRef={chatListRef} listEnd={<ChatBrandLine />}
+          listTop={<React.Suspense fallback={<div data-status-row className="h-[104px]" />}><ChatsStatus headerSlot={statusSlot} onOpenUpdates={() => setTab('updates')} /></React.Suspense>}
+          initialUserId={openUserId} onViewProfile={id => openEchat(`/profile?user=${encodeURIComponent(id)}`, standalone)} />
       </div>
       {tab !== 'chats' && (
         <div className="flex h-[100dvh] flex-col">
-          <EchatChatHeader title={TAB_TITLES[tab]} right={headerButtons} />
+          {tab === 'updates' ? <CenteredHeader title="Updates" left={leftMenu} right={<span className="h-9 w-9" aria-hidden="true" />} /> : <EchatChatHeader title={TAB_TITLES[tab]} right={headerButtons} />}
           <div key={tab} className="ec-tab-in flex min-h-0 flex-1 flex-col">
           {tab === 'calls' && <CallsTab onOpenChat={openChat} />}
           {tab === 'updates' && <UpdatesTab onOpenChat={openChat} newStatus={newStatus} />}

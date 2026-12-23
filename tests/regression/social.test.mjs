@@ -181,6 +181,20 @@ describe('private messages', () => {
     assert.equal(saved.json.settings.pinned.length, 2);
   });
 
+  it('Echat Chat Favorites (saved on the account, add and remove, newest first)', async () => {
+    const me = await newAccount('Favorite Me');
+    const [a, b] = ['fa', 'fb'].map(n => `${n}${Date.now()}`);
+    assert.equal((await call(me, 'PATCH', '/api/me/chat-settings', { favorite: { partnerId: a, on: true } })).status, 200);
+    const both = await call(me, 'PATCH', '/api/me/chat-settings', { favorite: { partnerId: b, on: true } });
+    assert.deepEqual(both.json.settings.favorites, [b, a]);
+    const again = await call(me, 'PATCH', '/api/me/chat-settings', { favorite: { partnerId: a, on: true } });
+    assert.deepEqual(again.json.settings.favorites, [a, b], 'no doubles');
+    assert.equal((await call(me, 'PATCH', '/api/me/chat-settings', { favorite: { partnerId: 'bad id!', on: true } })).status, 400);
+    assert.equal((await call(me, 'PATCH', '/api/me/chat-settings', { favorite: { partnerId: a } })).status, 400, 'on/off needed');
+    await call(me, 'PATCH', '/api/me/chat-settings', { favorite: { partnerId: b, on: false } });
+    assert.deepEqual((await call(me, 'GET', '/api/me/chat-settings')).json.settings.favorites, [a], 'kept on the account');
+  });
+
   it('read receipts off: the sender never sees "read" (both ways, like WhatsApp)', async () => {
     const a = await newAccount('Receipt A');
     const b = await newAccount('Receipt B');

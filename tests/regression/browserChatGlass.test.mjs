@@ -94,17 +94,19 @@ describe('Echat Chat glass redesign (real browser)', { skip: !CHROME && 'Chrome 
       await page.setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1');
       await login(page, me, '/chat?from=echat', `Welcome to Echat ${stamp}`);
 
-      // Header: Home and ⋯ in round glass buttons, + solid green; logo and "by EWORLD" kept.
+      // Header (WhatsApp style, flat): ⋯ light grey on the left, "Chats" in the middle, + solid green on the right;
+      // the logo and "by EWORLD" are kept (menu + end of the list). Open Echat is in the ⋯ menu.
       assert.match(await bodyText(page), /by EWORLD/);
-      for (const id of ['open-echat']) assert.ok(await page.$(`[data-testid=${id}].ec-frost-btn`), `${id} is a glass circle`);
-      assert.ok(await page.$('button[aria-label="More"].ec-frost-btn'), 'More is a glass circle');
+      assert.equal((await style(page, '[data-testid=header-more]', ['backgroundColor'])).backgroundColor, 'rgb(240, 242, 245)', '⋯ is a flat light-grey circle');
       assert.equal((await style(page, '[data-testid=new-chat]', ['backgroundColor'])).backgroundColor, 'rgb(11, 92, 63)', '+ stays solid green');
       assert.equal(await page.$eval('[data-testid=echat-chat-title]', el => el.innerText), 'Chats');
 
-      // Search pill and filter pills, frosted; filters still filter.
-      assert.match((await style(page, '[data-testid=chat-search-pill]', ['backdropFilter'])).backdropFilter, /blur\(12px\)/);
+      // Search pill and filter pills: flat light grey (no glass); filters still filter.
+      const search = await style(page, '[data-testid=chat-search-pill]', ['backdropFilter', 'backgroundColor']);
+      assert.equal(search.backgroundColor, 'rgb(240, 242, 245)');
+      assert.doesNotMatch(search.backdropFilter || 'none', /blur/);
       assert.equal((await style(page, '[data-testid=chat-filter-all]', ['color'])).color, 'rgb(11, 92, 63)', 'active filter green');
-      assert.ok(await page.$('[data-testid=chat-filter-unread].ec-frost-btn'), 'inactive filter is glass');
+      assert.equal((await style(page, '[data-testid=chat-filter-unread]', ['backgroundColor'])).backgroundColor, 'rgb(240, 242, 245)', 'inactive filter flat grey');
       await click(page, '[data-testid=chat-filter-unread]');
       assert.ok(await waitFor(async () => { const t = await listText(page); return t.includes(`Welcome to Echat ${stamp}`) && !t.includes(`Read chat ${stamp}`); }, 5000), 'Unread filter');
       await click(page, '[data-testid=chat-filter-groups]');

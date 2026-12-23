@@ -54,6 +54,38 @@ export interface PostDoc extends LearnDoc {
   state: 'live' | 'deleted' | 'hidden';
   editedAt?: number; deletedAt?: number; hiddenAt?: number;
 }
+/**
+ * A channel status (Echat Chat > Updates > Add channel status): a photo, video or text the channel owner or an
+ * admin shares for 24 hours, separate from personal statuses. Followers see it until it expires.
+ */
+export interface ChannelStatusDoc extends LearnDoc {
+  channelId: string; authorId: string;
+  kind: 'text' | 'image' | 'video';
+  text: string; background: string;
+  media: { url: string; kind: 'image' | 'video' } | null;
+  expiresAt: number;
+  state: 'live' | 'deleted';
+  deletedAt?: number;
+}
+export const CHANNEL_STATUS_HOURS = 24;
+const MAX_STATUS_TEXT = 700;
+const STATUS_BACKGROUND = /^#[0-9a-f]{6}$/i;
+
+/** A channel status the app sent, cleaned. Returns an error message instead when it can't be used. */
+export function cleanChannelStatus(body: Record<string, unknown> | undefined): Pick<ChannelStatusDoc, 'kind' | 'text' | 'background' | 'media'> | string {
+  const kind = body?.kind;
+  if (kind !== 'text' && kind !== 'image' && kind !== 'video') return 'Choose a photo, video or text status.';
+  const text = cleanBlock(body?.text, MAX_STATUS_TEXT);
+  if (kind === 'text') {
+    if (!text) return 'Write something for your channel status.';
+    const background = typeof body?.background === 'string' && STATUS_BACKGROUND.test(body.background) ? body.background : '#0B5C3F';
+    return { kind, text, background, media: null };
+  }
+  const media = cleanMedia(body?.media ? [body.media] : []);
+  if (!media || media.length !== 1 || media[0].kind !== kind) return 'The photo or video can\'t be used. Please choose it again.';
+  return { kind, text, background: '', media: { url: media[0].url, kind } };
+}
+
 export interface ReactionDoc extends LearnDoc { postId: string; channelId: string; userId: string; emoji: string; postCreatedAt: number }
 export interface ReportDoc extends LearnDoc {
   channelId: string; postId: string; reporterId: string; reason: string; note: string;
@@ -80,7 +112,8 @@ const CHANNEL_COLLECTIONS = {
   channelPosts: [{ key: { channelId: 1, state: 1, createdAt: -1 } }],
   channelReactions: [{ key: { postId: 1, emoji: 1 } }, { key: { channelId: 1, userId: 1, postCreatedAt: -1 } }],
   channelReports: [{ key: { status: 1, createdAt: -1 } }, { key: { channelId: 1 } }, { key: { createdAt: -1 } }],
-  channelModeration: [{ key: { reportId: 1, createdAt: -1 } }, { key: { channelId: 1, createdAt: -1 } }]
+  channelModeration: [{ key: { reportId: 1, createdAt: -1 } }, { key: { channelId: 1, createdAt: -1 } }],
+  channelStatuses: [{ key: { state: 1, expiresAt: -1 } }, { key: { channelId: 1, state: 1, expiresAt: -1 } }]
 } satisfies Record<string, { key: Record<string, 1 | -1>; unique?: boolean }[]>;
 type ChannelCollection = keyof typeof CHANNEL_COLLECTIONS;
 
@@ -162,6 +195,7 @@ export function registerChannelRoutes(app: Express, deps: ChannelDeps) {
   const reactions = () => col<ReactionDoc>('channelReactions');
   const reports = () => col<ReportDoc>('channelReports');
   const moderation = () => col<ModerationDoc>('channelModeration');
+  const statuses = () => col<ChannelStatusDoc>('channelStatuses');
 
   // ---------- rate limits (per person, in memory) ----------
   const hits = new Map<string, number[]>();
@@ -288,6 +322,79 @@ export function registerChannelRoutes(app: Express, deps: ChannelDeps) {
       if (out.length >= 30) break;
     }
     res.json({ channels: out });
+  }));
+
+  // ---------- channel statuses (24 hours, separate from personal statuses) ----------
+  const presentStatus = (status: ChannelStatusDoc, role: ChannelRole, userId: string) => ({
+    id: status.id, channelId: status.channelId, kind: status.kind, text: status.text, background: status.background,
+    media: status.media, createdAt: status.createdAt, expiresAt: status.expiresAt,
+    ...(role ? { canDelete: status.authorId === userId || role === 'owner' } : {})
+  });
+  /**
+   * Active channel statuses for me: channels I follow, own or help run (suspended, deleted and blocked channels
+   * are left out). One query for every live status (only the last 24 hours exist), then my channels only.
+   */
+  app.get('/api/channels/statuses', route(async (_req, res, user) => {
+    const now = Date.now();
+    const live = await statuses().find({ state: 'live' }, { range: { field: 'expiresAt', gt: now }, sort: { field: 'createdAt', direction: 1 }, limit: 2000 });
+    if (!live.length) return res.json({ channels: [] });
+    const byChannel = new Map<string, ChannelStatusDoc[]>();
+    for (const status of live) byChannel.set(status.channelId, [...(byChannel.get(status.channelId) || []), status]);
+    const out = [];
+    for (const [channelId, list] of byChannel) {
+      const channel = await channels().get(channelId);
+      if (!channel || channel.status !== 'active') continue;
+      const role = roleOf(channel, user.id);
+      if (!role) {
+        if (db.isBlockedBetween(user.id, channel.ownerId)) continue;
+        if (!(await followOf(channel.id, user.id))) continue;
+      }
+      out.push({
+        channel: { id: channel.id, name: channel.name, photo: channel.photo, role },
+        statuses: list.slice(-30).map(status => presentStatus(status, role, user.id))
+      });
+    }
+    // Newest status first, like the people list.
+    out.sort((a, b) => b.statuses[b.statuses.length - 1].createdAt - a.statuses[a.statuses.length - 1].createdAt);
+    res.json({ channels: out });
+  }));
+
+  app.post('/api/channels/:id/statuses', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    needRole(channel, user, ['owner', 'admin'], 'Only the channel owner and admins can add a channel status.');
+    needActive(channel);
+    const input = cleanChannelStatus(req.body);
+    if (typeof input === 'string') throw new HttpError(400, input);
+    const clientId = typeof req.body?.clientId === 'string' && CLIENT_ID.test(req.body.clientId) ? req.body.clientId : '';
+    const id = clientId ? `cs_${crypto.createHash('sha256').update(`${channel.id}:${user.id}:${clientId}`).digest('hex').slice(0, 24)}` : newId('cs');
+    const role = roleOf(channel, user.id);
+    if (clientId) {
+      const existing = await statuses().get(id);
+      if (existing) return res.status(200).json({ status: presentStatus(existing, role, user.id) });
+    }
+    limit(`status:${channel.id}`, 30, DAY, 'This channel shared 30 statuses today. Please try again tomorrow.');
+    limit(`statusburst:${user.id}`, 10, 60_000, 'You are sharing very fast. Please wait a minute.');
+    const now = Date.now();
+    const status: ChannelStatusDoc = { id, createdAt: now, updatedAt: now, channelId: channel.id, authorId: user.id, ...input, expiresAt: now + CHANNEL_STATUS_HOURS * HOUR, state: 'live' };
+    try { await statuses().insert(status); }
+    catch (error) {
+      if (!(error instanceof LearningConflictError)) throw error;
+      return res.status(200).json({ status: presentStatus((await statuses().get(id))!, role, user.id) });
+    }
+    res.status(201).json({ status: presentStatus(status, role, user.id) });
+    void tellFollowers(channel, { type: 'channel_status' }).catch(error => console.warn('[Channels] status notify failed:', error instanceof Error ? error.message : error));
+  }));
+
+  app.delete('/api/channels/:id/statuses/:statusId', route(async (req, res, user) => {
+    const channel = await visibleChannel(req.params.id, user);
+    needRole(channel, user, ['owner', 'admin'], 'Only the channel owner and admins can delete channel statuses.');
+    const statusId = String(req.params.statusId || '');
+    const status = ID_PATTERN.test(statusId) ? await statuses().get(statusId) : null;
+    if (!status || status.channelId !== channel.id || status.state !== 'live') throw new HttpError(404, 'Status not found');
+    if (status.authorId !== user.id && roleOf(channel, user.id) !== 'owner') throw new HttpError(403, 'Only the owner can delete statuses shared by other admins.');
+    await statuses().update(status.id, { state: 'deleted', deletedAt: Date.now() });
+    res.json({ ok: true });
+    void tellFollowers(channel, { type: 'channel_status' }).catch(() => {});
   }));
 
   // ---------- create, open, edit, delete ----------

@@ -22,8 +22,35 @@ interface StoriesBarProps {
   surface?: 'chat' | 'eworld';
   /** Echat Chat New chat > New status: each new number opens the "Create story" choices once. */
   createRequest?: number;
+  /**
+   * Echat Chat only: draw the statuses yourself (Chats status row, Updates list). The data, viewer, "seen"
+   * rings and creation flows stay the ones here, so there is still only one status system.
+   */
+  renderChat?: (api: ChatStatusApi) => React.ReactNode;
+  /** Open a shared ?story= link (default on). Off for a second copy on the same screen. */
+  linkStories?: boolean;
 }
+/** What the Echat Chat status screens get from StoriesBar. */
+export interface ChatStatusApi {
+  me: User;
+  ownGroup: StoryGroup | null;
+  /** Friends with active statuses: not-seen first, then newest. */
+  otherGroups: StoryGroup[];
+  isSeen: (story: ViewerStory) => boolean;
+  /** Open this person's statuses in the status viewer. */
+  open: (authorId: string) => void;
+  /** The "Create story" choices (photo/video, voice, stickers, text). */
+  createMenu: () => void;
+  /** Straight to the photo / video status. */
+  camera: () => void;
+  /** Straight to the text status. */
+  text: () => void;
+  now: number;
+}
+export type { StoryGroup, ViewerStory };
 let handledCreateRequest = 0;
+/** "Seen" rings changed (another copy of the stories on this screen viewed a status). */
+const SEEN_EVENT = 'echat:stories-seen';
 /** A status shows where it was shared (none saved = both places, like every older story). */
 const showsOn = (placements: string[] | undefined, surface: 'chat' | 'eworld') => !placements || placements.length === 0 || placements.includes(surface);
 const statusExtras = (story: { closeFriends?: boolean; allowSharing?: boolean; resharedFrom?: ViewerStory['resharedFrom']; sharedPost?: ViewerStory['sharedPost'] }) => ({
@@ -69,6 +96,7 @@ function readSeen(): Set<string> {
 }
 function writeSeen(seen: Set<string>) {
   try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-500))); } catch { /* storage unavailable */ }
+  window.dispatchEvent(new Event(SEEN_EVENT));
 }
 
 function fromFirestore(story: FireStory): ViewerStory {
@@ -124,7 +152,7 @@ function fromLegacy(story: Story): ViewerStory {
 }
 
 /** Stories row (Feed + Reels): new Firebase stories and older stories, one bubble per person. */
-export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', createRequest = 0 }) => {
+export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', createRequest = 0, renderChat, linkStories = true }) => {
   const { user } = useAuth();
   const { onStoryCreated } = useSocket();
   const uid = auth.currentUser?.uid || user?.id || '';
@@ -136,14 +164,28 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerSound, setComposerSound] = useState<StoryMusic | null>(null);
   const [composerMode, setComposerMode] = useState<StoryComposerMode>('photo');
-  const [linkedStory, setLinkedStory] = useState(takeStoryParam);
+  const [linkedStory, setLinkedStory] = useState(() => (linkStories ? takeStoryParam() : ''));
+  // Echat Chat: statuses leave by themselves when their 24 hours end (checked every minute), and the rings
+  // follow statuses viewed from the other copy (Chats row / Updates list).
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    if (surface !== 'chat') return;
+    const timer = window.setInterval(() => setClock(Date.now()), 60_000);
+    // Back to the app after a while (phone was locked): expired statuses leave at once.
+    const onVisible = () => { if (!document.hidden) setClock(Date.now()); };
+    const onSeen = () => setSeen(current => { const fresh = readSeen(); return fresh.size === current.size && [...fresh].every(key => current.has(key)) ? current : fresh; });
+    window.addEventListener(SEEN_EVENT, onSeen);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { window.clearInterval(timer); window.removeEventListener(SEEN_EVENT, onSeen); document.removeEventListener('visibilitychange', onVisible); };
+  }, [surface]);
   // A notification or link inside the app can ask for another story later (?story=…).
   useEffect(() => {
+    if (!linkStories) return;
     const check = () => { const id = takeStoryParam(); if (id) setLinkedStory(id); };
     window.addEventListener('echat:navigate', check);
     window.addEventListener('popstate', check);
     return () => { window.removeEventListener('echat:navigate', check); window.removeEventListener('popstate', check); };
-  }, []);
+  }, [linkStories]);
   const [menuOpen, setMenuOpen] = useState(false);
   useBackButton(menuOpen, () => setMenuOpen(false));
   useEffect(() => { if (createRequest > handledCreateRequest) { handledCreateRequest = createRequest; setMenuOpen(true); } }, [createRequest]);
@@ -210,11 +252,11 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
   }, [storyToast]);
 
   const rawGroups = useMemo<StoryGroup[]>(() => {
-    const now = Date.now();
+    const now = surface === 'chat' ? clock : Date.now();
     const all = [
       ...[...fireStories, ...justAdded.filter(extra => !fireStories.some(story => story.id === extra.id))]
         .filter(story => story.expiresAt > now && showsOn(story.placements, surface)).map(fromFirestore),
-      ...legacyStories.filter(story => showsOn(story.placements, surface)).map(fromLegacy)
+      ...legacyStories.filter(story => showsOn(story.placements, surface) && (surface !== 'chat' || !story.expiresAt || story.expiresAt > now)).map(fromLegacy)
     ];
     // Older stories the server already marked as viewed by me count as seen.
     const seenNow = new Set(seen);
@@ -234,7 +276,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
       if (unseenA !== unseenB) return unseenA - unseenB;
       return (b.stories[b.stories.length - 1]?.createdAt || 0) - (a.stories[a.stories.length - 1]?.createdAt || 0);
     });
-  }, [fireStories, justAdded, legacyStories, seen, uid, user, surface]);
+  }, [fireStories, justAdded, legacyStories, seen, uid, user, surface, clock]);
   // Live names/photos on the story rings and in the viewer (not the copies saved with each story).
   const liveAuthors = useLiveProfiles(rawGroups.map(group => group.authorId));
   const groups = useMemo(() => rawGroups.map(group => {
@@ -280,11 +322,20 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
   const cardStyle = fb ? FB_CARD_STYLE : CARD_STYLE;
   const plusColor = fb ? FB_BLUE : BRAND_GREEN;
   const ringColor = fb ? FB_BLUE : BRAND_GREEN;
+  const chatApi: ChatStatusApi | null = renderChat ? {
+    me: user, ownGroup, otherGroups,
+    isSeen: story => seen.has(story.key) || Boolean(story.source === 'legacy' && story.legacyViewers?.some(view => view.userId === user.id)),
+    open: authorId => { const index = groups.findIndex(group => group.authorId === authorId); if (index >= 0) { setViewerStoryId(''); setViewerGroup(index); } },
+    createMenu: () => setMenuOpen(true),
+    camera: () => { setComposerSound(null); setComposerMode('photo'); setComposerOpen(true); },
+    text: () => setTextOpen(true),
+    now: clock
+  } : null;
 
   return (
     <>
       {storyToast && <div role="status" aria-live="polite" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[210] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-medium text-white">{storyToast}</div>}
-      {!(fb && hiddenForNow) && <StoriesSection fb={fb} onCreate={() => setMenuOpen(true)} onOptions={() => setOptionsOpen(true)} onHide={hideForNow}>
+      {chatApi && renderChat ? renderChat(chatApi) : !(fb && hiddenForNow) && <StoriesSection fb={fb} onCreate={() => setMenuOpen(true)} onOptions={() => setOptionsOpen(true)} onHide={hideForNow}>
         <div className="relative">
           <div ref={rowRef} onScroll={updateArrows} data-testid="story-cards" className="flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain scroll-smooth pb-3 scrollbar-none select-none [scrollbar-width:none] [-webkit-overflow-scrolling:touch]">
             {/* Create story: my photo fills the whole card, dark at the bottom, big green +, "Create story" */}

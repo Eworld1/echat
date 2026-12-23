@@ -347,16 +347,17 @@ describe('eChat Home Stories + Reels, Facebook style (real browser)', { skip: !C
       } finally { await run.browser.close(); }
     }
 
-    // Echat Chat's Updates row is unchanged (its own cards, green +, no Facebook header).
+    // Echat Chat's Updates keeps its own WhatsApp-style list (green +, no Facebook header, no Facebook blue).
     const chat = await openBrowser({ width: 390, height: 844, isMobile: true, hasTouch: true });
     try {
       const { page } = chat;
       await login(page, me, '/chat?from=echat', 'Chats');
       await page.evaluate(() => document.querySelector('[data-testid=chat-tab-updates]')?.click());
-      await page.waitForSelector('[data-testid=status-tab] [data-testid=create-story-card]', { timeout: 15000 });
+      await page.waitForSelector('[data-testid=status-tab] [data-testid=updates-my-status]', { timeout: 15000 });
       assert.equal(await page.$('[data-testid=status-tab] [data-testid=stories-header]'), null, 'no Facebook header in Echat Chat');
-      const plus = await page.$eval('[data-testid=status-tab] [data-testid=create-story-card]', el => ({ radius: getComputedStyle(el).borderTopLeftRadius, plus: getComputedStyle(el.querySelector('span.grid')).backgroundColor }));
-      assert.deepEqual(plus, { radius: '16px', plus: 'rgb(11, 92, 63)' }, 'Echat Chat cards as before');
+      assert.equal(await page.$('[data-testid=status-tab] [data-testid=create-story-card]'), null, 'no Facebook cards in Echat Chat');
+      const plus = await page.$eval('[data-testid=updates-my-status] span[aria-hidden=true]', el => getComputedStyle(el).backgroundColor);
+      assert.equal(plus, 'rgb(11, 92, 63)', 'Echat green +');
     } finally { await chat.browser.close(); }
   });
 });

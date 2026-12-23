@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, FolderOpen, Flag, Phone, Star, Video, Bell, BellOff, Camera, Check, ChevronDown, ChevronUp, Image as ImageIcon, Loader2, LogOut, MoreVertical, Pencil, Pin, PinOff, Archive, ArchiveRestore, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, X, MessageCircle, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, FolderOpen, Flag, Phone, Star, Video, Bell, BellOff, Camera, Check, ChevronDown, ChevronUp, Image as ImageIcon, Loader2, LogOut, MoreVertical, Pencil, Pin, PinOff, Heart, Archive, ArchiveRestore, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, X, MessageCircle, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { UserAvatar } from '../UserAvatar';
@@ -368,6 +368,7 @@ export const GroupChatView: React.FC<{
   const muted = isChatMuted(chatSettings, groupId);
   const pinned = (chatSettings.pinned || []).includes(groupId);
   const archived = (chatSettings.archived || []).includes(groupId);
+  const favorite = (chatSettings.favorites || []).includes(groupId);
 
   useBackButton(searchOpen, () => { setSearchOpen(false); setSearchText(''); }, 'group-search');
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(''), 3000); return () => window.clearTimeout(timer); }, [notice]);
@@ -656,7 +657,7 @@ export const GroupChatView: React.FC<{
     catch (err) { setNotice(friendlyError(err, 'Could not exit the group. Please try again.')); }
     finally { setBusy(false); }
   };
-  const setFlag = async (kind: 'pin' | 'archive', on: boolean) => {
+  const setFlag = async (kind: 'pin' | 'archive' | 'favorite', on: boolean) => {
     setMenuOpen(false);
     try { await saveChatSettings(myId, { [kind]: { partnerId: groupId, on } }); if (kind === 'archive' && on) onBack(); }
     catch (err) { setNotice(friendlyError(err, 'Could not save. Please try again.')); }
@@ -715,7 +716,9 @@ export const GroupChatView: React.FC<{
               ['mute', muted ? <Bell key="i" size={18} /> : <BellOff key="i" size={18} />, muted ? 'Unmute notifications' : 'Mute notifications', () => { setMenuOpen(false); setSheetOpen('mute'); }],
               ['wallpaper', <ImageIcon key="i" size={18} />, 'Chat wallpaper', () => { setMenuOpen(false); setSheetOpen('wallpaper'); }],
               ['pin', pinned ? <PinOff key="i" size={18} /> : <Pin key="i" size={18} />, pinned ? 'Unpin chat' : 'Pin chat', () => void setFlag('pin', !pinned)],
-              ['archive', archived ? <ArchiveRestore key="i" size={18} /> : <Archive key="i" size={18} />, archived ? 'Unarchive chat' : 'Archive chat', () => void setFlag('archive', !archived)]
+              ['archive', archived ? <ArchiveRestore key="i" size={18} /> : <Archive key="i" size={18} />, archived ? 'Unarchive chat' : 'Archive chat', () => void setFlag('archive', !archived)],
+              // Echat Chat only: the Favorites filter on the chat list.
+              ...(chatApp ? [['favorite', <Heart key="i" size={18} fill={favorite ? 'currentColor' : 'none'} />, favorite ? 'Remove from Favorites' : 'Add to Favorites', () => void setFlag('favorite', !favorite)] as const] : [])
             ] as const).map(([key, icon, label, act]) => <button key={key} type="button" role="menuitem" data-testid={`group-menu-${key}`} onClick={act} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="text-[#54656F]">{icon}</span>{label}</button>)}
             <div className="my-1 border-t border-slate-100" />
             <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setClearOpen(true); }} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-red-600 hover:bg-red-50"><Trash2 size={18} />Clear chat</button>

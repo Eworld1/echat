@@ -73,6 +73,8 @@ async function login(page, who, target, marker) {
 const openMenu = async page => { await click(page, 'button[aria-label="More"]'); await page.waitForSelector('[data-testid=header-menu]', { timeout: 5000 }); };
 const goUpdates = async page => { await click(page, '[data-testid=chat-tab-updates]'); await page.waitForSelector('[data-testid=updates-tab]', { timeout: 10000 }); };
 const storyCards = page => page.$$eval('[data-testid=story-card]', cards => cards.map(card => card.getAttribute('aria-label') || ''));
+// Echat Chat Updates: one row per friend with active statuses (name, then the time).
+const statusRows = page => page.$$eval('[data-testid=status-friend-row]', rows => rows.map(row => row.innerText.trim()));
 
 describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip: !CHROME && 'Chrome not found (set CHROME_PATH)' }, () => {
   it('Updates ⋮ menu: Status privacy (saved, kept after reload), Starred and Events open the right chat, Create channel, Settings (phone)', async () => {
@@ -94,7 +96,7 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
       await goUpdates(page);
       await openMenu(page);
       for (const id of ['menu-create-channel', 'menu-status-privacy', 'menu-starred', 'menu-events', 'menu-updates-settings']) assert.ok(await has(page, `[data-testid=${id}]`), `${id} in the Updates menu`);
-      assert.deepEqual(await page.$$eval('[data-testid=updates-menu] [role=menuitem]', items => items.filter(item => item.offsetParent).map(item => item.innerText.trim())), ['Create channel', 'Status privacy', 'Starred', 'Events', 'Settings']);
+      assert.deepEqual(await page.$$eval('[data-testid=updates-menu] [role=menuitem]', items => items.filter(item => item.offsetParent).map(item => item.innerText.trim())), ['New status', 'Create channel', 'Status privacy', 'Starred', 'Events', 'Settings']);
       await page.screenshot({ path: path.join(SHOTS, 'updates-menu-phone.png') });
 
       // Status privacy: My contacts except Bai (the picker opens first), close friends, both switches.
@@ -204,8 +206,8 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
       const { page } = tablet;
       await login(page, ama, '/chat?from=echat', 'Chats');
       await goUpdates(page);
-      assert.ok(await waitFor(async () => (await storyCards(page)).some(label => label.startsWith('Ola Status')), 15000), 'Ama sees Ola\'s status');
-      await clickText(page, '[data-testid=story-card]', 'Ola Status');
+      assert.ok(await waitFor(async () => (await statusRows(page)).some(label => label.startsWith('Ola Status')), 15000), 'Ama sees Ola\'s status');
+      await clickText(page, '[data-testid=status-friend-row]', 'Ola Status');
       await page.waitForSelector('button[aria-label="Close stories"]', { timeout: 10000 });
       assert.ok(await waitFor(async () => (await bodyText(page)).includes(`No sharing ${stamp}`), 10000));
       assert.equal(await page.evaluate(() => [...document.querySelectorAll('button')].some(b => /^Share/.test(b.getAttribute('aria-label') || ''))), false, 'no Share button: sharing is off for this status');
@@ -224,8 +226,8 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
       const { page, errors } = desktop;
       await login(page, ama, '/chat?from=echat', 'Chats');
       await goUpdates(page);
-      assert.ok(await waitFor(async () => (await page.$$('[data-testid=story-close-friends]')).length > 0, 15000), 'close friends star on the card');
-      await clickText(page, '[data-testid=story-card]', 'Ola Status');
+      assert.ok(await waitFor(async () => (await page.$$('[data-testid=story-close-friends]')).length > 0, 15000), 'close friends star on the row');
+      await clickText(page, '[data-testid=status-friend-row]', 'Ola Status');
       await page.waitForSelector('button[aria-label="Close stories"]', { timeout: 10000 });
       // The viewer starts at Ola's first status: move on to the close-friends one.
       assert.ok(await waitFor(async () => {
@@ -270,10 +272,10 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
       const { page } = bob;
       await login(page, bai, '/chat?from=echat', 'Chats');
       await goUpdates(page);
-      assert.ok(await waitFor(async () => (await storyCards(page)).some(label => label.startsWith('Ama Viewer')), 15000));
-      // The photo status (Firestore) shows as Ama's newest: its photo is on her card.
-      assert.ok(await waitFor(async () => page.evaluate(() => [...document.querySelectorAll('[data-testid=story-card]')].some(card => /Ama Viewer/.test(card.getAttribute('aria-label') || '') && card.querySelector('img[src*="feed.jpg"]'))), 15000), 'the shared photo is the newest status');
-      await clickText(page, '[data-testid=story-card]', 'Ama Viewer');
+      assert.ok(await waitFor(async () => (await statusRows(page)).some(label => label.startsWith('Ama Viewer')), 15000));
+      // The photo status (Firestore) is one more segment on Ama's ring.
+      assert.ok(await waitFor(async () => page.evaluate(() => [...document.querySelectorAll('[data-testid=status-friend-row]')].some(row => /Ama Viewer/.test(row.innerText) && Number(row.querySelector('[data-testid=status-friend-ring]')?.getAttribute('data-segments')) >= 2)), 15000), 'the reshare and the shared photo: two segments');
+      await clickText(page, '[data-testid=status-friend-row]', 'Ama Viewer');
       await page.waitForSelector('button[aria-label="Close stories"]', { timeout: 10000 });
       assert.ok(await waitFor(async () => {
         if ((await page.$$('[data-testid=viewer-shared-post]')).length) return true;
@@ -350,7 +352,7 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
       await expectMenu('Chats', ['New group', 'Broadcast lists', 'Linked devices', 'Starred', 'Read all', 'Events', 'Settings', ...bottomItems]);
       await page.screenshot({ path: path.join(SHOTS, 'chats-menu-clean-phone.png') });
       for (const [tabId, expected] of [
-        ['updates', ['Create channel', 'Status privacy', 'Starred', 'Events', 'Settings', ...bottomItems]],
+        ['updates', ['New status', 'Create channel', 'Status privacy', 'Starred', 'Events', 'Settings', ...bottomItems]],
         ['calls', ['Open Echat', 'Settings', 'Install Echat Chat', 'Log out']],
         ['channels', ['Open Echat', 'Settings', 'Install Echat Chat', 'Log out']],
         ['settings', bottomItems]

@@ -29,6 +29,8 @@ export interface ChatSettings {
   pinned?: string[];
   /** Chats moved to Archived (hidden from the main list). */
   archived?: string[];
+  /** Echat Chat: chats marked as Favorites (the Favorites filter on the chat list), newest first. */
+  favorites?: string[];
   /** Notifications in the app: tones for chats and for groups, vibration, pop-up banner. */
   notify?: NotifySettings;
   /** Photos / videos in chats that download by themselves, on Wi-Fi and on mobile data. */
@@ -149,6 +151,17 @@ export function applyChatSettingsChange(current: ChatSettings | undefined, body:
     }
     if (archived.length > MAX_CHATS) return { error: 'Too many archived chats.' };
     next.archived = archived;
+    changed = true;
+  }
+  // Add / remove a Favorite chat: { favorite: { partnerId, on } } (a person or a group).
+  if (body.favorite !== undefined) {
+    const favorite = body.favorite as Record<string, unknown> | null;
+    const partnerId = cleanId(favorite?.partnerId);
+    if (!partnerId || typeof favorite?.on !== 'boolean') return { error: 'Choose a chat.' };
+    const favorites = (next.favorites || []).filter(id => id !== partnerId);
+    if (favorite.on) favorites.unshift(partnerId);
+    if (favorites.length > MAX_CHATS) return { error: 'Too many favorite chats.' };
+    next.favorites = favorites;
     changed = true;
   }
   // { notify: { messageTone?, groupTone?, vibrate?, popup? } }: only the parts sent change.

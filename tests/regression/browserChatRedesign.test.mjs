@@ -248,25 +248,23 @@ describe('Echat Chat iPhone-style redesign (real browser)', { skip: !CHROME && '
       assert.ok(await waitFor(async () => !(await page.$('[data-testid=menu-notice]')), 6000), 'the toast goes away by itself');
       assert.equal((await call(me, 'GET', '/api/unread')).json.messages, 0, 'saved on the server');
 
-      // Updates with no statuses from friends: Status heading, then the Create story card right under it,
-      // and nothing else (the two explanatory texts were removed on request).
+      // Updates with no statuses from friends: Status heading, then My status and Add channel status right under
+      // it, and no explanatory texts (removed on request).
       await click(page, '[data-testid=chat-tab-updates]');
-      await page.waitForSelector('[data-testid=status-tab] [data-testid=create-story-card]', { visible: true, timeout: 10000 });
+      await page.waitForSelector('[data-testid=status-tab] [data-testid=updates-my-status]', { visible: true, timeout: 10000 });
       const updates = await page.$eval('[data-testid=status-tab]', el => el.innerText);
       assert.doesNotMatch(updates, /Photos and videos your friends share|No status updates from your friends/, 'explanatory texts gone');
-      assert.match(updates, /Status[\s\S]*Create story/);
+      assert.match(updates, /Status[\s\S]*My status[\s\S]*Tap to add status update[\s\S]*Add channel status[\s\S]*Disappears after 24 hours/);
       const gaps = await page.evaluate(() => {
         const heading = document.querySelector('[data-testid=status-tab] h2').getBoundingClientRect();
-        const card = document.querySelector('[data-testid=status-tab] [data-testid=create-story-card]').getBoundingClientRect();
-        const tab = document.querySelector('[data-testid=status-tab]').getBoundingClientRect();
-        return { underHeading: Math.round(card.top - heading.bottom), belowCard: Math.round(tab.bottom - card.bottom) };
+        const row = document.querySelector('[data-testid=updates-my-status-row]').getBoundingClientRect();
+        return { underHeading: Math.round(row.top - heading.bottom) };
       });
-      assert.ok(gaps.underHeading >= 0 && gaps.underHeading <= 16, `card sits right under the Status heading ${JSON.stringify(gaps)}`);
-      assert.ok(gaps.belowCard <= 32, `no big gap left below the card ${JSON.stringify(gaps)}`);
+      assert.ok(gaps.underHeading >= 0 && gaps.underHeading <= 16, `My status sits right under the Status heading ${JSON.stringify(gaps)}`);
       assert.equal(await page.$('[data-testid=status-empty]'), null);
       await page.screenshot({ path: path.join(SHOTS, 'updates-clean-iphone.png') });
-      // The + card still opens Create story.
-      await click(page, '[data-testid=status-tab] [data-testid=create-story-card]');
+      // My status (no status yet) still opens Create story.
+      await click(page, '[data-testid=updates-my-status]');
       assert.ok(await waitFor(async () => Boolean(await page.$('[role=dialog][aria-label="Add to story"]')), 5000), 'Create story opens');
       await page.evaluate(() => document.querySelector('[role=dialog][aria-label="Add to story"] button[aria-label="Close"]').click());
       assert.ok(await waitFor(async () => !(await page.$('[role=dialog][aria-label="Add to story"]')), 5000));

@@ -167,6 +167,69 @@ describe('channels', () => {
     assert.equal((await call(fan, 'GET', `/api/channels/${channel.id}`)).json.channel.postCount, 33);
   });
 
+  it('channel statuses: only owner / admins share, followers see them for 24 hours, separate from personal statuses', async () => {
+    const owner = await newAccount('Status Owner');
+    const helper = await newAccount('Status Admin');
+    const fan = await newAccount('Status Fan');
+    const stranger = await newAccount('Status Stranger');
+    const channel = await newChannel(owner);
+    const at = `/api/channels/${channel.id}/statuses`;
+    for (const person of [helper, fan]) assert.ok((await call(person, 'POST', `/api/channels/${channel.id}/follow`)).status < 300);
+    assert.equal((await call(owner, 'POST', `/api/channels/${channel.id}/admins`, { userId: helper.uid })).status, 200);
+
+    // Only the owner and admins share; every input is checked.
+    assert.equal((await call(fan, 'POST', at, { kind: 'text', text: 'I only follow' })).status, 403, 'followers can\'t');
+    assert.equal((await call(stranger, 'POST', at, { kind: 'text', text: 'Not mine' })).status, 403, 'strangers can\'t');
+    assert.equal((await call(null, 'POST', at, { kind: 'text', text: 'No login' })).status, 401);
+    assert.equal((await call(owner, 'POST', at, { kind: 'audio', text: 'x' })).status, 400, 'photo, video or text only');
+    assert.equal((await call(owner, 'POST', at, { kind: 'text', text: '   ' })).status, 400, 'empty text');
+    assert.equal((await call(owner, 'POST', at, { kind: 'image', media: { url: 'http://insecure/x.jpg', kind: 'image' } })).status, 400, 'https uploads only');
+    assert.equal((await call(owner, 'POST', at, { kind: 'video', media: photo })).status, 400, 'the file must be the kind chosen');
+    assert.equal((await call(owner, 'POST', `/api/channels/nope-${Date.now()}/statuses`, { kind: 'text', text: 'x' })).status, 404);
+
+    const socket = await openSocket(fan);
+    const outsiderSocket = await openSocket(stranger);
+    let textStatus;
+    try {
+      const sent = await call(owner, 'POST', at, { kind: 'text', text: 'Market opens at 9', background: '#1D4ED8', clientId: 'chanstatus-0001' });
+      assert.equal(sent.status, 201, JSON.stringify(sent.json));
+      textStatus = sent.json.status;
+      assert.equal(textStatus.background, '#1D4ED8');
+      assert.equal(textStatus.expiresAt - textStatus.createdAt, 24 * 3600_000, 'ends after 24 hours');
+      assert.equal(textStatus.canDelete, true);
+      await waitFor(() => socket.received.find(m => m.type === 'channel_status' && m.channelId === channel.id));
+      assert.ok(!outsiderSocket.received.some(m => m.type === 'channel_status' && m.channelId === channel.id), 'people who don\'t follow get nothing');
+      const again = await call(owner, 'POST', at, { kind: 'text', text: 'Market opens at 9', background: '#1D4ED8', clientId: 'chanstatus-0001' });
+      assert.equal(again.status, 200, 'the same status sent twice');
+      assert.equal(again.json.status.id, textStatus.id, 'is saved once');
+    } finally { socket.close(); outsiderSocket.close(); }
+    assert.equal((await call(owner, 'POST', at, { kind: 'text', text: 'Bad colour', background: 'red; drop' })).json.status.background, '#0B5C3F', 'unknown colours fall back to green');
+    const picture = await call(helper, 'POST', at, { kind: 'image', text: 'New stock', media: photo });
+    assert.equal(picture.status, 201, JSON.stringify(picture.json));
+
+    // Followers see the channel's active statuses (oldest first, like a status row); strangers see nothing.
+    const fanView = (await call(fan, 'GET', '/api/channels/statuses')).json.channels.find(group => group.channel.id === channel.id);
+    assert.ok(fanView, 'the follower sees the channel');
+    assert.deepEqual(fanView.statuses.map(status => status.text), ['Market opens at 9', 'Bad colour', 'New stock']);
+    assert.equal(fanView.statuses[2].media.url, photo.url);
+    assert.equal(fanView.statuses[0].canDelete, undefined, 'followers can\'t delete');
+    assert.equal((await call(stranger, 'GET', '/api/channels/statuses')).json.channels.some(group => group.channel.id === channel.id), false, 'not followed: not shown');
+    // Personal statuses are separate: nothing of this is a personal status.
+    assert.equal(((await call(fan, 'GET', '/api/stories')).json || []).some(story => /Market opens|New stock/.test(story.text || '')), false);
+
+    // Delete: an admin can't delete the owner's; the owner deletes anyone's; followers can't.
+    assert.equal((await call(helper, 'DELETE', `${at}/${textStatus.id}`)).status, 403);
+    assert.equal((await call(fan, 'DELETE', `${at}/${picture.json.status.id}`)).status, 403);
+    assert.equal((await call(owner, 'DELETE', `${at}/${picture.json.status.id}`)).status, 200);
+    assert.equal((await call(owner, 'DELETE', `${at}/${picture.json.status.id}`)).status, 404, 'already gone');
+    const after = (await call(fan, 'GET', '/api/channels/statuses')).json.channels.find(group => group.channel.id === channel.id);
+    assert.deepEqual(after.statuses.map(status => status.text), ['Market opens at 9', 'Bad colour']);
+
+    // Unfollow: no more channel statuses from it.
+    await call(fan, 'DELETE', `/api/channels/${channel.id}/follow`);
+    assert.equal((await call(fan, 'GET', '/api/channels/statuses')).json.channels.some(group => group.channel.id === channel.id), false);
+  });
+
   it('edit and delete: author edits, owner deletes anyone\'s, admins can\'t delete the owner\'s', async () => {
     const owner = await newAccount('Edit Owner');
     const helper = await newAccount('Edit Admin');

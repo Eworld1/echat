@@ -921,6 +921,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           case 'channel_updated':
           case 'channel_deleted':
           case 'channel_report_new':
+          case 'channel_status':
             // Echat Channels (Echat Chat > Updates): open channel screens update themselves.
             window.dispatchEvent(new CustomEvent('echat:channel-event', { detail: data }));
             break;

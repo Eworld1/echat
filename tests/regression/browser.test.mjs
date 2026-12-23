@@ -405,7 +405,7 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     // Signed in on Echat already: one tap "Continue as …" (no password), then Chats.
     assert.ok(await waitFor(async () => (await clickText(page, /^continue as /)) || Boolean(await page.$('[data-testid=chat-tab-chats]')), 20000), 'same account, no new login');
     assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=chat-tab-chats]')), 20000), 'Echat Chat opens on Chats');
-    assert.match(await page.evaluate(() => document.querySelector('header img')?.getAttribute('src') || ''), /^\/chat\/icon-192\.png$/, 'its own logo in the header');
+    assert.match(await page.evaluate(() => document.querySelector('[data-testid=chat-brand-line] img')?.getAttribute('src') || ''), /^\/chat\/icon-192\.png$/, 'its own logo (end of the chat list and the ⋯ menu)');
     // Same build on the server: the update check must not say "New update available" (it compares /chat with /chat).
     const noFalseUpdate = async where => {
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -520,7 +520,11 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       const openMenu = () => page.evaluate(() => document.querySelector('header button[aria-label="More"]').click());
       const chatPromos = async () => {
         await page.waitForSelector('[data-testid=chat-tab-chats]', { timeout: 20000 });
+        // The Install pill is in the header of Calls / Channels / You (Chats has the WhatsApp-style header).
+        await page.evaluate(() => document.querySelector('[data-testid=chat-tab-calls]').click());
+        await page.waitForSelector('[data-testid=calls-tab]', { timeout: 10000 });
         const header = await has('[data-testid=header-install]');
+        await page.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]').click());
         await openMenu();
         await page.waitForSelector('[role=menu]', { timeout: 5000 });
         const menu = await has('[data-testid=menu-install]');
@@ -543,7 +547,9 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
 
       // Installed (the device confirmed it): gone from the header, the menu and Settings, also in a browser tab.
       await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+      await page.evaluate(() => document.querySelector('[data-testid=chat-tab-calls]').click());
       assert.ok(await waitFor(async () => !(await has('[data-testid=header-install]')), 5000), 'Install button leaves at once');
+      await page.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]').click());
       assert.equal(await page.evaluate(() => localStorage.getItem('echat_chat_app_installed')), '1');
       await page.goto(`${stack.webUrl}/chat`, { waitUntil: 'domcontentloaded' });
       assert.deepEqual(await chatPromos(), { header: false, menu: false, settings: false }, 'installed: no Install anywhere');
@@ -581,6 +587,7 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       await other.type('#echat-current-password', user.password);
       await other.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
       await other.waitForSelector('[data-testid=chat-tab-chats]', { timeout: 20000 });
+      await other.evaluate(() => document.querySelector('[data-testid=chat-tab-calls]').click());
       assert.ok(await waitFor(() => other.evaluate(() => Boolean(document.querySelector('[data-testid=header-install]'))), 5000), 'the other device still offers Install');
       assert.equal(await other.evaluate(() => localStorage.getItem('echat_chat_app_installed')), null);
     } finally {
@@ -1715,7 +1722,7 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       const update = (await call(ama, 'POST', `/api/channels/${channel.id}/posts`, { text: `Bonjour les amis ${stamp}` })).json.post;
       await click(b, '[data-testid=chat-tab-updates]');
       await b.waitForSelector('[data-testid=updates-tab]', { timeout: 10000 });
-      assert.ok(await waitFor(() => b.evaluate(() => [...document.querySelectorAll('[data-testid=status-tab] [data-testid=story-card]')].some(c => /Ama Together/.test(c.getAttribute('aria-label') || ''))), 15000), 'Ama\'s status shows in Status');
+      assert.ok(await waitFor(() => b.evaluate(() => [...document.querySelectorAll('[data-testid=status-tab] [data-testid=status-friend-row]')].some(c => /Ama Together/.test(c.innerText))), 15000), 'Ama\'s status shows in Status');
       await click(b, '[data-testid=chat-tab-channels]');
       await b.waitForSelector('[data-testid=channels-tab]', { timeout: 10000 });
       assert.ok(await waitFor(async () => Boolean(await b.$('[data-testid=channels-section] [data-testid=channel-row]')), 10000), 'channel in my list');
@@ -1775,7 +1782,9 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     const crashes = errors.slice(before).filter(message => !/^Failed to fetch$/.test(message));
     assert.deepEqual(crashes, [], crashes.join(' | '));
     // Back to Echat with one tap, still logged in.
-    await page.evaluate(() => document.querySelector('[data-testid=open-echat]')?.click());
+    await page.evaluate(() => document.querySelector('[data-testid=header-more]')?.click());
+    await page.waitForSelector('[data-testid=menu-open-echat]', { timeout: 5000 });
+    await page.evaluate(() => document.querySelector('[data-testid=menu-open-echat]')?.click());
     // (the page changes here, so a read during the switch is just tried again)
     assert.ok(await waitFor(async () => /what's on your mind/i.test(await bodyText(page).catch(() => '')), 20000), 'Open Echat goes to the Home feed, still logged in');
   });

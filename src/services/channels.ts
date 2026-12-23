@@ -23,8 +23,16 @@ export interface ChannelPost {
   reactions: Record<string, number>; myReaction: string | null; createdAt: number; editedAt?: number;
   author?: ChannelPerson; canEdit?: boolean; canDelete?: boolean;
 }
+/** A channel status: photo, video or text shared by a channel for 24 hours (separate from personal statuses). */
+export interface ChannelStatus {
+  id: string; channelId: string; kind: 'text' | 'image' | 'video';
+  text: string; background: string; media: { url: string; kind: 'image' | 'video' } | null;
+  createdAt: number; expiresAt: number; canDelete?: boolean;
+}
+export interface ChannelStatusGroup { channel: { id: string; name: string; photo: string; role: Channel['role'] }; statuses: ChannelStatus[] }
+export type ChannelStatusInput = { kind: 'text'; text: string; background: string } | { kind: 'image' | 'video'; text: string; media: { url: string; kind: 'image' | 'video' } };
 export interface ChannelEventDetail {
-  type: 'channel_post' | 'channel_post_updated' | 'channel_post_deleted' | 'channel_post_reactions' | 'channel_updated' | 'channel_deleted';
+  type: 'channel_status' | 'channel_post' | 'channel_post_updated' | 'channel_post_deleted' | 'channel_post_reactions' | 'channel_updated' | 'channel_deleted';
   channelId: string; post?: ChannelPost; postId?: string; reactions?: Record<string, number>;
 }
 export const REPORT_REASONS: { id: string; label: string }[] = [
@@ -82,6 +90,12 @@ export const channelsApi = {
   },
   async addAdmin(id: string, userId: string): Promise<Channel> { return (await channelCall<{ channel: Channel }>(`${at(id)}/admins`, 'POST', { userId }, 'Could not add the admin. Please try again.')).channel; },
   async removeAdmin(id: string, userId: string): Promise<Channel> { return (await channelCall<{ channel: Channel }>(`${at(id)}/admins${at(userId)}`, 'DELETE', undefined, 'Could not remove the admin. Please try again.')).channel; },
+  /** Active channel statuses from channels I follow or run (expired ones are never sent). */
+  async statuses(): Promise<ChannelStatusGroup[]> { return (await channelCall<{ channels: ChannelStatusGroup[] }>('/statuses', 'GET', undefined, 'Could not load channel statuses.')).channels || []; },
+  async addStatus(id: string, input: ChannelStatusInput & { clientId: string }): Promise<ChannelStatus> {
+    return (await channelCall<{ status: ChannelStatus }>(`${at(id)}/statuses`, 'POST', input as unknown as Record<string, unknown>, 'Could not share the channel status. Please try again.')).status;
+  },
+  async deleteStatus(id: string, statusId: string): Promise<void> { await channelCall(`${at(id)}/statuses${at(statusId)}`, 'DELETE', undefined, 'Could not delete the status. Please try again.'); },
   async report(id: string, reason: string, note: string, postId?: string): Promise<{ already?: boolean }> {
     return channelCall(`${at(id)}/report`, 'POST', { reason, note, ...(postId ? { postId } : {}) }, 'Could not send the report. Please try again.');
   }

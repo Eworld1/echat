@@ -121,3 +121,17 @@ html.dark .ec-bubble-mine .ec-meta, html.dark [class~="bg-[#D9FDD3]"] .ec-meta {
 @media (prefers-reduced-motion: reduce) {
   .ec-chat-row { transition: none; }
 }
+
+/*
+ * Chats: collapsing status header (WhatsApp style). --ec-status-p goes 0 -> 1 as the status row scrolls away
+ * (set from the chat list's scroll position, see messenger/updates/statusCollapse.ts). The big circles shrink and
+ * fade, their names go first, the "Chats" title fades out and up to three small circles fade in in its place.
+ */
+.ec-status-row { transform-origin: 50% 0; transform: scale(calc(1 - 0.28 * var(--ec-status-p, 0))); opacity: clamp(0, calc(1 - 1.25 * var(--ec-status-p, 0)), 1); }
+.ec-status-name { opacity: clamp(0, calc(1 - 2.8 * var(--ec-status-p, 0)), 1); }
+.ec-status-title { opacity: clamp(0, calc(1 - 2.2 * var(--ec-status-p, 0)), 1); transform: translateY(calc(-6px * var(--ec-status-p, 0))); }
+.ec-status-mini { opacity: clamp(0, calc(2.5 * (var(--ec-status-p, 0) - 0.4)), 1); transform: scale(calc(0.7 + 0.3 * var(--ec-status-p, 0))); pointer-events: none; }
+[data-collapsed="true"] .ec-status-mini { pointer-events: auto; }
+[data-collapsed="true"] .ec-status-title { pointer-events: none; }
+.ec-status-progress { animation: ec-status-progress linear forwards; transform-origin: 0 50%; }
+@keyframes ec-status-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }

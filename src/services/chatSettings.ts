@@ -24,6 +24,8 @@ export interface ChatSettingsData {
   pinned?: string[];
   /** Chats moved to Archived. */
   archived?: string[];
+  /** Echat Chat: chats marked as Favorites (Favorites filter). */
+  favorites?: string[];
   notify?: NotifySettings;
   autoDownload?: AutoDownload;
   /** Echat Chat translation: my language and auto-translate (saved on the account). */
