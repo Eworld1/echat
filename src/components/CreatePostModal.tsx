@@ -2,7 +2,7 @@ import { usePreferences } from '../context/PreferencesContext';
 import { UserAvatar } from './UserAvatar';
 import { preparePhoto } from '../services/photoUpload';
 import { startBackgroundPost } from '../services/backgroundPost';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { X, Image, Smile, Globe, Users, Lock, UserPlus, Mic, ChevronDown } from 'lucide-react';
@@ -102,8 +102,9 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
     else onClose();
   }, `create-post-${videoOnly ? 'reel' : 'post'}`);
   // While the editor is open the feed behind it must not move (same as the photo viewer): lock the page.
-  // The form's own scroll area also keeps its scrolling to itself (overscroll-contain).
-  useEffect(() => {
+  // The form's own scroll area also keeps its scrolling to itself (overscroll-contain). Locked before the editor is
+  // drawn (layout effect), so even a very quick swipe right after opening can't move the feed.
+  useLayoutEffect(() => {
     if (!isOpen) return;
     // Both html and body: which one scrolls the page depends on the browser and the page's overflow rules.
     const html = document.documentElement.style.overflow;

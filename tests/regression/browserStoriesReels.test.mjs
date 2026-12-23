@@ -196,6 +196,8 @@ describe('eChat Home Stories + Reels, Facebook style (real browser)', { skip: !C
       const overlays = await page.$$eval('[data-testid=feed-reel-views]', els => els.map(el => el.innerText.trim()));
       assert.deepEqual(overlays.slice(0, 3), ['12.3K', '45.0K', '7'], 'real view counts, nothing else on the cards');
       assert.ok(!(await page.$eval('[data-testid=feed-reels-row]', el => el.innerText)).includes('Reel one'), 'no titles on the cards');
+      assert.equal(await page.$$eval('[data-testid=feed-reels-row] [data-testid=feed-reel-card] [role=button], [data-testid=feed-reels-row] [data-testid=feed-reel-card] button', els => els.length), 0, 'no sound button on the cards');
+      assert.ok(await page.$$eval('[data-testid=feed-reels-row] video', els => els.every(v => v.muted)), 'card previews play silently');
       const reelRow = await page.$eval('[data-testid=feed-reels-row]', el => { const r = el.getBoundingClientRect(); const cards = [...el.children].map(c => c.getBoundingClientRect()); return { full: cards.filter(c => c.left >= r.left - 1 && c.right <= r.right + 1).length, partial: cards.some(c => c.left < r.right - 4 && c.right > r.right + 1) }; });
       assert.ok(reelRow.full === 2 && reelRow.partial, `two cards and part of the next ${JSON.stringify(reelRow)}`);
       await clickSel(page, '[data-testid=feed-reels-more]');
