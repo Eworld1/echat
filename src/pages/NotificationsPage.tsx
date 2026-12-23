@@ -123,8 +123,11 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
   ];
 
   return (
-    <div className="ec-human mx-auto w-full max-w-[640px] pb-16">
-      <div className="rounded-lg border border-[#DADDE1] bg-white p-3 sm:p-4 dark:border-white/10 dark:bg-[#242526]">
+    <div className="ec-human mx-auto w-full max-w-[640px] pb-16 max-sm:pb-0">
+      {/* One white page (Facebook style): on phones edge to edge under the top bar, on bigger screens one box.
+          Title, filters and the list share it instead of sitting in two floating cards. */}
+      <div className="bg-white max-sm:-mx-2 max-sm:-mb-4 max-sm:-mt-4 max-sm:min-h-[calc(100dvh-56px-var(--ec-nav-space))] sm:min-h-[60vh] sm:overflow-hidden sm:rounded-lg sm:border sm:border-[#DADDE1] dark:bg-[#242526] sm:dark:border-white/10">
+      <div className="border-b border-[#E4E6EB] px-3 pb-2 pt-3 sm:px-4 sm:pt-4 dark:border-white/10">
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl font-bold text-[#1A1A1A] dark:text-white">Notifications</h1>
           <button type="button" onClick={() => void markAll()} className="flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5] dark:text-[#6fcf9f] dark:hover:bg-white/10"><CheckCheck size={16} />Mark all as read</button>
@@ -136,7 +139,7 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
         </div>
       </div>
 
-      <div className="mt-3 overflow-hidden rounded-lg border border-[#DADDE1] bg-white dark:border-white/10 dark:bg-[#242526]">
+      <div>
         {items === null ? (
           <div className="flex items-center justify-center gap-2 p-10 text-sm text-[#65676B]"><Loader2 size={18} className="animate-spin" />Loading…</div>
         ) : shown.length === 0 ? (
@@ -176,6 +179,7 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
           </div>
         )}
         {error && <p role="alert" className="border-t border-[#E4E6EB] p-3 text-center text-sm font-semibold text-red-600">{error} <button type="button" onClick={() => void load()} className="ml-1 underline">Try again</button></p>}
+      </div>
       </div>
     </div>
   );
