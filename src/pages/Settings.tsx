@@ -1,5 +1,5 @@
 import { EmailCard } from '../components/email/EmailCard';
-import { Mail } from 'lucide-react';
+import { ChevronRight, Mail } from 'lucide-react';
 import { PaymentSettings } from '../components/payments/PaymentSettings';
 import { usePreferences } from '../context/PreferencesContext';
 import { LANGUAGES, type LanguageName } from '../i18n/translations';
@@ -32,7 +32,6 @@ import {
   AlertTriangle,
   UserX,
   PhoneCall,
-  Eye,
   Smartphone, BadgeCheck, FileText, HardDrive, Volume2 } from 'lucide-react';
 import { ConfirmIdentityDialog } from '../components/PlaceSettings';
 import { echatAlert } from '../components/EchatDialog';
@@ -319,100 +318,48 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       <div className="min-w-0 space-y-6">
       {/* Security & Privacy: its own page (back arrow + title), nothing else of Settings around it. */}
       {activeTab === 'security' ? <SecurityPrivacy onBack={() => { setActiveTab('privacy'); window.scrollTo({ top: 0 }); }} /> : <>
-      {/* Settings Header */}
-      <div className="bg-white rounded-lg p-6 border border-[#DADDE1]">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-md bg-[#E7F1EC] text-[#0B5C3F] flex items-center justify-center font-bold">
-            <SettingsIcon size={22} />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">Settings & Privacy</h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Control your visibility, appearance, security, and account preferences
-            </p>
-          </div>
-        </div>
-
-        {/* Navigation Tabs (phones; computers use the menu on the left) */}
-        <div className="flex gap-2 mt-6 overflow-x-auto border-b border-slate-100 pb-1 [scrollbar-width:none] md:hidden">
-          <button
-            onClick={() => setActiveTab('security')}
-            className="shrink-0 px-4 py-2 rounded-md text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer text-slate-600 hover:bg-slate-100"
-          >
-            <ShieldCheck size={16} />
-            Security
-          </button>
-
-          <button
-            onClick={() => setActiveTab('privacy')}
-            className={`px-4 py-2 rounded-md text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
-              activeTab === 'privacy'
-                ? 'bg-[#0B5C3F] text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Shield size={16} />
-            Privacy
-          </button>
-
-          <button
-            onClick={() => setActiveTab('settings')}
-            className={`px-4 py-2 rounded-md text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
-              activeTab === 'settings'
-                ? 'bg-[#0B5C3F] text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <SettingsIcon size={16} />
-            Preferences
-          </button>
-
-          <button
-            onClick={() => setActiveTab('profile')}
-            className={`px-4 py-2 rounded-md text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
-              activeTab === 'profile'
-                ? 'bg-[#0B5C3F] text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <UserIcon size={16} />
-            Edit Profile
-          </button>
+      {/* Title and tabs (Facebook style): a plain page title, then text tabs with a green line under the open one.
+          Phones only; computers use the menu on the left. */}
+      <div className="md:hidden">
+        <h1 className="px-1 pb-2 text-2xl font-bold text-[#1A1A1A]">Settings &amp; privacy</h1>
+        <div role="tablist" aria-label="Settings sections" className="flex overflow-x-auto border-b border-[#DADDE1] [scrollbar-width:none]" data-testid="settings-tabs">
+          {([['security', 'Security'], ['privacy', 'Privacy'], ['settings', 'Preferences'], ['profile', 'Edit profile']] as const).map(([tab, label]) => (
+            <button key={tab} type="button" role="tab" aria-selected={activeTab === tab} onClick={() => setActiveTab(tab)}
+              className={`-mb-px shrink-0 border-b-[3px] px-3.5 py-2.5 text-[15px] font-semibold transition-colors ${activeTab === tab ? 'border-[#0B5C3F] text-[#0B5C3F]' : 'border-transparent text-[#65676B] hover:text-[#1A1A1A]'}`}>{label}</button>
+          ))}
         </div>
       </div>
+      <h1 className="hidden text-2xl font-bold text-[#1A1A1A] md:block">Settings &amp; privacy</h1>
 
-      {/* Payment Settings (phones: card; computers: left menu) */}
-      <button type="button" onClick={() => { setActiveTab('payments'); window.setTimeout(() => document.getElementById('payment-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }} className="flex w-full items-center gap-3 rounded-lg border border-[#DADDE1] bg-white p-4 text-left hover:bg-slate-50 md:hidden">
-        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-[#E7F1EC] text-[#0B5C3F]"><Smartphone size={24} /></span>
-        <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-slate-900">Payment Settings</span><span className="block text-xs text-slate-500">Orange Money number for buyers and withdrawals</span></span>
-        <span className="shrink-0 rounded-md bg-[#0B5C3F] px-3.5 py-2 text-xs font-bold text-white">Open</span>
-      </button>
+      {/* Account shortcuts: one plain list (rows with a chevron), not a card per item. */}
+      <div className="divide-y divide-[#E4E6EB] overflow-hidden rounded-lg border border-[#DADDE1] bg-white" data-testid="settings-shortcuts">
+        {/* Payment Settings (phones; computers: left menu) */}
+        <button type="button" onClick={() => { setActiveTab('payments'); window.setTimeout(() => document.getElementById('payment-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }} className="flex min-h-[60px] w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-[#F0F2F5] md:hidden">
+          <Smartphone size={22} className="shrink-0 text-[#65676B]" />
+          <span className="min-w-0 flex-1"><span className="block text-[15px] font-semibold text-[#1A1A1A]">Payment settings</span><span className="block text-[13px] text-[#65676B]">Orange Money number for buyers and withdrawals</span></span>
+          <ChevronRight size={18} className="shrink-0 text-[#8A8D91]" />
+        </button>
+        {/* Paid blue tick */}
+        <button type="button" onClick={openMyVerification} className="flex min-h-[60px] w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-[#F0F2F5]">
+          <BadgeCheck size={22} className="shrink-0 text-[#65676B]" />
+          <span className="min-w-0 flex-1"><span className="block text-[15px] font-semibold text-[#1A1A1A]">My verification</span><span className="block text-[13px] text-[#65676B]">Blue tick status, expiry date and renew (Le 150/month)</span></span>
+          <ChevronRight size={18} className="shrink-0 text-[#8A8D91]" />
+        </button>
+        {/* Echat Chat (separate chat app, same account): "Get" only where it is not installed on this device */}
+        <button type="button" onClick={openOrInstallMessenger} className="flex min-h-[60px] w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-[#F0F2F5]" data-testid="settings-echat-chat" data-installed={chatInstalled ? 'yes' : 'no'}>
+          <img src="/chat/icon-192.png" alt="" className="h-[22px] w-[22px] shrink-0 rounded-[6px]" />
+          <span className="min-w-0 flex-1"><span className="block text-[15px] font-semibold text-[#1A1A1A]">{chatInstalled ? 'Open Echat Chat' : 'Get Echat Chat'}</span><span className="block text-[13px] text-[#65676B]">{chatInstalled ? 'Installed on this device. Same account, same chats.' : 'Faster, low-data chats and calls. Same account, same chats.'}</span></span>
+          <ChevronRight size={18} className="shrink-0 text-[#8A8D91]" />
+        </button>
+      </div>
       {activeTab === 'payments' && <div id="payment-settings"><PaymentSettings /></div>}
-
-      {/* Paid blue tick */}
-      <button type="button" onClick={openMyVerification} className="flex w-full items-center gap-3 rounded-lg border border-[#DADDE1] bg-white p-4 text-left hover:bg-slate-50">
-        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-[#E7F1EC] text-[#0B5C3F]"><BadgeCheck size={24} /></span>
-        <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-slate-900">My Verification</span><span className="block text-xs text-slate-500">Blue tick status, expiry date and renew (Le 150/month)</span></span>
-        <span className="shrink-0 rounded-md bg-[#0B5C3F] px-3.5 py-2 text-xs font-bold text-white">Open</span>
-      </button>
-
-      {/* Echat Chat (separate chat app, same account): "Get" only where it is not installed on this device */}
-      <div className="flex items-center gap-3 rounded-lg border border-[#DADDE1] bg-white p-4" data-testid="settings-echat-chat" data-installed={chatInstalled ? 'yes' : 'no'}>
-        <img src="/chat/icon-192.png" alt="" className="h-12 w-12 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold text-slate-900">{chatInstalled ? 'Echat Chat' : 'Get Echat Chat'}</p>
-          <p className="text-xs text-slate-500">{chatInstalled ? 'Installed on this device. Same account, same chats.' : 'Faster, low-data chats and calls. Same account, same chats.'}</p>
-        </div>
-        <button type="button" onClick={openOrInstallMessenger} className="shrink-0 rounded-md bg-[#0B5C3F] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#094A33]">{chatInstalled ? 'Open Echat Chat' : 'Get Echat Chat'}</button>
-      </div>
 
       {/* TAB 1: PRIVACY */}
       {activeTab === 'privacy' && (
-        <div className="bg-white rounded-lg p-6 border border-[#DADDE1] space-y-6">
+        <div className="bg-white rounded-lg p-4 sm:p-5 border border-[#DADDE1] space-y-5">
           <div>
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Eye size={18} className="text-[#0B5C3F]" />
-              Audience & Visibility
+            <h2 className="text-[17px] font-bold text-[#1A1A1A]">
+              Audience and visibility
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Choose who can see your content and reach out to you on Echat
@@ -422,7 +369,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           <div className="space-y-4 max-w-xl">
             {/* Who can see posts */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              <label className="block text-[14px] font-semibold text-[#1A1A1A] mb-1.5">
                 Who can see your posts?
               </label>
               <select
@@ -438,7 +385,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
             {/* Who can call me */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              <label className="block text-[14px] font-semibold text-[#1A1A1A] mb-1.5">
                 Who can call you with Live Video & Audio?
               </label>
               <select
@@ -517,10 +464,9 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
       {/* TAB 2: GENERAL PREFERENCES & SETTINGS */}
       {activeTab === 'settings' && (
-        <div className="bg-white rounded-lg p-6 border border-[#DADDE1] space-y-6">
+        <div className="bg-white rounded-lg p-4 sm:p-5 border border-[#DADDE1] space-y-5">
           <div>
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <SettingsIcon size={18} className="text-[#0B5C3F]" />
+            <h2 className="text-[17px] font-bold text-[#1A1A1A]">
               {t('general_preferences')}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -531,7 +477,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           <div className="space-y-6 max-w-xl">
             {/* Dark / Light Mode */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+              <label className="block text-[14px] font-semibold text-[#1A1A1A] mb-2">
                 {t('appearance_theme')}
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -563,7 +509,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
             {/* Language Selector */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+              <label className="block text-[14px] font-semibold text-[#1A1A1A] mb-1.5 flex items-center gap-1.5">
                 <Globe size={14} className="text-[#0B5C3F]" />
                 {t('language')}
               </label>
@@ -580,31 +526,31 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
             {/* Chats: the same settings as a chat's 3-dot menu, saved on the account */}
             {user && <div id="chat-settings" className="space-y-1 pt-4 border-t border-slate-100">
-              <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Chats</h3>
+              <h3 className="text-[14px] font-semibold text-[#1A1A1A]">Chats</h3>
               <ChatSettingsSection uid={user.id} />
             </div>}
 
             {/* Data & Storage */}
             <div id="data-storage" className="space-y-3 pt-4 border-t border-slate-100">
-              <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Data &amp; Storage</h3>
+              <h3 className="text-[14px] font-semibold text-[#1A1A1A]">Data &amp; Storage</h3>
               <LowDataSettingsCard />
             </div>
 
             {/* eChat sounds (Like pop, post chime, new message chime) */}
             <div id="sounds" className="space-y-3 pt-4 border-t border-slate-100">
-              <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Sounds</h3>
+              <h3 className="text-[14px] font-semibold text-[#1A1A1A]">Sounds</h3>
               <SoundsToggle />
             </div>
 
             {/* App permissions: what is on / off, turn on again */}
             <div id="app-permissions" className="space-y-3 pt-4 border-t border-slate-100">
-              <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">App permissions</h3>
+              <h3 className="text-[14px] font-semibold text-[#1A1A1A]">App permissions</h3>
               <AppPermissionsCard />
             </div>
 
             {/* Notifications Toggle */}
             <div className="space-y-3 pt-4 border-t border-slate-100">
-              <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+              <h3 className="text-[14px] font-semibold text-[#1A1A1A]">
                 {t('notifications_audio')}
               </h3>
 
@@ -706,11 +652,10 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
       {/* TAB 3: EDIT PROFILE */}
       {activeTab === 'profile' && (
-        <div className="bg-white rounded-lg p-6 border border-[#DADDE1] space-y-6">
+        <div className="bg-white rounded-lg p-4 sm:p-5 border border-[#DADDE1] space-y-5">
           <div>
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <UserIcon size={18} className="text-[#0B5C3F]" />
-              Edit Profile Information
+            <h2 className="text-[17px] font-bold text-[#1A1A1A]">
+              Edit profile
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Update your profile picture, cover photo, bio and password
@@ -724,7 +669,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
           <form onSubmit={handleSaveProfile} className="space-y-4 max-w-xl">
             {/* Name */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+              <label className="block text-[14px] font-semibold text-[#1A1A1A] mb-1">
                 Display Name *
               </label>
               <input
@@ -741,7 +686,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
             {/* Bio */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+              <label className="block text-[14px] font-semibold text-[#1A1A1A] mb-1">
                 Bio
               </label>
               <textarea
@@ -756,7 +701,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
             {/* Location & Work */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className="block text-[14px] font-semibold text-[#1A1A1A] mb-1">
                   Location
                 </label>
                 <input
@@ -768,7 +713,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className="block text-[14px] font-semibold text-[#1A1A1A] mb-1">
                   Work / Profession
                 </label>
                 <input
@@ -809,7 +754,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
             <form onSubmit={handleChangePassword} className="space-y-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className="block text-[14px] font-semibold text-[#1A1A1A] mb-1">
                   Current Password
                 </label>
                 <input
@@ -823,7 +768,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  <label className="block text-[14px] font-semibold text-[#1A1A1A] mb-1">
                     New Password
                   </label>
                   <input
@@ -835,7 +780,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  <label className="block text-[14px] font-semibold text-[#1A1A1A] mb-1">
                     Confirm New Password
                   </label>
                   <input
