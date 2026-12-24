@@ -10,6 +10,7 @@ import {
   DEFAULT_EDIT, IMAGE_SECONDS, MAX_STORY_SECONDS, createCarouselStory, ensureSoundsSeeded, extractHashtags, listenSavedSounds, listenSoundUseCounts,
   createVoiceStory, uploadMedia, validateMediaFile, type MediaEdit, type SavedSound
 } from '../../services/reels/reelsStore';
+import { newPostId } from '../../services/postOutbox';
 import { loadNewStatusAudience, statusFields, type StatusSurface } from '../../services/statusPrivacy';
 import { StatusAudiencePicker } from './StatusAudiencePicker';
 import { StoryViewer, type StoryGroup, type StoryMusic } from './StoryViewer';
@@ -73,6 +74,10 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
   const [error, setError] = useState('');
   const cancelUpload = useRef<() => void>(() => {});
   const cancelled = useRef(false);
+  const publishing = useRef(false);
+  const storyId = useRef<{ files: File[]; id: string } | null>(null);
+  const uploaded = useRef(new Map<File, string>());
+  const voiceIds = useRef(new Map<File, string>());
   const fileInput = useRef<HTMLInputElement>(null);
 
   const isVideo = items[0]?.kind === 'video';
@@ -200,6 +205,13 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
   const publish = async () => {
     if (!user || !uid) { setError('Please sign in again.'); return; }
     if (!items.length) { setError('Add at least one photo or video.'); return; }
+    // One tap = one story: extra taps while it is sharing are ignored, and every try for the same photos / videos
+    // uses the same story id (Retry or a tap after a slow try can never make a copy).
+    if (publishing.current) return;
+    publishing.current = true;
+    const files = items.map(item => item.file);
+    if (!storyId.current || storyId.current.files.length !== files.length || storyId.current.files.some((file, index) => file !== files[index])) storyId.current = { files, id: newPostId() };
+    const id = storyId.current.id;
     setError('');
     cancelled.current = false;
     setProgress(0);
@@ -207,9 +219,14 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
       const total = items.length + (music?.file ? 1 : 0);
       const mediaUrls: string[] = [];
       for (const [index, item] of items.entries()) {
+        // Uploaded on an earlier try: not uploaded again.
+        const done = uploaded.current.get(item.file);
+        if (done) { mediaUrls.push(done); continue; }
         const upload = uploadMedia('stories', uid, item.file, percent => setProgress(Math.round(((index + percent / 100) / total) * 92)));
         cancelUpload.current = upload.cancel;
-        mediaUrls.push(await upload.promise);
+        const url = await upload.promise;
+        uploaded.current.set(item.file, url);
+        mediaUrls.push(url);
         if (cancelled.current) return;
       }
       let musicUrl = music?.url || '';
@@ -222,7 +239,7 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
       setProgress(95);
       // Who sees it: worked out by the server from my Status privacy right now (or my close friends).
       const audience = await loadNewStatusAudience(surface, closeFriends);
-      const storyId = await createCarouselStory({
+      const savedId = await createCarouselStory({
         ...edit(),
         soundUrl: musicUrl,
         userId: uid,
@@ -236,9 +253,9 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
         stickers: [],
         fromReelId: '',
         ...statusFields(audience)
-      });
+      }, id);
       setProgress(100);
-      void api.notifyMentions('story', storyId, caption);
+      void api.notifyMentions('story', savedId, caption);
       playSound('post_done');
       const label = surface === 'chat' ? 'Status' : 'Story';
       onCreated(`${label} shared${items.length > 1 ? ` (${items.length} photos)` : ''}${audience.closeFriends ? ' with close friends' : ''}`);
@@ -247,12 +264,17 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
       setProgress(null);
       const message = friendlyError(err, 'Upload failed. Please try again.');
       setError(/permission/i.test(message) ? 'Could not post. Verify your account, then try again.' : message);
+    } finally {
+      publishing.current = false;
     }
   };
 
   /** Voice story: upload the recording (stories/audio), then save it as a 24-hour story. */
   const publishVoice = async (recording: VoiceRecording) => {
     if (!user || !uid) throw new Error('Please sign in again.');
+    // The same id for every try with this recording: never two copies of one voice story.
+    const voiceId = voiceIds.current.get(recording.file) || newPostId();
+    voiceIds.current.set(recording.file, voiceId);
     const audioUrl = await api.uploadFile(recording.file, undefined, 'echat/stories/audio');
     const audience = await loadNewStatusAudience(surface, closeFriends);
     try {
@@ -261,7 +283,7 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
         userId: uid, userName: user.name, userAvatar: user.avatar || '', audioUrl,
         duration: recording.duration, backgroundColor: recording.backgroundColor, waveform: recording.waveform,
         allowedViewers, status
-      });
+      }, voiceId);
     } catch (err) {
       throw new Error(/permission/i.test(String((err as Error)?.message)) ? 'Could not post. Verify your account, then try again.' : 'Could not save your voice story. Please try again.');
     }

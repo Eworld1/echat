@@ -38,6 +38,7 @@ import type { V2MarketListing } from './services/v2Market';
 import { Film, Home, Menu, MessageSquare, ShoppingBag } from 'lucide-react';
 import { resumeOutbox } from './services/backgroundPost';
 import { resumeDeletes } from './services/deleteQueue';
+import { resumeComments } from './services/commentOutbox';
 import { lazyPage } from './utils/lazyPage';
 
 const GuestExplore = lazyPage(() => import('./components/GuestExplore').then(module => ({ default: module.GuestExplore })));
@@ -115,7 +116,7 @@ export function MainApp() {
   // (the page's own splash already showed while the code loaded, so the total stays under ~1.5 s).
   useEffect(() => { const timer = window.setTimeout(() => setSplashElapsed(true), 700); return () => window.clearTimeout(timer); }, []);
   // Posts not saved yet (closed app, refresh, no network): carry on in the background, same ids, no copies.
-  useEffect(() => { if (user?.id) { void resumeOutbox(user.id); resumeDeletes(user.id); } }, [user?.id]);
+  useEffect(() => { if (user?.id) { void resumeOutbox(user.id); resumeDeletes(user.id); resumeComments(user.id); } }, [user?.id]);
   useEffect(() => { if (!splashElapsed || isLoading) return; const timer = window.setTimeout(() => setSplashHidden(true), 200); return () => window.clearTimeout(timer); }, [splashElapsed, isLoading]);
 
   const [currentView, setCurrentView] = useState<AppView>('feed');

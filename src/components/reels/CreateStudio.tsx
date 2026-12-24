@@ -14,6 +14,7 @@ import {
   createReel, createStory, ensureSoundsSeeded, extractHashtags, filterCss, listenSavedSounds, listenSoundUseCounts, uploadMedia, validateMediaFile,
   type Audience, type DuetSource, type MediaEdit, type MediaType, type Overlay, type PlaybackSpeed, type SavedSound, type StorySticker
 } from '../../services/reels/reelsStore';
+import { newPostId } from '../../services/postOutbox';
 import { friendlyError } from '../../services/friendlyError';
 import { useMentions } from '../MentionPicker';
 import { api } from '../../services/api';
@@ -87,6 +88,10 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
   const [paused, setPaused] = useState(false);
   const playerRef = useRef<MediaPlayerHandle>(null);
   const previewBoxRef = useRef<HTMLDivElement>(null);
+  const publishing = useRef(false);
+  const publishIds = useRef<{ file: File; reel: string; story: string; alsoStory: string } | null>(null);
+  const uploadedMedia = useRef<{ file: File; url: string } | null>(null);
+  const uploadedCover = useRef<{ file: File; url: string } | null>(null);
 
   // sound library
   const [soundTab, setSoundTab] = useState<'trending' | 'saved'>('trending');
@@ -259,20 +264,36 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
     if (!file || !user || !uid) { setSubmitError('Please sign in again.'); return; }
     if (caption.length > 2200) { setSubmitError('Caption must be 2,200 characters or less.'); return; }
     if (mediaType === 'video' && (duration > maxSeconds + 0.5 || edit.trimEnd - edit.trimStart > maxSeconds + 0.5)) { setSubmitError(VIDEO_TOO_LONG); return; }
+    // One tap = one reel / story: extra taps while it is publishing are ignored.
+    if (publishing.current) return;
+    publishing.current = true;
     setSubmitError('');
     setPaused(true);
     setProgress(0);
+    // The same ids on every try for this video / photo, so Retry (or a tap after a slow try) can never make a copy.
+    if (!publishIds.current || publishIds.current.file !== file) publishIds.current = { file, reel: newPostId(), story: newPostId(), alsoStory: newPostId() };
+    const ids = publishIds.current;
     try {
       const folder = mode === 'story' ? 'stories' : 'reels';
-      const mediaUpload = uploadMedia(folder, uid, file, percent => setProgress(Math.round(percent * 0.85)));
-      cancelUpload.current = mediaUpload.cancel;
-      const mediaUrl = await mediaUpload.promise;
+      // Already uploaded on an earlier try: not uploaded again.
+      const done = uploadedMedia.current;
+      let mediaUrl = done && done.file === file ? done.url : '';
+      if (!mediaUrl) {
+        const mediaUpload = uploadMedia(folder, uid, file, percent => setProgress(Math.round(percent * 0.85)));
+        cancelUpload.current = mediaUpload.cancel;
+        mediaUrl = await mediaUpload.promise;
+        uploadedMedia.current = { file, url: mediaUrl };
+      }
       // Videos without a chosen cover get Cloudinary's first frame as the cover image.
       let coverUrl = mediaType === 'image' ? mediaUrl : cloudinaryVideoPoster(mediaUrl);
       if (coverFile && mediaType === 'video') {
-        const coverUpload = uploadMedia('covers', uid, coverFile, percent => setProgress(85 + Math.round(percent * 0.1)));
-        cancelUpload.current = coverUpload.cancel;
-        coverUrl = await coverUpload.promise.catch(error => { console.error('[Echat upload] cover upload failed (reel still posts)', error); return cloudinaryVideoPoster(mediaUrl); });
+        const doneCover = uploadedCover.current;
+        if (doneCover && doneCover.file === coverFile) coverUrl = doneCover.url;
+        else {
+          const coverUpload = uploadMedia('covers', uid, coverFile, percent => setProgress(85 + Math.round(percent * 0.1)));
+          cancelUpload.current = coverUpload.cancel;
+          coverUrl = await coverUpload.promise.then(url => { uploadedCover.current = { file: coverFile, url }; return url; }).catch(error => { console.error('[Echat upload] cover upload failed (reel still posts)', error); return cloudinaryVideoPoster(mediaUrl); });
+        }
       }
       setProgress(96);
       const finalEdit: MediaEdit = { ...edit, trimEnd: mediaType === 'image' ? IMAGE_SECONDS : (edit.trimEnd || Math.min(duration, maxSeconds)) };
@@ -280,7 +301,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
       if (mode === 'story') {
         // Who sees it: the server works it out from my Status privacy now (or my close friends).
         const status = statusFields(await loadNewStatusAudience(surface, closeFriends));
-        await createStory({ ...finalEdit, userId: uid, userName: user.name, userAvatar: user.avatar || '', mediaUrl, mediaType, coverUrl, stickers, fromReelId: '', ...status });
+        await createStory({ ...finalEdit, userId: uid, userName: user.name, userAvatar: user.avatar || '', mediaUrl, mediaType, coverUrl, stickers, fromReelId: '', ...status }, ids.story);
         setProgress(100);
         playSound('post_done');
         onCreated(`${surface === 'chat' ? 'Status' : 'Story'} shared${status.closeFriends ? ' with close friends' : ''}`);
@@ -304,9 +325,9 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
         isStoryAlso: alsoStory,
         duetOf,
         remixOf: preset?.remixOf || ''
-      });
+      }, ids.reel);
       if (alsoStory) {
-        await loadNewStatusAudience('eworld', false).then(audience => createStory({ ...finalEdit, userId: uid, userName: user.name, userAvatar: user.avatar || '', mediaUrl, mediaType, coverUrl, stickers: [], fromReelId: reelId, ...statusFields(audience) })).catch(error => console.error('[Echat upload] could not also share to Story', error));
+        await loadNewStatusAudience('eworld', false).then(audience => createStory({ ...finalEdit, userId: uid, userName: user.name, userAvatar: user.avatar || '', mediaUrl, mediaType, coverUrl, stickers: [], fromReelId: reelId, ...statusFields(audience) }, ids.alsoStory)).catch(error => console.error('[Echat upload] could not also share to Story', error));
       }
       setProgress(100);
       void api.notifyMentions('reel', reelId, caption, tagged.length > 0);
@@ -316,6 +337,8 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
       console.error('[Echat upload] publish failed', error);
       setProgress(null);
       setSubmitError(friendlyError(error, 'Upload failed. Please try again.'));
+    } finally {
+      publishing.current = false;
     }
   };
 

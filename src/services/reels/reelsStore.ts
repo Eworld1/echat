@@ -362,11 +362,30 @@ export function uploadMedia(folder: 'reels' | 'stories' | 'covers', uid: string,
 
 export type NewReel = Omit<Reel, 'id' | 'views' | 'likesCount' | 'commentsCount' | 'createdAt'>;
 
-export async function createReel(input: NewReel): Promise<string> {
-  const ref = doc(collection(db, 'reels'));
-  await setDoc(ref, clean({ ...input, views: 0, likesCount: 0, commentsCount: 0, createdAt: Date.now() }));
-  if (input.soundId) void bumpSoundUse(input.soundId);
-  return ref.id;
+/**
+ * One tap = one reel / story: it is saved under the id made when Publish was tapped (id). Tapping again
+ * after a slow or failed try finds it already saved and stops there: never a second copy, and the saved
+ * one is never overwritten (its views and likes stay).
+ */
+async function createOnce(path: 'reels' | 'stories', id: string | undefined, data: () => Record<string, unknown>): Promise<{ id: string; created: boolean }> {
+  const ref = id ? doc(db, path, id) : doc(collection(db, path));
+  if (id) {
+    const existing = await getDoc(ref).catch(() => null);
+    if (existing?.exists()) return { id: ref.id, created: false };
+  }
+  try {
+    await setDoc(ref, data());
+  } catch (error) {
+    if (id && (error as { code?: string })?.code === 'permission-denied' && (await getDoc(ref).catch(() => null))?.exists()) return { id: ref.id, created: false };
+    throw error;
+  }
+  return { id: ref.id, created: true };
+}
+
+export async function createReel(input: NewReel, id?: string): Promise<string> {
+  const saved = await createOnce('reels', id, () => clean({ ...input, views: 0, likesCount: 0, commentsCount: 0, createdAt: Date.now() }));
+  if (saved.created && input.soundId) void bumpSoundUse(input.soundId);
+  return saved.id;
 }
 
 /** Public reels + reels shared with me (friends / only me), merged and de-duplicated by the caller. */
@@ -554,12 +573,11 @@ export function reelSound(reel: Pick<Reel, 'id' | 'soundId' | 'soundName' | 'sou
 
 export type NewStory = Omit<Story, 'id' | 'views' | 'createdAt' | 'expiresAt'>;
 
-export async function createStory(input: NewStory): Promise<string> {
-  const ref = doc(collection(db, 'stories'));
+export async function createStory(input: NewStory, id?: string): Promise<string> {
   const now = Date.now();
-  await setDoc(ref, clean({ ...input, userAvatar: shareableAvatar(input.userAvatar), views: 0, createdAt: now, expiresAt: now + STORY_TTL_MS }));
-  if (/^(trend|sfx)_\d{2}$/.test(input.soundId)) void bumpSoundUse(input.soundId); // built-in library only
-  return ref.id;
+  const saved = await createOnce('stories', id, () => clean({ ...input, userAvatar: shareableAvatar(input.userAvatar), views: 0, createdAt: now, expiresAt: now + STORY_TTL_MS }));
+  if (saved.created && /^(trend|sfx)_\d{2}$/.test(input.soundId)) void bumpSoundUse(input.soundId); // built-in library only
+  return saved.id;
 }
 
 export function listenStories(uid: string, onStories: (stories: Story[]) => void, onError: (error: Error) => void): Unsubscribe {
@@ -764,7 +782,7 @@ export function countStoryShare(storyId: string): void {
 
 /** New TikTok-style story: up to 10 photos (or 1 video) + caption + background music. */
 export type NewCarouselStory = Omit<NewStory, 'mediaUrl' | 'mediaType' | 'coverUrl'> & { mediaUrls: string[]; mediaTypes: MediaType[]; coverUrl?: string };
-export async function createCarouselStory(input: NewCarouselStory): Promise<string> {
+export async function createCarouselStory(input: NewCarouselStory, id?: string): Promise<string> {
   const mediaUrls = input.mediaUrls.slice(0, 10);
   const mediaTypes = input.mediaTypes.slice(0, mediaUrls.length);
   if (!mediaUrls.length) throw new Error('Add at least one photo or video.');
@@ -785,7 +803,7 @@ export async function createCarouselStory(input: NewCarouselStory): Promise<stri
     savesCount: 0,
     sharesCount: 0,
     isActive: true
-  });
+  }, id);
 }
 /**
  * Voice story: the recording is uploaded to Cloudinary (echat/stories/audio) and saved like any story
@@ -795,7 +813,7 @@ export async function createCarouselStory(input: NewCarouselStory): Promise<stri
 export interface NewVoiceStory { userId: string; userName: string; userAvatar: string; audioUrl: string; duration: number; backgroundColor: string; waveform: number[]; allowedViewers: string[]; status?: StatusExtras }
 /** Saved with a new Echat Chat status (services/statusPrivacy statusFields). */
 export type StatusExtras = Pick<Story, 'placements' | 'closeFriends' | 'allowSharing' | 'statusAudience'>;
-export async function createVoiceStory(input: NewVoiceStory): Promise<string> {
+export async function createVoiceStory(input: NewVoiceStory, id?: string): Promise<string> {
   const duration = Math.round(Math.min(60, Math.max(1, input.duration)) * 10) / 10;
   return createStory({
     ...DEFAULT_EDIT,
@@ -823,7 +841,7 @@ export async function createVoiceStory(input: NewVoiceStory): Promise<string> {
     backgroundColor: input.backgroundColor,
     waveform: input.waveform.slice(0, 64),
     ...(input.status || {})
-  });
+  }, id);
 }
 
 export async function deleteStory(id: string, ownerId = auth.currentUser?.uid || ''): Promise<void> {

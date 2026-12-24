@@ -1232,12 +1232,12 @@ class Database {
     this.save();
   }
 
-  addComment(postId: string, authorId: string, content: string, audio?: { url: string; duration: number }, parentId?: string): { post: Post; comment: Comment } | null {
+  addComment(postId: string, authorId: string, content: string, audio?: { url: string; duration: number }, parentId?: string, id?: string): { post: Post; comment: Comment } | null {
     const post = this.getPostById(postId);
     if (!post) return null;
     if (!post.comments) post.comments = [];
     const comment: Comment = {
-      id: 'comment_' + crypto.randomBytes(6).toString('hex'),
+      id: id || ('comment_' + crypto.randomBytes(6).toString('hex')),
       postId,
       authorId,
       content,
@@ -1362,7 +1362,7 @@ class Database {
     const now = Date.now();
     const story: Story = {
       ...extra,
-      id: 'story_' + crypto.randomBytes(6).toString('hex'),
+      id: extra.id || ('story_' + crypto.randomBytes(6).toString('hex')),
       authorId,
       type,
       mediaUrl,

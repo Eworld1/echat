@@ -1885,6 +1885,14 @@ app.post('/api/posts/:id/comment', (req: Request, res: Response) => {
   // A blocked person (either way), or someone who can't see the post, can't comment on it.
   { const target = db.getPostById(req.params.id); if (target && !db.canViewPost(target, authUser.id)) return res.status(403).json({ error: 'You can\'t comment on this post.', code: 'not-allowed' }); }
 
+  // One tap = one comment: a retry with the same id confirms the saved comment, never adds a second one.
+  const clientCommentId = clientContentId(req.body?.clientCommentId, 'comment_');
+  if (clientCommentId) {
+    if (deletedContentIds.has(clientCommentId)) return res.status(410).json({ error: 'This comment was deleted.', code: 'deleted' });
+    const host = db.getPostById(req.params.id);
+    const existing = host?.comments?.find(item => item.id === clientCommentId);
+    if (host && existing) return existing.authorId === authUser.id ? res.json(populatePost(host)) : res.status(409).json({ error: 'Please try again.', code: 'id-taken' });
+  }
   const text = typeof req.body.content === 'string' ? req.body.content.trim() : '';
   const audioUrl = typeof req.body.audioUrl === 'string' && /^https:\/\//i.test(req.body.audioUrl) ? req.body.audioUrl : '';
   const audioDuration = Number(req.body.audioDuration);
@@ -1899,7 +1907,7 @@ app.post('/api/posts/:id/comment', (req: Request, res: Response) => {
   const target = typeof req.body.parentId === 'string' && req.body.parentId ? db.getPostById(req.params.id)?.comments?.find(item => item.id === req.body.parentId) : undefined;
   if (req.body.parentId && !target) return res.status(404).json({ error: 'That comment was deleted.' });
   const parentId = target ? (target.parentId || target.id) : undefined;
-  const result = db.addComment(req.params.id, authUser.id, text, audioUrl ? { url: audioUrl, duration: Math.round(audioDuration) } : undefined, parentId);
+  const result = db.addComment(req.params.id, authUser.id, text, audioUrl ? { url: audioUrl, duration: Math.round(audioDuration) } : undefined, parentId, clientCommentId);
   if (!result) return res.status(404).json({ error: 'Post not found' });
   if (target && target.authorId !== authUser.id && !db.isBlockedBetween(target.authorId, authUser.id)) {
     const message = `${authUser.name} replied to your comment`;
@@ -2157,13 +2165,25 @@ app.post('/api/stories', (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
 
+  // One tap = one story: a retry with the same id gets the saved story back.
+  const clientStoryId = clientContentId(req.body?.clientStoryId, 'story_');
+  if (clientStoryId) {
+    if (deletedContentIds.has(clientStoryId)) return res.status(410).json({ error: 'This story was deleted.', code: 'deleted' });
+    const existing = db.getStoryById(clientStoryId);
+    if (existing) {
+      if (existing.authorId !== authUser.id) return res.status(409).json({ error: 'Please try again.', code: 'id-taken' });
+      const { allowedViewers: _list, requestKey: _key, ...shown } = existing;
+      void _list; void _key;
+      return res.json({ ...shown, author: db.sanitizeUser(authUser) });
+    }
+  }
   const { type, mediaUrl, text, backgroundGradient } = req.body;
   const closeFriends = req.body?.closeFriends === true;
   const surface = req.body?.surface === 'chat' ? 'chat' : 'eworld';
   // Saved with the status: who may see it (Status privacy / close friends), where it shows, and whether it may be shared.
   const { kind, people } = statusAudience(authUser, closeFriends);
   const placements = placementsFor(authUser, surface);
-  const story = db.createStory(authUser.id, type || 'image', mediaUrl, text, backgroundGradient, { allowedViewers: people.map(person => person.id), audience: kind, closeFriends: kind === 'close_friends', allowSharing: statusView(authUser).allowSharing, ...(placements ? { placements } : {}) });
+  const story = db.createStory(authUser.id, type || 'image', mediaUrl, text, backgroundGradient, { allowedViewers: people.map(person => person.id), audience: kind, closeFriends: kind === 'close_friends', allowSharing: statusView(authUser).allowSharing, ...(placements ? { placements } : {}), ...(clientStoryId ? { id: clientStoryId } : {}) });
   announceStory(story);
   const { allowedViewers: _list, ...shown } = story;
   void _list;
@@ -6507,6 +6527,13 @@ app.post('/api/:kind(pages|groups)/:id/posts/:postId/comments', (req: Request, r
   const found = findPlacePost(req, res, { approvedOnly: true });
   if (!found) return;
   const { authUser, kind, place, post } = found;
+  // One tap = one comment (same as Home): a retry with the same id gets the saved comment back.
+  const clientCommentId = clientContentId(req.body?.clientCommentId, 'pc_');
+  if (clientCommentId) {
+    if (deletedContentIds.has(clientCommentId)) return res.status(410).json({ error: 'This comment was deleted.', code: 'deleted' });
+    const existing = post.comments.find(item => item.id === clientCommentId);
+    if (existing) return existing.authorId === authUser.id ? res.status(201).json(existing) : res.status(409).json({ error: 'Please try again.', code: 'id-taken' });
+  }
   const content = typeof req.body?.content === 'string' ? req.body.content.trim().slice(0, 2000) : '';
   if (!content) return res.status(400).json({ error: 'Write a comment first' });
   // Who can comment: Pages everyone / followers / admins, Groups members / admins. Muted people wait.
@@ -6529,7 +6556,7 @@ app.post('/api/:kind(pages|groups)/:id/posts/:postId/comments', (req: Request, r
   // authorId stays the person (so they can edit / delete it); the name and picture are the Page's when acting as one.
   const acting = actingPageOf(req, authUser);
   const author = acting ? { id: authUser.id, name: acting.name, avatar: acting.avatar || '', pageId: acting.id } : { id: authUser.id, name: authUser.name, avatar: sharedAvatar(authUser) };
-  const comment: Comment = { id: 'pc_' + crypto.randomBytes(6).toString('hex'), postId: post.id, authorId: authUser.id, author, content, createdAt: Date.now(), likes: [], ...(parentId ? { parentId } : {}) };
+  const comment: Comment = { id: clientCommentId || ('pc_' + crypto.randomBytes(6).toString('hex')), postId: post.id, authorId: authUser.id, author, content, createdAt: Date.now(), likes: [], ...(parentId ? { parentId } : {}) };
   post.comments.push(comment);
   db.savePlaceChanges();
   notifyPlaceActivity(kind, place, post, authUser, 'post_comment', `${author.name} commented on your post in ${place.name}`);
@@ -6563,6 +6590,7 @@ app.delete('/api/:kind(pages|groups)/:id/posts/:postId/comments/:commentId', (re
   post.comments = post.comments.filter(item => item.id !== comment.id && item.parentId !== comment.id);
   if (comment.authorId !== authUser.id && post.authorId !== authUser.id) logActivity(place, authUser, 'Deleted a comment', comment.author?.name);
   db.savePlaceChanges();
+  deletedContentIds.add(comment.id);
   res.json({ success: true });
 });
 

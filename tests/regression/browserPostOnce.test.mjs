@@ -3,6 +3,7 @@
 // refresh, and is saved once when the internet is back. 3) Photo post refreshed during the upload: one post,
 // the photo uploaded once. 4) Delete a post that is not saved yet: gone at once, never comes back.
 // 5) Delete a saved post offline: gone at once (no "are you sure?"), stays gone after a refresh, deleted when online.
+// 6) Comment offline: shows at once, survives a refresh, saved once when online.
 // Never on screen: "Posting…", a percentage, "Posting failed", "Tap to Retry".
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -38,7 +39,7 @@ async function openBrowser() {
   const page = await browser.newPage();
   await page.setViewport(PHONE);
   const errors = [];
-  const net = { blockPosts: false, blockDeletes: false, holdUploads: false, uploadsDone: 0, held: 0, postCalls: 0, deleteCalls: 0 };
+  const net = { blockPosts: false, blockDeletes: false, blockComments: false, holdUploads: false, uploadsDone: 0, held: 0, postCalls: 0, deleteCalls: 0, commentCalls: 0 };
   // Firebase Analytics can't reach Google here (outside requests are blocked on purpose): only those are ignored.
   page.on('pageerror', error => { if (!/fetchDynamicConfig/.test(error.stack || '')) errors.push(error.stack || error.message); });
   await page.exposeFunction('__resign', token => (token ? resign(token) : token));
@@ -72,6 +73,10 @@ async function openBrowser() {
     if (request.method() === 'DELETE' && new URL(url).pathname.startsWith('/api/posts/')) {
       net.deleteCalls += 1;
       if (net.blockDeletes) return request.abort('internetdisconnected');
+    }
+    if (request.method() === 'POST' && /^\/api\/posts\/[^/]+\/comment$/.test(new URL(url).pathname)) {
+      net.commentCalls += 1;
+      if (net.blockComments) return request.abort('internetdisconnected');
     }
     const headers = { ...request.headers() };
     if (headers['x-firebase-id-token']) headers['x-firebase-id-token'] = resign(headers['x-firebase-id-token']);
@@ -207,6 +212,38 @@ describe('Echat Home: one tap = one post, silent background posting (real browse
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
       assert.ok(await waitFor(async () => (await savedCount(me, doomed)) === 0, 15000), 'deleted on the server when the internet came back');
       assert.equal(await cardsWith(page, doomed), 0);
+
+      // 6) Comment with no internet: shows at once ("Just now", never "Posting…"), survives a refresh, and is
+      // saved once when the internet is back.
+      const host = `Comment on me ${Date.now()}`;
+      await writePost(page, host);
+      assert.ok(await waitFor(async () => (await savedCount(me, host)) === 1, 15000), 'post saved');
+      const hostId = ((await call(me, 'GET', '/api/posts')).json.posts || []).find(post => post.content === host).id;
+      await page.waitForSelector(`#post-${hostId}`, { timeout: 8000 });
+      const openComments = () => page.evaluate(id => { const card = document.getElementById(`post-${id}`); const button = [...card.querySelectorAll('button')].find(item => /^comment$/i.test((item.innerText || '').trim()) || /^comment$/i.test(item.getAttribute('aria-label') || '')); button?.click(); return Boolean(button); }, hostId);
+      const box = `#post-${hostId} input[aria-label="Write a comment"]`;
+      net.blockComments = true;
+      assert.ok(await openComments(), 'Comment button');
+      await page.waitForSelector(box, { timeout: 8000 });
+      const words = `Offline comment ${Date.now()}`;
+      await page.type(box, words);
+      await page.evaluate(selector => document.querySelector(selector).closest('form').requestSubmit(), box);
+      const cardText = () => page.$eval(`#post-${hostId}`, el => el.innerText);
+      assert.ok(await waitFor(async () => (await cardText()).includes(words), 3000), 'the comment shows at once');
+      assert.ok(!/Posting|Sending/i.test(await cardText()), 'no "Posting…" on the comment');
+      assert.ok(await waitFor(async () => net.commentCalls >= 2, 15000), 'it kept trying quietly');
+      const savedComments = async () => { const full = (await call(me, 'GET', `/api/posts/${hostId}`)).json; return ((full.post || full).comments || []).filter(comment => comment.content === words).length; };
+      assert.equal(await savedComments(), 0, 'not saved while offline');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector(`#post-${hostId}`, { timeout: 25000 });
+      await openComments();
+      assert.ok(await waitFor(async () => (await cardText()).includes(words), 8000), 'still there after a refresh');
+      net.blockComments = false;
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      assert.ok(await waitFor(async () => (await savedComments()) === 1, 15000), 'saved when the internet came back');
+      await sleep(2500);
+      assert.equal(await savedComments(), 1, 'exactly one comment');
+      assert.equal((await cardText()).split(words).length - 1, 1, 'shown once');
 
       await page.screenshot({ path: path.join(SHOTS, 'post-once-home-phone.png') });
       assert.deepEqual(errors, [], 'no page errors');

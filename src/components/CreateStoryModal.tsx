@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { api } from '../services/api';
 import { Check, Image as ImageIcon, LoaderCircle, Type, Video, Volume2, VolumeX, X } from 'lucide-react';
 import { friendlyError } from '../services/friendlyError';
+import { newPostId } from '../services/postOutbox';
 import { useBackButton } from '../hooks/useBackButton';
 
 interface CreateStoryModalProps {
@@ -39,6 +40,8 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onCl
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const videoPreviewRef = useRef('');
+  const submitLock = useRef(false);
+  const storyIdRef = useRef('');
 
   useEffect(() => {
     if (!selectedPhoto.startsWith('blob:')) return;
@@ -129,7 +132,7 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onCl
   };
 
   const handleSubmit = async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || submitLock.current) return;
     if (mode === 'text' && !statusText.trim()) return;
     if (mode === 'image' && !selectedPhoto) {
       setError('Select a photo to share.');
@@ -144,6 +147,9 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onCl
       return;
     }
 
+    // One tap = one story: the same id on every try until it is shared (a retry can never make a copy).
+    submitLock.current = true;
+    if (!storyIdRef.current) storyIdRef.current = newPostId();
     setIsSubmitting(true);
     setError('');
     try {
@@ -160,8 +166,10 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onCl
         text: (mode === 'text' ? statusText : caption).trim() || undefined,
         backgroundGradient: mode === 'text' ? selectedGradient : undefined,
         surface,
-        closeFriends
+        closeFriends,
+        clientStoryId: storyIdRef.current
       });
+      storyIdRef.current = '';
 
       resetForm();
       onClose();
@@ -170,6 +178,7 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({ isOpen, onCl
       setError(friendlyError(submitError, 'Failed to share this story. Please try again.'));
     } finally {
       setIsSubmitting(false);
+      submitLock.current = false;
     }
   };
 

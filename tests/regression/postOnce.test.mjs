@@ -97,3 +97,47 @@ describe('deleting is safe to repeat (the phone retries deletes until the server
     assert.equal((await call(owner, 'GET', `/api/posts/${other.id}`)).status, 200, 'nothing else was touched');
   });
 });
+
+describe('comments and stories are saved once too', () => {
+  it('a Home comment sent 3 times with the same id is one comment', async () => {
+    const author = await newAccount('Comment Host');
+    const friend = await newAccount('Comment Writer');
+    const post = (await call(author, 'POST', '/api/posts', { content: 'Comment on me once', privacy: 'public' })).json;
+    const clientCommentId = randomUUID();
+    const answers = await Promise.all([1, 2, 3].map(() => call(friend, 'POST', `/api/posts/${post.id}/comment`, { content: 'Only once!', clientCommentId })));
+    answers.forEach(answer => assert.equal(answer.status, 200, JSON.stringify(answer.json)));
+    const full = (await call(author, 'GET', `/api/posts/${post.id}`)).json;
+    const comments = (full.post || full).comments.filter(comment => comment.content === 'Only once!');
+    assert.equal(comments.length, 1, 'one comment');
+    assert.equal(comments[0].id, `comment_${hex(clientCommentId)}`);
+    assert.equal((await call(author, 'POST', `/api/posts/${post.id}/comment`, { content: 'Take over', clientCommentId })).status, 409, 'nobody else can use that id');
+  });
+
+  it('a Group comment sent twice with the same id is one comment', async () => {
+    const admin = await newAccount('Group Comment Admin');
+    const group = (await call(admin, 'POST', '/api/groups', { name: `Comment Group ${Date.now()}`, privacy: 'public', description: 'tests' })).json;
+    const groupId = group.id || group.group?.id;
+    const post = (await call(admin, 'POST', `/api/groups/${groupId}/posts`, { content: 'Group post for comments' })).json;
+    const clientCommentId = randomUUID();
+    const first = await call(admin, 'POST', `/api/groups/${groupId}/posts/${post.id}/comments`, { content: 'Group once', clientCommentId });
+    const second = await call(admin, 'POST', `/api/groups/${groupId}/posts/${post.id}/comments`, { content: 'Group once', clientCommentId });
+    assert.equal(first.status, 201, JSON.stringify(first.json));
+    assert.equal(second.json.id, first.json.id);
+    assert.equal(first.json.id, `pc_${hex(clientCommentId)}`);
+    const now = (await call(admin, 'GET', `/api/groups/${groupId}`)).json;
+    const saved = (now.posts || now.group?.posts || []).find(item => item.id === post.id);
+    assert.equal(saved.comments.filter(comment => comment.content === 'Group once').length, 1);
+  });
+
+  it('a story shared twice with the same id is one story', async () => {
+    const person = await newAccount('Story Once');
+    const clientStoryId = randomUUID();
+    const first = await call(person, 'POST', '/api/stories', { type: 'text', text: 'One story', backgroundGradient: 'plain', clientStoryId });
+    const second = await call(person, 'POST', '/api/stories', { type: 'text', text: 'One story', backgroundGradient: 'plain', clientStoryId });
+    assert.equal(first.status, 200, JSON.stringify(first.json));
+    assert.equal(second.json.id, first.json.id);
+    assert.equal(first.json.id, `story_${hex(clientStoryId)}`);
+    const list = (await call(person, 'GET', '/api/stories')).json;
+    assert.equal((Array.isArray(list) ? list : list.stories || []).filter(story => story.text === 'One story').length, 1);
+  });
+});

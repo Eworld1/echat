@@ -18,6 +18,7 @@ import { SharesListModal } from './SharesListModal';
 import { openUserProfile } from '../utils/profileNav';
 import { playSound } from '../utils/sounds';
 import { deleteNow, isDeleted, useDeletedVersion } from '../services/deleteQueue';
+import { onCommentRefused, onCommentSaved, queueComment, serverCommentId, usePendingComments, type QueuedComment } from '../services/commentOutbox';
 
 /**
  * One Group / Page post, like Facebook: Like / Comment / Share (counts, who liked), comments with replies,
@@ -267,8 +268,14 @@ const CommentsBlock: React.FC<{
   const [editingId, setEditingId] = useState('');
   const [editText, setEditText] = useState('');
   const deletedVersion = useDeletedVersion();
+  const pendingQueued = usePendingComments({ kind: 'place', place: kind, placeId, postId }, uid);
+  const shown = useMemo(() => {
+    const saved = comments.filter(comment => !isDeleted('placeComment', comment.id) && !(comment.parentId && isDeleted('placeComment', comment.parentId)));
+    // My comments still being saved show at once ("Just now"); once the saved copy (same id) is here, only it shows.
+    const waiting: LocalComment[] = pendingQueued.filter(item => !saved.some(comment => comment.id === serverCommentId(item))).map(item => ({ id: serverCommentId(item), postId, authorId: item.author.id, author: item.author, content: item.text, createdAt: item.createdAt, likes: [], ...(item.rootId ? { parentId: item.rootId } : {}), sending: true }));
+    return [...saved, ...waiting];
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const shown = useMemo(() => comments.filter(comment => !isDeleted('placeComment', comment.id) && !(comment.parentId && isDeleted('placeComment', comment.parentId))), [comments, deletedVersion]);
+  }, [comments, deletedVersion, pendingQueued, postId]);
   const top = useMemo(() => shown.filter(comment => !comment.parentId).sort((a, b) => a.createdAt - b.createdAt), [shown]);
   const repliesOf = (id: string) => shown.filter(comment => comment.parentId === id).sort((a, b) => a.createdAt - b.createdAt);
 
@@ -277,17 +284,26 @@ const CommentsBlock: React.FC<{
     const body = text.trim();
     if (!body || !me) return;
     const parentId = replyTo ? (replyTo.parentId || replyTo.id) : undefined;
-    const temp: LocalComment = { id: `tmp_${++tempId}`, postId, authorId: uid, author: { id: uid, name: shownAs.name, avatar: shownAs.avatar }, content: body, createdAt: Date.now(), likes: [], ...(parentId ? { parentId } : {}), sending: true };
-    onComments([...commentsRef.current, temp]);
+    // Saved once in the background (services/commentOutbox): one id per comment, retried quietly until saved.
+    queueComment({ userId: uid, target: { kind: 'place', place: kind, placeId, postId }, text: body, parentId, rootId: parentId, author: { id: uid, name: shownAs.name, avatar: shownAs.avatar } });
     setText(''); setReplyTo(null);
-    api.addPlaceComment(kind, placeId, postId, body, parentId).then(saved => {
-      onComments(commentsRef.current.map(comment => comment.id === temp.id ? saved : comment));
-    }).catch(() => {
-      onComments(commentsRef.current.filter(comment => comment.id !== temp.id));
-      setText(current => current || body);
-      flash('Comment failed, try again');
-    });
   };
+  useEffect(() => {
+    const mine = (item: QueuedComment) => item.target.kind === 'place' && item.target.place === kind && item.target.placeId === placeId && item.target.postId === postId;
+    const stopSaved = onCommentSaved((item, result) => {
+      const saved = result as Comment | null;
+      if (!mine(item) || !saved?.id) return;
+      onComments([...commentsRef.current.filter(comment => comment.id !== saved.id), saved]);
+    });
+    // Refused for good (muted, not a member…): the words go back in the box, nothing is lost.
+    const stopRefused = onCommentRefused((item, error) => {
+      if (!mine(item)) return;
+      setText(current => current || item.text);
+      flash(friendlyError(error, 'Comment failed, try again'));
+    });
+    return () => { stopSaved(); stopRefused(); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, placeId, postId]);
 
   const toggleLike = (comment: LocalComment) => {
     if (comment.sending || !uid) return;
@@ -342,7 +358,7 @@ const CommentsBlock: React.FC<{
           )}
           {editingId !== comment.id && (
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 px-2 text-xs text-[#65676B]">
-              <span>{comment.sending ? 'Sending…' : when(comment.createdAt)}{comment.editedAt ? ' · Edited' : ''}</span>
+              <span>{comment.sending ? 'Just now' : when(comment.createdAt)}{comment.editedAt ? ' · Edited' : ''}</span>
               {!comment.sending && <>
                 <button type="button" onClick={() => toggleLike(comment)} aria-pressed={iLike} className={`font-semibold hover:underline ${iLike ? 'text-[#0B5C3F]' : ''}`}>Like{likeCount ? ` · ${likeCount}` : ''}</button>
                 <button type="button" onClick={() => { setReplyTo(comment); setText(''); window.setTimeout(() => inputRef.current?.focus(), 0); }} className="font-semibold hover:underline">Reply</button>

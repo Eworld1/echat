@@ -1121,11 +1121,11 @@ export const api = {
   },
 
   /** parentId: reply to that comment (Facebook-style thread). */
-  async commentPost(postId: string, content: string, audio?: { url: string; duration: number }, parentId?: string): Promise<Post> {
+  async commentPost(postId: string, content: string, audio?: { url: string; duration: number }, parentId?: string, clientCommentId?: string, asPage?: string): Promise<Post> {
     const res = await fetch(apiUrl(`/api/posts/${postId}/comment`), {
       method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify({ content, mentionIds: mentionIdsFor(content), ...(audio ? { audioUrl: audio.url, audioDuration: audio.duration } : {}), ...(parentId ? { parentId } : {}) })
+      headers: headersAs(asPage),
+      body: JSON.stringify({ content, mentionIds: mentionIdsFor(content), ...(audio ? { audioUrl: audio.url, audioDuration: audio.duration } : {}), ...(parentId ? { parentId } : {}), ...(clientCommentId ? { clientCommentId } : {}) })
     });
     const post = await readResponse<Post>(res, 'Failed to post comment');
     invalidateApiReadCache('posts');
@@ -1190,6 +1190,8 @@ export const api = {
     /** Echat Chat status: where it was made, and Close friends only. */
     surface?: 'chat' | 'eworld';
     closeFriends?: boolean;
+    /** One id per new story, reused on every retry (the server never saves it twice). */
+    clientStoryId?: string;
   }): Promise<Story> {
     const res = await fetch(apiUrl('/api/stories'), {
       method: 'POST',
@@ -1997,8 +1999,8 @@ export const api = {
     const res = await fetch(apiUrl(`${placePostPath(kind, placeId, postId)}/likes`), { headers: getHeaders() });
     return readResponse(res, 'Could not load likes');
   },
-  async addPlaceComment(kind: PlaceKindPath, placeId: string, postId: string, content: string, parentId?: string): Promise<Comment> {
-    const res = await fetch(apiUrl(`${placePostPath(kind, placeId, postId)}/comments`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ content, ...(parentId ? { parentId } : {}) }) });
+  async addPlaceComment(kind: PlaceKindPath, placeId: string, postId: string, content: string, parentId?: string, clientCommentId?: string, asPage?: string): Promise<Comment> {
+    const res = await fetch(apiUrl(`${placePostPath(kind, placeId, postId)}/comments`), { method: 'POST', headers: headersAs(asPage), body: JSON.stringify({ content, ...(parentId ? { parentId } : {}), ...(clientCommentId ? { clientCommentId } : {}) }) });
     return readResponse<Comment>(res, 'Comment failed, try again');
   },
   async editPlaceComment(kind: PlaceKindPath, placeId: string, postId: string, commentId: string, content: string): Promise<Comment> {

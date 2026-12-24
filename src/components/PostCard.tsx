@@ -62,6 +62,7 @@ import { mentionText, rememberMention } from '../utils/mentions';
 import { useMentions } from './MentionPicker';
 import { playSound } from '../utils/sounds';
 import { deleteNow, isDeleted, useDeletedVersion } from '../services/deleteQueue';
+import { onCommentRefused, onCommentSaved, queueComment, serverCommentId, usePendingComments } from '../services/commentOutbox';
 
 interface PostCardProps {
   post: Post;
@@ -139,7 +140,9 @@ const PostCardBody: React.FC<PostCardProps> = ({
    * its copy takes over; if it fails, the change is undone.
    */
   const [myReactionOverride, setMyReactionOverride] = useState<{ type: ReactionType | null } | null>(null);
-  const [tempComments, setTempComments] = useState<PostComment[]>([]);
+  // My comments still being saved (services/commentOutbox: kept on this phone, one id each, never sent twice).
+  const pendingComments = usePendingComments({ kind: 'post', postId: postFromFeed.id }, user?.id || '');
+  const tempComments = React.useMemo(() => pendingComments.map(item => ({ id: serverCommentId(item), postId: postFromFeed.id, authorId: item.author.id, author: item.author, content: item.text, createdAt: item.createdAt, likes: [] as string[], pending: true, ...(item.rootId ? { parentId: item.rootId } : {}) }) as PostComment), [pendingComments, postFromFeed.id]);
   const [commentLikeOverrides, setCommentLikeOverrides] = useState<Record<string, string[]>>({});
   const post: Post = React.useMemo(() => {
     let reactions = postFromFeed.reactions || [];
@@ -148,8 +151,8 @@ const PostCardBody: React.FC<PostCardProps> = ({
       if (myReactionOverride.type) reactions = [...reactions, { userId: user.id, type: myReactionOverride.type, createdAt: Date.now() }];
     }
     const saved = postFromFeed.comments || [];
-    // A temp comment hides as soon as the real one (same person, same words) is in the feed's copy.
-    const waiting = tempComments.filter(temp => !saved.some(item => item.authorId === temp.authorId && item.content === temp.content && item.createdAt >= temp.createdAt - 60_000));
+    // A waiting comment hides as soon as the saved one (same id) is in the feed's copy: never shown twice.
+    const waiting = tempComments.filter(temp => !saved.some(item => item.id === temp.id));
     const comments = [...saved, ...waiting].map(item => commentLikeOverrides[item.id] ? { ...item, likes: commentLikeOverrides[item.id] } : item);
     return { ...postFromFeed, reactions, comments };
   }, [postFromFeed, myReactionOverride, tempComments, commentLikeOverrides, user]);
@@ -510,25 +513,29 @@ const PostCardBody: React.FC<PostCardProps> = ({
     }
   };
 
-  // Instant comment: it shows in the list at once ("Posting…"), the server saves it in the background.
-  /** Send a comment or a reply: it shows at once ("Posting…"), the server saves it in the background. */
+  /**
+   * Send a comment or a reply: it shows at once ("Just now") and is saved in the background, once
+   * (services/commentOutbox: one id per comment, kept on this phone and retried quietly until saved).
+   */
   const submitComment = (text: string, parent?: { rootId: string; targetId: string }) => {
     if (!text || !user) return;
-    const tempId = `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const temp = { id: tempId, postId: post.id, authorId: user.id, author: { id: user.id, name: user.name, avatar: user.avatar }, content: text, createdAt: Date.now(), likes: [] as string[], pending: true, ...(parent ? { parentId: parent.rootId } : {}) } as PostComment;
-    setTempComments(list => [...list, temp]);
-    api.commentPost(post.id, text, undefined, parent?.targetId)
-      .then(updated => {
-        onPostUpdated(updated);
-        setTempComments(list => list.filter(item => item.id !== tempId));
-      })
-      .catch(err => {
-        console.warn('Comment not saved:', err);
-        setTempComments(list => list.filter(item => item.id !== tempId));
-        if (parent) setReplyText(current => current || text); else setCommentInput(current => current || text);
-        setImageToast(navigator.onLine === false ? 'No internet. Your comment was not sent.' : 'Could not send your comment. Please try again.');
-      });
+    queueComment({ userId: user.id, target: { kind: 'post', postId: post.id }, text, parentId: parent?.targetId, rootId: parent?.rootId, author: { id: user.id, name: user.name, avatar: user.avatar || '' } });
   };
+  const onPostUpdatedRef = useRef(onPostUpdated);
+  onPostUpdatedRef.current = onPostUpdated;
+  useEffect(() => {
+    const postId = postFromFeed.id;
+    const stopSaved = onCommentSaved((item, result) => {
+      if (item.target.kind === 'post' && item.target.postId === postId && (result as Post | null)?.id === postId) onPostUpdatedRef.current(result as Post);
+    });
+    // Refused for good (muted, blocked…): the words go back in the box, nothing is lost.
+    const stopRefused = onCommentRefused((item, error) => {
+      if (item.target.kind !== 'post' || item.target.postId !== postId) return;
+      if (item.parentId) setReplyText(current => current || item.text); else setCommentInput(current => current || item.text);
+      setImageToast(friendlyError(error, 'Could not send your comment.'));
+    });
+    return () => { stopSaved(); stopRefused(); };
+  }, [postFromFeed.id]);
 
   const handleAddComment = (e: React.FormEvent) => {
     e.preventDefault();
@@ -676,7 +683,7 @@ const PostCardBody: React.FC<PostCardProps> = ({
             )}
           </div>
           <div className="mt-1 flex items-center gap-3.5 px-3 text-[12px] font-semibold text-[#65676B]">
-            <span className="font-normal">{pending ? 'Posting…' : timeAgo(comment.createdAt)}</span>
+            <span className="font-normal">{pending ? 'Just now' : timeAgo(comment.createdAt)}</span>
             <button type="button" onClick={() => toggleCommentLike(comment)} disabled={pending || !user} aria-pressed={liked} className={`hover:underline disabled:opacity-60 ${liked ? 'ec-tag' : ''}`}>Like</button>
             <button type="button" onClick={() => startReply(comment)} disabled={pending || !user} className="hover:underline disabled:opacity-60">Reply</button>
             {comment.editedAt && <span className="font-normal">Edited</span>}
@@ -1174,7 +1181,7 @@ const PostCardBody: React.FC<PostCardProps> = ({
                       <LinkPreviewCard text={comment.content} compact />
                     </div>
                     <div className="flex items-center gap-3 px-2 mt-0.5 text-[10px] text-slate-400 font-semibold">
-                      <span>{(comment as { pending?: boolean }).pending ? 'Posting…' : new Date(comment.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                      <span>{(comment as { pending?: boolean }).pending ? 'Just now' : new Date(comment.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                       <button type="button" onClick={() => toggleCommentLike(comment)} aria-pressed={Boolean(user && comment.likes?.includes(user.id))} className={`cursor-pointer hover:underline ${user && comment.likes?.includes(user.id) ? 'text-[#E41E3F]' : 'hover:text-blue-600'}`}>{user && comment.likes?.includes(user.id) ? '♥ ' : ''}{t('like')}{comment.likes?.length ? ` · ${comment.likes.length}` : ''}</button>
                       <button className="hover:text-blue-600 hover:underline cursor-pointer">{t('reply')}</button>
                     </div>

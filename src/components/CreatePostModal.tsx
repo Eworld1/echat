@@ -2,7 +2,7 @@ import { usePreferences } from '../context/PreferencesContext';
 import { UserAvatar } from './UserAvatar';
 import { preparePhoto } from '../services/photoUpload';
 import { startBackgroundPost } from '../services/backgroundPost';
-import type { OutboxRoute } from '../services/postOutbox';
+import { newPostId, type OutboxRoute } from '../services/postOutbox';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -76,6 +76,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   const [showFeelingsList, setShowFeelingsList] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitLock = useRef(false);
+  const reelPostId = useRef('');
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadStatus, setUploadStatus] = useState('');
   const [uploadStage, setUploadStage] = useState<'uploading' | 'compressing' | 'publishing'>('uploading');
@@ -405,8 +406,11 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         mediaSize: reelSize || undefined,
         feeling: feeling || undefined,
         privacy: forcePublic ? 'public' : privacy,
-        taggedUserIds: taggedFriends.map(f => f.id)
+        taggedUserIds: taggedFriends.map(f => f.id),
+        // The same id on every try (Retry upload, a tap after a slow try): one Reel, never a copy.
+        clientPostId: reelPostId.current || (reelPostId.current = newPostId())
       }, uploadController?.signal);
+      reelPostId.current = '';
 
       setContent('');
       [mediaUrl, ...additionalMediaUrls].forEach(revokePreviewUrl);
