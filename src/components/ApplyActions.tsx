@@ -107,13 +107,13 @@ function hrefFor(method: ApplyMethod, value: string, kind: ApplyKind, title: str
   if (method === 'website') return normalizeWebsite(value);
   if (method === 'whatsapp') {
     const text = kind === 'job'
-      ? `Hello, I saw your job "${name}" on eChat and I would like to apply.`
-      : `Hello, I saw your event "${name}" on eChat and I would like to register.`;
+      ? `Hello, I saw your job "${name}" on Echat and I would like to apply.`
+      : `Hello, I saw your event "${name}" on Echat and I would like to register.`;
     return `https://wa.me/${whatsappDigits(value)}?text=${encodeURIComponent(text)}`;
   }
   if (method === 'email') {
-    const subject = kind === 'job' ? `Application for ${name} via eChat` : `Registration for ${name} via eChat`;
-    const body = kind === 'job' ? `Hello,\n\nI saw your job "${name}" on eChat and I would like to apply.\n\n` : `Hello,\n\nI saw your event "${name}" on eChat and I would like to register.\n\n`;
+    const subject = kind === 'job' ? `Application for ${name} via Echat` : `Registration for ${name} via Echat`;
+    const body = kind === 'job' ? `Hello,\n\nI saw your job "${name}" on Echat and I would like to apply.\n\n` : `Hello,\n\nI saw your event "${name}" on Echat and I would like to register.\n\n`;
     return `mailto:${value.trim()}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   }
   const digits = digitsOf(value);
@@ -127,13 +127,13 @@ const LABELS: Record<ApplyKind, Record<ApplyMethod, string>> = {
 
 const NOTES: Record<ApplyKind, Record<ApplyMethod, string>> = {
   job: {
-    website: 'You will be taken to the official website. eChat does not charge to apply.',
-    whatsapp: 'Opens a WhatsApp chat with the employer. eChat does not charge to apply.',
-    email: 'Opens your email app with the subject filled in. eChat does not charge to apply.',
-    phone: 'Calls the employer directly. eChat does not charge to apply.'
+    website: 'You will be taken to the official website. Echat does not charge to apply.',
+    whatsapp: 'Opens a WhatsApp chat with the employer. Echat does not charge to apply.',
+    email: 'Opens your email app with the subject filled in. Echat does not charge to apply.',
+    phone: 'Calls the employer directly. Echat does not charge to apply.'
   },
   event: {
-    website: 'You will be taken to the organiser’s website. eChat does not charge to register there.',
+    website: 'You will be taken to the organiser’s website. Echat does not charge to register there.',
     whatsapp: 'Opens a WhatsApp chat with the organiser.',
     email: 'Opens your email app with the subject filled in.',
     phone: 'Calls the organiser directly.'

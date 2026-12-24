@@ -30,7 +30,7 @@ export const EventCheckinPage: React.FC<{ eventId: string }> = ({ eventId }) => 
     if (busyRef.current || (lastScanRef.current.text === text && now - lastScanRef.current.at < 3000)) return;
     lastScanRef.current = { text, at: now };
     const parsed = parseTicketQr(text);
-    if (!parsed) { setResult({ ok: false, reason: 'This is not an eChat ticket QR code.' }); return; }
+    if (!parsed) { setResult({ ok: false, reason: 'This is not an Echat ticket QR code.' }); return; }
     busyRef.current = true;
     setBusy(true);
     try {

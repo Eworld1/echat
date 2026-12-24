@@ -572,7 +572,7 @@ export const PostCard: React.FC<PostCardProps> = ({
   const startReply = (comment: PostComment) => {
     if (!user) return;
     const rootId = comment.parentId || comment.id;
-    const name = (comment.authorId === user.id ? user.name : comment.author?.name) || 'eChat member';
+    const name = (comment.authorId === user.id ? user.name : comment.author?.name) || 'Echat member';
     setShowComments(true);
     setOpenThreads(current => new Set(current).add(rootId));
     setReplyTo({ rootId, commentId: comment.id, name });
@@ -663,17 +663,17 @@ export const PostCard: React.FC<PostCardProps> = ({
   const reactionSummary = myReaction ? (reactionTotal <= 1 ? 'You' : `You and ${reactionTotal - 1} other${reactionTotal - 1 === 1 ? '' : 's'}`) : String(reactionTotal);
 
   const renderComment = (comment: PostComment, isReply: boolean) => {
-    const commentAuthor = { ...(comment.author || { id: comment.authorId, name: 'eChat member', avatar: initialsAvatar('Echat User') }), ...withLive({}, liveProfiles[comment.authorId]), ...(user && comment.authorId === user.id ? { name: user.name, avatar: user.avatar } : {}) };
+    const commentAuthor = { ...(comment.author || { id: comment.authorId, name: 'Echat member', avatar: initialsAvatar('Echat User') }), ...withLive({}, liveProfiles[comment.authorId]), ...(user && comment.authorId === user.id ? { name: user.name, avatar: user.avatar } : {}) };
     const likes = comment.likes || [];
     const liked = Boolean(user && likes.includes(user.id));
     const pending = Boolean((comment as { pending?: boolean }).pending);
     const likeText = liked ? (likes.length === 1 ? 'You like this' : `You and ${likes.length - 1} other${likes.length - 1 === 1 ? '' : 's'}`) : `${likes.length} like${likes.length === 1 ? '' : 's'}`;
     return (
       <div id={`comment-${comment.id}`} className="flex scroll-mt-24 items-start gap-2 rounded-xl transition-[background-color,box-shadow] duration-[2500ms] ease-in-out">
-        <UserAvatar src={commentAuthor.avatar} name={commentAuthor.name || 'eChat member'} size={isReply ? 28 : 34} onClick={() => onViewProfile(comment.authorId)} />
+        <UserAvatar src={commentAuthor.avatar} name={commentAuthor.name || 'Echat member'} size={isReply ? 28 : 34} onClick={() => onViewProfile(comment.authorId)} />
         <div className="min-w-0 flex-1">
           <div className={`relative inline-block max-w-full rounded-2xl bg-[#F0F2F5] px-3 py-2 ${pending ? 'opacity-70' : ''}`}>
-            <button type="button" onClick={() => onViewProfile(comment.authorId)} className="block text-left text-[13px] font-semibold leading-4 text-[#050505] hover:underline">{commentAuthor.name || 'eChat member'}</button>
+            <button type="button" onClick={() => onViewProfile(comment.authorId)} className="block text-left text-[13px] font-semibold leading-4 text-[#050505] hover:underline">{commentAuthor.name || 'Echat member'}</button>
             {comment.content && <p className="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-5 text-[#050505]"><RichText text={comment.content} mentions={[...(comment.mentions || []), ...(post.mentions || [])]} /></p>}
             {comment.audioUrl && <div className="mt-1 w-64 max-w-full"><VoicePlayer compact src={assetUrl(comment.audioUrl)} duration={comment.audioDuration} /></div>}
             <VideoLinkCard text={comment.content} />
@@ -822,7 +822,7 @@ export const PostCard: React.FC<PostCardProps> = ({
                 {postMediaUrls.length > 0 && <MenuItem icon={<Download size={20} />} label={post.mediaType === 'video' ? 'Save video' : postMediaUrls.length > 1 ? 'Save photos' : 'Save photo'} hint="Save to your phone's Gallery." onClick={() => { setShowOptions(false); void handleDownloadMedia(); }} />}
                 <MenuItem icon={<Link2 size={20} />} label="Copy link" onClick={() => { navigator.clipboard.writeText(postPermalink(post.id)).catch(() => {}); setCopiedLink(true); setShowOptions(false); setImageToast('Link copied'); setTimeout(() => setCopiedLink(false), 2000); }} />
                 {!detailMode && user && post.authorId !== user.id && <MenuItem icon={<EyeOff size={20} />} label="Hide post" hint="See fewer posts like this." onClick={hideThisPost} />}
-                {user?.id !== post.authorId && <MenuItem icon={<Flag size={20} />} label="Report post" hint="Tell eChat something is wrong." onClick={() => { setShowReportModal(true); setShowOptions(false); }} />}
+                {user?.id !== post.authorId && <MenuItem icon={<Flag size={20} />} label="Report post" hint="Tell Echat something is wrong." onClick={() => { setShowReportModal(true); setShowOptions(false); }} />}
                 {user?.id === post.authorId && <MenuItem icon={<Pencil size={20} />} label="Edit post" onClick={() => { setEditText(post.content || ''); setEditError(''); setIsEditing(true); setShowOptions(false); }} />}
                 {canDelete && <MenuItem icon={<Trash2 size={20} />} label="Delete post" danger onClick={() => { setShowOptions(false); setShowDeleteConfirm(true); }} />}
               </div>
@@ -1358,7 +1358,7 @@ export const PostCard: React.FC<PostCardProps> = ({
           <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl">
             <h3 className="text-base font-bold text-slate-900 mb-2">{t('report_post')}</h3>
             <p className="text-xs text-slate-500 mb-4">
-              Help us keep eChat safe. Why are you reporting this post?
+              Help us keep Echat safe. Why are you reporting this post?
             </p>
             <div className="space-y-2 mb-6">
               {[

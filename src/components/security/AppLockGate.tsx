@@ -10,7 +10,7 @@ import { closeLockedChats, saveAdvanced } from '../../services/advancedSecurity'
 const PIN_LENGTH = 4;
 
 /**
- * App Lock: when it is on, eChat opens behind this screen and comes back to it after the chosen time in the
+ * App Lock: when it is on, Echat opens behind this screen and comes back to it after the chosen time in the
  * background. Unlock with the PIN or the phone's fingerprint / face. "Forgot PIN?" logs out.
  */
 export const AppLockGate: React.FC = () => {
@@ -76,12 +76,12 @@ export const AppLockGate: React.FC = () => {
       setConfig(next);
       if (!lockOn(next)) setLocked(false);
     };
-    // (Saving a new PIN in Settings does not lock this phone: it locks when eChat is opened / comes back.)
+    // (Saving a new PIN in Settings does not lock this phone: it locks when Echat is opened / comes back.)
     window.addEventListener(APP_LOCK_CHANGED_EVENT, changed);
     return () => window.removeEventListener(APP_LOCK_CHANGED_EVENT, changed);
   }, [uid]);
 
-  // Auto-lock after the chosen time in the background (-1 = only when eChat is opened).
+  // Auto-lock after the chosen time in the background (-1 = only when Echat is opened).
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') { hiddenAt.current = Date.now(); return; }
@@ -119,9 +119,9 @@ export const AppLockGate: React.FC = () => {
   const canFinger = config.fingerprint && hasDeviceBiometric(uid);
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="eChat is locked" data-testid="app-lock" className="fixed inset-0 z-[9600] flex flex-col items-center justify-center bg-white px-6 text-[#1A1A1A] dark:bg-[#18191A] dark:text-white">
+    <div role="dialog" aria-modal="true" aria-label="Echat is locked" data-testid="app-lock" className="fixed inset-0 z-[9600] flex flex-col items-center justify-center bg-white px-6 text-[#1A1A1A] dark:bg-[#18191A] dark:text-white">
       <EchatLogo size={64} />
-      <h1 className="mt-4 text-[20px] font-bold">eChat is locked</h1>
+      <h1 className="mt-4 text-[20px] font-bold">Echat is locked</h1>
       <p className="mt-1 text-sm text-[#65676B]">Enter your PIN{canFinger ? ' or use your fingerprint' : ''}</p>
       <div className="mt-5 flex gap-3" aria-label={`${pin.length} digits entered`}>
         {Array.from({ length: PIN_LENGTH }, (_, index) => <span key={index} className={`h-3.5 w-3.5 rounded-full border-2 ${index < pin.length ? 'border-[#1877F2] bg-[#1877F2]' : 'border-[#BCC0C4]'}`} style={index < pin.length ? { backgroundColor: '#1877F2', borderColor: '#1877F2' } : undefined} />)}

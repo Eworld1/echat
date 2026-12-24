@@ -536,7 +536,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
               <LowDataSettingsCard />
             </div>
 
-            {/* eChat sounds (Like pop, post chime, new message chime) */}
+            {/* Echat sounds (Like pop, post chime, new message chime) */}
             <div id="sounds" className="space-y-3 pt-4 border-t border-slate-100">
               <h3 className="text-[14px] font-semibold text-[#1A1A1A]">Sounds</h3>
               <SoundsToggle />
@@ -821,7 +821,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
       )}
 
       {/* PRIVACY POLICY + TERMS (always visible, every tab) */}
-      <nav aria-label="eChat policies" className="overflow-hidden rounded-lg border border-[#DADDE1] bg-white">
+      <nav aria-label="Echat policies" className="overflow-hidden rounded-lg border border-[#DADDE1] bg-white">
         <a href="/privacy" className="flex min-h-[52px] items-center gap-3 px-4 text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5]">
           <Shield size={18} className="text-[#0B5C3F]" />
           <span className="flex-1">Privacy Policy</span>

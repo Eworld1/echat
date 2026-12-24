@@ -1,6 +1,6 @@
 /*
- * eChat human design (Facebook-style, flat). Applied page by page with the `ec-human` class:
- * white surfaces, eChat green #0B5C3F, text #1A1A1A, light grey #F0F2F5, 8px cards with a thin
+ * Echat human design (Facebook-style, flat). Applied page by page with the `ec-human` class:
+ * white surfaces, Echat green #0B5C3F, text #1A1A1A, light grey #F0F2F5, 8px cards with a thin
  * border and no big shadows. Overrides the older purple/blue brand re-skin (echat-brand.css)
  * wherever `ec-human` is set. Pages not converted yet keep the old look until their turn.
  */
@@ -39,7 +39,7 @@ html:not(.dark) .ec-human article.rounded-2xl.shadow-sm { box-shadow: none; bord
 .ec-human :is(.shadow-md, .shadow-lg, .shadow-xl, .shadow-2xl) { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
 .ec-human :is(.backdrop-blur, .backdrop-blur-sm, .backdrop-blur-xs, .backdrop-blur-md) { backdrop-filter: none; -webkit-backdrop-filter: none; }
 
-/* Facebook-blue / purple utility colours → eChat green, flat. */
+/* Facebook-blue / purple utility colours → Echat green, flat. */
 .ec-human :is(.bg-blue-600, .bg-blue-700, .bg-\[\#1877F2\], .bg-\[\#1877f2\]) { background-image: none; background-color: var(--ec-green); }
 .ec-human :is(.hover\:bg-blue-700, .hover\:bg-\[\#166FE5\], .hover\:bg-blue-500):hover { background-image: none; background-color: var(--ec-green-dark); }
 .ec-human :is(.text-blue-600, .text-blue-700, .text-\[\#1877F2\], .text-\[\#1877f2\], .text-\[\#0A2A6B\],
@@ -74,7 +74,7 @@ html.dark .ec-tag, html.dark .ec-human .ec-tag { color: #4599FF; }
 .ec-btn-blue:hover, .ec-human .ec-btn-blue:hover { background-color: #166FE5; }
 .ec-btn-blue:disabled { opacity: 0.6; }
 
-/* Notification → this comment: a soft eChat-green highlight that fades. */
+/* Notification → this comment: a soft Echat-green highlight that fades. */
 .ec-comment-highlight { background-color: #D7EEE3; box-shadow: 0 0 0 4px #D7EEE3; }
 html.dark .ec-comment-highlight { background-color: rgba(11, 92, 63, 0.35); box-shadow: 0 0 0 4px rgba(11, 92, 63, 0.35); }
 

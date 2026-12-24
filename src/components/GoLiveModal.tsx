@@ -100,7 +100,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   const { user, isDeveloper, isLoading: authLoading, logout } = useAuth();
   const { onLiveComment, onLiveReaction, onLiveViewersUpdated, onLiveSignal, sendLiveCaption, socket } = useSocket();
 
-  const [streamTitle, setStreamTitle] = useState(`${user?.name || 'User'} is live on eChat`);
+  const [streamTitle, setStreamTitle] = useState(`${user?.name || 'User'} is live on Echat`);
   const [streamCategory, setStreamCategory] = useState<LiveCategory>('Just Chatting');
   const [streamLocation, setStreamLocation] = useState<LiveLocation | ''>(() => {
     const profileCity = (user?.location || '').toLowerCase();
@@ -939,7 +939,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     }
   };
 
-  /** Reset Key: eChat's own confirm box first (never the browser popup). */
+  /** Reset Key: Echat's own confirm box first (never the browser popup). */
   const handleResetStreamKey = () => {
     if (!streamKeyLoading) setResetKeyConfirmOpen(true);
   };
@@ -1050,7 +1050,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       if (!active) return;
       const profileCity = (user?.location || '').toLowerCase();
       setRtmpDetails({
-        title: details.title || `${user?.name || 'User'} is live on eChat`,
+        title: details.title || `${user?.name || 'User'} is live on Echat`,
         category: details.category || 'Just Chatting',
         location: details.location || LIVE_LOCATIONS.find(city => city !== 'Other' && profileCity.includes(city.toLowerCase())) || ''
       });
@@ -1233,11 +1233,11 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
         <div className="relative w-full max-w-md rounded-lg border border-[#DADDE1] bg-white p-6 text-center sm:p-8">
           <button onClick={onClose} aria-label="Close Go Live access" className="absolute right-3 top-3 grid h-10 w-10 place-items-center rounded-full text-slate-500 hover:bg-slate-100"><X size={19}/></button>
           <div className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-rose-50 text-[#E41E3F]"><Radio size={30}/></div>
-          <h2 className="text-xl font-bold text-[#1A1A1A]">Go Live on eChat</h2>
+          <h2 className="text-xl font-bold text-[#1A1A1A]">Go Live on Echat</h2>
           {accessNotice && <p role="status" className="mt-3 rounded-md bg-[#E7F1EC] p-3 text-sm font-semibold text-[#0B5C3F]">{accessNotice}</p>}
           {authLoading ? (authWaitExpired ? <>
             <p role="status" className="mt-5 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-800">Sign-in is taking longer than expected. Please reopen Go Live after your account finishes loading.</p>
-            <button onClick={onClose} className="mt-4 min-h-12 w-full rounded-md bg-[#0B5C3F] px-4 font-semibold text-white hover:bg-[#094A33]">Back to eChat</button>
+            <button onClick={onClose} className="mt-4 min-h-12 w-full rounded-md bg-[#0B5C3F] px-4 font-semibold text-white hover:bg-[#094A33]">Back to Echat</button>
           </> : <div className="mt-5 flex items-center justify-center gap-3 text-sm font-semibold text-slate-600"><span className="h-5 w-5 animate-spin rounded-full border-2 border-rose-600 border-t-transparent"/>Checking login…</div>) : !signedIn ? <>
             <p className="mt-3 text-sm leading-6 text-slate-600">Log in to check your Go Live eligibility.</p>
             <button onClick={onClose} className="mt-5 min-h-12 w-full rounded-md bg-[#0B5C3F] px-4 font-semibold text-white hover:bg-[#094A33]">Log in to go live</button>
@@ -1248,7 +1248,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
             <button type="button" onClick={() => void cancelAccessRequest()} disabled={accessBusy} className="mt-5 h-11 w-full rounded-lg bg-[#E4E6EB] text-sm font-semibold text-[#1A1A1A] hover:bg-[#D8DADF] disabled:opacity-60">{accessBusy ? 'Please wait…' : 'Cancel request'}</button>
           </> : <>
             <h3 className="mt-3 text-base font-bold text-[#1A1A1A]">Request Live Access</h3>
-            <p className="mt-1 text-sm leading-6 text-[#65676B]">An eChat admin approves who can go live. Tell them what you want to stream.</p>
+            <p className="mt-1 text-sm leading-6 text-[#65676B]">An Echat admin approves who can go live. Tell them what you want to stream.</p>
             <textarea value={accessReason} onChange={event => setAccessReason(event.target.value.slice(0, 500))} rows={3} aria-label="What do you want to stream?" placeholder="Example: Music shows and Sunday church service from Bo" className="mt-3 w-full resize-none rounded-lg border border-[#DADDE1] bg-[#F0F2F5] px-3 py-2 text-left text-sm text-[#1A1A1A] outline-none focus:border-[#0B5C3F]" />
             <button type="button" onClick={() => void sendAccessRequest()} disabled={accessBusy || accessReason.trim().length < 3} className="mt-3 h-11 w-full rounded-lg bg-[#0B5C3F] text-sm font-semibold text-white hover:bg-[#094A33] disabled:opacity-50">{accessBusy ? 'Sending…' : 'Request Access'}</button>
           </>}
@@ -1394,7 +1394,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
 
               {/* Floating Live Badge Over Video */}
               {liveCaption && captionsEnabled && <div className="absolute bottom-20 left-1/2 z-30 max-w-[85%] -translate-x-1/2 rounded bg-black/80 px-3 py-1.5 text-center text-sm font-semibold text-white">{liveCaption}</div>}
-              <div className="pointer-events-none absolute right-3 top-3 z-20 flex items-center gap-1 rounded bg-black/50 px-2 py-1 text-[10px] font-bold text-white"><img src="/logo-192.png" alt="" className="h-5 w-5 rounded-full" />eChat</div>
+              <div className="pointer-events-none absolute right-3 top-3 z-20 flex items-center gap-1 rounded bg-black/50 px-2 py-1 text-[10px] font-bold text-white"><img src="/logo-192.png" alt="" className="h-5 w-5 rounded-full" />Echat</div>
               {isBroadcasting && (
                 <div className="absolute top-4 left-4 z-20 flex items-center gap-2">
                   <span className="bg-rose-600 text-white text-xs font-bold uppercase px-2.5 py-1 rounded-md tracking-wider flex items-center gap-1">
@@ -1619,7 +1619,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
 
               <details className="rounded-xl border border-slate-800 bg-slate-900 p-3 text-xs leading-5 text-slate-300">
                 <summary className="cursor-pointer text-sm font-bold text-white">Recommended OBS settings (best quality)</summary>
-                <p className="mt-2 text-slate-400">eChat turns your stream into 1080p, 720p and low-quality layers automatically, so viewers on slow internet still get smooth video.</p>
+                <p className="mt-2 text-slate-400">Echat turns your stream into 1080p, 720p and low-quality layers automatically, so viewers on slow internet still get smooth video.</p>
                 <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
                   <dt className="font-bold text-slate-200">Output → Encoder</dt><dd>Hardware (NVENC / Apple VT / QuickSync) if available, otherwise x264</dd>
                   <dt className="font-bold text-slate-200">Rate control</dt><dd>CBR · Bitrate <strong>4500–6000 kbps</strong> (2500 kbps if your upload is under 8 Mbps)</dd>

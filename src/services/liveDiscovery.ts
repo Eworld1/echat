@@ -434,7 +434,7 @@ export async function reportLiveTarget(input: { reporterId: string; targetUserId
 }
 
 /* ------------------------------------------------------------------ live chat
- * Saved and read through the eChat server (it checks the login and writes with full rights), so
+ * Saved and read through the Echat server (it checks the login and writes with full rights), so
  * every signed-in person can comment on every live. One shared list per live:
  *  - your own comment shows at once (then swaps for the saved copy),
  *  - other people's comments arrive instantly over the socket (window event "echat:live-chat"),

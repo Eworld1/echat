@@ -152,7 +152,7 @@ const EventsFeed: React.FC = () => {
         </div>
       )}
 
-      {buyEvent && user && uid && <BuyTicketModal event={buyEvent} buyer={{ id: uid, name: user.name || 'eChat member' }} onClose={() => setBuyEvent(null)} />}
+      {buyEvent && user && uid && <BuyTicketModal event={buyEvent} buyer={{ id: uid, name: user.name || 'Echat member' }} onClose={() => setBuyEvent(null)} />}
     </div>
   );
 };

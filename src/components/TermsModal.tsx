@@ -28,7 +28,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
-                eChat Terms & Conditions
+                Echat Terms & Conditions
               </h2>
               <p className="text-xs text-slate-500">
                 Official Platform Safeguards & Community Guidelines (Updated 2026)
@@ -48,7 +48,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
           <div className="p-3.5 bg-[#F0F2F5] border border-[#DADDE1] rounded-md flex items-start gap-3 text-[#1A1A1A]">
             <AlertTriangle size={18} className="text-[#0B5C3F] shrink-0 mt-0.5" />
             <p className="text-xs font-medium">
-              Please read these terms carefully before registering or using eChat. By creating an account or accessing the platform, you agree to be legally bound by these terms.
+              Please read these terms carefully before registering or using Echat. By creating an account or accessing the platform, you agree to be legally bound by these terms.
             </p>
           </div>
 
@@ -58,10 +58,10 @@ export const TermsModal: React.FC<TermsModalProps> = ({
               Strict Anti-Impersonation Policy
             </h3>
             <p>
-              Users are explicitly and unconditionally prohibited from claiming to be, impersonating, or mimicking the <strong>eChat Developer, Super Admin, Founder (eldermoses89@gmail.com)</strong>, or any official eChat employee, agent, or moderator.
+              Users are explicitly and unconditionally prohibited from claiming to be, impersonating, or mimicking the <strong>Echat Developer, Super Admin, Founder (eldermoses89@gmail.com)</strong>, or any official Echat employee, agent, or moderator.
             </p>
             <p>
-              The use of usernames, handles, biographies, or profile photos containing reserved designations such as "eChat Official", "Developer", "Admin", "Super Admin", or "Verified Staff" is forbidden and subject to instant, irreversible account termination.
+              The use of usernames, handles, biographies, or profile photos containing reserved designations such as "Echat Official", "Developer", "Admin", "Super Admin", or "Verified Staff" is forbidden and subject to instant, irreversible account termination.
             </p>
           </section>
 
@@ -71,10 +71,10 @@ export const TermsModal: React.FC<TermsModalProps> = ({
               Intellectual Property & Anti-Cloning Safeguards
             </h3>
             <p>
-              All software, source code, visual branding, real-time socket communication architectures, user interface components, and proprietary algorithms of the eChat application are the intellectual property of the Lead Developer.
+              All software, source code, visual branding, real-time socket communication architectures, user interface components, and proprietary algorithms of the Echat application are the intellectual property of the Lead Developer.
             </p>
             <p>
-              You agree not to reverse-engineer, decompile, disassemble, clone, replicate, frame, scrap, distribute, or create derivative works based upon the eChat platform or its underlying infrastructure.
+              You agree not to reverse-engineer, decompile, disassemble, clone, replicate, frame, scrap, distribute, or create derivative works based upon the Echat platform or its underlying infrastructure.
             </p>
           </section>
 
@@ -84,7 +84,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
               Age Verification & Safety (18+ Requirement)
             </h3>
             <p>
-              You must be at least 18 years of age to register or use eChat. By submitting your Date of Birth, you certify under penalty of account forfeiture that the date provided is truthful and accurate. Accounts found to belong to individuals under the age of 18 will be deleted immediately.
+              You must be at least 18 years of age to register or use Echat. By submitting your Date of Birth, you certify under penalty of account forfeiture that the date provided is truthful and accurate. Accounts found to belong to individuals under the age of 18 will be deleted immediately.
             </p>
           </section>
 
@@ -113,7 +113,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
               Blue verification badges are non-transferable and issued exclusively at the sole discretion of the Lead Developer via the Master Console. Users cannot self-verify or purchase verification badges.
             </p>
             <p>
-              Live Video Streaming ("Go Live") is a gated privilege requiring at least 60 active days on eChat to maintain broadcast quality and trust standards. The Lead Developer reserves unrestricted live broadcasting authority.
+              Live Video Streaming ("Go Live") is a gated privilege requiring at least 60 active days on Echat to maintain broadcast quality and trust standards. The Lead Developer reserves unrestricted live broadcasting authority.
             </p>
           </section>
 
@@ -123,7 +123,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
               Account Suspension & Legal Remedies
             </h3>
             <p>
-              eChat administrators reserve the unilateral right to suspend, terminate, or restrict access to any account that breaches these terms without prior notice. Civil and legal action may be pursued in cases of trademark infringement or unlawful cloning.
+              Echat administrators reserve the unilateral right to suspend, terminate, or restrict access to any account that breaches these terms without prior notice. Civil and legal action may be pursued in cases of trademark infringement or unlawful cloning.
             </p>
           </section>
         </div>
@@ -131,7 +131,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
         {/* Footer */}
         <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-3">
           <span className="hidden sm:inline text-[11px] text-slate-400">
-            eChat Legal Governance • All rights reserved
+            Echat Legal Governance • All rights reserved
           </span>
           <div className="flex items-center gap-2">
             <button

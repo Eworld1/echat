@@ -17,7 +17,7 @@ import {
 
 /** What the cards need to know about the chat they are in. */
 export interface ChatCardsEnv {
-  /** Inside Echat Chat (voting, stopping live sharing). The main eChat app only shows the cards. */
+  /** Inside Echat Chat (voting, stopping live sharing). The main Echat app only shows the cards. */
   chatApp: boolean;
   myId?: string;
   /** A group admin may end any poll in the group. */

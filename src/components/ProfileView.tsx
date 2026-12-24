@@ -242,7 +242,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     const url = `${window.location.origin}/u/${encodeURIComponent(userId)}`;
     const name = profileData?.user.name || 'this profile';
     try {
-      if (navigator.share && window.matchMedia('(pointer: coarse)').matches) { await navigator.share({ title: `${name} on eChat`, url }); return; }
+      if (navigator.share && window.matchMedia('(pointer: coarse)').matches) { await navigator.share({ title: `${name} on Echat`, url }); return; }
       await navigator.clipboard.writeText(url);
       setProfileLinkCopied(true);
       window.setTimeout(() => setProfileLinkCopied(false), 2000);
@@ -250,7 +250,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   const handleUnfriend = async () => {
-    if (!(await echatConfirm({ title: 'Unfriend?', message: 'You will no longer be friends on eChat.', confirmLabel: 'Unfriend', danger: true }))) return;
+    if (!(await echatConfirm({ title: 'Unfriend?', message: 'You will no longer be friends on Echat.', confirmLabel: 'Unfriend', danger: true }))) return;
     await api.unfriend(userId);
     loadProfile();
   };
@@ -397,7 +397,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </h1>
                         {isDevProfile && (
                           <span className="rounded bg-[#E7F1EC] px-2 py-0.5 text-xs font-semibold text-[#0B5C3F] dark:bg-white/10 dark:text-[#6fcf9f]">
-                            eChat Official Developer
+                            Echat Official Developer
                           </span>
                         )}
                         {!isDevProfile && user.role === 'admin' && (

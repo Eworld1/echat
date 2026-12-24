@@ -40,7 +40,7 @@ export function useAdvanced(uid: string | undefined): AdvancedView | null {
   return view;
 }
 
-/* ---------- Locked Chats: opened with the PIN / fingerprint until eChat locks or closes ---------- */
+/* ---------- Locked Chats: opened with the PIN / fingerprint until Echat locks or closes ---------- */
 const openedLockedChats = new Set<string>();
 export const isLockedChatOpen = (partnerId: string) => openedLockedChats.has(partnerId);
 export const openLockedChatForNow = (partnerId: string) => { openedLockedChats.add(partnerId); };

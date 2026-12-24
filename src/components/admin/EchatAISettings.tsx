@@ -20,7 +20,7 @@ const Switch: React.FC<{ on: boolean; label: string; hint: string; busy: boolean
   </div>
 );
 
-/** Admin: Ask eChat AI usage today, cost, top questions, ON/OFF and Test Mode. */
+/** Admin: Ask Echat AI usage today, cost, top questions, ON/OFF and Test Mode. */
 export const EchatAISettings: React.FC = () => {
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(false);
@@ -29,7 +29,7 @@ export const EchatAISettings: React.FC = () => {
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
     try { setStats(await api.askEchat<Stats>('admin-stats', {}, 'GET')); }
-    catch (reason) { setError(friendlyError(reason, 'Could not load Ask eChat stats.')); }
+    catch (reason) { setError(friendlyError(reason, 'Could not load Ask Echat stats.')); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
@@ -42,7 +42,7 @@ export const EchatAISettings: React.FC = () => {
 
   return <section className="ec-human max-w-3xl space-y-3">
     <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#DADDE1] bg-white p-4">
-      <div className="flex items-center gap-3"><AiAvatar size={44} /><div><h2 className="text-lg font-bold text-[#1A1A1A]">Ask eChat AI</h2><p className="text-sm text-[#65676B]">Claude Haiku · answers from the eChat Help Guide only</p></div></div>
+      <div className="flex items-center gap-3"><AiAvatar size={44} /><div><h2 className="text-lg font-bold text-[#1A1A1A]">Ask Echat AI</h2><p className="text-sm text-[#65676B]">Claude Haiku · answers from the Echat Help Guide only</p></div></div>
       <button type="button" onClick={() => void refresh()} disabled={loading} className="flex h-10 items-center gap-2 rounded-lg bg-[#E4E6EB] px-4 text-sm font-semibold disabled:opacity-60"><RefreshCw size={15} className={loading ? 'animate-spin' : ''} />Refresh</button>
     </header>
     {error && <p role="alert" className="rounded-lg bg-[#FFF4E5] p-3 text-sm text-[#1A1A1A]">{error}</p>}
@@ -54,7 +54,7 @@ export const EchatAISettings: React.FC = () => {
     </section>
 
     <section className="divide-y divide-[#E4E6EB] rounded-lg border border-[#DADDE1] bg-white px-4">
-      <Switch on={Boolean(stats?.enabled)} busy={busy || !stats} label="Ask eChat ON" hint="Off: people see “Ask eChat is resting now”. Admins can still test." onChange={value => void change({ enabled: value })} />
+      <Switch on={Boolean(stats?.enabled)} busy={busy || !stats} label="Ask Echat ON" hint="Off: people see “Ask Echat is resting now”. Admins can still test." onChange={value => void change({ enabled: value })} />
       <Switch on={Boolean(stats?.testMode)} busy={busy || !stats} label="Test Mode" hint="Mock answers, Claude is not called, $0 cost. Turn off for real answers." onChange={value => void change({ testMode: value })} />
     </section>
 

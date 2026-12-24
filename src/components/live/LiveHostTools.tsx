@@ -156,7 +156,7 @@ export const LiveHostTools: React.FC<{
       {tool === 'background' && <Sheet title="Background (green screen)" onClose={() => setTool(null)}>
         <p className="text-xs text-neutral-400">Changes what is behind you, no real green cloth needed. Works best in good light.</p>
         <div className="mt-3 grid grid-cols-3 gap-2">
-          {([['none', 'Off'], ['blur', 'Blur'], ['green', 'eChat green'], ['dark', 'Dark grey'], ['image', 'My picture']] as const).map(([id, label]) => (
+          {([['none', 'Off'], ['blur', 'Blur'], ['green', 'Echat green'], ['dark', 'Dark grey'], ['image', 'My picture']] as const).map(([id, label]) => (
             <button key={id} type="button" disabled={bgBusy} aria-pressed={background === id} onClick={() => id === 'image' ? fileRef.current?.click() : void applyBackground(id)}
               className={`flex h-16 flex-col items-center justify-center gap-1 rounded-lg text-xs font-semibold disabled:opacity-60 ${background === id ? 'ring-2 ring-white' : ''}`}
               style={{ background: id === 'green' ? '#0B5C3F' : id === 'dark' ? '#1A1A1A' : 'rgba(255,255,255,0.1)' }}>

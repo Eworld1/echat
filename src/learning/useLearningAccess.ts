@@ -4,7 +4,7 @@ import { auth } from '../services/firebase';
 import { learningApi } from './learningApi';
 
 /**
- * Is eChat Learning switched on for this person? (Server switch LEARNING_ENABLED: off / admins / on.)
+ * Is Echat Learning switched on for this person? (Server switch LEARNING_ENABLED: off / admins / on.)
  * Asked once per signed-in account; until the answer arrives the Learning menu item stays hidden.
  */
 const answers = new Map<string, boolean>();

@@ -84,7 +84,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
   };
 
   const handleUnfriend = async (friendId: string) => {
-    if (!(await echatConfirm({ title: 'Unfriend?', message: 'You will no longer be friends on eChat.', confirmLabel: 'Unfriend', danger: true }))) return;
+    if (!(await echatConfirm({ title: 'Unfriend?', message: 'You will no longer be friends on Echat.', confirmLabel: 'Unfriend', danger: true }))) return;
     await api.unfriend(friendId);
     loadData();
   };
@@ -234,7 +234,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                           </h4>
                           {(u.isVerified || isDev) && <VerifiedBadge size={14} />}
                         </div>
-                        <p className="text-[13px] text-[#65676B] truncate">{isDev ? 'eChat developer' : (u.location || u.work || 'Friend')}</p>
+                        <p className="text-[13px] text-[#65676B] truncate">{isDev ? 'Echat developer' : (u.location || u.work || 'Friend')}</p>
                       </div>
                     </div>
 
@@ -275,7 +275,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
             <div className="bg-white rounded-lg border border-[#DADDE1] p-8 text-center text-[#65676B]">
               <Users size={36} className="mx-auto mb-2 opacity-50" />
               <p className="text-sm font-semibold">{t('no_suggestions')}</p>
-              <p className="text-[13px] text-[#65676B] mt-1">New people who join eChat will show here.</p>
+              <p className="text-[13px] text-[#65676B] mt-1">New people who join Echat will show here.</p>
             </div>
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-3 gap-2 sm:gap-3">
@@ -297,7 +297,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                           </h4>
                           {(u.isVerified || isDev) && <VerifiedBadge size={14} />}
                         </div>
-                        <p className="text-[13px] text-[#65676B] truncate mt-0.5">{isDev ? 'eChat developer' : (u.location || u.work || 'eChat member')}</p>
+                        <p className="text-[13px] text-[#65676B] truncate mt-0.5">{isDev ? 'Echat developer' : (u.location || u.work || 'Echat member')}</p>
                       </div>
                       <div className="mt-3">
                         {isSent ? (

@@ -22,7 +22,7 @@ export function photoFileProblem(file: File): string {
   return photoPickProblem(file);
 }
 
-/** Uploads one photo (shrunk, eChat-server fallback, quiet retries) and returns its link. Throws a real reason. */
+/** Uploads one photo (shrunk, Echat-server fallback, quiet retries) and returns its link. Throws a real reason. */
 export async function uploadPostPhoto(file: File, folder: string, onProgress?: (percent: number) => void, signal?: AbortSignal): Promise<string> {
   return uploadPhoto(file, folder, { onProgress, signal });
 }

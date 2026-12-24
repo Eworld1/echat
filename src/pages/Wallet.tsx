@@ -91,7 +91,7 @@ const WithdrawSheet: React.FC<{ balance: number | null; defaultNumber: string; o
     <PaySheet title="Withdraw to My Orange Money" onClose={onClose} busy={busy}>
       {done ? <div role="status" className="rounded-md bg-[#E7F1EC] p-4 text-center">
         <p className="font-bold text-[#0B5C3F]">Withdraw request sent</p>
-        <p className="mt-1 text-sm">{formatLe(value)} will be sent to Orange Money {number}. An eChat admin sends it by hand; you will get a notification.</p>
+        <p className="mt-1 text-sm">{formatLe(value)} will be sent to Orange Money {number}. An Echat admin sends it by hand; you will get a notification.</p>
         <button type="button" onClick={onClose} className={`${primaryButton} mt-3`}>Done</button>
       </div> : <form onSubmit={submit} className="space-y-3">
         <p className="text-sm text-[#65676B]">Wallet balance: <b className="text-[#1A1A1A]">{balance === null ? '…' : formatLe(balance)}</b></p>
@@ -104,7 +104,7 @@ const WithdrawSheet: React.FC<{ balance: number | null; defaultNumber: string; o
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4 accent-[#0B5C3F]" />Yes, {number || 'this'} is my Orange Money number.</label>
         {error && <p role="alert" className="text-sm font-semibold text-[#C62828]">{error}</p>}
         <button type="submit" disabled={busy} className={primaryButton}>{busy && <Loader2 size={16} className="animate-spin" />}Withdraw {value ? formatLe(value) : ''}</button>
-        <p className="text-center text-xs text-[#65676B]">The money leaves your Wallet now and is sent to your Orange Money by an eChat admin.</p>
+        <p className="text-center text-xs text-[#65676B]">The money leaves your Wallet now and is sent to your Orange Money by an Echat admin.</p>
       </form>}
     </PaySheet>
   );

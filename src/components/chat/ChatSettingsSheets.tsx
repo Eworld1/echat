@@ -14,7 +14,7 @@ const doodle = (stroke: string) => `url("data:image/svg+xml,${encodeURIComponent
 const dots = (color: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18'><circle cx='9' cy='9' r='1.3' fill='${color}'/></svg>`)}")`;
 
 export const WALLPAPER_PRESETS: { id: WallpaperPresetId; label: string; light: React.CSSProperties; dark?: React.CSSProperties }[] = [
-  { id: 'echat', label: 'eChat', light: { backgroundColor: '#EFEAE2', backgroundImage: doodle('#E3DCCF') }, dark: { backgroundColor: '#0B141A', backgroundImage: doodle('#17222B') } },
+  { id: 'echat', label: 'Echat', light: { backgroundColor: '#EFEAE2', backgroundImage: doodle('#E3DCCF') }, dark: { backgroundColor: '#0B141A', backgroundImage: doodle('#17222B') } },
   { id: 'mint', label: 'Mint', light: { backgroundColor: '#D7EFE3' } },
   { id: 'sky', label: 'Sky', light: { backgroundColor: '#D6E8F7' } },
   { id: 'sand', label: 'Sand', light: { backgroundColor: '#F1E6CF' } },
@@ -314,7 +314,7 @@ export const ChatSettingsSection: React.FC<{ uid: string; showTheme?: boolean; s
     catch (err) { setError(err instanceof Error && err.message ? err.message : 'Could not unmute. Try again.'); }
     finally { setBusy(''); }
   };
-  const allLabel = all.kind === 'none' ? 'No wallpaper' : all.kind === 'photo' ? 'Your photo' : all.kind === 'preset' ? (WALLPAPER_PRESETS.find(item => item.id === all.id)?.label || 'eChat') : 'eChat default';
+  const allLabel = all.kind === 'none' ? 'No wallpaper' : all.kind === 'photo' ? 'Your photo' : all.kind === 'preset' ? (WALLPAPER_PRESETS.find(item => item.id === all.id)?.label || 'Echat') : 'Echat default';
   return (
     <div data-testid="settings-chats" className="-mx-4 text-[#1A1A1A] dark:text-white">
       <ChatPreferencesControls uid={uid} showTheme={showTheme} />

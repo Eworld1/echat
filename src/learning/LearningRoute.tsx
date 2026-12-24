@@ -22,7 +22,7 @@ export const LearningRoute: React.FC = () => {
     return (
       <section className="ec-human mx-auto mt-6 max-w-md rounded-lg border border-[#DADDE1] bg-white p-6 text-center text-[#1A1A1A]" data-testid="learning-unavailable">
         <h1 className="text-xl font-bold">This page isn't available</h1>
-        <p className="mt-2 text-sm text-[#65676B]">eChat Learning isn't open yet.</p>
+        <p className="mt-2 text-sm text-[#65676B]">Echat Learning isn't open yet.</p>
       </section>
     );
   }

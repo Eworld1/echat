@@ -5,11 +5,11 @@ export type V2AiMessage = { id: string; role: 'user' | 'assistant'; content: str
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const user = auth.currentUser;
-  if (!user) throw new Error('Sign in to use eChat AI.');
+  if (!user) throw new Error('Sign in to use Echat AI.');
   const token = await user.getIdToken();
   const response = await fetch(path, { ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...init.headers } });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof payload.error === 'string' ? payload.error : 'eChat AI request failed.');
+  if (!response.ok) throw new Error(typeof payload.error === 'string' ? payload.error : 'Echat AI request failed.');
   return payload as T;
 }
 
@@ -27,12 +27,12 @@ export const v2Ai = {
   },
   async stream(chatId: string, message: string, clientMessageId: string, signal: AbortSignal, onToken: (token: string) => void, onReplace?: () => void) {
     const user = auth.currentUser;
-    if (!user) throw new Error('Sign in to use eChat AI.');
+    if (!user) throw new Error('Sign in to use Echat AI.');
     const token = await user.getIdToken();
     const response = await fetch('/api/v2/ai/chat', { method: 'POST', signal, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId, message, clientMessageId }) });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
-      throw new Error(typeof payload.error === 'string' ? payload.error : 'eChat AI could not answer.');
+      throw new Error(typeof payload.error === 'string' ? payload.error : 'Echat AI could not answer.');
     }
     if (!response.body) throw new Error('Streaming is unavailable in this browser.');
     const reader = response.body.getReader();
@@ -52,7 +52,7 @@ export const v2Ai = {
         const payload = JSON.parse(data) as { error?: string } | string;
         if (event === 'token' && typeof payload === 'string') onToken(payload);
         if (event === 'replace') onReplace?.();
-        if (event === 'error' && typeof payload === 'object') throw new Error(payload.error || 'eChat AI failed.');
+        if (event === 'error' && typeof payload === 'object') throw new Error(payload.error || 'Echat AI failed.');
       }
     }
   }

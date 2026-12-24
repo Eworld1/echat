@@ -8,7 +8,7 @@ import { RECONNECTED_EVENT } from '../../services/connection';
 /**
  * Keeps this phone's chat settings the same as the account: loads them after sign-in (and after a
  * reconnect), takes live changes from the person's other phones, and puts the saved theme on the whole
- * app. A theme picked anywhere in eChat (Settings page or Chat settings) is saved to the account too.
+ * app. A theme picked anywhere in Echat (Settings page or Chat settings) is saved to the account too.
  */
 export const ChatSettingsSync: React.FC = () => {
   const { user } = useAuth();

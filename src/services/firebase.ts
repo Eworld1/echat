@@ -22,7 +22,7 @@ const databaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID || firebaseAppletCo
 
 let firestoreInstance: ReturnType<typeof getFirestore>;
 try {
-  // Device cache (IndexedDB): reopening eChat reuses data already downloaded, and listeners that
+  // Device cache (IndexedDB): reopening Echat reuses data already downloaded, and listeners that
   // reconnect only pay for documents that changed. This cuts Firestore reads a lot.
   let localCache;
   try { localCache = persistentLocalCache({ tabManager: persistentMultipleTabManager() }); }

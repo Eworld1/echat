@@ -55,7 +55,7 @@ export const TwoStepGate: React.FC = () => {
       <form onSubmit={submit} className="w-full max-w-sm text-center text-[#1A1A1A] dark:text-white">
         <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[#E7F1EC] text-[#0B5C3F]"><ShieldCheck size={28} /></span>
         <h1 id="two-step-title" className="mt-4 text-[22px] font-bold">Enter your login code</h1>
-        <p className="mt-2 text-sm text-[#65676B] dark:text-slate-300">{lockdown ? `${user.name}'s account is locked for new devices after 3 wrong passwords. Type the 6-digit code we emailed to the account owner.` : `2-step login is on for ${user.name}. Open your authenticator app and type the 6-digit code for eChat, or use an email code or a recovery code.`}</p>
+        <p className="mt-2 text-sm text-[#65676B] dark:text-slate-300">{lockdown ? `${user.name}'s account is locked for new devices after 3 wrong passwords. Type the 6-digit code we emailed to the account owner.` : `2-step login is on for ${user.name}. Open your authenticator app and type the 6-digit code for Echat, or use an email code or a recovery code.`}</p>
         <input value={code} onChange={event => setCode(event.target.value.slice(0, 20))} autoFocus inputMode="text" autoComplete="one-time-code" aria-label="Login code" placeholder="6-digit code"
           className="mt-5 h-12 w-full rounded-lg border border-[#DADDE1] bg-white px-4 text-center text-[20px] tracking-[0.3em] outline-none focus:border-[#0B5C3F] dark:border-white/15 dark:bg-[#242526]" />
         {error && <p role="alert" className="mt-2 text-sm font-semibold text-[#C62828]">{error}</p>}

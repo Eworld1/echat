@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-/** Move inside eChat Learning (/learning/...) the way the rest of eChat moves: history + echat:navigate. */
+/** Move inside Echat Learning (/learning/...) the way the rest of Echat moves: history + echat:navigate. */
 export function goLearning(path: string) {
   window.history.pushState({ echatApp: true, tab: 'learning' }, '', path);
   window.dispatchEvent(new Event('echat:navigate'));

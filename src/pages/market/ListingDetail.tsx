@@ -21,7 +21,7 @@ interface Props {
   onToggleSave: (listing: Listing) => void;
   onBack: () => void;
   onNavigate: (route: string) => void;
-  /** Older popup chat; Message now opens eChat Messages. */
+  /** Older popup chat; Message now opens Echat Messages. */
   onChat?: (listing: Listing, seller: User) => void;
   onViewProfile?: (userId: string) => void;
 }
@@ -81,7 +81,7 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
   const sellerName = sellerProfile?.shopName || seller?.name || listing.sellerName || 'Seller';
   const joined = seller?.createdAt ? new Date(seller.createdAt).toLocaleDateString([], { month: 'long', year: 'numeric' }) : '';
 
-  /** Open the real eChat chat with the seller (Messages), not a popup. */
+  /** Open the real Echat chat with the seller (Messages), not a popup. */
   const openChat = (sellerId: string) => {
     invalidateApiReadCache('dm:conversations', me?.id);
     invalidateApiReadCache(`dm:conversation:${sellerId}`, me?.id);

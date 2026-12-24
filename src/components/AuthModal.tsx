@@ -71,7 +71,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onContinu
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [agreeTerms, setAgreeTerms] = useState(false);
 
-  // "This device was logged out of your eChat account" (Settings > Security on another device): shown once here.
+  // "This device was logged out of your Echat account" (Settings > Security on another device): shown once here.
   const [error, setError] = useState(() => {
     try { const reason = sessionStorage.getItem('echat_logout_reason') || ''; if (reason) sessionStorage.removeItem('echat_logout_reason'); return reason; } catch { return ''; }
   });

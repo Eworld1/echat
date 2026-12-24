@@ -217,7 +217,7 @@ export const EventDetailPage: React.FC<{ eventId: string }> = ({ eventId }) => {
         </section>
       )}
 
-      {buyOpen && user && uid && <BuyTicketModal event={event} buyer={{ id: uid, name: user.name || 'eChat member' }} onClose={() => setBuyOpen(false)} />}
+      {buyOpen && user && uid && <BuyTicketModal event={event} buyer={{ id: uid, name: user.name || 'Echat member' }} onClose={() => setBuyOpen(false)} />}
     </div>
   );
 };

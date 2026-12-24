@@ -15,7 +15,7 @@ import { saveAdvanced } from '../../services/advancedSecurity';
 
 /**
  * Settings > Security & Privacy (built to the owner's design): white page, four white cards, blue circle
- * icons, blue switches. Every switch, choice and button is real: saved on the eChat server and enforced
+ * icons, blue switches. Every switch, choice and button is real: saved on the Echat server and enforced
  * (see server.ts "Login security" + server/accountSecurity.ts). Sensitive changes ask for the password,
  * the 2-step code or the PIN.
  */
@@ -171,12 +171,12 @@ export const SecurityPrivacy: React.FC<{ onBack: () => void }> = ({ onBack }) =>
 
   const toggleFingerprint = () => {
     if (!lock) { go('pin'); setNotice('Create a PIN first. It is used when your fingerprint is not available.'); return; }
-    if (!lock.fingerprint && !fingerReady) { setError('This phone has no fingerprint or face unlock. Your PIN keeps eChat locked.'); return; }
+    if (!lock.fingerprint && !fingerReady) { setError('This phone has no fingerprint or face unlock. Your PIN keeps Echat locked.'); return; }
     setPinFor(() => async (currentHash: string) => {
       if (!lock.fingerprint) { await registerBiometric(user!.id, user!.name).catch(() => { throw new Error('Fingerprint was not set up. Try again.'); }); }
       else forgetBiometric(user!.id);
       applyView(await api.securityCall('/app-lock', 'PATCH', { currentHash, fingerprint: !lock.fingerprint }));
-      setNotice(!lock.fingerprint ? 'Fingerprint lock is on.' : 'Fingerprint lock is off. Your PIN still locks eChat.');
+      setNotice(!lock.fingerprint ? 'Fingerprint lock is on.' : 'Fingerprint lock is off. Your PIN still locks Echat.');
     });
   };
 
@@ -260,7 +260,7 @@ const TwoStepScreen: React.FC<{ view: SecurityView; busy: string; run: Run; onVi
   const on = view.twoFactor.authenticator || view.twoFactor.email;
 
   if (recovery) {
-    const text = `eChat recovery codes (each works once)\n\n${recovery.join('\n')}`;
+    const text = `Echat recovery codes (each works once)\n\n${recovery.join('\n')}`;
     return (
       <div className="pt-5" data-testid="recovery-codes">
         <p className="text-[17px] font-bold">Save your recovery codes</p>
@@ -361,7 +361,7 @@ const PasswordScreen: React.FC<{ twoStepOn: boolean; busy: string; run: Run; onV
   const [code, setCode] = useState('');
   const logoutOthers = true; // a new password always logs every other device out
   const [error, setError] = useState('');
-  if (method !== 'password') return <p className="pt-5 text-[15px] text-[#3A3B3C] dark:text-slate-300">{method === 'google' ? 'Your account uses Google to log in, so there is no eChat password to change. Change your Google password in your Google account.' : 'Your account logs in with a code sent to your phone, so there is no password to change.'}</p>;
+  if (method !== 'password') return <p className="pt-5 text-[15px] text-[#3A3B3C] dark:text-slate-300">{method === 'google' ? 'Your account uses Google to log in, so there is no Echat password to change. Change your Google password in your Google account.' : 'Your account logs in with a code sent to your phone, so there is no password to change.'}</p>;
   return (
     <form className="space-y-3 pt-5" data-testid="change-password" onSubmit={event => {
       event.preventDefault();
@@ -417,6 +417,7 @@ const BlockedScreen: React.FC<{ busy: string; run: Run; onCount: (count: number)
 };
 
 /* ---------------- Report ---------------- */
+// The values are saved with each report (kept as they always were); the list shows them with today's spelling.
 const REPORT_TYPES = ['A person', 'A post or reel', 'A message', 'A problem with eChat'];
 const ReportScreen: React.FC<{ view: SecurityView; busy: string; run: Run; onView: (view: SecurityView) => void; onNotice: (text: string) => void }> = ({ view, busy, run, onView, onNotice }) => {
   const [type, setType] = useState(REPORT_TYPES[0]);
@@ -424,9 +425,9 @@ const ReportScreen: React.FC<{ view: SecurityView; busy: string; run: Run; onVie
   const [details, setDetails] = useState('');
   return (
     <div className="pt-5" data-testid="report-screen">
-      <p className="text-[15px] text-[#3A3B3C] dark:text-slate-300">Tell the eChat team what is wrong. Your report goes straight to the admins. To report a single post, reel or profile you can also tap ⋯ on it and choose Report.</p>
-      <form className="mt-4 space-y-3" onSubmit={event => { event.preventDefault(); void run('report', async () => { onView(await api.securityCall('/reports', 'POST', { type, subject, details })); setSubject(''); setDetails(''); onNotice('Report sent. Thank you — the eChat team will look at it.'); }); }}>
-        <select value={type} onChange={event => setType(event.target.value)} aria-label="What are you reporting?" className={field}>{REPORT_TYPES.map(item => <option key={item} value={item}>{item}</option>)}</select>
+      <p className="text-[15px] text-[#3A3B3C] dark:text-slate-300">Tell the Echat team what is wrong. Your report goes straight to the admins. To report a single post, reel or profile you can also tap ⋯ on it and choose Report.</p>
+      <form className="mt-4 space-y-3" onSubmit={event => { event.preventDefault(); void run('report', async () => { onView(await api.securityCall('/reports', 'POST', { type, subject, details })); setSubject(''); setDetails(''); onNotice('Report sent. Thank you — the Echat team will look at it.'); }); }}>
+        <select value={type} onChange={event => setType(event.target.value)} aria-label="What are you reporting?" className={field}>{REPORT_TYPES.map(item => <option key={item} value={item}>{item.replace("eChat", "Echat")}</option>)}</select>
         <input value={subject} onChange={event => setSubject(event.target.value.slice(0, 120))} aria-label="Name or link (optional)" placeholder="Name or link (optional)" className={field} />
         <textarea value={details} onChange={event => setDetails(event.target.value.slice(0, 1500))} rows={4} aria-label="What happened?" placeholder="What happened?" className="w-full rounded-xl border border-[#BCC0C4] bg-white p-4 text-[16px] text-[#1A1A1A] outline-none focus:border-[#1877F2] dark:border-white/20 dark:bg-[#3A3B3C] dark:text-white" />
         <BlueButton type="submit" className="w-full" disabled={busy === 'report' || details.trim().length < 5}>{busy === 'report' && <Loader2 size={16} className="animate-spin" />}Send report</BlueButton>
@@ -451,7 +452,7 @@ const PinScreen: React.FC<{ view: SecurityView; busy: string; run: Run; onView: 
   const currentHash = async () => (lock ? hashPin(current, lock.pinSalt) : undefined);
   return (
     <div className="pt-5" data-testid="pin-screen">
-      <p className="text-[15px] text-[#3A3B3C] dark:text-slate-300">{lock ? (lock.fingerprint ? 'App Lock is on: eChat asks for your fingerprint every time it opens. This PIN works when the fingerprint can\'t be used.' : 'Your PIN is set. Turn on Fingerprint to lock eChat every time it opens. The PIN also protects Locked Chats and Live & Payments.') : 'Create a 4-digit PIN. It is the backup for Fingerprint, and it protects Locked Chats and Live & Payments.'}</p>
+      <p className="text-[15px] text-[#3A3B3C] dark:text-slate-300">{lock ? (lock.fingerprint ? 'App Lock is on: Echat asks for your fingerprint every time it opens. This PIN works when the fingerprint can\'t be used.' : 'Your PIN is set. Turn on Fingerprint to lock Echat every time it opens. The PIN also protects Locked Chats and Live & Payments.') : 'Create a 4-digit PIN. It is the backup for Fingerprint, and it protects Locked Chats and Live & Payments.'}</p>
       <form className="mt-4 space-y-3" onSubmit={event => {
         event.preventDefault();
         if (!validPin(pin)) { setError('Your PIN must be 4 digits.'); return; }
@@ -461,7 +462,7 @@ const PinScreen: React.FC<{ view: SecurityView; busy: string; run: Run; onView: 
           const salt = newSalt();
           onView(await api.securityCall('/app-lock', 'PATCH', { currentHash: await currentHash(), pinSalt: salt, pinHash: await hashPin(pin, salt), autoLockSeconds: lockAfter }));
           setCurrent(''); setPin(''); setPin2('');
-          onNotice(lock ? 'PIN changed.' : 'PIN saved. Turn on Fingerprint to lock eChat every time it opens.');
+          onNotice(lock ? 'PIN changed.' : 'PIN saved. Turn on Fingerprint to lock Echat every time it opens.');
         });
       }}>
         {lock && <input type="password" inputMode="numeric" value={current} onChange={event => setCurrent(digits(event.target.value))} aria-label="Current PIN" placeholder="Current PIN" className={`${field} tracking-[0.5em]`} />}
@@ -473,7 +474,7 @@ const PinScreen: React.FC<{ view: SecurityView; busy: string; run: Run; onView: 
       {lock && <>
         <SectionTitle>Lock after</SectionTitle>
         <Card>
-          {([[60, '1 minute in the background'], [300, '5 minutes in the background'], [-1, 'Never (only when eChat opens)']] as const).map(([seconds, label]) => (
+          {([[60, '1 minute in the background'], [300, '5 minutes in the background'], [-1, 'Never (only when Echat opens)']] as const).map(([seconds, label]) => (
             <button key={seconds} type="button" role="radio" aria-checked={lockAfter === seconds} disabled={busy !== '' || current.length !== 4} onClick={() => void run(`after-${seconds}`, async () => { onView(await api.securityCall('/app-lock', 'PATCH', { currentHash: await currentHash(), autoLockSeconds: seconds })); onNotice('Saved.'); })}
               className="flex min-h-14 w-full items-center gap-3 px-4 text-left text-[16px] disabled:opacity-60">
               <span className="grid h-5 w-5 place-items-center rounded-full border-2" style={{ borderColor: lockAfter === seconds ? BLUE : '#8A8D91' }}>{lockAfter === seconds && <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: BLUE }} />}</span>{label}

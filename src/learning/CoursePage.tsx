@@ -60,7 +60,7 @@ export const CoursePage: React.FC<{ courseId: string }> = ({ courseId }) => {
       {course.status === 'suspended' && (
         <div role="alert" className="flex items-start gap-2 rounded-lg border border-[#F3C7C2] bg-[#FDECEA] p-3 text-[14px] text-[#8B1E1E]">
           <ShieldAlert size={18} className="mt-0.5 shrink-0" />
-          <span><b>eChat suspended this course.</b>{course.moderationReason ? ` Reason: ${course.moderationReason}` : ''} Learners can't open it until eChat restores it.</span>
+          <span><b>Echat suspended this course.</b>{course.moderationReason ? ` Reason: ${course.moderationReason}` : ''} Learners can't open it until Echat restores it.</span>
         </div>
       )}
       <Notice text={notice} />
@@ -168,9 +168,9 @@ export const CoursePage: React.FC<{ courseId: string }> = ({ courseId }) => {
       )}
 
       {course.can.moderate && (
-        <section className="rounded-lg border border-[#F3C7C2] bg-white p-4 sm:p-5" aria-label="eChat moderation" data-testid="course-moderation">
-          <h3 className="mb-1 flex items-center gap-2 text-[16px] font-bold text-[#1A1A1A]"><ShieldAlert size={17} />eChat moderation</h3>
-          <p className="mb-2 text-[13px] text-[#65676B]">Only eChat admins see this. The course admins see the reason. Student work and grades stay private.</p>
+        <section className="rounded-lg border border-[#F3C7C2] bg-white p-4 sm:p-5" aria-label="Echat moderation" data-testid="course-moderation">
+          <h3 className="mb-1 flex items-center gap-2 text-[16px] font-bold text-[#1A1A1A]"><ShieldAlert size={17} />Echat moderation</h3>
+          <p className="mb-2 text-[13px] text-[#65676B]">Only Echat admins see this. The course admins see the reason. Student work and grades stay private.</p>
           <textarea value={reason} onChange={event => setReason(event.target.value.slice(0, 300))} rows={2} placeholder="Reason (required to suspend or remove)" aria-label="Moderation reason" className="w-full rounded-md border border-[#DADDE1] p-3 text-[14px] outline-none focus:border-[#0B5C3F]" />
           <div className="mt-2 flex flex-wrap gap-2">
             {course.status === 'suspended'

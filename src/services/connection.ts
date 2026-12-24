@@ -2,13 +2,13 @@ import { useSyncExternalStore } from 'react';
 import { apiUrl } from './apiBase';
 
 /**
- * One place that knows whether eChat can reach the internet and the eChat server.
+ * One place that knows whether Echat can reach the internet and the Echat server.
  *
  * - The phone says it is offline            -> 'offline'
- * - A request to the eChat API fails on the network and a follow-up check also fails -> 'unreachable'
+ * - A request to the Echat API fails on the network and a follow-up check also fails -> 'unreachable'
  * - Everything answers                       -> 'ok'
  *
- * The full-screen "Connecting to eChat..." screen shows while the state is not 'ok', so people never see raw
+ * The full-screen "Connecting to Echat..." screen shows while the state is not 'ok', so people never see raw
  * network / Firestore error text. When the connection comes back the screen hides by itself and the
  * current page reloads its data (see useReconnectKey).
  */
@@ -56,7 +56,7 @@ function scheduleRecheck() {
   recheckTimer = window.setTimeout(() => { if (status !== 'ok') void checkConnection(); }, RECHECK_MS);
 }
 
-/** True when the eChat server answers (any JSON reply counts, even 503 "degraded": the server is reachable). */
+/** True when the Echat server answers (any JSON reply counts, even 503 "degraded": the server is reachable). */
 async function serverAnswers(): Promise<boolean> {
   const doFetch = originalFetch || fetch;
   const controller = new AbortController();
@@ -94,7 +94,7 @@ const isApiRequest = (input: RequestInfo | URL) => {
 const isAbort = (error: unknown) => (error as { name?: string })?.name === 'AbortError';
 
 /**
- * Watches the browser: online/offline events, and eChat API requests that fail on the network.
+ * Watches the browser: online/offline events, and Echat API requests that fail on the network.
  * API network failures are re-thrown as a TypeError with a plain message (never "Failed to fetch").
  */
 export function installConnectionWatcher(): void {

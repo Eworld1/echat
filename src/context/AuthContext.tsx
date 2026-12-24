@@ -256,7 +256,7 @@ async function withServerSocial<T extends { friends: string[]; friendRequestsSen
 
 /**
  * Login limit on this phone: 5 wrong passwords in 15 minutes locks that email for the rest of the
- * 15 minutes. (Firebase and the eChat server also limit tries on their side.)
+ * 15 minutes. (Firebase and the Echat server also limit tries on their side.)
  */
 const LOGIN_MAX_TRIES = 5;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
@@ -278,7 +278,7 @@ function loginLockMinutes(email: string): number {
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Opening eChat: the person saved on this phone is shown at once (no waiting for the network or for
+  // Opening Echat: the person saved on this phone is shown at once (no waiting for the network or for
   // Firebase to restore the session). If Firebase then says nobody is signed in, it goes back to login.
   const startedFromSaved = useRef(false);
   const [user, setUser] = useState<User | null>(() => {
@@ -599,7 +599,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (firebaseErr: any) {
       if (firebaseErr instanceof Error && !(firebaseErr as { code?: string }).code) throw firebaseErr;
       const code = String(firebaseErr?.code || '');
-      // Very old accounts exist only on the eChat server. They must verify their email once,
+      // Very old accounts exist only on the Echat server. They must verify their email once,
       // which moves them to Firebase; they are never let in unverified.
       if (['auth/invalid-credential', 'auth/user-not-found', 'auth/invalid-login-credentials'].includes(code)) {
         let legacy: Awaited<ReturnType<typeof api.login>> | null = null;
@@ -713,7 +713,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   /**
-   * New email account: create the eChat profile right away (marked emailVerified: false) so nothing is
+   * New email account: create the Echat profile right away (marked emailVerified: false) so nothing is
    * lost if the link is opened on another phone. The app stays locked until the link is clicked.
    */
   const createEmailProfile = async (firebaseUser: FirebaseUser, data: EmailSignupData) => {
@@ -904,7 +904,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const onRevoked = () => {
       if (!auth.currentUser && !localStorage.getItem('echat_user_id')) return;
-      try { sessionStorage.setItem('echat_logout_reason', 'This device was logged out of your eChat account. Log in again to continue.'); } catch { /* ignore */ }
+      try { sessionStorage.setItem('echat_logout_reason', 'This device was logged out of your Echat account. Log in again to continue.'); } catch { /* ignore */ }
       void logoutRef.current();
     };
     window.addEventListener(SESSION_REVOKED_EVENT, onRevoked);

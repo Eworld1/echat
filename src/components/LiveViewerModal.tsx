@@ -729,7 +729,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   const share = async () => {
     const url = `${window.location.origin}/live/${encodeURIComponent(currentStream.hostId)}`;
     try {
-      if (navigator.share) await navigator.share({ title: liveData?.title || `${hostName} is live on eChat`, url });
+      if (navigator.share) await navigator.share({ title: liveData?.title || `${hostName} is live on Echat`, url });
       else { await navigator.clipboard.writeText(url); setToast('Link copied'); }
       if (streamId) void api.liveRoomAction(streamId, 'share').catch(() => {});
     } catch { /* share sheet closed */ }
@@ -990,7 +990,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       {marketChat && user && <div className="text-[#1A1A1A]"><MarketChatBox listing={marketChat.listing} seller={marketChat.seller} whatsappEnabled={Boolean(marketChat.listing.whatsappEnabled)} minimized={marketChat.minimized}
         onMinimize={() => setMarketChat(value => value ? { ...value, minimized: true } : value)} onRestore={() => setMarketChat(value => value ? { ...value, minimized: false } : value)}
         onClose={() => setMarketChat(null)} onExpand={() => setMarketChat(value => value ? { ...value, minimized: false } : value)}
-        onWhatsApp={() => void openWhatsAppOrder(marketChat.listing, user, () => setToast('Seller has no WhatsApp. Use eChat chat.')).then(result => setToast(friendlyError(result))).catch(error => setToast(friendlyError(error, 'Could not open WhatsApp')))} /></div>}
+        onWhatsApp={() => void openWhatsAppOrder(marketChat.listing, user, () => setToast('Seller has no WhatsApp. Use Echat chat.')).then(result => setToast(friendlyError(result))).catch(error => setToast(friendlyError(error, 'Could not open WhatsApp')))} /></div>}
       <LiveToast message={moderationProblem} onDone={() => setModerationProblem('')} />
     </div>
   );

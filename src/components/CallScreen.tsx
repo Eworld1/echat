@@ -33,7 +33,7 @@ const GREEN = '#0B5C3F';
 const RED = '#E53935';
 const MAX_PEOPLE = 8;
 
-/** Quiet eChat pattern on the dark call background (flat outlines, no glow). */
+/** Quiet Echat pattern on the dark call background (flat outlines, no glow). */
 const PATTERN = `url("data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" fill="none" stroke="#ffffff" stroke-opacity="0.04" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
   '<path d="M14 16h24a6 6 0 0 1 6 6v12a6 6 0 0 1-6 6H26l-8 7v-7h-4a6 6 0 0 1-6-6V22a6 6 0 0 1 6-6z"/>' +
@@ -352,7 +352,7 @@ const CallScreenView: React.FC = () => {
   const seconds = connected && activeCall.startedAt ? Math.max(0, Math.floor((now - activeCall.startedAt) / 1000)) : 0;
   const status = connected ? formatTime(seconds)
     : activeCall.status === 'ringing' ? 'Ringing…' : activeCall.status === 'connecting' ? 'Connecting…' : activeCall.isCaller ? 'Calling…' : 'Connecting…';
-  const viaServer = relayOn || /eChat server relay/.test(diagnostics.route || '');
+  const viaServer = relayOn || /Echat server relay/.test(diagnostics.route || '');
   const anyVideo = cameraOn || partnerMedia.video;
   const partnerFirst = (activeCall.partnerName || '').trim().split(/\s+/)[0] || 'They';
   const partnerVideo = !group && !directGone && partnerMedia.video && liveVideo(remoteStream);

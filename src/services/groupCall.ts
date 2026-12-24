@@ -1,6 +1,6 @@
 /**
  * Group (conference) calls: every member has one WebRTC connection to every other member (mesh,
- * max 8 people). Signalling goes through the eChat server WebSocket ("conf_signal").
+ * max 8 people). Signalling goes through the Echat server WebSocket ("conf_signal").
  *
  * Rule that avoids two offers crossing: the person who JOINS sends the offer to everyone already in
  * the room. The two people of the original 1-to-1 call keep their own connection and are skipped.

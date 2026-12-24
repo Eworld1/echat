@@ -50,7 +50,7 @@ interface ReelViewProps {
   hold?: boolean;
 }
 
-/** Facebook blue, set inline (the eChat theme repaints blue classes green). */
+/** Facebook blue, set inline (the Echat theme repaints blue classes green). */
 const FB_BLUE = '#1877F2';
 
 /** One full-screen Reel (TikTok-style): double-tap like, right action bar, creator + caption + sound marquee. */
@@ -171,7 +171,7 @@ export const ReelView: React.FC<ReelViewProps> = ({ reel, active, autoplay: auto
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/60 via-black/20 to-transparent px-3 pb-5 pr-[72px] pt-28 text-white [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_p]:pointer-events-auto" data-testid="reel-info">
         <div className="flex items-center gap-2.5">
           <button type="button" onClick={() => onViewProfile?.(reel.creatorId)} className="flex min-w-0 items-center gap-2.5">
-            <UserAvatar src={creator.avatar} name={creator.name || 'eChat user'} size={42} />
+            <UserAvatar src={creator.avatar} name={creator.name || 'Echat user'} size={42} />
             <span className="truncate text-[16px] font-bold drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]">{creator.name}</span>
           </button>
           {viewer && !isOwn && <button type="button" disabled={followBusy} onClick={() => void toggleFollow()} className="min-h-8 shrink-0 rounded-md border-2 border-white px-3 text-[14px] font-bold text-white">{following ? 'Following' : 'Follow'}</button>}

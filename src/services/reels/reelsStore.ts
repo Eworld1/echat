@@ -349,7 +349,7 @@ export function uploadMedia(folder: 'reels' | 'stories' | 'covers', uid: string,
   if (!isImage && file.size > MAX_MEDIA_BYTES) return { promise: Promise.reject(new Error('Video must be 30MB or less')), cancel: () => {} };
   if (!uid) return { promise: Promise.reject(new Error('Please sign in again, then retry.')), cancel: () => {} };
   if (isImage) {
-    // Photos (story images, covers): the shared uploader — shrunk, eChat-server fallback, quiet retries.
+    // Photos (story images, covers): the shared uploader — shrunk, Echat-server fallback, quiet retries.
     const controller = new AbortController();
     const named = file instanceof File ? file : new File([file], file.name || 'photo.jpg', { type: file.type || 'image/jpeg' });
     return { promise: uploadPhoto(named, `echat/${folder}`, { onProgress, signal: controller.signal }), cancel: () => controller.abort() };
@@ -683,7 +683,7 @@ export function listenStoryComments(storyId: string, onComments: (comments: Stor
     onComments(snapshot.docs.map(item => {
       const data = item.data();
       // New comments use userId / userName / userPhoto; older ones authorId / authorName / authorAvatar.
-      return { id: item.id, storyId: str(data.storyId), authorId: str(data.userId) || str(data.authorId), authorName: str(data.userName) || str(data.authorName) || 'eChat member', authorAvatar: str(data.userPhoto) || str(data.authorAvatar), text: str(data.text), createdAt: num(data.createdAt), edited: data.edited === true };
+      return { id: item.id, storyId: str(data.storyId), authorId: str(data.userId) || str(data.authorId), authorName: str(data.userName) || str(data.authorName) || 'Echat member', authorAvatar: str(data.userPhoto) || str(data.authorAvatar), text: str(data.text), createdAt: num(data.createdAt), edited: data.edited === true };
     }).sort((a, b) => a.createdAt - b.createdAt));
   }, onError);
 }

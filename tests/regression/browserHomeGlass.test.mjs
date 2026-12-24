@@ -89,7 +89,7 @@ describe('eChat Home glass redesign (real browser)', { skip: !CHROME && 'Chrome 
       const flat = await page.evaluate(() => ['header', '[data-testid=feed-composer]', '[data-testid=bottom-nav]'].map(sel => { const style = getComputedStyle(document.querySelector(sel)); return { bg: style.backgroundColor, blur: style.backdropFilter || style.webkitBackdropFilter || 'none' }; }));
       assert.ok(flat.every(item => item.bg === 'rgb(255, 255, 255)' && !/blur/.test(item.blur)), `flat white, no blur: ${JSON.stringify(flat)}`);
       assert.equal(await page.$('.ec-frost, .ec-frost-strong, .ec-frost-btn'), null, 'no glass anywhere on eChat Home');
-      assert.match(await page.$eval('header', el => el.innerText), /eChat/);
+      assert.match(await page.$eval('header', el => el.innerText), /Echat/);
       for (const label of ['Search', 'Notifications']) assert.ok(await page.$(`header button[aria-label^="${label}"]`), `${label} button`);
       assert.deepEqual(await page.$$eval('[data-testid=composer-actions] > *', items => items.map(el => [el.innerText.trim(), Math.round(el.getBoundingClientRect().height), getComputedStyle(el).borderTopWidth])),
         [['Photo', 40, '0px'], ['Video', 40, '0px'], ['Voice', 40, '0px'], ['Live', 40, '0px']], 'four plain, equal action buttons (no boxes)');

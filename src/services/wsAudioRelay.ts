@@ -1,5 +1,5 @@
 /**
- * Voice relay over the eChat WebSocket (Render). Fallback for calls when WebRTC can't connect
+ * Voice relay over the Echat WebSocket (Render). Fallback for calls when WebRTC can't connect
  * because a carrier blocks every TURN provider: the app's own WebSocket to Render already works there.
  *
  *  mic track → AudioWorklet → 16 kHz mono → G.711 µ-law (8 bit) → 40 ms frames → WebSocket → partner

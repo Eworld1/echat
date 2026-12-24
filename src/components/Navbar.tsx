@@ -315,7 +315,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, [user?.id]);
 
-  // Using eChat as a Page: only that Page's notifications (reload when switching).
+  // Using Echat as a Page: only that Page's notifications (reload when switching).
   const activePageIdRef = useRef(activePage?.id || '');
   activePageIdRef.current = activePage?.id || '';
   const firstIdentityRef = useRef(true);
@@ -512,9 +512,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="contents">
           <div className="col-start-1 row-start-1 flex min-w-0 shrink-0 items-center gap-1 group min-[1025px]:w-[220px]">
             <button type="button" onClick={onOpenMenu} aria-label="Open navigation menu" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 max-[768px]:hidden min-[1025px]:hidden"><Menu size={22}/></button>
-            <button type="button" onClick={() => onNavigate('feed')} aria-label="Go to eChat home" className="flex min-w-0 shrink-0 cursor-pointer items-center gap-2">
-              <span className="flex items-center gap-1.5 min-[1025px]:hidden"><FlatLogo size={32} /><span className="text-[24px] font-bold tracking-tight text-[#0B5C3F] dark:text-white min-[769px]:hidden">eChat</span></span>
-              <span className="hidden items-center gap-2 min-[1025px]:flex"><FlatLogo size={36} /><span className="text-[22px] font-bold tracking-tight text-[#0B5C3F] dark:text-white">eChat</span></span>
+            <button type="button" onClick={() => onNavigate('feed')} aria-label="Go to Echat home" className="flex min-w-0 shrink-0 cursor-pointer items-center gap-2">
+              <span className="flex items-center gap-1.5 min-[1025px]:hidden"><FlatLogo size={32} /><span className="text-[24px] font-bold tracking-tight text-[#0B5C3F] dark:text-white min-[769px]:hidden">Echat</span></span>
+              <span className="hidden items-center gap-2 min-[1025px]:flex"><FlatLogo size={36} /><span className="text-[22px] font-bold tracking-tight text-[#0B5C3F] dark:text-white">Echat</span></span>
             </button>
           </div>
 
@@ -567,7 +567,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <button type="button" onClick={() => setShowSearchDropdown(false)} aria-label="Back from search" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100"><X size={20} /></button>
                   <div className="relative min-w-0 flex-1">
                     <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input autoFocus value={searchQuery} onChange={handleSearchChange} onKeyDown={openFullSearch} placeholder="Search eChat" className="h-11 w-full rounded-full border border-transparent bg-[#F0F2F5] pl-10 pr-4 text-base text-[#1A1A1A] outline-none focus:border-[#0B5C3F] focus:bg-white" />
+                    <input autoFocus value={searchQuery} onChange={handleSearchChange} onKeyDown={openFullSearch} placeholder="Search Echat" className="h-11 w-full rounded-full border border-transparent bg-[#F0F2F5] pl-10 pr-4 text-base text-[#1A1A1A] outline-none focus:border-[#0B5C3F] focus:bg-white" />
                   </div>
                 </div>
                 
@@ -671,7 +671,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {/* Quick Pages Shortcuts */}
                     <div className="p-2">
                       <p className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                        Explore eChat
+                        Explore Echat
                       </p>
                       <div className="mt-1 space-y-0.5">
                         {searchablePages.slice(0, 5).map(page => (
@@ -706,7 +706,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {isSearching && (
                       <div className="py-4 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
                         <Loader2 size={16} className="animate-spin text-blue-600" />
-                        <span>Searching eChat for "{searchQuery}"...</span>
+                        <span>Searching Echat for "{searchQuery}"...</span>
                       </div>
                     )}
 
@@ -906,7 +906,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                 {/* Dropdown Footer */}
                 <div className="hidden min-[769px]:flex px-3 pt-2 mt-1 border-t border-slate-100 items-center justify-between text-[10px] text-slate-400 select-none">
-                  <span>Search across eChat</span>
+                  <span>Search across Echat</span>
                   <div className="flex items-center gap-2">
                     <span>Press <kbd className="bg-slate-100 px-1 py-0.5 rounded border border-slate-200 font-mono">Esc</kbd> to close</span>
                   </div>
@@ -936,11 +936,11 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={() => onNavigate('reels')}
             className={`h-12 min-w-14 max-w-28 flex-1 border-b-[3px] flex flex-col items-center justify-center gap-0 transition cursor-pointer ${currentView === 'reels' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-800'}`}
-            title="Watch"
-            aria-label="Watch"
+            title="Reels"
+            aria-label="Reels"
           >
             <Film size={22} strokeWidth={currentView === 'reels' ? 2.5 : 2} />
-            <span className="text-[9px] leading-3 min-[1025px]:hidden">Watch</span>
+            <span className="text-[9px] leading-3 min-[1025px]:hidden">Reels</span>
           </button>
 
           <button
@@ -978,7 +978,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Right: Actions, Messenger, Notifications, Profile */}
         <div className="col-start-3 row-start-1 flex shrink-0 items-center justify-end gap-1 min-[1025px]:col-start-4 min-[1025px]:gap-2">
 
-          {/* Menu (all eChat places) — computer */}
+          {/* Menu (all Echat places) — computer */}
           <button type="button" onClick={onOpenMenu} aria-label="Menu" title="Menu" className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] transition-colors hover:bg-[#D8DADF] min-[1025px]:flex dark:bg-white/10 dark:text-white dark:hover:bg-white/15"><LayoutGrid size={20} /></button>
 
           {/* Messenger Icon */}

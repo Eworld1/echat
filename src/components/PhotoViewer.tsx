@@ -192,7 +192,7 @@ export const PhotoViewer: React.FC<Props> = ({ post, images, initialIndex, onClo
       {/* bottom: who, caption, counts, Like / Comment / Share */}
       <div className={`absolute inset-x-0 bottom-0 z-10 bg-black/55 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-3 transition-opacity ${chrome ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
         <div className="mx-auto max-w-2xl">
-          <p className="text-[15px] font-semibold">{post.author?.name || 'eChat member'}</p>
+          <p className="text-[15px] font-semibold">{post.author?.name || 'Echat member'}</p>
           {post.content && <button type="button" onClick={() => setCaptionOpen(value => !value)} className={`mt-0.5 block w-full text-left text-[14px] leading-5 text-white/90 ${captionOpen ? 'max-h-[40dvh] overflow-y-auto' : 'line-clamp-2'}`}><RichText text={post.content} mentions={post.mentions} dark /></button>}
           {(likeCount > 0 || commentCount > 0) && <p className="mt-2 flex justify-between text-[13px] text-white/75"><span>{likeCount > 0 ? `👍 ${likeCount}` : ''}</span><span>{commentCount > 0 ? `${commentCount} comment${commentCount === 1 ? '' : 's'}` : ''}</span></p>}
           <div className="mt-1.5 flex border-t border-white/20 pt-1">

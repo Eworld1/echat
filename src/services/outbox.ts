@@ -4,13 +4,13 @@ import { outboxAll, outboxDelete, outboxPut } from './offlineDb';
 
 /**
  * Offline message queue (WhatsApp style). A message written with no internet, or whose send was cut off,
- * waits here (saved on the phone, per account) and is sent as soon as eChat is open and online again:
+ * waits here (saved on the phone, per account) and is sent as soon as Echat is open and online again:
  *   pending  waiting for internet
  *   sending  on its way now
  *   failed   the server refused it (blocked, not accepting messages…) or it failed 5 times: Retry / Delete
  * Every message has its own clientId, so a send that is repeated (lost answer, two tabs, a retry) is saved
  * once by the server (POST /api/dm/:userId). Messages to the same person go in the order they were written.
- * Sending happens while eChat is open (foreground); phones don't reliably let websites send in the background.
+ * Sending happens while Echat is open (foreground); phones don't reliably let websites send in the background.
  */
 export type OutboxState = 'pending' | 'sending' | 'failed';
 export interface OutboxItem {

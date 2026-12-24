@@ -85,7 +85,7 @@ export function useChatSettings(uid: string | undefined | null): ChatSettingsDat
 export const isChatMuted = (settings: ChatSettingsData, partnerId: string, now = Date.now()) => Number(settings.muted?.[partnerId] || 0) > now;
 export const MUTE_ALWAYS = 8_640_000_000_000_000;
 
-/** The wallpaper this chat shows: this chat's own, else the one for all chats, else the eChat default. */
+/** The wallpaper this chat shows: this chat's own, else the one for all chats, else the Echat default. */
 export function wallpaperFor(settings: ChatSettingsData, partnerId: string): Wallpaper {
   return settings.wallpaperChats?.[partnerId] || settings.wallpaperAll || { kind: 'default', dim: 0 };
 }

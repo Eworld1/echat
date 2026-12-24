@@ -5,7 +5,7 @@ import { api } from './api';
 
 /**
  * Live unread counts for the red badges (Messages + Notifications).
- * - The eChat server keeps users/{uid}.unread up to date; ONE Firestore listener on your own profile
+ * - The Echat server keeps users/{uid}.unread up to date; ONE Firestore listener on your own profile
  *   updates every badge instantly (1 read per change, no polling, no refresh).
  * - The socket's "unread_counts" event arrives even faster when it's connected.
  * Opening a chat / the Notifications page marks things read on the server, which clears the badge.

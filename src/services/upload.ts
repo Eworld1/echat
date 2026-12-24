@@ -64,7 +64,7 @@ function explainCloudinaryError(status: number, message: string): string {
 
 type UploadBlob = Blob & { name?: string };
 
-/** The phone could not talk to api.cloudinary.com at all (blocked / unstable network): worth retrying via the eChat server. */
+/** The phone could not talk to api.cloudinary.com at all (blocked / unstable network): worth retrying via the Echat server. */
 export class UploadNetworkError extends Error {
   constructor(message: string) {
     super(message);

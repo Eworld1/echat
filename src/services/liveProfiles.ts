@@ -3,7 +3,7 @@
  * the name, picture and verified badge shown on every card come from here, so a name or photo
  * change shows on all old posts instantly, with no refresh.
  *
- * - First use of an id: fetched in one batch from the eChat server (/api/users-public: public fields only).
+ * - First use of an id: fetched in one batch from the Echat server (/api/users-public: public fields only).
  * - Changes: the server broadcasts 'user_updated' over the socket -> 'echat:profile-updated' -> here.
  *   Your own edits dispatch the same event, so your cards change the moment you save.
  * - Firestore users/{uid} is private (email, birthday), so it is never read for other people.

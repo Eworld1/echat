@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 /**
  * Facebook / Instagram style: scrolling down hides the bottom bar, scrolling up shows it again, and near the
- * top it always shows. Main eChat app only.
+ * top it always shows. Main Echat app only.
  *
  * The main app scrolls the page itself (window / document), not an inner box: the feed and every other page
  * grow the document and use window.scrollY (pull to refresh, Back restoring the scroll spot). So this listens

@@ -5,7 +5,7 @@ import { ArrowDownLeft, ArrowUpRight, Ban, Banknote, Camera, CheckCircle2, File 
  * Chat icons, WhatsApp / Messenger style, made ONLY from the standard Lucide icon set (no hand-drawn
  * or emoji icons): thick (stroke 2.25), rounded, the same everywhere: Messages list, chat, notifications.
  *
- * Rule for eChat: icons come from lucide-react (or Material). Never draw custom SVG icons, never use
+ * Rule for Echat: icons come from lucide-react (or Material). Never draw custom SVG icons, never use
  * emoji as icons in the app's own screens. Phone push notifications stay plain text (phones can't show icons).
  */
 export const ICON_STROKE = 2.25;

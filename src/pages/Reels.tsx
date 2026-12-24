@@ -269,7 +269,7 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
     <header className="absolute inset-x-0 top-0 z-40 flex items-center gap-1 bg-gradient-to-b from-black/45 to-transparent px-1.5 pb-4 pt-[max(0.25rem,env(safe-area-inset-top))]">
       <button type="button" onClick={() => (tab !== 'foryou' ? setTab('foryou') : goBack())} aria-label="Back" className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10"><ArrowLeft size={24} /></button>
       <h1 className="flex-1 text-[19px] font-bold">{tab === 'saved' ? 'Saved reels' : 'Reels'}</h1>
-      {/* Search (eChat search) and camera (Create reel): both open real screens. */}
+      {/* Search (Echat search) and camera (Create reel): both open real screens. */}
       <button type="button" onClick={openSearch} aria-label="Search" title="Search" data-testid="reels-search" className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10"><Search size={24} /></button>
       <button type="button" onClick={() => openStudio()} aria-label="Create reel" title="Create reel" data-testid="reels-camera" className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10"><Camera size={24} /></button>
       <button type="button" onClick={toggleMuted} aria-pressed={!muted} data-testid="reels-sound" aria-label={muted ? 'Sound off. Tap to turn sound on' : 'Sound on. Tap to mute'} title={muted ? 'Sound off' : 'Sound on'}
@@ -322,7 +322,7 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
             ) : (
               <div className="relative h-full w-full">
                 {near && <PostCard post={item.post} onPostUpdated={handleLegacyUpdated} onPostDeleted={handleLegacyDeleted} onViewProfile={onViewProfile} reelMode detailMode reelActive={index === activeIndex && !sheet && !studio} reelPreload={Math.abs(index - activeIndex) <= 1 ? 'auto' : 'metadata'} />}
-                <span className="pointer-events-none absolute left-3 top-[68px] z-30 flex max-w-[70%] items-center gap-1 truncate rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-semibold text-white"><Music2 size={12} />Original audio · {item.post.author?.name || 'eChat user'}</span>
+                <span className="pointer-events-none absolute left-3 top-[68px] z-30 flex max-w-[70%] items-center gap-1 truncate rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-semibold text-white"><Music2 size={12} />Original audio · {item.post.author?.name || 'Echat user'}</span>
               </div>
             )}
           </Slide>

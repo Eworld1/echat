@@ -8,7 +8,7 @@ import { avatarSrc } from '../UserAvatar';
 
 /**
  * Settings > Security & Privacy > Advanced Security (built to the owner's photo): light grey page, one white
- * card per setting, light-blue circle icons, blue switches. Every switch is saved on the eChat server and
+ * card per setting, light-blue circle icons, blue switches. Every switch is saved on the Echat server and
  * enforced there (server.ts "Advanced Security").
  */
 const BLUE = '#1877F2';
@@ -55,11 +55,11 @@ export const AdvancedSecurity: React.FC<{ view: SecurityView; onView: (view: Sec
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not save. Please try again.'); }
     finally { setBusy(''); }
   };
-  const needPin = () => { if (view.appLock) return false; setError('Create your eChat PIN first. Locked Chats and PIN for Live & Payments use it.'); onCreatePin(); return true; };
+  const needPin = () => { if (view.appLock) return false; setError('Create your Echat PIN first. Locked Chats and PIN for Live & Payments use it.'); onCreatePin(); return true; };
 
   const togglePinForMoney = async () => {
     if (needPin()) return;
-    if (!advanced.pinForMoney) { await save('pinForMoney', true, undefined, 'eChat will ask for your PIN before Go Live and before sending money.'); return; }
+    if (!advanced.pinForMoney) { await save('pinForMoney', true, undefined, 'Echat will ask for your PIN before Go Live and before sending money.'); return; }
     const answer = await requestPin({ title: 'Enter your PIN to turn this off' });
     if (answer?.pin) await save('pinForMoney', false, answer.pin);
   };
@@ -113,7 +113,7 @@ export const AdvancedSecurity: React.FC<{ view: SecurityView; onView: (view: Sec
         <Card testId="adv-e2e">
           <Circle><ShieldCheck size={30} /></Circle>
           <Title title="End-to-End Encryption" hint="Messages are encrypted in transit and on our servers" />
-          <button type="button" onClick={() => setInfo(true)} aria-label="How eChat protects your messages" className="grid h-11 w-11 shrink-0 place-items-center rounded-full" style={{ color: BLUE }}><Info size={30} /></button>
+          <button type="button" onClick={() => setInfo(true)} aria-label="How Echat protects your messages" className="grid h-11 w-11 shrink-0 place-items-center rounded-full" style={{ color: BLUE }}><Info size={30} /></button>
         </Card>
 
         <Card testId="adv-disappearing">
@@ -167,12 +167,12 @@ export const AdvancedSecurity: React.FC<{ view: SecurityView; onView: (view: Sec
 
       {info && (
         <div className="fixed inset-0 z-[97] flex items-end justify-center bg-black/50 sm:items-center sm:p-4" onClick={() => setInfo(false)}>
-          <div role="dialog" aria-modal="true" aria-label="How eChat protects your messages" data-testid="e2e-info" onClick={event => event.stopPropagation()} className="w-full max-w-md rounded-t-2xl bg-white p-5 text-[#1A1A1A] dark:bg-[#242526] dark:text-white sm:rounded-2xl">
-            <div className="flex items-start gap-3"><Circle><Lock size={26} /></Circle><h3 className="flex-1 pt-3 text-[18px] font-bold">How eChat protects your messages</h3><button type="button" onClick={() => setInfo(false)} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full hover:bg-[#F0F2F5] dark:hover:bg-white/10"><X size={22} /></button></div>
+          <div role="dialog" aria-modal="true" aria-label="How Echat protects your messages" data-testid="e2e-info" onClick={event => event.stopPropagation()} className="w-full max-w-md rounded-t-2xl bg-white p-5 text-[#1A1A1A] dark:bg-[#242526] dark:text-white sm:rounded-2xl">
+            <div className="flex items-start gap-3"><Circle><Lock size={26} /></Circle><h3 className="flex-1 pt-3 text-[18px] font-bold">How Echat protects your messages</h3><button type="button" onClick={() => setInfo(false)} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full hover:bg-[#F0F2F5] dark:hover:bg-white/10"><X size={22} /></button></div>
             <ul className="mt-3 list-disc space-y-2 pl-5 text-[15px] leading-snug">
-              <li>Your messages travel to eChat encrypted (HTTPS), so people on the same Wi-Fi or network can't read them.</li>
+              <li>Your messages travel to Echat encrypted (HTTPS), so people on the same Wi-Fi or network can't read them.</li>
               <li>They are kept on encrypted servers.</li>
-              <li>eChat messages are <b>not end-to-end encrypted yet</b>: the eChat server can read them, for example for the E-Chat Assistant and to stop spam and abuse.</li>
+              <li>Echat messages are <b>not end-to-end encrypted yet</b>: the Echat server can read them, for example for the E-Chat Assistant and to stop spam and abuse.</li>
               <li>For more privacy use Disappearing Messages, View Once and Locked Chats.</li>
             </ul>
           </div>

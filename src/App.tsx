@@ -228,7 +228,7 @@ export function MainApp() {
     return () => { window.removeEventListener('echat:navigate', syncRoute); window.removeEventListener('popstate', syncRoute); };
   }, [user?.id, canAdmin, isLoading]);
   // Push notification taps: /messages?chat=<id> opens that chat; the service worker sends
-  // "echat:open" when eChat is already open, so the right screen shows without a reload.
+  // "echat:open" when Echat is already open, so the right screen shows without a reload.
   useEffect(() => {
     if (!user) return;
     const openChatFromUrl = () => {
@@ -288,7 +288,7 @@ export function MainApp() {
   // Live streaming states
   const [, setCurrentLiveStream] = useState<LiveStream | null>(null);
   const [isGoLiveOpen, setIsGoLiveOpen] = useState(false);
-  // Ask eChat AI opens from the hamburger menu only (no floating button on Home).
+  // Ask Echat AI opens from the hamburger menu only (no floating button on Home).
   const [askEchatOpen, setAskEchatOpen] = useState(false);
   useEffect(() => {
     const open = () => { setMobileMenuOpen(false); setAskEchatOpen(true); };
@@ -298,7 +298,7 @@ export function MainApp() {
   const [activeViewerStream, setActiveViewerStream] = useState<LiveStream | null>(null);
 
   // Only administrators can open /admin and /admin/wallet. Everyone else sees "403 · Admins only"
-  // (the eChat server and database rules refuse their admin requests too).
+  // (the Echat server and database rules refuse their admin requests too).
   const adminDenied = !isLoading && (currentView === 'admin' || currentView === 'adminWallet') && !canAdmin;
 
   // Load and listen for active live streams
@@ -529,7 +529,7 @@ export function MainApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
-  // Messages tab: offer eChat Messenger first (until "Stay Here" is chosen in this session).
+  // Messages tab: offer Echat Messenger first (until "Stay Here" is chosen in this session).
   const openMessagesTab = () => {
     if (currentView !== 'messages' && shouldAskOpenMessenger()) { setMessengerPromptOpen(true); return; }
     handleNavigate('messages');
@@ -666,7 +666,7 @@ export function MainApp() {
           {adminDenied && (
             <section role="alert" className="ec-human mx-auto mt-6 max-w-md rounded-lg border border-[#DADDE1] bg-white p-6 text-center text-[#1A1A1A]">
               <p className="text-sm font-semibold text-[#65676B]">403</p>
-              <h1 className="mt-1 text-xl font-bold">This page is for eChat admins only</h1>
+              <h1 className="mt-1 text-xl font-bold">This page is for Echat admins only</h1>
               <p className="mt-2 text-[15px] text-[#65676B]">You don't have permission to open it.</p>
               <button type="button" onClick={() => handleNavigate('feed')} className="mt-5 h-11 w-full rounded-lg bg-[#0B5C3F] text-[15px] font-semibold text-white hover:bg-[#094A33]">Go to Home</button>
             </section>
@@ -762,7 +762,7 @@ export function MainApp() {
         />}
 
 
-      {/* "Turn on notifications?" after login (push works with eChat closed) */}
+      {/* "Turn on notifications?" after login (push works with Echat closed) */}
       <PushPermissionPrompt userId={user?.id ?? null} />
       <PermissionsWelcome userId={user?.id ?? null} />
       {/* Home already shows the "Posting…" card in the feed; other pages get the thin bar. */}

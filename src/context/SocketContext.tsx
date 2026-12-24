@@ -141,7 +141,7 @@ interface SocketContextType {
   /** The 1-to-1 partner left but the group call goes on. */
   directGone: boolean;
   sendDtmf: (digit: string) => void;
-  /** The call goes through the eChat server relay (no direct connection): voice + small-picture video. */
+  /** The call goes through the Echat server relay (no direct connection): voice + small-picture video. */
   relayOn: boolean;
   /** WhatsApp-style "switch to video": out = I asked and wait; in = they ask me. */
   videoRequest: { direction: 'out' | 'in' } | null;
@@ -940,7 +940,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           case 'new_notification':
             if (data.notification) {
               notificationListeners.current.forEach(cb => cb(data.notification));
-              // Soft eChat chime (messages already chime on their own; at most one chime every 2 s).
+              // Soft Echat chime (messages already chime on their own; at most one chime every 2 s).
               if (data.notification.type !== 'message' && Date.now() - lastNotificationChime > 2000) { lastNotificationChime = Date.now(); playSound('notification'); }
             }
             break;
@@ -1157,7 +1157,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         console.warn('[Call] Not connected after 10s', callDiagnostics.get());
         callDiagnostics.note('Not connected after 10s');
         setCallNotice('Still connecting… trying another way.');
-        // Both sides do this on their own: TURN relay restart AND the eChat server voice relay; first one to carry audio wins.
+        // Both sides do this on their own: TURN relay restart AND the Echat server voice relay; first one to carry audio wins.
         void restartIce('not connected after 10s', true);
         startRelayRef.current(callId, 'not connected after 10s');
         scheduleHangUp('Could not connect the call. The network may be blocking calls — try again or switch networks.', 20000);
@@ -1175,7 +1175,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         markConnected();
         void logCallRoute(pc);
       } else if (state === 'failed') {
-        // All candidate pairs failed: restart ICE right away (relay only) and start the eChat server voice relay.
+        // All candidate pairs failed: restart ICE right away (relay only) and start the Echat server voice relay.
         scheduleRestart('ice failed', 0, true);
         startRelayRef.current(callId, 'ice failed');
         scheduleHangUp('Could not connect the call. The network may be blocking calls — try again or switch networks.', 20000);
@@ -1506,7 +1506,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
-  // Relay calls: my camera goes to the other person as small pictures through the eChat server.
+  // Relay calls: my camera goes to the other person as small pictures through the Echat server.
   useEffect(() => {
     if (!relayOn || !cameraOn || activeCall?.group) return;
     const track = localStreamRef.current?.getVideoTracks().find(item => item.readyState === 'live');
@@ -1775,8 +1775,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (relayActiveRef.current) return;
     relayActiveRef.current = true;
     setRelayOn(true);
-    console.info('[Call] connected via eChat server voice relay (Render WebSocket)');
-    callDiagnostics.set({ route: 'eChat server relay (voice)' });
+    console.info('[Call] connected via Echat server voice relay (Render WebSocket)');
+    callDiagnostics.set({ route: 'Echat server relay (voice)' });
     callDiagnostics.note('relay: receiving audio from partner');
     if (disconnectTimerRef.current) { clearTimeout(disconnectTimerRef.current); disconnectTimerRef.current = null; }
     stopRingtoneRef.current?.();
@@ -1827,7 +1827,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   /**
-   * Start the voice relay through the eChat server (Render). Both sides do this on their own after
+   * Start the voice relay through the Echat server (Render). Both sides do this on their own after
    * 10s without a WebRTC connection; audio flows as soon as both have joined.
    */
   startRelayRef.current = (callId: string, reason: string) => {
@@ -1836,7 +1836,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (relayRef.current || relayStartingRef.current || !stream || call?.id !== callId) return;
     const ws = socketRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
-      const line = `relay FAILED: socket to the eChat server is not connected (state ${ws ? ws.readyState : 'none'})`;
+      const line = `relay FAILED: socket to the Echat server is not connected (state ${ws ? ws.readyState : 'none'})`;
       console.error(`[Call] ${line}`);
       callDiagnostics.note(line);
       return;
@@ -1844,7 +1844,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const context = getCallAudioContext();
     if (!context) { callDiagnostics.note('relay FAILED: this browser has no Web Audio'); return; }
     relayStartingRef.current = true;
-    console.info(`[Call] Starting eChat server voice relay (${reason})`);
+    console.info(`[Call] Starting Echat server voice relay (${reason})`);
     callDiagnostics.note(`relay: starting (${reason})`);
     const send = (frame: ArrayBuffer) => {
       const socket = socketRef.current;
@@ -1860,7 +1860,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const watchdog = window.setInterval(() => {
         if (activeCallRef.current?.id !== callId || !wsRelayRef.current) { window.clearInterval(watchdog); return; }
         const { sent, received, dropped } = wsRelayRef.current.stats();
-        callDiagnostics.set({ route: relayActiveRef.current ? `eChat server relay (voice) · sent ${sent} recv ${received} drop ${dropped}` : callDiagnostics.get().route });
+        callDiagnostics.set({ route: relayActiveRef.current ? `Echat server relay (voice) · sent ${sent} recv ${received} drop ${dropped}` : callDiagnostics.get().route });
         if (!relayActiveRef.current) callDiagnostics.note(`relay: waiting for partner audio (sent ${sent}, received ${received})`);
       }, 5000);
       relayRef.current = {
@@ -1880,12 +1880,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }).finally(() => { relayStartingRef.current = false; });
   };
 
-  /** Console / debug-panel test of the relay path: JSON ping and a binary echo through the eChat server. */
+  /** Console / debug-panel test of the relay path: JSON ping and a binary echo through the Echat server. */
   useEffect(() => {
     (window as Window & { echatTestRelay?: () => Promise<string> }).echatTestRelay = async () => {
       const ws = socketRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) {
-        const line = `RELAY TEST FAILED: socket to the eChat server is not open (state ${ws ? ws.readyState : 'none'})`;
+        const line = `RELAY TEST FAILED: socket to the Echat server is not open (state ${ws ? ws.readyState : 'none'})`;
         callDiagnostics.note(line); console.error(`[Call] ${line}`); return line;
       }
       const wait = (key: string, ms: number) => new Promise<number>((resolve, reject) => {

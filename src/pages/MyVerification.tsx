@@ -12,7 +12,7 @@ import { friendlyError } from '../services/friendlyError';
 const dateLabel = (ms?: number | null) => (ms ? new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '—');
 const daysLeft = (ms?: number | null) => (ms ? Math.max(0, Math.ceil((ms - Date.now()) / 86_400_000)) : 0);
 
-/** Pay for the badge: eChat Wallet (instant, inside the app) or Monime in the browser + "I Have Paid". */
+/** Pay for the badge: Echat Wallet (instant, inside the app) or Monime in the browser + "I Have Paid". */
 const BadgePay: React.FC<{ price: number; onPaid: (next: VerificationStatus) => void; onCancel: () => void }> = ({ price, onPaid, onCancel }) => {
   const uid = useFirebaseUid();
   const [balance, setBalance] = useState<number | null>(null);
@@ -33,7 +33,7 @@ const BadgePay: React.FC<{ price: number; onPaid: (next: VerificationStatus) => 
         <h2 className="text-lg font-bold">Verification Badge · {formatLeones(price)}</h2>
         <button type="button" onClick={onCancel} aria-label="Close" className="text-slate-400 hover:text-slate-700"><X size={20} /></button>
       </div>
-      <p className="text-sm text-[#65676B] dark:text-slate-300">eChat Wallet: <b className="text-[#1A1A1A] dark:text-white">{balance === null ? '…' : formatLeones(balance)}</b></p>
+      <p className="text-sm text-[#65676B] dark:text-slate-300">Echat Wallet: <b className="text-[#1A1A1A] dark:text-white">{balance === null ? '…' : formatLeones(balance)}</b></p>
       {balance === null ? <p className="py-3 text-center text-sm text-slate-500"><Loader2 size={18} className="mx-auto animate-spin" /></p>
         : enough ? <>
           <p className="rounded-md bg-[#E7F1EC] px-3 py-3 text-[15px] font-semibold text-[#0B5C3F]">Pay with Wallet Balance - {formatLeones(price)}?</p>
@@ -99,7 +99,7 @@ export const MyVerification: React.FC = () => {
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">The blue tick shows on your profile, posts, comments and in search.</p>
         <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
           <div className="rounded-md bg-slate-50 p-3 dark:bg-black/20"><dt className="text-xs text-slate-500">Status</dt><dd className={`mt-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${badge.cls}`}>{badge.icon}{badge.label}</dd></div>
-          <div className="rounded-md bg-slate-50 p-3 dark:bg-black/20"><dt className="text-xs text-slate-500">{status === 'expired' ? 'Expired on' : 'Expires'}</dt><dd className="mt-1 font-bold text-slate-900 dark:text-white">{info.permanent ? 'Never (given by eChat)' : status === 'active' ? `${dateLabel(info.verifiedUntil)} · ${daysLeft(info.verifiedUntil)} days left` : dateLabel(info.verifiedUntil)}</dd></div>
+          <div className="rounded-md bg-slate-50 p-3 dark:bg-black/20"><dt className="text-xs text-slate-500">{status === 'expired' ? 'Expired on' : 'Expires'}</dt><dd className="mt-1 font-bold text-slate-900 dark:text-white">{info.permanent ? 'Never (given by Echat)' : status === 'active' ? `${dateLabel(info.verifiedUntil)} · ${daysLeft(info.verifiedUntil)} days left` : dateLabel(info.verifiedUntil)}</dd></div>
         </dl>
         {sent && status === 'active' && <p role="status" className="mt-4 flex items-center gap-2 rounded-md bg-[#E7F1EC] p-3 text-sm font-semibold text-[#0B5C3F]"><CheckCircle2 size={18} />Payment successful. Your Verification Badge is ON.</p>}
         {status === 'pending' && <p className="mt-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">{sent ? 'Request sent! ' : ''}Your payment (Txn <strong className="font-mono">{info.pending?.transactionId}</strong>, sent {dateLabel(info.pending?.createdAt)}) is waiting for an admin. You will get a notification.</p>}

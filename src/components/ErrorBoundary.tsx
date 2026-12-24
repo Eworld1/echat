@@ -12,7 +12,7 @@ interface ErrorBoundaryState {
 
 /**
  * Last safety net. Never shows raw error text to people:
- * - a page that could not load because of the network -> the "Connecting to eChat..." screen (reloads when back online)
+ * - a page that could not load because of the network -> the "Connecting to Echat..." screen (reloads when back online)
  * - anything else -> a plain "Something went wrong" card with a Reload button.
  */
 export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
@@ -23,7 +23,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
-    console.error('[eChat] Uncaught UI error:', error, info.componentStack);
+    console.error('[Echat] Uncaught UI error:', error, info.componentStack);
   }
 
   componentDidMount(): void {
@@ -50,13 +50,13 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       <div className="flex min-h-screen items-center justify-center bg-[#F0F2F5] p-4" style={{ colorScheme: 'light' }}>
         <div className="w-full max-w-sm rounded-lg border border-[#DADDE1] bg-white p-6 text-center">
           <h1 className="text-xl font-bold text-[#1A1A1A]">Something went wrong</h1>
-          <p className="mt-2 text-sm text-[#65676B]">eChat could not open this page. Reloading usually fixes it.</p>
+          <p className="mt-2 text-sm text-[#65676B]">Echat could not open this page. Reloading usually fixes it.</p>
           <button
             type="button"
             onClick={() => window.location.reload()}
             className="mt-5 h-11 w-full rounded-lg bg-[#0B5C3F] text-[15px] font-semibold text-white transition hover:bg-[#094A33]"
           >
-            Reload eChat
+            Reload Echat
           </button>
         </div>
       </div>

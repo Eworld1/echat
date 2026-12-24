@@ -108,7 +108,7 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({ event, buyer, on
               <>
                 <div className="rounded-md border border-[#DADDE1] bg-[#F0F2F5] p-3 text-sm text-[#1A1A1A]">
                   <p className="font-bold">Pay with Orange Money or Africell Money</p>
-                  <p className="mt-1">Send <strong>{formatLeones(event.price * qty)}</strong> to: <strong className="font-mono">{PAYMENT_NUMBER || 'Ask eChat for the number'}</strong></p>
+                  <p className="mt-1">Send <strong>{formatLeones(event.price * qty)}</strong> to: <strong className="font-mono">{PAYMENT_NUMBER || 'Ask Echat for the number'}</strong></p>
                   <p className="mt-1 text-xs">Then enter the transaction ID from your SMS and upload a screenshot. Your ticket stays <strong>Pending</strong> until the organiser confirms payment.</p>
                 </div>
                 <div>

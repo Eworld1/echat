@@ -156,7 +156,7 @@ export const NotificationsPage: React.FC<Props> = ({ onOpenChat, onViewProfile, 
                 <ul role="list">
                   {group.items.map(n => {
                     const look = ICONS[n.type] || { icon: <Bell size={12} />, bg: 'bg-[#65676B]' };
-                    const name = n.actor?.name || 'eChat';
+                    const name = n.actor?.name || 'Echat';
                     return (
                       <li key={n.id}>
                         <button type="button" onClick={() => open(n)} data-unread={n.read ? undefined : 'true'} className={`flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-[#F0F2F5] dark:hover:bg-white/5 ${n.read ? '' : 'ec-unread-row'}`}>

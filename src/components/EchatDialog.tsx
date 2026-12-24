@@ -4,7 +4,7 @@ import { Check, Copy } from 'lucide-react';
 import { cleanMessage } from '../services/friendlyError';
 
 /**
- * eChat's own pop-ups. The app never uses the browser's alert() / confirm() / prompt(), which show
+ * Echat's own pop-ups. The app never uses the browser's alert() / confirm() / prompt(), which show
  * "echat-ivory.vercel.app says". Use these instead:
  *   if (!(await echatConfirm({ title: 'Delete post?', message: '…', confirmLabel: 'Delete' }))) return;
  *   echatAlert('Could not send. Please try again.');

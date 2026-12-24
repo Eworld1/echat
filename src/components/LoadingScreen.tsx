@@ -13,7 +13,7 @@ interface LoadingScreenProps {
 }
 
 /**
- * eChat opening screen, like Facebook's: plain white (dark in Dark Mode), the green eChat logo in the
+ * Echat opening screen, like Facebook's: plain white (dark in Dark Mode), the green Echat logo in the
  * middle, "from Eworld (LEK GOD)" at the bottom. Nothing else: no "Connecting…", no "Loading…".
  * It shows for at most ~1.5 s; the app never waits for the network behind it.
  */
@@ -26,7 +26,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ leaving = false, o
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
   return (
-    <div role="img" aria-label="eChat" data-testid="splash" className="fixed inset-0 z-[10000] flex flex-col items-center justify-center bg-white px-6 text-center transition-opacity duration-200 dark:bg-[#18191A]"
+    <div role="img" aria-label="Echat" data-testid="splash" className="fixed inset-0 z-[10000] flex flex-col items-center justify-center bg-white px-6 text-center transition-opacity duration-200 dark:bg-[#18191A]"
       style={{ opacity: leaving ? 0 : 1 }}>
       <EchatLogo size={96} />
       {stuck && (

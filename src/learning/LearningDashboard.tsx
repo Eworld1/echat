@@ -10,9 +10,9 @@ import { friendlyError } from '../services/friendlyError';
 import { learningApi, type LearningDashboardView } from './learningApi';
 
 /**
- * eChat Learning: the dashboard (Stage 2). Everything shown comes from the eChat server; sections that
+ * Echat Learning: the dashboard (Stage 2). Everything shown comes from the Echat server; sections that
  * have nothing yet say so plainly. Courses, classes, assignments and materials fill in over the next stages.
- * Look: eChat's flat style (white cards on #F0F2F5, green #0B5C3F, Lucide icons), no gradients.
+ * Look: Echat's flat style (white cards on #F0F2F5, green #0B5C3F, Lucide icons), no gradients.
  */
 const GREEN = '#0B5C3F';
 const card = 'rounded-lg border border-[#DADDE1] bg-white';
@@ -95,7 +95,7 @@ export const LearningDashboard: React.FC = () => {
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try { setView(await learningApi.dashboard()); }
-    catch (err) { setError(friendlyError(err, 'Could not load eChat Learning. Please try again.')); }
+    catch (err) { setError(friendlyError(err, 'Could not load Echat Learning. Please try again.')); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);

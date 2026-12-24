@@ -21,7 +21,7 @@ interface Props { route:string; onNavigate:(route:string)=>void; /** Back to the
 const categories=['Vehicles','Phones','Electronics','Fashion','Furniture','Homes','Jobs','Services','Other'];
 const deliveryChoices=['Pickup','Delivery in Freetown','Delivery Nationwide'];
 const inputClass='min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-[#0B5C3F] focus:ring-2 focus:ring-[#0B5C3F]/20';
-const whatsappUrl=(number:string,item:string)=>`https://wa.me/${number.replace(/\D/g,'')}?text=${encodeURIComponent(`Hi, I'm interested in your ${item} on eChat`)}`;
+const whatsappUrl=(number:string,item:string)=>`https://wa.me/${number.replace(/\D/g,'')}?text=${encodeURIComponent(`Hi, I'm interested in your ${item} on Echat`)}`;
 
 const routeId=(route:string,prefix:string)=>route.startsWith(prefix)?decodeURIComponent(route.slice(prefix.length).split('/')[0]):'';
 

@@ -2,7 +2,7 @@ import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ChatMediaViewer } from './ChatMediaViewer';
 
-/** Open any photo full screen inside eChat (never as a web address in the browser). */
+/** Open any photo full screen inside Echat (never as a web address in the browser). */
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 

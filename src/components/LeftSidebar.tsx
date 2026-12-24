@@ -65,13 +65,13 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
 
   // Facebook order: the everyday places first, the rest under "See more".
   const primary: NavItem[] = [
-    { id: 'feed', label: 'Feeds', icon: <Home size={20} />, action: () => onNavigate('feed'), active: currentView === 'feed' },
+    { id: 'feed', label: 'Home', icon: <Home size={20} />, action: () => onNavigate('feed'), active: currentView === 'feed' },
     { id: 'friends', label: 'Friends', icon: <Users size={20} />, action: () => onNavigate('friends'), active: currentView === 'friends', badge: user.friendRequestsReceived?.length || 0 },
     { id: 'saved', label: t('saved_posts'), icon: <Bookmark size={20} />, action: () => onNavigate('saved'), active: currentView === 'saved' },
     { id: 'groups', label: t('groups'), icon: <Users2 size={20} />, action: () => onNavigate('groups'), active: currentView === 'groups' },
-    { id: 'reels', label: 'Watch', subtitle: 'Reels and videos', icon: <Film size={20} />, action: () => onNavigate('reels'), active: currentView === 'reels' },
+    { id: 'reels', label: 'Reels', subtitle: 'Short videos', icon: <Film size={20} />, action: () => onNavigate('reels'), active: currentView === 'reels' },
     { id: 'marketplace', label: 'Marketplace', icon: <ShoppingBag size={20} />, action: () => onNavigate('marketplace'), active: currentView === 'marketplace' },
-    // eChat Learning: shown only when it is switched on for this person (LEARNING_ENABLED on the server).
+    // Echat Learning: shown only when it is switched on for this person (LEARNING_ENABLED on the server).
     ...(learningOn ? [{ id: 'learning', label: 'Learning', subtitle: 'Courses and classes', icon: <GraduationCap size={20} />, action: () => onNavigate('learning'), active: currentView === 'learning' }] : []),
     { id: 'events', label: t('events'), icon: <Calendar size={20} />, action: () => onNavigate('events'), active: currentView === 'events' },
     { id: 'live', label: 'Live Streams', icon: <Radio size={20} />, action: () => onNavigate('live'), active: currentView === 'live', liveDot: liveNow?.length || 0 },
@@ -79,7 +79,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
     { id: 'pages', label: t('pages'), icon: <Flag size={20} />, action: () => onNavigate('pages'), active: currentView === 'pages' }
   ];
   const more: NavItem[] = [
-    { id: 'ask-echat', label: 'Ask eChat AI', icon: <Sparkles size={18} />, action: () => { onClose?.(); window.setTimeout(() => window.dispatchEvent(new Event('echat:ask-echat')), 0); }, active: false },
+    { id: 'ask-echat', label: 'Ask Echat AI', icon: <Sparkles size={18} />, action: () => { onClose?.(); window.setTimeout(() => window.dispatchEvent(new Event('echat:ask-echat')), 0); }, active: false },
     { id: 'messenger', label: 'Echat Chat', icon: <MessagesSquare size={18} />, action: () => { window.location.href = '/chat?from=echat'; }, active: false },
     { id: 'jobs', label: 'Jobs', icon: <Briefcase size={18} />, action: () => onNavigate('jobs'), active: currentView === 'jobs' },
     { id: 'wallet', label: 'Wallet', icon: <Wallet size={18} />, action: () => onNavigate('wallet'), active: currentView === 'wallet' || currentView === 'adminWallet' },
@@ -111,7 +111,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
   const content = (
     <>
       {activePage ? (
-        // Using eChat as a Page: the Page, never the personal profile.
+        // Using Echat as a Page: the Page, never the personal profile.
         <button type="button" onClick={() => { window.history.pushState({ echatApp: true, tab: 'pages' }, '', `/pages?page=${encodeURIComponent(activePage.id)}`); window.dispatchEvent(new Event('echat:navigate')); onClose?.(); }} className="mb-1 flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left transition-colors hover:bg-[#E4E6EB] dark:hover:bg-white/5">
           <img src={activePage.avatar || initialsAvatar(activePage.name)} alt="" className="h-9 w-9 shrink-0 rounded-md object-cover" />
           <span className="min-w-0">
@@ -179,7 +179,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
       </div>
 
       <p className="mt-4 px-2 text-xs leading-5 text-[#65676B]">
-        <a href="/privacy" className="hover:underline">Privacy</a> · <a href="/terms" className="hover:underline">Terms</a> · <a href="/delete-account" className="hover:underline">Delete account</a> · eChat © {new Date().getFullYear()}
+        <a href="/privacy" className="hover:underline">Privacy</a> · <a href="/terms" className="hover:underline">Terms</a> · <a href="/delete-account" className="hover:underline">Delete account</a> · Echat © {new Date().getFullYear()}
       </p>
     </>
   );
@@ -188,7 +188,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({ currentView, onNavigat
     return (
       <aside role="dialog" aria-modal="true" aria-label="Navigation menu" className="ec-human fixed inset-y-0 left-0 z-[90] flex w-[min(86vw,340px)] flex-col overflow-y-auto border-r border-[#DADDE1] bg-white px-2 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[calc(env(safe-area-inset-top)+0.5rem)] animate-in slide-in-from-left duration-200 dark:border-white/10 dark:bg-[#242526]">
         <div className="mb-2 flex items-center justify-between px-1 py-1">
-          <span className="text-2xl font-bold tracking-tight text-[#0B5C3F] dark:text-white">eChat</span>
+          <span className="text-2xl font-bold tracking-tight text-[#0B5C3F] dark:text-white">Echat</span>
           <button type="button" onClick={onClose} aria-label="Close navigation menu" className="grid h-10 w-10 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] hover:bg-[#D8DADF] dark:bg-white/10 dark:text-white"><X size={20} /></button>
         </div>
         {content}

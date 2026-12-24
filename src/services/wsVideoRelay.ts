@@ -1,5 +1,5 @@
 /**
- * Video over the eChat server relay (the WebSocket to Render), for calls where WebRTC can't connect
+ * Video over the Echat server relay (the WebSocket to Render), for calls where WebRTC can't connect
  * and voice already goes through the server. Small JPEG pictures, ~6 a second:
  *
  *  camera track → <video> → canvas (longest side 360px) → JPEG → [0x03][0x00][jpeg bytes] → partner

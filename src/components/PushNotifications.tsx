@@ -40,7 +40,7 @@ export const PushPermissionPrompt: React.FC<{ userId: string | null }> = ({ user
     setBusy(true); setError('');
     try {
       const result = await enablePush();
-      if (result === 'blocked') setError('Notifications are blocked for eChat. You can allow them in your browser\'s site settings.');
+      if (result === 'blocked') setError('Notifications are blocked for Echat. You can allow them in your browser\'s site settings.');
       else setVisible(false);
     } catch (err) { setError(friendlyError(err, 'Could not turn on notifications.')); }
     finally { setBusy(false); }
@@ -53,7 +53,7 @@ export const PushPermissionPrompt: React.FC<{ userId: string | null }> = ({ user
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#E7F1EC] text-[#0B5C3F] dark:bg-white/10 dark:text-[#6fcf9f]"><BellRing size={20} /></span>
         <div>
           <p id="push-prompt-title" className="text-[15px] font-bold text-[#1A1A1A] dark:text-white">Turn on notifications?</p>
-          <p className="mt-1 text-[13px] text-[#65676B] dark:text-slate-400">Get new messages, friend requests and group posts even when eChat is closed. You can change this in Settings &amp; Privacy.</p>
+          <p className="mt-1 text-[13px] text-[#65676B] dark:text-slate-400">Get new messages, friend requests and group posts even when Echat is closed. You can change this in Settings &amp; Privacy.</p>
         </div>
       </div>
       {error && <p role="alert" className="mt-2 text-xs font-semibold text-red-600">{error}</p>}
@@ -86,10 +86,10 @@ export const PushNotificationsCard: React.FC = () => {
   };
 
   const hint =
-    state === 'unsupported' ? (isIOS() && !isInstalledApp() ? 'On iPhone: tap Share → Add to Home Screen, open eChat from there, then turn this on.' : 'This browser can\'t receive push notifications. Try Chrome, or install eChat (Add to Home Screen).')
+    state === 'unsupported' ? (isIOS() && !isInstalledApp() ? 'On iPhone: tap Share → Add to Home Screen, open Echat from there, then turn this on.' : 'This browser can\'t receive push notifications. Try Chrome, or install Echat (Add to Home Screen).')
     : state === 'blocked' ? 'Blocked in your browser. Tap the lock icon next to the address (or Site settings), allow Notifications, then come back.'
-    : on ? 'On for this device. You\'ll get messages, friend requests and group posts even when eChat is closed.'
-    : 'Off. Turn on to get messages, friend requests and group posts when eChat is closed.';
+    : on ? 'On for this device. You\'ll get messages, friend requests and group posts even when Echat is closed.'
+    : 'Off. Turn on to get messages, friend requests and group posts when Echat is closed.';
 
   return (
     <div className="flex items-center justify-between gap-4 py-1">

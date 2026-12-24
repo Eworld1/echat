@@ -2,7 +2,7 @@ import { apiUrl } from '../services/apiBase';
 
 /**
  * Save a photo / video to the phone quietly, like Facebook's "Save": no browser tab, no link, no file
- * host name. The file is fetched in the background (through the eChat server if this network blocks the
+ * host name. The file is fetched in the background (through the Echat server if this network blocks the
  * photo host) and saved as "eChat_20261202_143005.jpg". On Android it shows in Gallery / Photos.
  */
 const isPhone = () => /android|iphone|ipad|ipod/i.test(navigator.userAgent);
@@ -24,7 +24,7 @@ async function fetchBlob(url: string): Promise<Blob> {
   try {
     const direct = await fetch(url, { mode: 'cors', credentials: 'omit' });
     if (direct.ok) return await direct.blob();
-  } catch { /* blocked on this network: go through eChat */ }
+  } catch { /* blocked on this network: go through Echat */ }
   const userId = (() => { try { return localStorage.getItem('echat_user_id') || ''; } catch { return ''; } })();
   const viaServer = await fetch(apiUrl(`/api/media/download?url=${encodeURIComponent(new URL(url, window.location.origin).href)}`), { headers: userId ? { 'x-user-id': userId } : {} });
   if (!viaServer.ok) throw new Error('Could not save. Please check your internet and try again.');
@@ -36,7 +36,7 @@ export async function saveMediaToDevice(url: string, index = 0, name?: string): 
   let blob: Blob;
   try { blob = await fetchBlob(url); }
   catch (error) {
-    console.warn('[eChat save] could not fetch media', error);
+    console.warn('[Echat save] could not fetch media', error);
     throw new Error(navigator.onLine === false ? 'No internet. Please try again when you are online.' : 'Could not save. Please check your internet and try again.');
   }
   const objectUrl = URL.createObjectURL(blob);
@@ -52,7 +52,7 @@ export async function saveMediaToDevice(url: string, index = 0, name?: string): 
 }
 
 /** Share the photo / video itself (not a link) with WhatsApp etc. Returns false if the person closed the sheet. */
-export async function shareMediaFile(url: string, title = 'eChat'): Promise<boolean> {
+export async function shareMediaFile(url: string, title = 'Echat'): Promise<boolean> {
   const blob = await fetchBlob(url).catch(() => { throw new Error('Could not share. Please check your internet and try again.'); });
   const file = new File([blob], fileName(blob.type), { type: blob.type || 'image/jpeg' });
   if (!navigator.share || (navigator.canShare && !navigator.canShare({ files: [file] }))) throw new Error('Sharing photos is not available here. Tap Save instead.');

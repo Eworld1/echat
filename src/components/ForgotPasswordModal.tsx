@@ -96,7 +96,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({ isOpen
         <h1 className="text-2xl font-bold leading-tight text-[#1A1A1A]">Check your email</h1>
         <p className="text-[14px] leading-snug text-[#65676B]">{GENERIC_SENT}<br /><b className="break-all text-[#1A1A1A]">{email}</b></p>
         <ol className="space-y-1.5 rounded-md bg-[#F0F2F5] p-3 text-left text-[13px] leading-snug text-[#65676B]">
-          <li><b className="text-[#0B5C3F]">1.</b> Open the email from eChat (check <b>Inbox</b> and <b>Spam</b>).</li>
+          <li><b className="text-[#0B5C3F]">1.</b> Open the email from Echat (check <b>Inbox</b> and <b>Spam</b>).</li>
           <li><b className="text-[#0B5C3F]">2.</b> Click the link and choose a new password.</li>
           <li><b className="text-[#0B5C3F]">3.</b> Come back and log in with your new password.</li>
         </ol>

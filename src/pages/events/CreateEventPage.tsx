@@ -107,7 +107,7 @@ export const CreateEventPage: React.FC = () => {
         price: isPaid ? Number(price) : 0,
         totalTickets: Number(totalTickets),
         whatsapp: encodeApply(contactMethod, whatsapp)
-      }, { id: creatorId, name: user.name || 'eChat member' });
+      }, { id: creatorId, name: user.name || 'Echat member' });
       navigateTo(`/events/${id}`);
     } catch (err) {
       const message = friendlyError(err, 'Could not publish your event.');

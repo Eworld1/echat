@@ -254,7 +254,7 @@ export const Feed: React.FC<FeedProps> = ({
     loadPosts(true).finally(() => setIsRefreshing(false));
   };
 
-  // Using eChat as a Page: the whole Home is the Page's (never the personal feed mixed in).
+  // Using Echat as a Page: the whole Home is the Page's (never the personal feed mixed in).
   let savedPageIdentity = false;
   try { savedPageIdentity = Boolean(localStorage.getItem('echat_active_page')); } catch { /* private mode */ }
   if (!activePage && !identityReady && savedPageIdentity) {

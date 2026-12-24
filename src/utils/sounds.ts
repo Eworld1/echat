@@ -1,5 +1,5 @@
 /**
- * eChat's own sounds, made in the browser (Web Audio). No sound files, nothing copied:
+ * Echat's own sounds, made in the browser (Web Audio). No sound files, nothing copied:
  *  - like_pop:      a very light, short "pop" (tap Like)
  *  - post_done:     the same pop + a soft two-note chime (your post is up)
  *  - notification:  a soft two-note chime (new message / notification)
@@ -30,7 +30,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', unlock, { once: true });
 }
 
-/** Are eChat sounds on? (On unless the person turned them off in Settings.) */
+/** Are Echat sounds on? (On unless the person turned them off in Settings.) */
 export function soundsEnabled(): boolean {
   try { return localStorage.getItem(SOUNDS_KEY) !== 'off'; } catch { return true; }
 }

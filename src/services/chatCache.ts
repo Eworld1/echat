@@ -4,7 +4,7 @@ import { clearInlineMedia, keepInlineMedia } from './inlineMediaStore';
 import { cacheDelete, cacheEntries, cachePut, clearAccount } from './offlineDb';
 
 /**
- * Last chats saved on this phone, so eChat Messages and Echat Chat open with old chats when offline.
+ * Last chats saved on this phone, so Echat Messages and Echat Chat open with old chats when offline.
  * Kept in IndexedDB (services/offlineDb), per account, and wiped at logout (clearChatCacheFor).
  * Reads are instant: everything is loaded into memory once at start (hydrateChatCache) and writes go to
  * memory first, then to IndexedDB. Small on purpose: 40 chats, the last 40 messages each, and no inline

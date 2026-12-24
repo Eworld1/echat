@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 
 /**
- * eChat's own confirm box for Live (never the browser's confirm(), which shows the website address).
+ * Echat's own confirm box for Live (never the browser's confirm(), which shows the website address).
  * Grey Cancel, green action. Esc / tapping outside cancels.
  */
 export const LiveConfirm: React.FC<{

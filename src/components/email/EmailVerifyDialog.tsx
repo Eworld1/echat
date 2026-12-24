@@ -16,7 +16,7 @@ const button = 'flex h-11 w-full items-center justify-center gap-2 rounded-md bg
 
 /**
  * Add, verify or change the account's email: type the address, get a 6-digit code by email, type it.
- * The eChat server decides everything; nothing counts as verified until the right code is accepted there.
+ * The Echat server decides everything; nothing counts as verified until the right code is accepted there.
  */
 export const EmailVerifyDialog: React.FC<{ view: AccountEmailView; changing?: boolean; onClose: () => void; onVerified: (view: AccountEmailView) => void }> = ({ view, changing = false, onClose, onVerified }) => {
   const { user, updateUser } = useAuth();
@@ -75,12 +75,12 @@ export const EmailVerifyDialog: React.FC<{ view: AccountEmailView; changing?: bo
         </div>
 
         {!view.sendingAvailable ? (
-          <p role="alert" className="mt-4 text-[15px] leading-snug">eChat can't send email codes yet. Please try again later.</p>
+          <p role="alert" className="mt-4 text-[15px] leading-snug">Echat can't send email codes yet. Please try again later.</p>
         ) : step === 'email' ? (
           <form className="mt-4 space-y-3" onSubmit={event => { event.preventDefault(); event.stopPropagation(); void send(); }}>
             <p className="text-[14px] text-[#65676B]">{changing ? 'We will send a code to the new address. Your current email stays until you type that code. Your other devices will need to log in again.' : 'We will email you a 6-digit code.'}</p>
             <input type="email" required autoFocus value={email} onChange={event => setEmail(event.target.value)} aria-label="Email address" placeholder="Email address" autoComplete="email" className={field} />
-            {needs.password && signInMethod() === 'password' && <input type="password" value={password} onChange={event => setPassword(event.target.value)} aria-label="Your password" placeholder="Your eChat password" autoComplete="current-password" className={field} />}
+            {needs.password && signInMethod() === 'password' && <input type="password" value={password} onChange={event => setPassword(event.target.value)} aria-label="Your password" placeholder="Your Echat password" autoComplete="current-password" className={field} />}
             {needs.twoFactor && <input value={twoFactorCode} onChange={event => setTwoFactorCode(event.target.value.slice(0, 20))} aria-label="Two-factor code" placeholder="Two-factor code" autoComplete="one-time-code" className={field} />}
             {error && <p role="alert" className="text-sm font-semibold text-[#C62828]">{error}</p>}
             <button type="submit" disabled={busy || !email.trim()} className={button}>{busy && <Loader2 size={17} className="animate-spin" />}Send code</button>

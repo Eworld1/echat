@@ -16,7 +16,7 @@ const greeting = () => {
 };
 
 /**
- * Home while using eChat as a Page (switch identity, like Facebook): the Page's greeting and stats,
+ * Home while using Echat as a Page (switch identity, like Facebook): the Page's greeting and stats,
  * "Post as <Page>", and ONLY the posts this Page made. Nothing personal is shown here.
  */
 export const PageHome: React.FC<{ page: Page; onGoLive: () => void; onOpenPage: (pageId: string) => void }> = ({ page: initial, onGoLive, onOpenPage }) => {

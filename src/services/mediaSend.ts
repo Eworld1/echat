@@ -2,7 +2,7 @@
  * Echat Chat: sending photos, videos and documents with real progress.
  *
  * Each "Send" becomes one job for one chat. The files upload one after another (photos through the shared
- * photo uploader, which shrinks them and falls back to the eChat server; videos and documents to the media
+ * photo uploader, which shrinks them and falls back to the Echat server; videos and documents to the media
  * store), then go out as one message (10 files per message at most). Nothing here is ever sent twice:
  * - a file that finished uploading keeps its link, so Retry only uploads what is missing,
  * - every message part has its own clientId, so the server saves a retried part only once,

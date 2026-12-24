@@ -163,13 +163,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
         </div>
         <h2 className="text-xl font-bold text-slate-900">Page not found</h2>
         <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-          This page is only for eChat admins.
+          This page is only for Echat admins.
         </p>
         <button
           onClick={() => onViewProfile(user?.id || '')}
           className="mt-5 px-5 py-2.5 bg-[#0B5C3F] hover:bg-[#094A33] text-white rounded-md text-xs font-bold transition shadow-sm cursor-pointer"
         >
-          Back to eChat
+          Back to Echat
         </button>
       </div>
     );
@@ -196,7 +196,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
   };
 
   const handleDeleteReportedPost = async (postId: string) => {
-    if (!(await echatConfirm({ title: 'Delete reported post?', message: 'This post will be deleted from eChat for good.', confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await echatConfirm({ title: 'Delete reported post?', message: 'This post will be deleted from Echat for good.', confirmLabel: 'Delete', danger: true }))) return;
     try {
       await api.deletePost(postId);
       setReportedPosts(prev => prev.filter(p => p.id !== postId));
@@ -338,7 +338,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
             ['welcome', 'Welcome page', <Edit3 key="w" size={15} />],
             ['liveAccess', 'Live access', <Radio key="live" size={15} />],
             ['verification', 'Verification', <BadgeCheck key="vr" size={15} />],
-            ['ai', 'Ask eChat AI', <Bot key="ai" size={15} />]
+            ['ai', 'Ask Echat AI', <Bot key="ai" size={15} />]
           ] as const).filter(([id]) => (id !== 'liveAccess' && id !== 'ai' && id !== 'verification') || (id === 'ai' ? canSuperAdmin : isDeveloper)).map(([id, label, icon]) => (
             <button
               key={id}
@@ -415,7 +415,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
                 <VerifiedBadge size={16} />
               </div>
               <p className="text-[13px] text-[#65676B] font-semibold">
-                eChat developer
+                Echat developer
               </p>
               <p className="text-xs text-slate-400 mt-1">{user?.email}</p>
 
@@ -513,7 +513,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onViewProfile, o
                     type="text"
                     value={devWork}
                     onChange={e => setDevWork(e.target.value)}
-                    placeholder="e.g. Founder, eChat"
+                    placeholder="e.g. Founder, Echat"
                     className="w-full p-3 bg-slate-50 border border-slate-200 rounded-md text-xs font-medium focus:bg-white focus:border-[#0B5C3F] focus:outline-hidden transition"
                   />
                 </div>

@@ -11,7 +11,7 @@ import { IHavePaid, MonimeButton, NotEnough, PaySheet, formatLeones, greyButton,
 import { ListingImage } from './MarketUI';
 
 /**
- * Buy Now (Facebook Marketplace style, paid inside eChat):
+ * Buy Now (Facebook Marketplace style, paid inside Echat):
  *  - Wallet has enough → "Pay with Wallet - Le X?" → Pay Now → money goes to the seller's Wallet, item SOLD.
  *  - Not enough → Add Money to Wallet (Monime, browser) / Chat Seller to Agree Manual Payment /
  *    Pay Seller Direct with Mobile Money → Transaction ID → the seller confirms before it is SOLD.
@@ -71,12 +71,12 @@ export const BuyNowSheet: React.FC<{ listing: Listing; seller: User | null; onCl
       </div>}
 
       {step === 'choose' && <div className="space-y-3">
-        <p className="text-sm text-[#65676B]">eChat Wallet: <b className="text-[#1A1A1A]">{balance === null ? '…' : formatLeones(balance)}</b></p>
+        <p className="text-sm text-[#65676B]">Echat Wallet: <b className="text-[#1A1A1A]">{balance === null ? '…' : formatLeones(balance)}</b></p>
         {balance === null ? <Loader2 size={20} className="mx-auto animate-spin text-[#65676B]" />
           : enough ? <>
             <p className="rounded-md bg-[#E7F1EC] px-3 py-3 text-[15px] font-semibold text-[#0B5C3F]">Pay with Wallet - {formatLeones(price)}?</p>
             <button type="button" onClick={() => void payNow()} disabled={busy} className={primaryButton}>{busy && <Loader2 size={16} className="animate-spin" />}Pay Now</button>
-            <p className="text-center text-xs text-[#65676B]">The money goes straight to the seller's eChat Wallet.</p>
+            <p className="text-center text-xs text-[#65676B]">The money goes straight to the seller's Echat Wallet.</p>
           </> : <>
             <NotEnough balance={balance} />
             <MonimeButton primary label="Add Money to Wallet" link={MONIME_WALLET_LINK} pending={{ purpose: 'wallet', label: 'Add money to Wallet' }} onOpened={() => setStep('addMoney')} />

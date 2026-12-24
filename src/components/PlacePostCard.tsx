@@ -64,7 +64,7 @@ let tempId = 0;
 export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, placeName, placeAvatar, placeVerified, post, isAdmin, onChange, onRemoved, pinned = false, canPin = false, onPinChange }) => {
   const { user, activePage } = useAuth();
   const uid = user?.id || '';
-  // Using eChat as a Page: likes are the Page's (the server checks I manage it).
+  // Using Echat as a Page: likes are the Page's (the server checks I manage it).
   const likerId = activePage?.id || uid;
   const [p, setP] = useState<PlacePost>(post);
   const [comments, setComments] = useState<LocalComment[]>(post.comments || []);

@@ -97,7 +97,7 @@ interface FlatSlide { key: string; story: ViewerStory; index: number; count: num
 const PHOTO_MS = 5000;
 const TEXT_MS = IMAGE_SECONDS * 1000;
 const ANIM_MS = 280;
-/** Liked heart: eChat green (stays green until unliked). */
+/** Liked heart: Echat green (stays green until unliked). */
 const LIKE_GREEN = '#0B5C3F';
 const ECHAT_GREEN = '#0B5C3F';
 const VOLUME_KEY = 'echat_story_volume';
@@ -444,7 +444,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
     setCommentText(''); setCommentOpen(false); setTyping(false);
     setToast('Comment added');
     try {
-      const commentId = await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, text);
+      const commentId = await addStoryComment(story.id, { id: uid, name: user.name || 'Echat member', avatar: user.avatar || '' }, text);
       void api.notifyMentions('story_comment', commentId, text);
     } catch (err) {
       setCommentText(text); setCommentOpen(true);
@@ -455,7 +455,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
   const answerSticker = async (prompt: string, text: string) => {
     if (!story || story.source !== 'firestore' || !user) return;
     try {
-      await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, `${prompt ? `${prompt} ` : ''}${text}`.trim());
+      await addStoryComment(story.id, { id: uid, name: user.name || 'Echat member', avatar: user.avatar || '' }, `${prompt ? `${prompt} ` : ''}${text}`.trim());
       setToast('Answer added');
     } catch { setToast('Could not send your answer.'); }
   };
@@ -658,7 +658,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
           <div className="max-w-[calc(100%-4.5rem)] space-y-1.5">
             <div className="flex items-center gap-2">
               <button type="button" disabled={preview} onClick={() => { onClose(); openUserProfile(group.authorId); }} aria-label={`View ${group.authorName}'s profile`} className="flex min-w-0 items-center gap-2 text-left">
-                <UserAvatar src={group.authorAvatar} name={group.authorName || 'eChat member'} size={36} className="border-2" />
+                <UserAvatar src={group.authorAvatar} name={group.authorName || 'Echat member'} size={36} className="border-2" />
                 <span className="min-w-0 truncate text-[15px] font-bold hover:underline">{group.authorName}</span>
               </button>
               <span className="shrink-0 text-xs text-white/70">· {timeAgo(story.createdAt)}</span>
@@ -777,12 +777,12 @@ const OwnerActivitySheet: React.FC<{ story: ViewerStory; ownerId: string; onClos
 
   const row = (key: string, userId: string, name: string, avatar: string, extra: React.ReactNode, badge?: React.ReactNode, trailing?: React.ReactNode) => (
     <li key={key} className="flex items-start gap-3 px-4 pt-2.5">
-      <button type="button" onClick={() => onOpenProfile(userId)} aria-label={`Open ${name || 'eChat member'}'s profile`} className="relative shrink-0">
-        <UserAvatar src={avatar} name={name || 'eChat member'} size={44} />
+      <button type="button" onClick={() => onOpenProfile(userId)} aria-label={`Open ${name || 'Echat member'}'s profile`} className="relative shrink-0">
+        <UserAvatar src={avatar} name={name || 'Echat member'} size={44} />
         {badge}
       </button>
       <div className="min-w-0 flex-1 border-b border-[#E4E6EB] pb-2.5">
-        <button type="button" onClick={() => onOpenProfile(userId)} className="block max-w-full truncate text-left text-[15px] font-semibold text-[#1A1A1A] hover:underline">{name || 'eChat member'}</button>
+        <button type="button" onClick={() => onOpenProfile(userId)} className="block max-w-full truncate text-left text-[15px] font-semibold text-[#1A1A1A] hover:underline">{name || 'Echat member'}</button>
         {extra}
       </div>
       {trailing && <span className="shrink-0 pt-2.5">{trailing}</span>}
@@ -871,7 +871,7 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
       else {
         const body = text;
         setText(''); setBusy(false); // instant: the comment shows in the list right away
-        try { const commentId = await addStoryComment(story.id, { id: uid, name: user.name || 'eChat member', avatar: user.avatar || '' }, body); void api.notifyMentions('story_comment', commentId, body); }
+        try { const commentId = await addStoryComment(story.id, { id: uid, name: user.name || 'Echat member', avatar: user.avatar || '' }, body); void api.notifyMentions('story_comment', commentId, body); }
         catch (err) { setText(current => current || body); throw err; }
       }
     }
@@ -1024,7 +1024,7 @@ const ShareSheet: React.FC<{ story: ViewerStory; isOwn: boolean; surface: 'chat'
   const [friends, setFriends] = useState<User[] | null>(null);
   const [sending, setSending] = useState('');
   const link = storyShareLink(story);
-  const text = `${story.authorName}'s story on eChat${story.caption ? `: ${story.caption.slice(0, 80)}` : ''}`;
+  const text = `${story.authorName}'s story on Echat${story.caption ? `: ${story.caption.slice(0, 80)}` : ''}`;
 
   useEffect(() => {
     const ids = new Set(user?.friends || []);
@@ -1048,7 +1048,7 @@ const ShareSheet: React.FC<{ story: ViewerStory; isOwn: boolean; surface: 'chat'
         <StatusShareActions source={story.source === 'legacy' ? 'server' : 'firestore'} id={story.id} isOwn={isOwn} onDone={onDone} />
         {links && <>
         <p className="mb-2 mt-4 text-sm font-semibold text-[#65676B]">Share a link</p>
-        <ShareAppsRow url={link} text={text} subject="A story on eChat" onShared={() => countStoryShare(story.id)} onCopied={() => { countStoryShare(story.id); onDone('Link copied'); }} />
+        <ShareAppsRow url={link} text={text} subject="A story on Echat" onShared={() => countStoryShare(story.id)} onCopied={() => { countStoryShare(story.id); onDone('Link copied'); }} />
         <p className="mb-2 mt-4 text-sm font-semibold text-[#65676B]">Send link in Messages</p>
         {friends === null ? <p className="py-3 text-center text-sm text-slate-400">Loading friends…</p>
           : friends.length === 0 ? <p className="py-3 text-center text-sm text-slate-500">Add friends to share stories in chat.</p>

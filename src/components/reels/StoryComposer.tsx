@@ -28,7 +28,7 @@ import { useBackButton } from '../../hooks/useBackButton';
  */
 
 const MAX_PHOTOS = 10;
-/** eChat green for buttons; on the dark composer, text accents stay white for contrast. */
+/** Echat green for buttons; on the dark composer, text accents stay white for contrast. */
 const GREEN = '#0B5C3F';
 const AUDIO_MAX_BYTES = 10 * 1024 * 1024;
 const SALONE_SOUND_IDS = ['trend_01', 'trend_02', 'trend_03', 'trend_04', 'trend_05'];
@@ -495,7 +495,7 @@ export const MusicPicker: React.FC<{ selectedId: string; userName: string; onClo
             </ul>
           )}
         </div>
-        <p className="border-t border-white/10 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-[11px] leading-snug text-white/50">Library tracks are original, royalty-free eChat Studio music, free to use in your stories.</p>
+        <p className="border-t border-white/10 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-[11px] leading-snug text-white/50">Library tracks are original, royalty-free Echat Studio music, free to use in your stories.</p>
       </div>
     </div>
   );

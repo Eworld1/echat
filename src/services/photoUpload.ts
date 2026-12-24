@@ -11,13 +11,13 @@ import { shouldSendSmall } from './lowData';
  * 2. Shrink to 1080p (max 1920 × 1080), aiming under 500 KB; on a slow network 720p, under 250 KB
  *    (big originals are shrunk, never refused).
  * 3. Upload with real % progress. If the phone can't reach Cloudinary (Orange SL blocks it), send the
- *    photo through the eChat server instead. Network drops are retried 3 times quietly.
+ *    photo through the Echat server instead. Network drops are retried 3 times quietly.
  * 4. Fail only with a real reason (offline, too large, type, permission, server) — never a vague one.
  */
 
 export const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif';
 export const MAX_PHOTO_PICK_BYTES = 40 * 1024 * 1024; // originals up to 40 MB are shrunk on the phone
-const MAX_SEND_BYTES = 10 * 1024 * 1024; // eChat server / Cloudinary image limit (after shrinking)
+const MAX_SEND_BYTES = 10 * 1024 * 1024; // Echat server / Cloudinary image limit (after shrinking)
 const TARGET_BYTES = 500 * 1024;
 const SLOW_TARGET_BYTES = 250 * 1024;
 /** 1080p: long side 1920, short side 1080. Slow network: 720p. */
@@ -106,7 +106,7 @@ export async function preparePhoto(file: File): Promise<File> {
 /** HEIC stored on Cloudinary is shown as JPG (every phone and browser can show it). */
 const displayable = (url: string) => /res\.cloudinary\.com/.test(url) ? url.replace(/\.(heic|heif)(\?.*)?$/i, '.jpg$2') : url;
 
-/** Plan B: through the eChat server (it reaches Cloudinary when the phone can't), with progress. */
+/** Plan B: through the Echat server (it reaches Cloudinary when the phone can't), with progress. */
 async function uploadViaServer(file: File, folder: string, onProgress?: (percent: number) => void, signal?: AbortSignal): Promise<string> {
   const headers = await relayUploadHeaders();
   return new Promise<string>((resolve, reject) => {
@@ -123,7 +123,7 @@ async function uploadViaServer(file: File, folder: string, onProgress?: (percent
       let data: { url?: string; error?: string } = {};
       try { data = JSON.parse(xhr.responseText || '{}'); } catch { /* not JSON */ }
       if (xhr.status >= 200 && xhr.status < 300 && data.url) { onProgress?.(100); done(null, data.url); return; }
-      console.error('Upload error:', { via: 'eChat server', status: xhr.status, message: data.error || xhr.statusText });
+      console.error('Upload error:', { via: 'Echat server', status: xhr.status, message: data.error || xhr.statusText });
       done(new PhotoUploadError(xhr.status === 401 || xhr.status === 403 ? 'auth' : xhr.status === 413 ? 'tooLarge' : xhr.status === 415 ? 'type' : 'server'));
     };
     xhr.onerror = () => done(new UploadNetworkError('Could not connect. Please check your internet and try again.'));
@@ -151,7 +151,7 @@ const wait = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, r
 
 /**
  * Prepare + upload one photo. onProgress gets 0-100. Throws PhotoUploadError with a real reason.
- * Network trouble (Cloudinary blocked, eChat server unreachable, signal drop) is retried 3 times.
+ * Network trouble (Cloudinary blocked, Echat server unreachable, signal drop) is retried 3 times.
  */
 export async function uploadPhoto(file: File, folder: string, options: { onProgress?: (percent: number) => void; signal?: AbortSignal; prepared?: boolean } = {}): Promise<string> {
   const { onProgress, signal } = options;
@@ -167,7 +167,7 @@ export async function uploadPhoto(file: File, folder: string, options: { onProgr
             return displayable(await uploadToCloudinary(photo, { folder, onProgress, signal }).promise);
           } catch (error) {
             if (!(error instanceof UploadNetworkError)) throw error;
-            console.warn('[EChat photo] Cloudinary unreachable from this network, sending through the eChat server');
+            console.warn('[EChat photo] Cloudinary unreachable from this network, sending through the Echat server');
             viaServer = true;
           }
         }
@@ -180,7 +180,7 @@ export async function uploadPhoto(file: File, folder: string, options: { onProgr
       }
     }
     console.error('Upload error:', lastError);
-    // Neither Cloudinary nor the eChat server could be reached after 3 tries: the phone has no working internet.
+    // Neither Cloudinary nor the Echat server could be reached after 3 tries: the phone has no working internet.
     throw new PhotoUploadError('offline', lastError);
   } catch (error) {
     const reason = classify(error);

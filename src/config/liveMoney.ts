@@ -1,5 +1,5 @@
 /**
- * Live money: Super Chat, Super Stickers and Gifts, paid from the eChat Wallet (Leones).
+ * Live money: Super Chat, Super Stickers and Gifts, paid from the Echat Wallet (Leones).
  * Shared by the app and the live server, so the server always charges these exact prices.
  */
 

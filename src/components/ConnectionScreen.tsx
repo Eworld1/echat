@@ -48,7 +48,7 @@ export const ConnectionScreen: React.FC<ConnectionScreenProps> = ({ forced = fal
         className="fixed inset-0 z-[9000] flex flex-col items-center justify-center bg-white px-6 text-center text-[#1A1A1A]" style={{ colorScheme: 'light' }}>
         <EchatLogo size={128} />
         <p className="mt-5 text-[28px] font-bold leading-none text-[#1A1A1A]">Echat</p>
-        <h1 id="ec-connecting-title" className="mt-3 text-sm font-normal text-[#65676B]">{offline ? 'No connection' : 'Can\'t reach eChat right now'}</h1>
+        <h1 id="ec-connecting-title" className="mt-3 text-sm font-normal text-[#65676B]">{offline ? 'No connection' : 'Can\'t reach Echat right now'}</h1>
         <p id="ec-connecting-text" role="status" aria-live="polite" className="mt-1 max-w-[300px] text-[13px] leading-relaxed text-[#65676B]">
           {offline ? 'Check your mobile data or Wi-Fi and try again.' : 'Posts, friends and chat will appear when you are back online.'}
         </p>
@@ -68,7 +68,7 @@ export const ConnectionScreen: React.FC<ConnectionScreenProps> = ({ forced = fal
   return (
     <div role="status" aria-live="polite" data-testid="connection-bar"
       className="fixed inset-x-0 top-0 z-[9000] flex items-center justify-center gap-2 bg-[#1A1A1A] px-3 pb-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] text-[13px] text-white" style={{ colorScheme: 'light' }}>
-      <span className="min-w-0 truncate">{offline ? 'No connection. Showing what you already have.' : 'Can\'t reach eChat right now. Showing what you already have.'}</span>
+      <span className="min-w-0 truncate">{offline ? 'No connection. Showing what you already have.' : 'Can\'t reach Echat right now. Showing what you already have.'}</span>
       <button type="button" onClick={retry} className="shrink-0 rounded px-1.5 py-0.5 font-semibold text-[#8FD6B4] underline-offset-2 hover:underline">Retry</button>
     </div>
   );

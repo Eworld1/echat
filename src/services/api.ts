@@ -238,7 +238,7 @@ export async function readResponse<T>(res: Response, fallbackMessage = 'Request 
       payload && typeof payload === 'object' && 'error' in payload
         ? String((payload as { error?: unknown }).error || fallbackMessage)
         : (typeof payload === 'string' && payload.length < 200 && payload ? payload : fallbackMessage);
-    if (isTechnicalMessage(message)) console.error('[eChat] request failed', { status: res.status, message });
+    if (isTechnicalMessage(message)) console.error('[Echat] request failed', { status: res.status, message });
     const error = new Error(cleanMessage(message, fallbackMessage)) as Error & { code?: string; status?: number };
     if (payload && typeof payload === 'object') {
       const serverCode = (payload as { code?: unknown }).code;
@@ -292,8 +292,8 @@ export const SESSION_REVOKED_EVENT = 'echat:session-revoked';
 export const TWO_STEP_REQUIRED_EVENT = 'echat:2fa-required';
 
 /**
- * The eChat server only trusts a request that changes data when it also carries the person's real
- * Firebase login token (x-user-id alone could be typed by anyone). Every call to the eChat API that
+ * The Echat server only trusts a request that changes data when it also carries the person's real
+ * Firebase login token (x-user-id alone could be typed by anyone). Every call to the Echat API that
  * names a user gets that token added here, fresh (Firebase renews it before it runs out).
  */
 const API_ORIGINS = new Set<string>();
@@ -321,7 +321,7 @@ if (typeof window !== 'undefined') {
       }
     } catch { /* never block a request because of this */ }
     const response = await nativeFetch(input, init);
-    // Security answers from the eChat server: this device was logged out / needs its 2-step code.
+    // Security answers from the Echat server: this device was logged out / needs its 2-step code.
     if (response.status === 401 || response.status === 403) {
       try {
         const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -354,7 +354,7 @@ async function withMoneyPin(send: (pinHeader: Record<string, string>) => Promise
     if (res.status !== 403 && res.status !== 429) return res;
     const body = await res.clone().json().catch(() => null) as { code?: string; error?: string } | null;
     if (body?.code !== 'pin-required' || res.status === 429) return res;
-    message = body.error || 'Enter your eChat PIN.';
+    message = body.error || 'Enter your Echat PIN.';
     const answer = await requestPin({ title, message: pin ? message : '' });
     if (!answer?.pin) throw Object.assign(new Error('Cancelled. Your PIN is needed for this.'), { code: 'pin-cancelled' });
     pin = answer.pin;
@@ -372,8 +372,8 @@ export function liveCommentError(status: number, body?: { error?: string; code?:
   else if (status === 401) message = 'Your login expired. Please log in again to comment.';
   else if (code === 'chat-unavailable') message = 'Live chat is temporarily unavailable. Please try again shortly.';
   else if (code === 'save-failed') message = 'Your comment was not saved. Please try again.';
-  else if (status >= 500 || !body?.error) message = 'eChat could not send your comment. Please try again.';
-  else message = body.error; // the eChat server's own plain reason: too fast, blocked, live ended, empty…
+  else if (status >= 500 || !body?.error) message = 'Echat could not send your comment. Please try again.';
+  else message = body.error; // the Echat server's own plain reason: too fast, blocked, live ended, empty…
   // Worth one automatic retry: the connection dropped, or a short server hiccup.
   const retry = status === 0 ? !offline : status === 502 || status === 504 || code === 'save-failed';
   return Object.assign(new Error(message), { status, code: code === 'unavailable' ? 'chat-unavailable' : code, retry });
@@ -412,7 +412,7 @@ export async function relayUploadHeaders(): Promise<Record<string, string>> {
 /** Same auth headers, but without Content-Type so the browser sets the multipart boundary. */
 /**
  * Plan B for photos when the phone cannot reach api.cloudinary.com (Orange SL blocks it, like TURN):
- * send the image to the eChat server, which forwards it to Cloudinary (or keeps it itself).
+ * send the image to the Echat server, which forwards it to Cloudinary (or keeps it itself).
  */
 async function uploadImageViaServer(file: File, folder: string, signal?: AbortSignal): Promise<string> {
   const { 'Content-Type': _json, ...headers } = await privateHeaders();
@@ -422,7 +422,7 @@ async function uploadImageViaServer(file: File, folder: string, signal?: AbortSi
     headers: { ...headers, 'Content-Type': (file.type || 'image/jpeg').split(';')[0] }
   });
   const data = await readResponse<{ url: string; via: string }>(res, 'Upload failed. Please try again.');
-  console.info('[EChat upload] sent via eChat server →', data.via);
+  console.info('[EChat upload] sent via Echat server →', data.via);
   return data.url;
 }
 
@@ -545,7 +545,7 @@ export const api = {
       if (error instanceof UploadCancelledError) throw reelUploadAbortError();
       const relayable = file.type.startsWith('image/') || (file.type.startsWith('audio/') && file.size <= 10 * 1024 * 1024);
       if (error instanceof UploadNetworkError && relayable && navigator.onLine !== false) {
-        console.warn('[EChat upload] Cloudinary unreachable from this network, retrying via the eChat server');
+        console.warn('[EChat upload] Cloudinary unreachable from this network, retrying via the Echat server');
         const small = file.type.startsWith('image/') ? await compressImage(file, 1600, 0.82).catch(() => file) : file;
         return uploadImageViaServer(small, folder, signal);
       }
@@ -813,7 +813,7 @@ export const api = {
       // The server hides its own text on 5xx answers: say what really happened from the code.
       const code = (error as { code?: string }).code;
       if (code === 'email-failed') throw Object.assign(new Error('We couldn\'t send the email right now. Please try again in a minute.'), { code });
-      if (code === 'not-configured') throw Object.assign(new Error('eChat can\'t send email codes yet. Please try again later.'), { code });
+      if (code === 'not-configured') throw Object.assign(new Error('Echat can\'t send email codes yet. Please try again later.'), { code });
       throw error;
     }
   },
@@ -998,7 +998,7 @@ export const api = {
     return post;
   },
 
-  // ----- Marketplace listings (saved through the eChat server; read live from Firestore) -----
+  // ----- Marketplace listings (saved through the Echat server; read live from Firestore) -----
   async createListing(input: Record<string, unknown>): Promise<Record<string, unknown> & { id: string }> {
     const res = await fetch(apiUrl('/api/market/listings'), { method: 'POST', headers: getHeaders(), body: JSON.stringify(input) });
     return readResponse(res, 'Could not publish your listing. Please try again.');
@@ -1052,7 +1052,7 @@ export const api = {
     try {
       await fetch(apiUrl('/api/notifications/mention'), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ kind, targetId, userIds: mentionIdsFor(text) }) });
     } catch (error) {
-      console.warn('[eChat] mention notification failed', error);
+      console.warn('[Echat] mention notification failed', error);
     }
   },
 
@@ -1524,12 +1524,12 @@ export const api = {
     return result;
   },
 
-  /** Ask eChat AI (server route; the Claude key is only on the server). */
+  /** Ask Echat AI (server route; the Claude key is only on the server). */
   async askEchat<T = Record<string, unknown>>(action: string, data: Record<string, unknown> = {}, method: 'GET' | 'POST' = 'POST'): Promise<T> {
     const res = method === 'GET'
       ? await fetch(apiUrl(`/api/ask-echat?action=${encodeURIComponent(action)}`), { headers: await getVercelLiveHeaders(), cache: 'no-store' })
       : await fetch(apiUrl('/api/ask-echat'), { method: 'POST', headers: await getVercelLiveHeaders(), body: JSON.stringify({ ...data, action }) });
-    return readResponse(res, 'Ask eChat could not answer now');
+    return readResponse(res, 'Ask Echat could not answer now');
   },
 
   /** People who reacted to a post (newest first): name, @username, photo, reaction. */
@@ -1606,7 +1606,7 @@ export const api = {
     return (await readResponse<{ payments: MarketPayment[] }>(res, 'Could not load payments.')).payments || [];
   },
 
-  /** Live chat: saved and read through the eChat server (works for every account, every live). */
+  /** Live chat: saved and read through the Echat server (works for every account, every live). */
   async getLiveComments(streamId: string): Promise<LiveComment[]> {
     const res = await fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/comments`), { headers: getHeaders(), cache: 'no-store' });
     const data = await readResponse<{ comments: LiveComment[] }>(res, 'Could not load comments. Please try again.');
@@ -2112,7 +2112,7 @@ export const api = {
   },
 
   /**
-   * Delete my account (after "Confirm it's you"): own reels, stories and listings, the eChat server record
+   * Delete my account (after "Confirm it's you"): own reels, stories and listings, the Echat server record
    * and posts, the Firebase profile, then the login itself.
    */
   async deleteAccount(userId: string): Promise<{ success: boolean; message: string }> {

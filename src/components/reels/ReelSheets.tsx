@@ -150,7 +150,7 @@ export const ShareSheet: React.FC<{ reel: Reel; viewer: Viewer | null; onClose: 
       </div>
       <div className="border-t border-[#E4E6EB] px-4 pb-4 pt-3">
         <p className="mb-2 text-[15px] font-bold text-[#1A1A1A]">Share to</p>
-        <ShareAppsRow url={link} text={reel.caption ? reel.caption.slice(0, 120) : 'Watch this reel on eChat'} subject="A reel on eChat" onCopied={() => onToast('Link copied')} />
+        <ShareAppsRow url={link} text={reel.caption ? reel.caption.slice(0, 120) : 'Watch this reel on Echat'} subject="A reel on Echat" onCopied={() => onToast('Link copied')} />
       </div>
     </Sheet>
   );

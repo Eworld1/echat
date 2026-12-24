@@ -6,7 +6,7 @@ import { friendlyError } from '../../services/friendlyError';
 import { formatLe, type MarketCard, type MarketOfferCard, type MarketPaymentCard } from '../../../server/messagePreview';
 
 /**
- * Marketplace inside eChat chat (Facebook style): the listing card ("Hi, is this still available?"),
+ * Marketplace inside Echat chat (Facebook style): the listing card ("Hi, is this still available?"),
  * Offer cards with Accept / Decline / Counter offer, and "Offer accepted ✅" / "Offer declined".
  * Offer state comes from the database (one shared list, refreshed when a card appears or is answered).
  */
@@ -208,7 +208,7 @@ const PaymentCard: React.FC<{ card: MarketPaymentCard; isMine: boolean; myId: st
     finally { setBusy(''); }
   };
   const headline = card.method === 'wallet'
-    ? (buyer ? `You paid ${formatLe(card.amount)} with eChat Wallet` : `${card.buyerName} paid ${formatLe(card.amount)} with eChat Wallet`)
+    ? (buyer ? `You paid ${formatLe(card.amount)} with Echat Wallet` : `${card.buyerName} paid ${formatLe(card.amount)} with Echat Wallet`)
     : (buyer ? `You paid ${formatLe(card.amount)} by mobile money` : `${card.buyerName} says they paid ${formatLe(card.amount)} to your mobile money`);
   const pill = status === 'completed' ? { text: card.method === 'wallet' ? 'Paid ✅ · SOLD' : 'Payment received ✅ · SOLD', cls: 'bg-[#E7F1EC] text-[#0B5C3F]' }
     : status === 'not_received' ? { text: 'Seller did not receive it', cls: 'bg-[#FDE2E4] text-[#9B1C2C]' }

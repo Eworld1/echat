@@ -1,7 +1,7 @@
 import { apiUrl } from '../services/apiBase';
 import { deviceId, privateHeaders, readResponse } from '../services/api';
 
-/** eChat Learning API. Every call carries the eChat login; the server decides what each person may do. */
+/** Echat Learning API. Every call carries the Echat login; the server decides what each person may do. */
 export interface LearningProfileView { userId: string; name: string; avatar: string; headline: string; bio: string; saved: boolean; updatedAt: number | null }
 export interface LearningNotificationView { id: string; kind: string; title: string; body: string; link: string; read: boolean; createdAt: number }
 export type CourseRole = 'learner' | 'teaching_assistant' | 'instructor' | 'course_admin';
@@ -102,7 +102,7 @@ async function uploadWithProgress<T>(path: string, file: File, options: { onProg
   });
 }
 
-async function request<T>(path: string, init: RequestInit = {}, fallback = 'Could not load eChat Learning. Please try again.'): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, fallback = 'Could not load Echat Learning. Please try again.'): Promise<T> {
   const res = await fetch(apiUrl(`/api/learning${path}`), { cache: 'no-store', ...init, headers: await privateHeaders() });
   return readResponse<T>(res, fallback);
 }
@@ -176,7 +176,7 @@ export const learningApi = {
   progress: (courseId: string) => request<{ progress: ProgressView | null }>(`/courses/${encodeURIComponent(courseId)}/progress`, {}, 'Could not load your progress.'),
   markLessonDone: (courseId: string, lessonId: string, done: boolean) => request<{ done: boolean }>(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/done`, { method: 'POST', body: JSON.stringify({ done }) }, 'Could not save that.'),
   report: (courseId: string) => request<ReportView>(`/courses/${encodeURIComponent(courseId)}/report`, {}, 'Could not load the report.'),
-  /** The learner table as a spreadsheet file (CSV), downloaded with the eChat login. */
+  /** The learner table as a spreadsheet file (CSV), downloaded with the Echat login. */
   async downloadReport(courseId: string) {
     const res = await fetch(apiUrl(`/api/learning/courses/${encodeURIComponent(courseId)}/report.csv`), { cache: 'no-store', headers: await privateHeaders() });
     if (!res.ok) { await readResponse(res, 'Could not download the report.'); return; }

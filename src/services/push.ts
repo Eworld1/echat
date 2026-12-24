@@ -3,9 +3,9 @@ import { apiUrl } from './apiBase';
 
 /**
  * Push notifications (Firebase Cloud Messaging).
- * - This device's FCM token is sent to the eChat server, which saves it in Firestore at
+ * - This device's FCM token is sent to the Echat server, which saves it in Firestore at
  *   users/{uid}/tokens and sends pushes for new messages, friend requests and group posts.
- * - public/sw.js shows them, so they arrive even when eChat is closed (as long as there is internet).
+ * - public/sw.js shows them, so they arrive even when Echat is closed (as long as there is internet).
  * - The choice is per device: Settings & Privacy → Push Notifications.
  */
 
@@ -57,11 +57,11 @@ function whenActive(registration: ServiceWorkerRegistration, timeoutMs = 20000):
   if (registration.active) return Promise.resolve(registration);
   return new Promise((resolve, reject) => {
     const worker = registration.installing || registration.waiting;
-    if (!worker) { reject(new Error('Notifications could not start. Please reload eChat and try again.')); return; }
+    if (!worker) { reject(new Error('Notifications could not start. Please reload Echat and try again.')); return; }
     const timer = window.setTimeout(() => reject(new Error('Notifications are still starting. Please wait a moment and tap Turn on again.')), timeoutMs);
     const check = () => {
       if (registration.active || worker.state === 'activated') { window.clearTimeout(timer); worker.removeEventListener('statechange', check); resolve(registration); }
-      else if (worker.state === 'redundant') { window.clearTimeout(timer); worker.removeEventListener('statechange', check); reject(new Error('Notifications could not start. Please reload eChat and try again.')); }
+      else if (worker.state === 'redundant') { window.clearTimeout(timer); worker.removeEventListener('statechange', check); reject(new Error('Notifications could not start. Please reload Echat and try again.')); }
     };
     worker.addEventListener('statechange', check);
     check();
@@ -93,7 +93,7 @@ async function callServer(path: string, body: Record<string, unknown>) {
 /**
  * Temporary phone / browser hiccups that go away on a second try:
  * - "Failed to execute 'transaction' on 'IDBDatabase': The database connection is closing." - the browser
- *   closed Firebase's IndexedDB connection (app resumed from background, or an older eChat tab is open);
+ *   closed Firebase's IndexedDB connection (app resumed from background, or an older Echat tab is open);
  *   Firebase reopens it on the next call.
  * - "no active Service Worker" - the push worker was still starting.
  */
@@ -108,7 +108,7 @@ async function withRetry<T>(task: () => Promise<T>): Promise<T> {
       if (!TRANSIENT.test(text) || attempt >= delays.length) {
         console.warn('Push notifications could not start:', error);
         // Never show raw browser / database errors to people.
-        throw new Error(TRANSIENT.test(text) ? 'Notifications could not start right now. Please close and reopen eChat, then tap Turn on again.' : friendlyPushError(error));
+        throw new Error(TRANSIENT.test(text) ? 'Notifications could not start right now. Please close and reopen Echat, then tap Turn on again.' : friendlyPushError(error));
       }
       await new Promise(resolve => window.setTimeout(resolve, delays[attempt]));
     }
@@ -116,7 +116,7 @@ async function withRetry<T>(task: () => Promise<T>): Promise<T> {
 }
 function friendlyPushError(error: unknown): string {
   const text = String((error as Error)?.message || error);
-  if (/permission|blocked|denied/i.test(text)) return 'Notifications are blocked. Allow them for eChat in your browser settings, then try again.';
+  if (/permission|blocked|denied/i.test(text)) return 'Notifications are blocked. Allow them for Echat in your browser settings, then try again.';
   if (/network|fetch|offline|Failed to fetch/i.test(text)) return 'No internet connection. Check your network and try again.';
   if (/log in|sign in|session/i.test(text)) return text;
   return 'Could not turn on notifications. Please try again.';

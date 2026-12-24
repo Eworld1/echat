@@ -1,12 +1,12 @@
 import { currentPlatform } from '../services/permissions';
 
 /**
- * Monime payment links. They always open OUTSIDE eChat, in the phone's real browser (Chrome),
+ * Monime payment links. They always open OUTSIDE Echat, in the phone's real browser (Chrome),
  * never inside the app or an in-app WebView: inside a WebView Monime loses its cookies and shows
- * "Missing CSRF session" after "Proceed To Pay". Wallet payments stay inside eChat.
+ * "Missing CSRF session" after "Proceed To Pay". Wallet payments stay inside Echat.
  *
  * Always the original pay.monime.io link, opened only when the person taps Pay: Monime then creates a
- * FRESH checkout each time. eChat never stores, re-opens or pre-loads a checkout.monime.io address.
+ * FRESH checkout each time. Echat never stores, re-opens or pre-loads a checkout.monime.io address.
  */
 /** Verification badge, fixed Le 150 (Monime counts in cents: 15000 = Le 150.00). */
 export const MONIME_BADGE_LINK = 'https://pay.monime.io/084618345?amount=15000&checkout=true';
@@ -14,7 +14,7 @@ export const MONIME_BADGE_LINK = 'https://pay.monime.io/084618345?amount=15000&c
 export const MONIME_WALLET_LINK = 'https://pay.monime.io/084618345';
 export const BADGE_PRICE = 150;
 
-/** What the person is paying for, so eChat can show "I Have Paid" for it when they come back. */
+/** What the person is paying for, so Echat can show "I Have Paid" for it when they come back. */
 export interface MonimePending {
   purpose: 'badge' | 'wallet' | 'gift';
   amount?: number;
@@ -46,7 +46,7 @@ export function isInAppBrowser(): boolean {
 
 /**
  * Opens a link in the real browser.
- * Android (eChat app, Chrome, or an in-app browser): an Android intent aimed at Chrome, so it opens in
+ * Android (Echat app, Chrome, or an in-app browser): an Android intent aimed at Chrome, so it opens in
  * the Chrome app with its own cookies; if Chrome is missing, the phone's browser opens the same link.
  * iPhone / computer: a new browser tab (or this tab if pop-ups are blocked).
  */

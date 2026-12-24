@@ -1,5 +1,5 @@
 /*
- * Frosted glass helpers, now used only by Echat Chat (eChat went flat again on 2026-12-23: Home header,
+ * Frosted glass helpers, now used only by Echat Chat (Echat went flat again on 2026-12-23: Home header,
  * composer, posts and the bottom bar are plain white). Named ec-frost because the
  * older `.ec-human .ec-glass` rule deliberately flattens ec-glass everywhere else.
  * Without backdrop-filter support the surfaces fall back to near-solid white, so text stays readable.

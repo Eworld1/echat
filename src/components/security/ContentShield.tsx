@@ -6,8 +6,8 @@ import { useAdvanced } from '../../services/advancedSecurity';
 
 /**
  * Screenshot Block (Advanced Security). A website / Trusted Web Activity cannot switch off the phone's own
- * screenshot button, so eChat does everything it really can:
- * - eChat is covered the moment it goes to the background or loses focus (app switcher preview, most
+ * screenshot button, so Echat does everything it really can:
+ * - Echat is covered the moment it goes to the background or loses focus (app switcher preview, most
  *   computer snipping tools);
  * - the PrintScreen key (and Cmd+Shift on a Mac) covers it at once and empties the clipboard;
  * - photos / videos can't be long-pressed, dragged or right-clicked to save;

@@ -52,7 +52,7 @@ const PaymentsList: React.FC<{ uid: string; onNavigate: (route: string) => void 
                 </button>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px] font-semibold text-[#050505]">{item.title}</p>
-                  <p className="text-[15px] font-bold">{formatPrice(item.amount)} <span className="text-xs font-normal text-[#65676B]">· {item.method === 'wallet' ? 'eChat Wallet' : 'Mobile money'}</span></p>
+                  <p className="text-[15px] font-bold">{formatPrice(item.amount)} <span className="text-xs font-normal text-[#65676B]">· {item.method === 'wallet' ? 'Echat Wallet' : 'Mobile money'}</span></p>
                   <p className="text-[13px] text-[#65676B]">Buyer: {item.buyerName}{item.buyerId === uid ? ' (you)' : ''} · Seller: {item.sellerName}{selling ? ' (you)' : ''}</p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-[#65676B]">
                     <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${status.className}`}>{status.label}</span>

@@ -36,7 +36,7 @@ export const PinRequestHost: React.FC = () => {
     event.preventDefault();
     if (pin.length !== 4) return;
     if (request.checkLocally) {
-      if (!lock) { setError('Create your eChat PIN first.'); return; }
+      if (!lock) { setError('Create your Echat PIN first.'); return; }
       setBusy(true);
       const ok = await hashPin(pin, lock.pinSalt) === lock.pinHash;
       setBusy(false);
@@ -57,7 +57,7 @@ export const PinRequestHost: React.FC = () => {
         className="w-full max-w-sm rounded-t-2xl bg-white p-5 text-[#1A1A1A] dark:bg-[#242526] dark:text-white sm:rounded-2xl">
         <h3 className="text-[18px] font-bold">{request.title}</h3>
         <input type="password" inputMode="numeric" autoFocus value={pin} onChange={event => { setPin(event.target.value.replace(/\D/g, '').slice(0, 4)); setError(''); }}
-          aria-label="Your eChat PIN" placeholder="4-digit PIN" autoComplete="off"
+          aria-label="Your Echat PIN" placeholder="4-digit PIN" autoComplete="off"
           className="mt-3 h-12 w-full rounded-xl border border-[#BCC0C4] bg-white px-4 text-[18px] tracking-[0.5em] text-[#1A1A1A] outline-none focus:border-[#1877F2] dark:border-white/20 dark:bg-[#3A3B3C] dark:text-white" />
         {error && <p role="alert" className="mt-2 text-sm font-semibold text-[#C62828]">{error}</p>}
         <div className="mt-4 flex items-center gap-2">

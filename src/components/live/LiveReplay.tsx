@@ -143,7 +143,7 @@ export const LiveEndSummary: React.FC<{
         <section className="mt-4 rounded-lg border border-[#DADDE1] bg-white p-4" aria-label="Replay">
           <h3 className="flex items-center gap-2 text-sm font-semibold"><Film size={16} />Replay</h3>
           {saving ? <div className="mt-3" role="status">
-            <p className="text-sm font-semibold">Saving your replay… Please keep eChat open — {progress!.percent}% uploaded</p>
+            <p className="text-sm font-semibold">Saving your replay… Please keep Echat open — {progress!.percent}% uploaded</p>
             <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[#F0F2F5]"><div className="h-full rounded-full bg-[#0B5C3F] transition-all" style={{ width: `${progress!.percent}%` }} /></div>
             {progress!.message && <p className="mt-1.5 text-xs text-[#65676B]">{progress!.message}</p>}
           </div>

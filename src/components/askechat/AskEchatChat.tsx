@@ -17,7 +17,7 @@ export const AiAvatar: React.FC<{ size?: number }> = ({ size = 40 }) => (
   </span>
 );
 
-/** Ask eChat AI: a WhatsApp-style chat with the eChat helper (answers come from /api/ask-echat). */
+/** Ask Echat AI: a WhatsApp-style chat with the Echat helper (answers come from /api/ask-echat). */
 export const AskEchatChat: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   useBackButton(true, onClose, 'ask-echat');
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -56,8 +56,8 @@ export const AskEchatChat: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       setMessages(current => [...current, { key: `a-${stamp}`, role: 'ai', text: result.answer, id: result.id, feedback: null }]);
     } catch (error) {
       // Show the server's own friendly notes (daily limit, wait 5 s, resting); never technical errors.
-      const note = error instanceof Error && /limit|wait small|resting/i.test(error.message) ? error.message : 'Ask eChat no fit answer now. Check your internet and try again small.';
-      if (!(error instanceof Error && /limit|wait small|resting/i.test(error.message))) console.error('[Ask eChat]', error);
+      const note = error instanceof Error && /limit|wait small|resting/i.test(error.message) ? error.message : 'Ask Echat no fit answer now. Check your internet and try again small.';
+      if (!(error instanceof Error && /limit|wait small|resting/i.test(error.message))) console.error('[Ask Echat]', error);
       setMessages(current => [...current, { key: `e-${stamp}`, role: 'ai', text: note }]);
     } finally {
       setTyping(false);
@@ -76,19 +76,19 @@ export const AskEchatChat: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const askAdmin = (msg: Msg) => {
     if (!msg.id || msg.askedAdmin) return;
     setMessages(current => current.map(item => item.key === msg.key ? { ...item, askedAdmin: true } : item));
-    void api.askEchat('ask-admin', { id: msg.id }).then(() => setToast('Sent to eChat Admin')).catch(() => setToast('Could not send to Admin'));
+    void api.askEchat('ask-admin', { id: msg.id }).then(() => setToast('Sent to Echat Admin')).catch(() => setToast('Could not send to Admin'));
   };
   const firstNew = messages.findIndex(msg => !msg.past);
   const hasPast = messages.some(msg => msg.past);
 
   return (
-    <div className="ec-human fixed inset-0 z-[70] flex flex-col bg-[#F0F2F5] text-[#1A1A1A]" role="dialog" aria-label="Ask eChat AI">
+    <div className="ec-human fixed inset-0 z-[70] flex flex-col bg-[#F0F2F5] text-[#1A1A1A]" role="dialog" aria-label="Ask Echat AI">
       <header className="flex items-center gap-3 bg-white px-2 py-2.5 shadow-[0_1px_0_#DADDE1]">
-        <button type="button" onClick={onClose} aria-label="Close Ask eChat" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-[#F0F2F5]"><ArrowLeft size={22} /></button>
+        <button type="button" onClick={onClose} aria-label="Close Ask Echat" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-[#F0F2F5]"><ArrowLeft size={22} /></button>
         <AiAvatar size={40} />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[16px] font-semibold">Ask eChat AI</h2>
-          <p className="truncate text-xs text-[#65676B]"><span className="text-[#0B5C3F]">Online • Replies instantly</span> · Your eChat Helper</p>
+          <h2 className="truncate text-[16px] font-semibold">Ask Echat AI</h2>
+          <p className="truncate text-xs text-[#65676B]"><span className="text-[#0B5C3F]">Online • Replies instantly</span> · Your Echat Helper</p>
         </div>
       </header>
 
@@ -98,11 +98,11 @@ export const AskEchatChat: React.FC<{ onClose: () => void }> = ({ onClose }) => 
 
       <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-4" aria-live="polite">
         {loadingPast && <p className="text-center text-xs text-[#65676B]">Loading your past chats…</p>}
-        {hasPast && <p className="mx-auto w-fit rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#65676B]">Your past Ask eChat chats</p>}
+        {hasPast && <p className="mx-auto w-fit rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#65676B]">Your past Ask Echat chats</p>}
         {!loadingPast && !messages.length && <div className="mx-auto mt-6 max-w-sm rounded-lg bg-white p-4 text-center">
           <div className="mx-auto w-fit"><AiAvatar size={48} /></div>
-          <p className="mt-2 font-semibold">Kushe! I am Ask eChat.</p>
-          <p className="mt-1 text-sm text-[#65676B]">I help you use eChat, write captions and bios, and price things you want to sell. Tap a question above or type yours.</p>
+          <p className="mt-2 font-semibold">Kushe! I am Ask Echat.</p>
+          <p className="mt-1 text-sm text-[#65676B]">I help you use Echat, write captions and bios, and price things you want to sell. Tap a question above or type yours.</p>
         </div>}
         {messages.map((msg, index) => (
           <React.Fragment key={msg.key}>
@@ -114,7 +114,7 @@ export const AskEchatChat: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 <span className="mt-1"><AiAvatar size={28} /></span>
                 <div className="max-w-[82%]">
                   <div className="rounded-2xl rounded-bl-md bg-white px-3.5 py-2 shadow-[0_1px_0_#DADDE1]">
-                    <p className="text-[11px] font-semibold text-[#0B5C3F]">Ask eChat AI</p>
+                    <p className="text-[11px] font-semibold text-[#0B5C3F]">Ask Echat AI</p>
                     <p className="whitespace-pre-wrap break-words text-[15px] leading-snug">{msg.text}</p>
                   </div>
                   {msg.id && <div className="mt-1 flex flex-wrap gap-1" aria-label="Answer actions">
@@ -128,11 +128,11 @@ export const AskEchatChat: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             )}
           </React.Fragment>
         ))}
-        {typing && <div className="flex items-end gap-2" role="status"><AiAvatar size={28} /><p className="rounded-2xl rounded-bl-md bg-white px-3.5 py-2 text-sm italic text-[#65676B]">Ask eChat is typing…</p></div>}
+        {typing && <div className="flex items-end gap-2" role="status"><AiAvatar size={28} /><p className="rounded-2xl rounded-bl-md bg-white px-3.5 py-2 text-sm italic text-[#65676B]">Ask Echat is typing…</p></div>}
       </div>
 
       <form onSubmit={event => { event.preventDefault(); void ask(draft); }} className="flex items-center gap-2 bg-white p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] shadow-[0_-1px_0_#DADDE1]">
-        <input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value.slice(0, 500))} placeholder="Ask eChat anything..." aria-label="Ask eChat anything" className="h-11 min-w-0 flex-1 rounded-full bg-[#F0F2F5] px-4 text-[15px] outline-none focus:ring-2 focus:ring-[#0B5C3F]/30" />
+        <input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value.slice(0, 500))} placeholder="Ask Echat anything..." aria-label="Ask Echat anything" className="h-11 min-w-0 flex-1 rounded-full bg-[#F0F2F5] px-4 text-[15px] outline-none focus:ring-2 focus:ring-[#0B5C3F]/30" />
         <button type="submit" disabled={!draft.trim() || typing} aria-label="Send" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#0B5C3F] text-white disabled:opacity-40"><Send size={18} /></button>
       </form>
       {toast && <p role="status" className="fixed bottom-20 left-1/2 z-[71] -translate-x-1/2 rounded-lg bg-[#1A1A1A] px-4 py-2.5 text-sm font-semibold text-white">{toast}</p>}

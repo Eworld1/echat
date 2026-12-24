@@ -276,7 +276,7 @@ export const PaySheet: React.FC<{
           <span className="text-4xl" aria-hidden="true">{item.emoji}</span><span className="mt-1 text-xs font-semibold">{item.name}</span><span className="text-xs text-neutral-300">{formatLeones(item.amount)}</span>
         </button>)}
       </div>}
-      <p className="mt-4 flex items-center justify-between text-sm"><span className="text-neutral-400">eChat Wallet</span><span className="font-semibold">{balance === null ? '…' : formatLeones(balance)}</span></p>
+      <p className="mt-4 flex items-center justify-between text-sm"><span className="text-neutral-400">Echat Wallet</span><span className="font-semibold">{balance === null ? '…' : formatLeones(balance)}</span></p>
       {(problem || short) && <div role="alert" className="mt-2 rounded-lg bg-[#FFF4E5] px-3 py-2 text-sm text-[#1A1A1A]">
         {problem || `Not enough in Wallet. Your balance: ${formatLeones(balance || 0)}`}
         {(short || /wallet/i.test(problem)) && price > 0 && <div className="mt-2 grid gap-2">
@@ -286,7 +286,7 @@ export const PaySheet: React.FC<{
       </div>}
       {monime && <GiftMonimeSheet mode={monime} amount={price} label={giftLabel} recipientId={hostId} recipientName={hostName} onClose={() => setMonime(null)} />}
       <button type="button" onClick={() => void send()} disabled={busy || !price || short} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#0B5C3F] text-sm font-semibold text-white hover:bg-[#094A33] disabled:opacity-50"><Gift size={16} />{busy ? 'Sending…' : price ? `Send ${formatLeones(price)}` : 'Send'}</button>
-      <p className="mt-2 text-center text-xs text-neutral-500">The money goes to {hostName}'s eChat Wallet.</p>
+      <p className="mt-2 text-center text-xs text-neutral-500">The money goes to {hostName}'s Echat Wallet.</p>
     </Sheet>
   );
 };

@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 import { api, type AccountEmailView } from '../../services/api';
 import { EmailVerifyDialog, EMAIL_CHANGED_EVENT } from './EmailVerifyDialog';
 
-/** Settings > Account: the email, whether it is verified (as the eChat server sees it), and what to do next. */
+/** Settings > Account: the email, whether it is verified (as the Echat server sees it), and what to do next. */
 export const EmailCard: React.FC = () => {
   const [view, setView] = useState<AccountEmailView | null>(null);
   const [error, setError] = useState('');

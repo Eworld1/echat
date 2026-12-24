@@ -59,7 +59,7 @@ export default function Jobs() {
     const url = `${window.location.origin}/jobs?job=${encodeURIComponent(job.id)}`;
     try {
       if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
-        await navigator.share({ title: job.title, text: `${job.title} at ${job.company} on eChat`, url });
+        await navigator.share({ title: job.title, text: `${job.title} at ${job.company} on Echat`, url });
         return;
       }
       await navigator.clipboard.writeText(url);
@@ -207,7 +207,7 @@ export default function Jobs() {
               />
               {shareNotice && <p role="status" className="mt-2 text-center text-xs font-semibold text-[#0B5C3F]">{shareNotice}</p>}
 
-              <p className="text-[13px] text-[#65676B] mt-5">Posted by {activeJob.ownerName || "eChat member"}</p>
+              <p className="text-[13px] text-[#65676B] mt-5">Posted by {activeJob.ownerName || "Echat member"}</p>
               <div className="flex flex-wrap gap-2 mt-3">{ownerActions(activeJob)}</div>
             </div>
           </div>

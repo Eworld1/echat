@@ -1,10 +1,10 @@
 /**
- * App Lock (Security & Privacy): open eChat with a PIN or the phone's fingerprint / face.
+ * App Lock (Security & Privacy): open Echat with a PIN or the phone's fingerprint / face.
  * - The PIN never leaves the phone as plain text: it is turned into a PBKDF2 hash here (with a random salt);
  *   the account keeps salt + hash so the lock follows the person to their other phones, and a copy is kept
  *   on this phone so the lock also works offline.
  * - Fingerprint / face uses the phone's own lock (WebAuthn, platform authenticator with user verification):
- *   the phone checks the finger / face, eChat only gets "verified".
+ *   the phone checks the finger / face, Echat only gets "verified".
  */
 export interface AppLockConfig { pinSalt: string; pinHash: string; fingerprint: boolean; autoLockSeconds: number }
 
@@ -53,8 +53,8 @@ export async function registerBiometric(uid: string, name: string): Promise<void
   const credential = await navigator.credentials.create({
     publicKey: {
       challenge: crypto.getRandomValues(new Uint8Array(32)),
-      rp: { name: 'eChat', id: window.location.hostname },
-      user: { id: new TextEncoder().encode(uid.slice(0, 64)), name: name || 'eChat', displayName: name || 'eChat' },
+      rp: { name: 'Echat', id: window.location.hostname },
+      user: { id: new TextEncoder().encode(uid.slice(0, 64)), name: name || 'Echat', displayName: name || 'Echat' },
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
       authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },
       timeout: 60_000,

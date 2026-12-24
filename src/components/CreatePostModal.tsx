@@ -548,7 +548,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
             className="min-h-[80px] w-full text-[17px] leading-relaxed sm:text-xl text-[#1A1A1A] placeholder-[#65676B] focus:outline-hidden resize-none bg-transparent"
           />
           {content && <LinkPreviewCard text={content} />}
-          {parseVideoLink(content) && <p className="mt-2 rounded-md bg-[#F0F2F5] px-3 py-2 text-xs text-[#1A1A1A]">Video link found. People can watch it here on eChat.</p>}
+          {parseVideoLink(content) && <p className="mt-2 rounded-md bg-[#F0F2F5] px-3 py-2 text-xs text-[#1A1A1A]">Video link found. People can watch it here on Echat.</p>}
 
           {/* Media preview */}
           {error && <div role="alert" className="mx-4 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-rose-50 px-3 py-2 text-sm font-semibold text-red-700"><span>{error}</span>{uploadError && <button type="button" onClick={() => void handleSubmit()} disabled={isSubmitting} className="min-h-10 rounded-md bg-[#E41E3F] px-3 py-1.5 text-white disabled:opacity-50">Retry Upload</button>}</div>}

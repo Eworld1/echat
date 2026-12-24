@@ -8,7 +8,7 @@ import { EmailVerifyDialog } from './EmailVerifyDialog';
 
 /**
  * "Verify Your Email" for accounts without a verified email: asked once after logging in; the server says
- * yes at most once a day (saved on the account). It can be closed and never blocks eChat.
+ * yes at most once a day (saved on the account). It can be closed and never blocks Echat.
  */
 export const EmailReminder: React.FC = () => {
   const { user } = useAuth();

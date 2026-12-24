@@ -24,9 +24,9 @@ const button = 'flex min-h-11 w-full items-center justify-center gap-2 rounded-m
 export const primaryButton = `${button} bg-[#0B5C3F] text-white hover:bg-[#094A33]`;
 export const greyButton = `${button} bg-[#E4E6EB] text-[#050505] hover:bg-[#D8DADF]`;
 
-/** A Monime link button: opens in the phone's browser (never inside eChat). */
+/** A Monime link button: opens in the phone's browser (never inside Echat). */
 /**
- * A Monime link button: opens a fresh Monime checkout in the real browser (Chrome), never inside eChat,
+ * A Monime link button: opens a fresh Monime checkout in the real browser (Chrome), never inside Echat,
  * and remembers what is being paid so "I Have Paid" shows when the person comes back.
  */
 export const MonimeButton: React.FC<{ label: string; link: string; pending: MonimePending; onOpened?: () => void; primary?: boolean }> = ({ label, link, pending, onOpened, primary }) => (
@@ -34,7 +34,7 @@ export const MonimeButton: React.FC<{ label: string; link: string; pending: Moni
     <button type="button" onClick={() => { openMonime(link, pending); onOpened?.(); }} className={primary ? primaryButton : greyButton}>
       <ExternalLink size={17} />{label}
     </button>
-    {isInAppBrowser() && <p className="text-center text-xs text-[#8A4B00]">You are inside another app's browser. If Monime shows an error, open eChat in Chrome or Safari and pay from there.</p>}
+    {isInAppBrowser() && <p className="text-center text-xs text-[#8A4B00]">You are inside another app's browser. If Monime shows an error, open Echat in Chrome or Safari and pay from there.</p>}
   </>
 );
 
@@ -85,7 +85,7 @@ export const IHavePaid: React.FC<{
     <div className="rounded-md bg-[#E7F1EC] p-4 text-center" role="status">
       <CheckCircle2 size={32} className="mx-auto text-[#0B5C3F]" />
       <p className="mt-2 font-bold text-[#0B5C3F]">Payment details sent</p>
-      <p className="mt-1 text-sm text-[#1A1A1A]">An eChat admin will check your Monime payment and approve it. You will get a notification.</p>
+      <p className="mt-1 text-sm text-[#1A1A1A]">An Echat admin will check your Monime payment and approve it. You will get a notification.</p>
       {onDone && <button type="button" onClick={onDone} className={`${primaryButton} mt-3`}>Done</button>}
     </div>
   );
@@ -141,7 +141,7 @@ export const GiftMonimeSheet: React.FC<{ mode: 'wallet' | 'direct'; amount: numb
 );
 
 /**
- * Back from Monime: when the person returns to eChat (even after the app was closed) with a payment
+ * Back from Monime: when the person returns to Echat (even after the app was closed) with a payment
  * they started, show "I Have Paid" for it, unless an "I Have Paid" form is already on screen.
  */
 export const MonimeReturn: React.FC = () => {
@@ -154,7 +154,7 @@ export const MonimeReturn: React.FC = () => {
       const next = readMonimePending();
       setPending(next);
       if (!next) { setShow(false); return; }
-      // Shown when eChat opens again with a payment waiting, or when the person comes back from Monime.
+      // Shown when Echat opens again with a payment waiting, or when the person comes back from Monime.
       if (openForms === 0 && document.visibilityState === 'visible' && (leftAt === 0 || Date.now() - leftAt > 1500)) setShow(true);
     };
     const onVisibility = () => { if (document.visibilityState === 'hidden') leftAt = Date.now(); else check(); };
@@ -173,7 +173,7 @@ export const MonimeReturn: React.FC = () => {
   return (
     <PaySheet title="Finish your Monime payment" onClose={close}>
       <div className="space-y-3" data-testid="monime-return">
-        <p className="text-sm text-[#65676B]">Welcome back. If you paid on Monime{pending.amount ? ` (${formatLeones(pending.amount)})` : ''} for {pending.label}, send the Transaction ID so an eChat admin can confirm it.</p>
+        <p className="text-sm text-[#65676B]">Welcome back. If you paid on Monime{pending.amount ? ` (${formatLeones(pending.amount)})` : ''} for {pending.label}, send the Transaction ID so an Echat admin can confirm it.</p>
         <IHavePaid purpose={pending.purpose} amount={pending.amount} label={pending.label} recipientId={pending.recipientId} recipientName={pending.recipientName} onDone={close} />
         <button type="button" onClick={() => { clearMonimePending(); close(); }} className="w-full text-center text-sm font-semibold text-[#65676B]">I did not pay</button>
       </div>

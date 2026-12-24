@@ -70,7 +70,7 @@ export const VoiceStoryRecorder: React.FC<{ onCancel: () => void; onSend: (recor
       setPhase('idle');
       const name = err instanceof DOMException ? err.name : '';
       setError(name === 'NotAllowedError' || name === 'SecurityError'
-        ? 'Microphone blocked. Allow the microphone for eChat in your browser settings, then try again.'
+        ? 'Microphone blocked. Allow the microphone for Echat in your browser settings, then try again.'
         : name === 'NotFoundError' ? 'No microphone found on this device.' : 'Could not start the microphone. Please try again.');
       return;
     }

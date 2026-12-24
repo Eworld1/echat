@@ -85,7 +85,7 @@ export async function uploadListingPhotos(files: File[], onProgress: (percent: n
   for (let index = 0; index < files.length; index++) {
     const label = `Uploading photo ${index + 1} of ${files.length}`;
     onProgress(Math.round((index / files.length) * 100), label);
-    // Same uploader as posts: any photo type, shrunk, eChat-server fallback, quiet retries, real errors.
+    // Same uploader as posts: any photo type, shrunk, Echat-server fallback, quiet retries, real errors.
     const url = await uploadPhoto(files[index], 'echat/marketplace', {
       signal,
       onProgress: percent => onProgress(Math.round(((index + percent / 100) / files.length) * 100), label)
@@ -110,7 +110,7 @@ export function validateListing(input: ListingInput): string {
   return '';
 }
 
-/** Publish: saved in the eChat database (through the server), live for everyone at once. */
+/** Publish: saved in the Echat database (through the server), live for everyone at once. */
 export async function publishListing(input: ListingInput, seller: { id: string; name: string; avatar: string; verified: boolean; whatsappEnabled: boolean; whatsappDisplay: boolean }): Promise<Listing> {
   const saved = await api.createListing({
     title: input.title.trim(),

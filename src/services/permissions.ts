@@ -1,8 +1,8 @@
 import { PUSH_CHANGED_EVENT, enablePush, getPushState } from './push';
 
 /**
- * The permissions eChat really uses, for the welcome steps and Settings → App permissions.
- * The app is the eChat website inside Chrome (Android app) or a browser (computer), so each one is a
+ * The permissions Echat really uses, for the welcome steps and Settings → App permissions.
+ * The app is the Echat website inside Chrome (Android app) or a browser (computer), so each one is a
  * browser permission for echat-ivory.vercel.app. A browser never lets a site ask again after "Block":
  * then the person turns it on in settings, and we show exactly where.
  */
@@ -12,7 +12,7 @@ export const PERMISSIONS_CHANGED_EVENT = 'echat:permissions-changed';
 
 const changed = () => window.dispatchEvent(new Event(PERMISSIONS_CHANGED_EVENT));
 
-/** Where eChat runs: the Android app, a phone browser, an iPhone, or a computer. */
+/** Where Echat runs: the Android app, a phone browser, an iPhone, or a computer. */
 export type Platform = 'android-app' | 'android-browser' | 'iphone' | 'computer';
 const LAUNCH_KEY = 'echat_launch';
 export function currentPlatform(): Platform {

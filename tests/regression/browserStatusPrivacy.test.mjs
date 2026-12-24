@@ -296,7 +296,7 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
     const desk = await openBrowser(SIZES.desktop);
     try {
       const { page, errors, hold } = desk;
-      await login(page, me, '/home', 'Feeds');
+      await login(page, me, '/home', 'Create story');
       assert.ok(await waitFor(async () => (await storyCards(page)).some(label => label.startsWith('Your story')), 15000), 'my old story');
       await page.goto(`${stack.webUrl}/?post=${encodeURIComponent(post.id || post.post?.id)}`, { waitUntil: 'domcontentloaded' });
       assert.ok(await waitFor(async () => (await bodyText(page)).includes(`Grace 👑 ${stamp}`), 20000), 'post opens');

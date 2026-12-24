@@ -14,7 +14,7 @@ interface CreateStoryModalProps {
   surface?: 'chat' | 'eworld';
 }
 
-/** Flat text-story backgrounds (eChat green first). Saved as a CSS background, like before. */
+/** Flat text-story backgrounds (Echat green first). Saved as a CSS background, like before. */
 const GRADIENTS = ['#0B5C3F', '#1F5FBF', '#E0670B', '#C62828', '#00796B', '#1A1A1A'];
 
 

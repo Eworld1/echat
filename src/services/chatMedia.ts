@@ -73,7 +73,7 @@ export function thumbUrl(item: Pick<LibraryItem, 'url' | 'kind'>, side = 240): s
   return `${match[1]}so_0,c_fill,w_${side},h_${side},q_auto/${match[3].replace(/\.[a-z0-9]+(\?.*)?$/i, '.jpg')}`;
 }
 
-/** Title / picture of a web page, through the eChat server only (no third-party call from the phone). */
+/** Title / picture of a web page, through the Echat server only (no third-party call from the phone). */
 export interface LinkInfo { title?: string; description?: string; image?: string }
 const linkCache = new Map<string, Promise<LinkInfo>>();
 export function linkInfo(url: string): Promise<LinkInfo> {

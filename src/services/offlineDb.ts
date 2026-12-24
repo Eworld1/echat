@@ -1,5 +1,5 @@
 /**
- * eChat's offline storage on this phone (IndexedDB "echat-offline"):
+ * Echat's offline storage on this phone (IndexedDB "echat-offline"):
  *   cache   saved chats (chat list + recent messages), one record per key, keys start with the account id
  *   outbox  messages written offline, waiting to be sent (one record per message, with the account id)
  * Everything is per account and wiped at logout (clearAccount). If IndexedDB is missing or broken (private

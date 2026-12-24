@@ -133,9 +133,9 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
                   ? <video src={originalPhoto} muted playsInline preload="metadata" className="block max-h-48 w-full bg-black object-cover" />
                   : <img src={originalPhoto} alt="" className="block max-h-48 w-full object-cover" />)}
                 <div className="flex items-center gap-2 px-3 pt-2.5">
-                  <img src={avatarSrc(original.author?.avatar, original.author?.name || 'eChat user')} data-avatar="" alt="" className="h-8 w-8 rounded-full object-cover" />
+                  <img src={avatarSrc(original.author?.avatar, original.author?.name || 'Echat user')} data-avatar="" alt="" className="h-8 w-8 rounded-full object-cover" />
                   <div className="min-w-0">
-                    <p className="truncate text-[13px] font-semibold">{original.author?.name || 'eChat user'}</p>
+                    <p className="truncate text-[13px] font-semibold">{original.author?.name || 'Echat user'}</p>
                     <p className="text-[11px] text-[#65676B]">{new Date(original.createdAt).toLocaleDateString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
                   </div>
                 </div>
@@ -181,7 +181,7 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
               {originalPhoto && (original.mediaType === 'video'
                 ? <video src={originalPhoto} muted playsInline preload="metadata" className="block max-h-56 w-full bg-black object-cover" />
                 : <img src={originalPhoto} alt="" className="block max-h-56 w-full object-cover" />)}
-              <p className="px-3 pt-2 text-[12px] font-semibold text-[#65676B]">Shared from {original.author?.name || 'eChat user'}'s post</p>
+              <p className="px-3 pt-2 text-[12px] font-semibold text-[#65676B]">Shared from {original.author?.name || 'Echat user'}'s post</p>
               <p className="line-clamp-3 whitespace-pre-wrap break-words px-3 pb-2.5 pt-1 text-[13px]">{original.content}</p>
             </div>
             {statusSlow && statusBusy && <p role="status" data-testid="status-share-slow" className="mt-2 text-[13px] text-[#65676B]">Still sharing… your connection is slow. Please keep this open.</p>}
@@ -197,9 +197,9 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
         {/* 3. Send with other apps */}
         <div className="mt-4 border-t border-[#E4E6EB] px-4 pt-3">
           <p className="text-[17px] font-bold">Share to other apps</p>
-          <p className="mb-2 text-xs text-[#65676B]">Send a link outside eChat</p>
+          <p className="mb-2 text-xs text-[#65676B]">Send a link outside Echat</p>
           {isPublic
-            ? <ShareAppsRow url={url} text={text} subject={`${authorName} shared a post on eChat`} />
+            ? <ShareAppsRow url={url} text={text} subject={`${authorName} shared a post on Echat`} />
             : <div className="flex items-center justify-between gap-3">
                 <p className="text-sm text-[#65676B]">This post is not public, so it can't be sent to other apps.</p>
                 <button type="button" onClick={() => void copyLink()} className="whitespace-nowrap rounded-md bg-[#E4E6EB] px-3.5 py-2 text-xs font-semibold">{copied ? 'Copied' : 'Copy link'}</button>

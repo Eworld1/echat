@@ -60,17 +60,17 @@ const statusExtras = (story: { closeFriends?: boolean; allowSharing?: boolean; r
   ...(story.sharedPost ? { sharedPost: story.sharedPost } : {})
 });
 
-// Facebook blue (set inline: the eChat theme turns blue Tailwind classes green).
+// Facebook blue (set inline: the Echat theme turns blue Tailwind classes green).
 /** The one Echat brand colour: the Create story + and the unseen-story ring. */
 const BRAND_GREEN = '#0B5C3F';
 const SEEN_GREY = '#BCC0C4';
 /** Card size: about 90 x 157 on phones, growing to 160 x 280 on bigger screens. */
 const CARD = 'relative h-auto w-[clamp(80px,23vw,160px)] shrink-0 snap-start overflow-hidden aspect-[4/7]';
-/** 16px corners, set inline: the flat eChat theme rounds big corners down to 8px. */
+/** 16px corners, set inline: the flat Echat theme rounds big corners down to 8px. */
 const CARD_STYLE: React.CSSProperties = { borderRadius: 16 };
 
 /**
- * eChat Home (Facebook Stories): flat white section, ~110 x 200 cards (a bit narrower on small phones so part
+ * Echat Home (Facebook Stories): flat white section, ~110 x 200 cards (a bit narrower on small phones so part
  * of the 4th card shows), 12px corners, Facebook-blue ring and +. Echat Chat Updates keeps its own cards.
  */
 const FB_BLUE = '#1877F2';
@@ -144,7 +144,7 @@ function clearStoryParam() {
 }
 function fromLegacy(story: Story): ViewerStory {
   return {
-    key: `legacy_${story.id}`, source: 'legacy', id: story.id, authorId: story.authorId, authorName: story.author?.name || 'eChat member', authorAvatar: story.author?.avatar || '',
+    key: `legacy_${story.id}`, source: 'legacy', id: story.id, authorId: story.authorId, authorName: story.author?.name || 'Echat member', authorAvatar: story.author?.avatar || '',
     createdAt: story.createdAt, kind: story.type, mediaUrl: story.mediaUrl || '', coverUrl: '', text: story.text, background: story.backgroundGradient,
     edit: { ...DEFAULT_EDIT }, stickers: [], views: story.viewers?.length || 0, legacyAuthor: story.author, legacyViewers: (story.viewers || []).map(view => ({ userId: view.userId, viewedAt: view.viewedAt, name: view.user?.name, avatar: view.user?.avatar })),
     ...statusExtras(story)
@@ -370,7 +370,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
                         <UserAvatar src={group.authorAvatar} name={group.authorName} fill className="border-2 border-[#242526]" />
                       </span>}
                   <span className={`absolute inset-x-0 bottom-0 bg-gradient-to-t to-transparent ${fb ? 'h-2/5 from-black/60' : 'h-1/3 from-black/75'}`} />
-                  <span data-testid="story-name" className={`absolute inset-x-0 bottom-0 line-clamp-2 break-words font-bold leading-tight text-white ${fb ? 'px-2 pb-2 text-left text-[13px]' : 'px-1.5 pb-1.5 text-[11px] sm:px-2 sm:pb-2 sm:text-[12px]'}`}>{own ? 'Your story' : (group.authorName || 'eChat member')}</span>
+                  <span data-testid="story-name" className={`absolute inset-x-0 bottom-0 line-clamp-2 break-words font-bold leading-tight text-white ${fb ? 'px-2 pb-2 text-left text-[13px]' : 'px-1.5 pb-1.5 text-[11px] sm:px-2 sm:pb-2 sm:text-[12px]'}`}>{own ? 'Your story' : (group.authorName || 'Echat member')}</span>
                 </button>
               );
             })}
@@ -387,7 +387,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
             <div className="flex items-center justify-between"><h2 className="text-[17px] font-semibold text-[#1A1A1A] dark:text-white">Stories</h2><button type="button" onClick={() => setOptionsOpen(false)} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100"><X size={18} /></button></div>
             <button type="button" onClick={() => { setOptionsOpen(false); setMenuOpen(true); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><Plus size={18} /></span>Create story</button>
             {ownGroup && <button type="button" onClick={() => { setOptionsOpen(false); setViewerGroup(ownGroupIndex); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><Play size={18} /></span>View your story</button>}
-            <button type="button" onClick={hideForNow} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><X size={18} /></span>Hide stories for now<span className="ml-auto text-xs font-normal text-[#65676B]">until you reopen eChat</span></button>
+            <button type="button" onClick={hideForNow} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5] dark:text-white dark:hover:bg-white/5"><span className="grid h-9 w-9 place-items-center rounded-full bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-white"><X size={18} /></span>Hide stories for now<span className="ml-auto text-xs font-normal text-[#65676B]">until you reopen Echat</span></button>
           </div>
         </div>
       )}
@@ -431,7 +431,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
 };
 
 /**
- * eChat Home only: the flat white "Stories" section with its header (blue +, Stories, more, hide), like the
+ * Echat Home only: the flat white "Stories" section with its header (blue +, Stories, more, hide), like the
  * Facebook home feed. Echat Chat Updates (fb = false) gets the row exactly as before, without a header.
  */
 const StoriesSection: React.FC<{ fb: boolean; onCreate: () => void; onOptions: () => void; onHide: () => void; children: React.ReactNode }> = ({ fb, onCreate, onOptions, onHide, children }) => {

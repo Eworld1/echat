@@ -140,7 +140,7 @@ export const ConnectionsModal: React.FC<ConnectionsModalProps> = ({ profileUser,
   };
 
   const unfriend = async (person: Person) => {
-    if (busyId || !(await echatConfirm({ title: `Unfriend ${person.name}?`, message: 'You will no longer be friends on eChat.', confirmLabel: 'Unfriend', danger: true }))) return;
+    if (busyId || !(await echatConfirm({ title: `Unfriend ${person.name}?`, message: 'You will no longer be friends on Echat.', confirmLabel: 'Unfriend', danger: true }))) return;
     setBusyId(person.id);
     setRemoved(current => new Set(current).add(`friends:${person.id}`));
     try {

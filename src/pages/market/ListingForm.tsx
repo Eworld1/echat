@@ -149,7 +149,7 @@ export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel
           <textarea maxLength={3000} rows={5} value={description} onChange={event => setDescription(event.target.value)} placeholder="Describe the item: brand, size, any faults, how to collect…" className={`${fieldClass} py-3`} />
         </label>
         <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg bg-[#F0F2F5] px-3 py-3">
-          <span><span className="block text-[15px] font-semibold text-[#050505]">Hide from friends</span><span className="block text-[13px] text-[#65676B]">Your eChat friends won't see this listing.</span></span>
+          <span><span className="block text-[15px] font-semibold text-[#050505]">Hide from friends</span><span className="block text-[13px] text-[#65676B]">Your Echat friends won't see this listing.</span></span>
           <input type="checkbox" checked={hideFromFriends} onChange={event => setHideFromFriends(event.target.checked)} className="h-5 w-5 accent-[#0B5C3F]" />
         </label>
       </section>

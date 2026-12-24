@@ -4,7 +4,7 @@ import { useBackButton } from '../hooks/useBackButton';
 import { goLearning } from './nav';
 import { ROLE_LABEL, type CourseView } from './learningApi';
 
-/** eChat Learning building blocks, in eChat's flat style (white cards on #F0F2F5, green #0B5C3F). */
+/** Echat Learning building blocks, in Echat's flat style (white cards on #F0F2F5, green #0B5C3F). */
 export const GREEN = '#0B5C3F';
 export const card = 'rounded-lg border border-[#DADDE1] bg-white';
 export const field = 'h-11 w-full rounded-md border border-[#DADDE1] bg-white px-3 text-[15px] text-[#1A1A1A] outline-none focus:border-[#0B5C3F]';

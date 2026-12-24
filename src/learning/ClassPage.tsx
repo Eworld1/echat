@@ -151,7 +151,7 @@ const ClassRoom: React.FC<{ courseId: string; classId: string; title: string; ti
         try { message = JSON.parse(decoder.decode(payload)); } catch { return; }
         if (topic === 'chat' && typeof message.text === 'string') {
           const text = message.text.slice(0, 500);
-          setChat(list => [...list.slice(-199), { id: `${participant.identity}-${Date.now()}-${Math.random()}`, from: participant.name || 'eChat member', text, at: Date.now(), mine: false }]);
+          setChat(list => [...list.slice(-199), { id: `${participant.identity}-${Date.now()}-${Math.random()}`, from: participant.name || 'Echat member', text, at: Date.now(), mine: false }]);
           if (panelRef.current !== 'chat') setUnread(count => count + 1);
         }
         if (topic === 'hand') setHands(current => ({ ...current, [participant.identity]: Boolean(message.raised) }));
@@ -172,7 +172,7 @@ const ClassRoom: React.FC<{ courseId: string; classId: string; title: string; ti
         const problems: string[] = [];
         if (ticket.mic) await room.localParticipant.setMicrophoneEnabled(true).catch(() => problems.push('microphone'));
         if (ticket.camera) await room.localParticipant.setCameraEnabled(true).catch(() => problems.push('camera'));
-        if (problems.length) setError(`Your ${problems.join(' and ')} couldn't be turned on. Check that eChat is allowed to use it.`);
+        if (problems.length) setError(`Your ${problems.join(' and ')} couldn't be turned on. Check that Echat is allowed to use it.`);
         update();
       } catch (err) {
         if (!cancelled) exit(friendlyError(err, 'Could not connect to the class. Please check your internet and try again.'));
@@ -252,7 +252,7 @@ const ClassRoom: React.FC<{ courseId: string; classId: string; title: string; ti
                 const hasMic = Boolean(person.getTrackPublication(Track.Source.Microphone)?.track && !person.getTrackPublication(Track.Source.Microphone)?.isMuted);
                 return (
                   <li key={person.identity} className="flex items-center gap-2 py-2">
-                    <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-semibold">{person.isLocal ? 'You' : person.name || 'eChat member'}{hands[person.identity] && <Hand size={14} className="ml-1 inline text-[#E7A100]" />}</span><span className="text-[12px] text-[#65676B]">{teacher ? 'Teacher' : 'Learner'}</span></span>
+                    <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-semibold">{person.isLocal ? 'You' : person.name || 'Echat member'}{hands[person.identity] && <Hand size={14} className="ml-1 inline text-[#E7A100]" />}</span><span className="text-[12px] text-[#65676B]">{teacher ? 'Teacher' : 'Learner'}</span></span>
                     {hasMic ? <Mic size={15} /> : <MicOff size={15} className="text-[#8A8D91]" />}
                     {ticket.teacher && !person.isLocal && !teacher && <>
                       {hasMic && <button type="button" onClick={() => void moderate('mute', person)} className="rounded-md bg-[#E4E6EB] px-2 py-1 text-[12px] font-semibold">Mute</button>}
@@ -290,7 +290,7 @@ const PersonTile: React.FC<{ person: Participant; hand: boolean }> = ({ person, 
   const camera = person.getTrackPublication(Track.Source.Camera);
   const showVideo = camera?.track && !camera.isMuted;
   const micMuted = !person.getTrackPublication(Track.Source.Microphone)?.track || person.getTrackPublication(Track.Source.Microphone)?.isMuted;
-  const name = person.isLocal ? 'You' : person.name || 'eChat member';
+  const name = person.isLocal ? 'You' : person.name || 'Echat member';
   return (
     <div className={`relative min-h-[96px] overflow-hidden rounded-lg bg-[#242526] ${person.isSpeaking ? 'ring-2 ring-[#2BB673]' : ''}`} data-testid="class-tile">
       {showVideo ? <TrackView track={camera.track!} label={`${name}'s camera`} mirror={person.isLocal} /> : (

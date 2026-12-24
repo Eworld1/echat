@@ -46,7 +46,7 @@ import { fillPlaceholders, matchShortcuts, slashQuery, useQuickReplies, type Qui
 interface MessagesPageProps {
   initialUserId: string | null;
   onViewProfile: (userId: string) => void;
-  /** 'messenger' = eChat Messenger app: full screen, search box, no page header. */
+  /** 'messenger' = Echat Messenger app: full screen, search box, no page header. */
   variant?: 'page' | 'messenger';
   /** Shown above the chat list (Messenger: top bar + stories). */
   listHeader?: React.ReactNode;
@@ -75,7 +75,7 @@ const lastSeenLabel = (online: boolean, lastSeen?: number) => {
 /** Photo (or coloured first-letter circle) with a green dot when the person is online. */
 const PresenceAvatar: React.FC<{ user: Pick<User, 'id' | 'name' | 'avatar'>; size: number; online: boolean }> = ({ user, size, online }) => (
   <span className="relative inline-flex shrink-0" onClick={profileClick(user.id)} title={`View ${user.name || 'profile'}`}>
-    <UserAvatar src={user.avatar} name={user.name || 'eChat member'} size={size} className="cursor-pointer" />
+    <UserAvatar src={user.avatar} name={user.name || 'Echat member'} size={size} className="cursor-pointer" />
     {online && <span aria-label="Online" className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-white" />}
   </span>
 );
@@ -184,7 +184,7 @@ const MessageMeta: React.FC<{ message: DirectMessage; isMine: boolean; light?: b
 /** Small line on E-Chat Assistant messages, so nobody thinks the admin typed them. */
 const AutoReplyLabel: React.FC = () => <span data-testid="auto-reply-label" className="mb-0.5 block text-[12px] font-semibold leading-4 text-[#0B5C3F]">Auto reply by E-Chat Assistant</span>;
 const ASSISTANT_GREETING = "Hi, I'm E-Chat Assistant. Ask me anything about E-Chat — how to post, chat, call, marketplace, wallet, reels. I can reply even when admin is offline.";
-/** eChat team accounts (EWORLD / E-Chat Admin) never see the greeting themselves. */
+/** Echat team accounts (EWORLD / E-Chat Admin) never see the greeting themselves. */
 const isTeamAccount = (user?: Pick<User, 'role' | 'isOfficialDeveloper' | 'isAdmin'> | null) => Boolean(user && (['developer', 'super_admin', 'admin'].includes(user.role) || user.isOfficialDeveloper || user.isAdmin));
 
 export const MessageBubble: React.FC<{

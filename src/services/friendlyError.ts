@@ -1,5 +1,5 @@
 /**
- * Members must never see how eChat is built (service names, server words, codes, file paths).
+ * Members must never see how Echat is built (service names, server words, codes, file paths).
  * Every error shown on screen goes through here: a plain message passes unchanged, a technical
  * one becomes a short friendly sentence. The real detail stays in the console for us.
  */
@@ -20,7 +20,7 @@ const TECHNICAL = new RegExp([
 ].join('|'), 'i');
 const FILE_PATH = /(^|[\s(])\/[a-z0-9_.-]+\/[a-z0-9_./-]*|\.(tsx?|jsx?|json|html)\b|[a-z]:\\/;
 
-/** True when a message would show members how eChat works inside. */
+/** True when a message would show members how Echat works inside. */
 export function isTechnicalMessage(text: string): boolean {
   return TECHNICAL.test(text) || FILE_PATH.test(text);
 }

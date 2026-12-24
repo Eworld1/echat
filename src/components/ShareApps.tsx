@@ -26,7 +26,7 @@ export function openShareApp(app: AppName, share: { url: string; text: string; s
     case 'facebook': open(`https://www.facebook.com/sharer/sharer.php?u=${e(share.url)}`); return;
     case 'x': open(`https://x.com/intent/post?text=${e(share.text)}&url=${e(share.url)}`); return;
     case 'linkedin': open(`https://www.linkedin.com/sharing/share-offsite/?url=${e(share.url)}`); return;
-    case 'email': window.location.href = `mailto:?subject=${e(share.subject || 'Shared from eChat')}&body=${e(message)}`; return;
+    case 'email': window.location.href = `mailto:?subject=${e(share.subject || 'Shared from Echat')}&body=${e(message)}`; return;
   }
 }
 
@@ -52,7 +52,7 @@ export const ShareAppsRow: React.FC<{ url: string; text: string; subject?: strin
     onCopied?.();
     window.setTimeout(() => setCopied(false), 2000);
   };
-  const more = () => { void navigator.share?.({ title: 'eChat', text, url }).then(() => onShared?.()).catch(() => {}); };
+  const more = () => { void navigator.share?.({ title: 'Echat', text, url }).then(() => onShared?.()).catch(() => {}); };
   const tile = (key: string, logo: React.ReactNode, label: string, onClick: () => void) => (
     <button key={key} type="button" onClick={onClick} className="flex w-[68px] shrink-0 flex-col items-center gap-1.5 rounded-lg py-1 text-center hover:bg-[#F0F2F5]">
       {logo}
