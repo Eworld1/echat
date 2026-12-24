@@ -47,7 +47,7 @@ function toPost(id: string, data: Record<string, unknown>): ProfilePhotoPost {
     id,
     type: PROFILE_PICTURE_UPDATE,
     userId: String(data.userId || ''),
-    userName: String(data.userName || 'EChat user'),
+    userName: String(data.userName || 'Echat user'),
     newPhotoURL: String(data.newPhotoURL || ''),
     oldPhotoURL: String(data.oldPhotoURL || ''),
     createdAt: Number(data.createdAt) || 0,
@@ -96,7 +96,7 @@ export async function onProfilePictureChanged(user: { id: string; name: string }
   const data = {
     type: PROFILE_PICTURE_UPDATE,
     userId: user.id,
-    userName: String(user.name || 'EChat user').slice(0, 100),
+    userName: String(user.name || 'Echat user').slice(0, 100),
     newPhotoURL: fresh.slice(0, 2000),
     oldPhotoURL: /^https?:\/\//i.test(oldPhotoURL || '') ? String(oldPhotoURL).slice(0, 2000) : '',
     createdAt: Date.now(),
@@ -175,7 +175,7 @@ export async function addProfilePhotoComment(postId: string, user: { id: string;
   const batch = writeBatch(firestore);
   batch.set(doc(collection(firestore, 'posts', postId, 'comments')), {
     userId: user.id,
-    userName: String(user.name || 'EChat user').slice(0, 100),
+    userName: String(user.name || 'Echat user').slice(0, 100),
     userAvatar: /^https?:\/\//i.test(shareableAvatar(user.avatar)) ? String(user.avatar).slice(0, 2000) : '',
     text: clean,
     createdAt: Date.now()

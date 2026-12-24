@@ -50,7 +50,7 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
     window.setTimeout(() => setCopied(false), 2000);
   };
 
-  // Share to my EChat Chat status / my EWorld story: a preview with my words, then one tap. Each target keeps
+  // Share to my Echat Chat status / my EWorld story: a preview with my words, then one tap. Each target keeps
   // one request name until it works, so tapping again after a failure never makes a second status.
   const [statusTarget, setStatusTarget] = useState<'' | 'chat' | 'eworld'>('');
   const [statusCaption, setStatusCaption] = useState('');
@@ -72,7 +72,7 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
       await sharePostToStatus(post.id, target, statusCaption.trim(), requestIds.current[target]);
       delete requestIds.current[target];
       setStatusDone(current => ({ ...current, [target]: true }));
-      setStatusNotice(target === 'chat' ? 'Shared to your EChat Chat status.' : 'Shared to your EWorld story. It is in your story now.');
+      setStatusNotice(target === 'chat' ? 'Shared to your Echat Chat status.' : 'Shared to your EWorld story. It is in your story now.');
       setStatusTarget(''); setStatusCaption('');
     } catch (err) {
       const timedOut = /timed? ?out|abort/i.test(String((err as Error)?.name) + String((err as Error)?.message));
@@ -155,7 +155,7 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
           )}
         </div>
 
-        {/* 2. Share to my EChat Chat status or my EWorld story (each on its own) */}
+        {/* 2. Share to my Echat Chat status or my EWorld story (each on its own) */}
         <div className="mt-4 border-t border-[#E4E6EB] px-4 pt-3" data-testid="share-to-status">
           {!statusTarget ? <>
             <p className="text-[17px] font-bold">Status and story</p>
@@ -163,7 +163,7 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
             {canStatus ? <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button type="button" onClick={() => { setStatusTarget('chat'); setStatusError(''); }} data-testid="share-to-chat-status" className="flex min-h-12 items-center gap-2.5 rounded-lg border border-[#DADDE1] px-3 text-left text-[14px] font-semibold hover:bg-[#F0F2F5]">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#E7F3EE] text-[#0B5C3F]"><CircleDashed size={18} /></span>
-                <span className="min-w-0 flex-1">Share to EChat Chat Status{statusDone.chat && <span className="block text-[12px] font-semibold text-[#0B5C3F]" data-testid="shared-chat-status">Shared to your status</span>}</span>
+                <span className="min-w-0 flex-1">Share to Echat Chat Status{statusDone.chat && <span className="block text-[12px] font-semibold text-[#0B5C3F]" data-testid="shared-chat-status">Shared to your status</span>}</span>
               </button>
               <button type="button" onClick={() => { setStatusTarget('eworld'); setStatusError(''); }} data-testid="share-to-eworld-story" className="flex min-h-12 items-center gap-2.5 rounded-lg border border-[#DADDE1] px-3 text-left text-[14px] font-semibold hover:bg-[#F0F2F5]">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#E7F3EE] text-[#0B5C3F]"><CircleDashed size={18} /></span>
@@ -173,7 +173,7 @@ export const SharePostModal: React.FC<SharePostModalProps> = ({ post, onClose, o
           </> : <div data-testid="status-share-preview">
             <div className="flex items-center gap-2">
               <button type="button" onClick={() => setStatusTarget('')} disabled={statusBusy} aria-label="Back" className="grid h-9 w-9 place-items-center rounded-full hover:bg-[#F0F2F5]"><ArrowLeft size={18} /></button>
-              <p className="text-[16px] font-bold">{statusTarget === 'chat' ? 'Share to EChat Chat Status' : 'Share to EWorld Story'}</p>
+              <p className="text-[16px] font-bold">{statusTarget === 'chat' ? 'Share to Echat Chat Status' : 'Share to EWorld Story'}</p>
             </div>
             <p className="mt-1 text-[12.5px] text-[#65676B]">{statusTarget === 'chat' ? 'Seen by the people your status privacy allows, for 24 hours.' : 'On your EWorld story for 24 hours, seen by the people your status privacy allows.'}</p>
             <textarea value={statusCaption} onChange={event => setStatusCaption(event.target.value.slice(0, 700))} rows={2} placeholder="Add a caption (optional)" aria-label="Caption" data-testid="status-share-caption" className="mt-2 w-full resize-none rounded-lg border border-[#DADDE1] p-2.5 text-[15px] outline-none focus:border-[#0B5C3F]" />

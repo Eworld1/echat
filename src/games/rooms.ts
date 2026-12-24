@@ -356,12 +356,12 @@ export async function heartbeat(id: string, uid: string): Promise<void> {
   await updateDoc(roomRef(id), { [`presence.${uid}`]: now, updatedAt: now });
 }
 
-/** Adds friends to the room's invite list and sends each of them an EChat message with the link. */
+/** Adds friends to the room's invite list and sends each of them an Echat message with the link. */
 export async function inviteFriends(room: GameRoom, me: Me, friends: { id: string; name: string }[], gameName: string): Promise<number> {
   const ids = friends.map(friend => friend.id).filter(id => !room.playerIds.includes(id));
   if (!ids.length) return 0;
   await updateDoc(roomRef(room.id), { invitedIds: arrayUnion(...ids), updatedAt: Date.now() });
-  const text = `🎮 ${me.name} invited you to play ${gameName} on EChat! Room code ${room.id}. Join: ${roomLink(room.id)}`;
+  const text = `🎮 ${me.name} invited you to play ${gameName} on Echat! Room code ${room.id}. Join: ${roomLink(room.id)}`;
   const results = await Promise.allSettled(ids.map(receiverId => api.sendMessage({ receiverId, text })));
   return results.filter(result => result.status === 'fulfilled').length;
 }

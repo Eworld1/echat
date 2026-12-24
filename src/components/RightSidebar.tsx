@@ -130,7 +130,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({ onOpenChat, onViewPr
           <div className="space-y-0.5">
             {visibleContacts.map(contact => {
               const online = onlineUserIds.includes(contact.id);
-              const name = isOfficial(contact) ? 'EChat Official - Developer' : contact.name;
+              const name = isOfficial(contact) ? 'Echat Official - Developer' : contact.name;
               return (
                 <div key={contact.id} role="button" tabIndex={0} onClick={() => onOpenChat(contact)} onKeyDown={event => { if (event.key === 'Enter') onOpenChat(contact); }}
                   className="group flex cursor-pointer items-center gap-3 rounded-lg p-1.5 transition-colors hover:bg-[#E4E6EB] dark:hover:bg-white/5">
@@ -200,13 +200,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({ onOpenChat, onViewPr
           <div className="space-y-2.5">
             {suggestions.map(person => {
               const followed = following.has(person.id);
-              const name = isOfficial(person) ? 'EChat Official' : person.name;
+              const name = isOfficial(person) ? 'Echat Official' : person.name;
               return (
                 <div key={person.id} className="flex items-center gap-3">
                   <button type="button" onClick={() => onViewProfile(person.id)} className="shrink-0"><UserAvatar src={person.avatar} name={person.name} size={40} /></button>
                   <button type="button" onClick={() => onViewProfile(person.id)} className="min-w-0 flex-1 text-left">
                     <span className="flex items-center gap-1 text-sm font-semibold text-[#1A1A1A] dark:text-white"><span className="truncate">{name}</span>{(person.isVerified || isOfficial(person)) && <VerifiedBadge size={13} />}</span>
-                    <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{person.location && person.location !== 'Global' ? person.location : person.bio || 'On EChat'}</span>
+                    <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{person.location && person.location !== 'Global' ? person.location : person.bio || 'On Echat'}</span>
                   </button>
                   <button type="button" onClick={() => void toggleFollow(person)} disabled={pending === person.id}
                     className={`flex h-8 shrink-0 items-center gap-1 rounded-md px-3 text-[13px] font-semibold transition-colors disabled:opacity-60 ${followed ? 'bg-[#E4E6EB] text-[#1A1A1A] dark:bg-white/10 dark:text-slate-200' : 'bg-[#0B5C3F] text-white hover:bg-[#094A33]'}`}>
@@ -239,7 +239,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({ onOpenChat, onViewPr
       </Panel>
 
       <div className="px-1 text-xs text-[#65676B]">
-        <button type="button" onClick={() => setShowTerms(true)} className="hover:underline">EChat Terms & Conditions</button> · © {new Date().getFullYear()} EChat
+        <button type="button" onClick={() => setShowTerms(true)} className="hover:underline">Echat Terms & Conditions</button> · © {new Date().getFullYear()} Echat
       </div>
       <TermsModal isOpen={showTerms} onClose={() => setShowTerms(false)} />
     </aside>

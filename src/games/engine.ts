@@ -1,5 +1,5 @@
 /**
- * Shared contract for every turn-based EChat game. Engines are pure functions over plain
+ * Shared contract for every turn-based Echat game. Engines are pure functions over plain
  * JSON state (no nested arrays, so the state can live directly in a Firestore document).
  */
 export type GameId = 'tictactoe' | 'chess' | 'checkers' | 'ludo';

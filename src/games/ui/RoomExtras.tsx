@@ -77,12 +77,12 @@ export const RoomChat: React.FC<{ room: GameRoom; me: Me; messages: RoomMessage[
 export const ShareRoom: React.FC<{ room: GameRoom; gameName: string }> = ({ room, gameName }) => {
   const [copied, setCopied] = useState(false);
   const link = roomLink(room.id);
-  const text = `Play ${gameName} with me on EChat! Room code ${room.id}: ${link}`;
+  const text = `Play ${gameName} with me on Echat! Room code ${room.id}: ${link}`;
   const copy = async () => {
     try { await navigator.clipboard.writeText(link); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { /* clipboard blocked */ }
   };
   const share = async () => {
-    if (navigator.share) { try { await navigator.share({ title: `EChat ${gameName}`, text, url: link }); return; } catch { /* cancelled */ } }
+    if (navigator.share) { try { await navigator.share({ title: `Echat ${gameName}`, text, url: link }); return; } catch { /* cancelled */ } }
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
   };
   return (
@@ -93,7 +93,7 @@ export const ShareRoom: React.FC<{ room: GameRoom; gameName: string }> = ({ room
   );
 };
 
-/** Pick EChat friends to invite: they get a chat message with the room link and see it under Invites. */
+/** Pick Echat friends to invite: they get a chat message with the room link and see it under Invites. */
 export const InviteSheet: React.FC<{ room: GameRoom; me: Me; friendIds: string[]; gameName: string; onClose: () => void }> = ({ room, me, friendIds, gameName, onClose }) => {
   const [friends, setFriends] = useState<User[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());

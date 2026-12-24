@@ -422,7 +422,7 @@ async function uploadImageViaServer(file: File, folder: string, signal?: AbortSi
     headers: { ...headers, 'Content-Type': (file.type || 'image/jpeg').split(';')[0] }
   });
   const data = await readResponse<{ url: string; via: string }>(res, 'Upload failed. Please try again.');
-  console.info('[EChat upload] sent via Echat server →', data.via);
+  console.info('[Echat upload] sent via Echat server →', data.via);
   return data.url;
 }
 
@@ -545,7 +545,7 @@ export const api = {
       if (error instanceof UploadCancelledError) throw reelUploadAbortError();
       const relayable = file.type.startsWith('image/') || (file.type.startsWith('audio/') && file.size <= 10 * 1024 * 1024);
       if (error instanceof UploadNetworkError && relayable && navigator.onLine !== false) {
-        console.warn('[EChat upload] Cloudinary unreachable from this network, retrying via the Echat server');
+        console.warn('[Echat upload] Cloudinary unreachable from this network, retrying via the Echat server');
         const small = file.type.startsWith('image/') ? await compressImage(file, 1600, 0.82).catch(() => file) : file;
         return uploadImageViaServer(small, folder, signal);
       }

@@ -15,7 +15,7 @@ import { db } from './firebase';
 import { friendlyError } from './friendlyError';
 
 /**
- * EChat Wallet — Step 1: balance, manual Orange Money / Africell Money top-ups, admin approval.
+ * Echat Wallet — Step 1: balance, manual Orange Money / Africell Money top-ups, admin approval.
  *
  * Money safety lives in firestore.rules (wallets / walletTransactions):
  * - a user can never change `balance`;
@@ -163,7 +163,7 @@ export async function submitTopUp(user: { id: string; name: string }, input: Top
   const tx: WalletTransaction = {
     id: txRef.id,
     userId: user.id,
-    userName: (user.name || 'EChat user').slice(0, 120),
+    userName: (user.name || 'Echat user').slice(0, 120),
     type: 'Top-up',
     amount,
     status: 'Pending',

@@ -49,7 +49,7 @@ export const LocalGame: React.FC<{ game: GameId; me: { name: string; avatar: str
         stateRef.current = next;
         setState(next);
       } catch (err) {
-        console.error('[EChat games] computer move failed', err);
+        console.error('[Echat games] computer move failed', err);
       }
     }, delay);
     return () => window.clearTimeout(id);

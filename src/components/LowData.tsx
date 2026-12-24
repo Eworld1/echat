@@ -28,7 +28,7 @@ export const LowDataSettingsCard: React.FC = () => {
         <LowDataSwitch checked={on} onChange={setOn} label="Low Data Mode" />
       </div>
       <div className={`rounded-md px-3 py-2.5 text-sm font-semibold ${on ? 'bg-[#E7F1EC] text-[#0B5C3F] dark:bg-emerald-500/10 dark:text-emerald-200' : 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300'}`}>
-        {saved > 0 ? <>You saved <b>{formatBytes(saved)}</b> this week with Low Data Mode</> : on ? 'You saved 0 MB this week so far. Savings appear as you use EChat.' : 'Turn on Low Data Mode to start saving data.'}
+        {saved > 0 ? <>You saved <b>{formatBytes(saved)}</b> this week with Low Data Mode</> : on ? 'You saved 0 MB this week so far. Savings appear as you use Echat.' : 'Turn on Low Data Mode to start saving data.'}
       </div>
       <ul className="grid gap-1.5 text-xs text-slate-600 dark:text-slate-400 sm:grid-cols-2">
         <li className="flex items-center gap-2"><Film size={14} className="shrink-0 text-[#65676B]" />No video or Reels autoplay</li>

@@ -153,7 +153,7 @@ export const TopUpModal: React.FC<TopUpModalProps> = ({ user, onClose }) => {
               <div className="rounded-lg bg-orange-50 p-4 text-sm text-slate-800">
                 <p className="font-bold">Send to Orange Money:</p>
                 <div className="mt-1 flex items-center gap-2">
-                  <strong className="font-mono text-base">{PAYMENT_NUMBER || 'Contact EChat for number'}</strong>
+                  <strong className="font-mono text-base">{PAYMENT_NUMBER || 'Contact Echat for number'}</strong>
                   {PAYMENT_NUMBER && (
                     <button type="button" onClick={() => void copyNumber()} className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-white px-2 text-xs font-bold text-[#0B5C3F]">
                       <Copy size={13} />{copied ? 'Copied' : 'Copy'}
@@ -194,7 +194,7 @@ export const TopUpModal: React.FC<TopUpModalProps> = ({ user, onClose }) => {
               <button type="submit" disabled={busy} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-sm font-bold text-white disabled:opacity-60">
                 {busy && <Loader2 size={18} className="animate-spin" />}{busy ? 'Submitting…' : 'Submit Top-up'}
               </button>
-              <p className="text-center text-xs text-slate-500">Your balance updates after EChat confirms the payment.</p>
+              <p className="text-center text-xs text-slate-500">Your balance updates after Echat confirms the payment.</p>
             </form>
           )}
 

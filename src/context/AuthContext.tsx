@@ -176,12 +176,12 @@ export function friendlyAuthError(error: unknown, provider?: SocialProvider): st
     case 'auth/invalid-login-credentials':
       return 'Wrong email or password. Please try again.';
     case 'auth/invalid-email': return 'That email address doesn\'t look right.';
-    case 'auth/user-disabled': return 'This account has been disabled. Contact EChat support.';
+    case 'auth/user-disabled': return 'This account has been disabled. Contact Echat support.';
     case 'auth/too-many-requests': return 'Too many attempts. Wait a few minutes, or reset your password.';
     case 'auth/network-request-failed': return 'No internet connection. Check your network and try again.';
     case 'auth/operation-not-allowed': return `${name} sign-in is not available right now. Please sign in with your email and password.`;
     case 'auth/unauthorized-domain': return `${name} sign-in is not available on this website right now. Please sign in with your email and password.`;
-    case 'auth/account-exists-with-different-credential': return 'This email already has an EChat account with a different sign-in method. Log in with your email and password.';
+    case 'auth/account-exists-with-different-credential': return 'This email already has an Echat account with a different sign-in method. Log in with your email and password.';
     case 'auth/popup-blocked': return `Your browser blocked the ${name} window. Allow pop-ups and try again.`;
     case 'auth/email-already-in-use': return 'An account with this email address already exists.';
     case 'auth/weak-password': return 'Password should be at least 6 characters.';
@@ -614,7 +614,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  /** Signed in with Google: use the existing EChat profile, or ask the person to finish sign-up. */
+  /** Signed in with Google: use the existing Echat profile, or ask the person to finish sign-up. */
   const finishSocialSignIn = async (firebaseUser: FirebaseUser, provider: SocialProvider) => {
     let profile = await getUserById(firebaseUser.uid);
     if (!profile && firebaseUser.email) profile = await getUserByEmail(firebaseUser.email.toLowerCase());
@@ -662,11 +662,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     getRedirectResult(auth).then(result => { if (result?.user) void finishSocialSignIn(result.user, provider); }).catch(error => console.warn('Social sign-in redirect failed:', friendlyAuthError(error, provider)));
   }, []);
 
-  /** First Google sign-in: create the EChat profile once the person confirms name + date of birth (18+). */
+  /** First Google sign-in: create the Echat profile once the person confirms name + date of birth (18+). */
   const completeSocialSignup = async (data: { name: string; dob: string }) => {
     const firebaseUser = auth.currentUser;
     if (!firebaseUser || !pendingSocialSignup) throw new Error(pendingSocialSignup?.provider === 'phone' ? 'Your sign-in expired. Please enter your phone number again.' : 'Your sign-in expired. Please continue with Google again.');
-    const name = data.name.trim().slice(0, 80) || pendingSocialSignup.name || 'EChat user';
+    const name = data.name.trim().slice(0, 80) || pendingSocialSignup.name || 'Echat user';
     const email = (firebaseUser.email || pendingSocialSignup.email || '').toLowerCase();
     if (pendingSocialSignup.provider === 'google' && !firebaseUser.emailVerified) throw new Error('Google did not confirm this email. Please use another account.');
     const newUser: User = {

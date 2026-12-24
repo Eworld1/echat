@@ -31,7 +31,7 @@ export async function saveDraft(scope: string, text: string, files: File[]): Pro
   if (!text.trim() && !files.length) return clearDraft(scope);
   try { localStorage.setItem(flag(scope), String(Date.now())); } catch { /* private mode */ }
   const record = { text, savedAt: Date.now(), files: files.map(file => ({ name: file.name, type: file.type, blob: file as Blob })) };
-  await run('readwrite', store => store.put(record, scope)).catch(error => console.warn('[EChat draft] could not save', error));
+  await run('readwrite', store => store.put(record, scope)).catch(error => console.warn('[Echat draft] could not save', error));
 }
 
 export async function loadDraft(scope: string): Promise<PostDraft | null> {

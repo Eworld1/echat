@@ -895,7 +895,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <div className="mt-1 space-y-1.5">
                           {matchingReels.map(reel => <div key={reel.id} onClick={() => handleSelectPost(reel)} className="flex cursor-pointer items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 transition hover:border-blue-100 hover:bg-blue-50/60">
                             <Film size={18} className="shrink-0 text-fuchsia-600" />
-                            <div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-slate-800">{reel.author?.name || 'EChat Reel'}</p><p className="truncate text-[11px] text-slate-500">{reel.content || 'Video Reel'}</p></div>
+                            <div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-slate-800">{reel.author?.name || 'Echat Reel'}</p><p className="truncate text-[11px] text-slate-500">{reel.content || 'Video Reel'}</p></div>
                             <ArrowRight size={14} className="text-slate-300" />
                           </div>)}
                         </div>

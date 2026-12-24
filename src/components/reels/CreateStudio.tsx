@@ -272,7 +272,7 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
       if (coverFile && mediaType === 'video') {
         const coverUpload = uploadMedia('covers', uid, coverFile, percent => setProgress(85 + Math.round(percent * 0.1)));
         cancelUpload.current = coverUpload.cancel;
-        coverUrl = await coverUpload.promise.catch(error => { console.error('[EChat upload] cover upload failed (reel still posts)', error); return cloudinaryVideoPoster(mediaUrl); });
+        coverUrl = await coverUpload.promise.catch(error => { console.error('[Echat upload] cover upload failed (reel still posts)', error); return cloudinaryVideoPoster(mediaUrl); });
       }
       setProgress(96);
       const finalEdit: MediaEdit = { ...edit, trimEnd: mediaType === 'image' ? IMAGE_SECONDS : (edit.trimEnd || Math.min(duration, maxSeconds)) };
@@ -306,14 +306,14 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
         remixOf: preset?.remixOf || ''
       });
       if (alsoStory) {
-        await loadNewStatusAudience('eworld', false).then(audience => createStory({ ...finalEdit, userId: uid, userName: user.name, userAvatar: user.avatar || '', mediaUrl, mediaType, coverUrl, stickers: [], fromReelId: reelId, ...statusFields(audience) })).catch(error => console.error('[EChat upload] could not also share to Story', error));
+        await loadNewStatusAudience('eworld', false).then(audience => createStory({ ...finalEdit, userId: uid, userName: user.name, userAvatar: user.avatar || '', mediaUrl, mediaType, coverUrl, stickers: [], fromReelId: reelId, ...statusFields(audience) })).catch(error => console.error('[Echat upload] could not also share to Story', error));
       }
       setProgress(100);
       void api.notifyMentions('reel', reelId, caption, tagged.length > 0);
       playSound('post_done');
       onCreated(alsoStory ? 'Reel posted and shared to your Story' : 'Reel posted');
     } catch (error) {
-      console.error('[EChat upload] publish failed', error);
+      console.error('[Echat upload] publish failed', error);
       setProgress(null);
       setSubmitError(friendlyError(error, 'Upload failed. Please try again.'));
     }

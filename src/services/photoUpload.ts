@@ -95,7 +95,7 @@ export async function preparePhoto(file: File): Promise<File> {
     }
     if (blob && blob.size > 0) return new File([blob], `${base}.jpg`, { type: 'image/jpeg' });
   } catch (error) {
-    console.warn('[EChat photo] could not shrink on this phone, sending the original', error);
+    console.warn('[Echat photo] could not shrink on this phone, sending the original', error);
   }
   // The phone can't read it (e.g. HEIC on Android): Cloudinary converts it, if it is not too big.
   if (file.size > MAX_SEND_BYTES) throw new PhotoUploadError('tooLarge');
@@ -167,7 +167,7 @@ export async function uploadPhoto(file: File, folder: string, options: { onProgr
             return displayable(await uploadToCloudinary(photo, { folder, onProgress, signal }).promise);
           } catch (error) {
             if (!(error instanceof UploadNetworkError)) throw error;
-            console.warn('[EChat photo] Cloudinary unreachable from this network, sending through the Echat server');
+            console.warn('[Echat photo] Cloudinary unreachable from this network, sending through the Echat server');
             viaServer = true;
           }
         }

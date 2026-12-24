@@ -42,8 +42,8 @@ export const UpgradePrompt: React.FC = () => {
     <section className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 text-slate-900">
       <button onClick={() => { localStorage.setItem(DISMISS_KEY, '1'); setOpen(false); }} aria-label="Close" className="float-right rounded-full p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button>
       <img src="/logo-mark-blue.svg" alt="Echat" className="mb-4 h-16 w-16 object-contain" />
-      <h2 id="upgrade-title" className="text-xl font-black">New EChat Look is Here</h2>
-      <p className="mt-2 text-sm leading-relaxed text-slate-600">Upgrade to get the new EChat logo and new features on your device.</p>
+      <h2 id="upgrade-title" className="text-xl font-black">New Echat Look is Here</h2>
+      <p className="mt-2 text-sm leading-relaxed text-slate-600">Upgrade to get the new Echat logo and new features on your device.</p>
       {showInstructions && <div className="mt-4 rounded-xl bg-[#F0F2F5] p-3 text-sm text-slate-800">
         <p className="font-bold">Add EchatSl to your Home Screen</p>
         <p className="mt-2"><b>Android:</b> Open the browser menu (⋮), then tap <i>Install app</i> or <i>Add to Home screen</i>.</p>

@@ -181,7 +181,7 @@ export const StatusPrivacyScreen: React.FC<{ onClose: () => void }> = ({ onClose
         <div className="flex min-h-[60px] items-center gap-4 px-4 py-2">
           <span className="min-w-0 flex-1">
             <span className="block text-[16px] text-[#1A1A1A]">EWorld Story</span>
-            <span className="block text-[13px] text-[#65676B]">Automatically share my EChat Chat status to my EWorld story.</span>
+            <span className="block text-[13px] text-[#65676B]">Automatically share my Echat Chat status to my EWorld story.</span>
           </span>
           <Toggle on={data.toEworld} busy={busy === 'toEworld'} label="Share to EWorld Story" testId="status-to-eworld" onChange={on => void save('toEworld', { toEworld: on }).catch(() => undefined)} />
         </div>

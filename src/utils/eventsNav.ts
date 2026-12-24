@@ -35,7 +35,7 @@ export async function shareEvent(event: { id: string; title: string }): Promise<
   const url = `${window.location.origin}/events/${encodeURIComponent(event.id)}`;
   try {
     if (navigator.share) {
-      await navigator.share({ title: event.title, text: `${event.title} on EChat`, url });
+      await navigator.share({ title: event.title, text: `${event.title} on Echat`, url });
       return '';
     }
     await navigator.clipboard.writeText(url);

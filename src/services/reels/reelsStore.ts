@@ -216,7 +216,7 @@ export function toReel(id: string, data: DocumentData): Reel {
     likesCount: Math.max(0, num(data.likesCount)),
     commentsCount: Math.max(0, num(data.commentsCount)),
     creatorId: str(data.creatorId),
-    creatorName: str(data.creatorName) || 'EChat user',
+    creatorName: str(data.creatorName) || 'Echat user',
     creatorAvatar: str(data.creatorAvatar),
     createdAt: num(data.createdAt),
     isStoryAlso: data.isStoryAlso === true,
@@ -230,7 +230,7 @@ export function toStory(id: string, data: DocumentData): Story {
     ...toEdit(data),
     id,
     userId: str(data.userId),
-    userName: str(data.userName) || 'EChat user',
+    userName: str(data.userName) || 'Echat user',
     userAvatar: str(data.userAvatar),
     mediaUrl: str(data.mediaUrl),
     mediaType: data.mediaType === 'video' ? 'video' : 'image',
@@ -475,7 +475,7 @@ export function listenReelComments(reelId: string, onComments: (comments: ReelCo
   return onSnapshot(query(collection(db, 'reelComments'), where('reelId', '==', reelId)), snapshot => {
     onComments(snapshot.docs.map(item => {
       const data = item.data();
-      return { id: item.id, reelId: str(data.reelId), parentId: str(data.parentId), authorId: str(data.authorId), authorName: str(data.authorName) || 'EChat user', authorAvatar: str(data.authorAvatar), text: str(data.text), likesCount: Math.max(0, num(data.likesCount)), createdAt: num(data.createdAt) };
+      return { id: item.id, reelId: str(data.reelId), parentId: str(data.parentId), authorId: str(data.authorId), authorName: str(data.authorName) || 'Echat user', authorAvatar: str(data.authorAvatar), text: str(data.text), likesCount: Math.max(0, num(data.likesCount)), createdAt: num(data.createdAt) };
     }).sort((a, b) => a.createdAt - b.createdAt));
   }, onError);
 }

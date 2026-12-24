@@ -14,7 +14,7 @@ import { MyListings, SavedListings } from '../market/MyMarket';
 import { friendlyError } from '../../services/friendlyError';
 
 /**
- * EChat Marketplace router. Listings live in Firestore (echat_v2_market_listings); photos on Cloudinary.
+ * Echat Marketplace router. Listings live in Firestore (echat_v2_market_listings); photos on Cloudinary.
  * Routes: /marketplace · /listing/:id · /sell · /edit/:id · /mine · /saved · /seller/:id · /seller-settings
  */
 interface Props { route:string; onNavigate:(route:string)=>void; /** Back to the Marketplace page underneath (never Home). */ onBack?:()=>void; onChat:(listing:V2MarketListing,seller:User)=>void; onViewProfile?:(userId:string)=>void; }

@@ -42,7 +42,7 @@ header.sticky { padding-top: env(safe-area-inset-top); }
 }
 
 /* Classic Echat keeps its routes and behavior while using the refreshed solid palette. */
-/* EChat brand (purple / electric blue / pink): see styles/echat-brand.css. The old rules here that
+/* Echat brand (purple / electric blue / pink): see styles/echat-brand.css. The old rules here that
    banned purple/violet/indigo colours inside the app were removed with the brand refresh. */
 .echat-classic { color:#111827; }
 html.dark .echat-classic { color:#e2e8f0; }

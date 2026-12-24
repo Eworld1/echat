@@ -12,7 +12,7 @@ import { friendlyError } from '../services/friendlyError';
 
 /**
  * Facebook-style "Friends | Following | Followers" list for a profile.
- * Friends come from the EChat server profile; following / followers from Firestore `followers` docs
+ * Friends come from the Echat server profile; following / followers from Firestore `followers` docs
  * (followerId → followingId). Full page on phones, popup on desktop.
  */
 
@@ -43,7 +43,7 @@ const loadDirectory = () => {
 
 const toPerson = (user: User | null | undefined, id: string): Person => ({
   id,
-  name: user?.name || 'EChat user',
+  name: user?.name || 'Echat user',
   avatar: user?.avatar || '',
   subtitle: user?.location && user.location !== 'Global' ? user.location : user?.bio ? user.bio.slice(0, 60) : ''
 });

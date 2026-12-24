@@ -94,7 +94,7 @@ export const OnlineRoom: React.FC<{ roomId: string; me: Me; friendIds: string[];
       attempts++;
       void claimTimeout(roomId, me).then(applied => {
         if (!applied && !cancelled && attempts < 6) timer = window.setTimeout(attempt, 2000);
-      }).catch(err => console.warn('[EChat games] timeout claim failed', err));
+      }).catch(err => console.warn('[Echat games] timeout claim failed', err));
     };
     timer = window.setTimeout(attempt, Math.max(0, due - Date.now()) + 50);
     return () => { cancelled = true; window.clearTimeout(timer); };
@@ -109,7 +109,7 @@ export const OnlineRoom: React.FC<{ roomId: string; me: Me; friendIds: string[];
     const won = room.winnerIds.includes(me.uid);
     playSound(room.draw ? 'draw' : won ? 'win' : 'lose');
     if (won) void import('canvas-confetti').then(module => module.default({ particleCount: 140, spread: 75, origin: { y: 0.6 } })).catch(() => {});
-    void recordResult(room, me).catch(err => console.warn('[EChat games] could not record result', err));
+    void recordResult(room, me).catch(err => console.warn('[Echat games] could not record result', err));
   }, [room, isMember, me]);
 
   const act = useCallback(async (action: unknown) => {
@@ -186,7 +186,7 @@ export const OnlineRoom: React.FC<{ roomId: string; me: Me; friendIds: string[];
 
         {isMember && (
           <section className="space-y-2 rounded-lg border border-[#DADDE1] bg-white p-3">
-            <button type="button" onClick={() => setInviteOpen(true)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#E7F1EC] text-sm font-bold text-[#0B5C3F]"><UserPlus size={17} />Invite EChat friends</button>
+            <button type="button" onClick={() => setInviteOpen(true)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#E7F1EC] text-sm font-bold text-[#0B5C3F]"><UserPlus size={17} />Invite Echat friends</button>
             <ShareRoom room={room} gameName={gameName} />
           </section>
         )}

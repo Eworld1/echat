@@ -1,5 +1,5 @@
 /**
- * Low Data Mode: one switch (Settings → Data & Storage, or the Feed quick toggle) that makes EChat lighter
+ * Low Data Mode: one switch (Settings → Data & Storage, or the Feed quick toggle) that makes Echat lighter
  * on slow or expensive mobile data. Saved in localStorage so it stays ON after the app is closed.
  *
  * While ON:
@@ -10,7 +10,7 @@
  *  - uploads are shrunk first (photos 800px / 70% JPEG, videos 480p)
  *  - the feed only loads more posts when "Load More" is tapped; background refreshes are reduced
  *
- * Media is on Cloudinary, so lighter copies are just a different URL (no extra server work for EChat).
+ * Media is on Cloudinary, so lighter copies are just a different URL (no extra server work for Echat).
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
 

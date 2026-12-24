@@ -136,7 +136,7 @@ export const AdminWallet: React.FC = () => {
       <div className="mx-auto max-w-xl rounded-lg border border-[#DADDE1] bg-white p-8 text-center">
         <ShieldAlert size={44} className="mx-auto mb-2 text-rose-500" />
         <h1 className="text-xl font-bold text-slate-900">Access Denied</h1>
-        <p className="mt-1 text-sm text-slate-600">Only EChat admins can review wallet top-ups.</p>
+        <p className="mt-1 text-sm text-slate-600">Only Echat admins can review wallet top-ups.</p>
         <button type="button" onClick={() => navigateWallet('/wallet')} className="mt-4 min-h-11 rounded-md bg-[#0B5C3F] px-5 text-sm font-bold text-white">Go to my Wallet</button>
       </div>
     );

@@ -49,7 +49,7 @@ const RULES: Record<string, string[]> = {
   chess: ['Standard rules with legal moves only.', 'Castling, en passant and pawn promotion.', 'Checkmate wins; stalemate and repetition are draws.', '2 minutes per move online.'],
   checkers: ['Move diagonally forward on dark squares.', 'Captures are mandatory — keep jumping if you can.', 'Reach the far row to be crowned a king.', 'No pieces or no moves left = loss. 60 seconds per move.'],
   tictactoe: ['Take turns placing X and O.', 'Three in a row wins.', 'A full board with no line is a draw.', '30 seconds per move online.'],
-  snake: ['Eat the apples to grow.', "Don't hit the walls or yourself.", 'The snake speeds up as you score.', 'Your best score is saved to your EChat account.']
+  snake: ['Eat the apples to grow.', "Don't hit the walls or yourself.", 'The snake speeds up as you score.', 'Your best score is saved to your Echat account.']
 };
 
 const GameArt: React.FC<{ game: GameMeta; size?: 'lg' | 'md' }> = ({ game, size = 'md' }) => (
@@ -79,7 +79,7 @@ const Leaderboard: React.FC<{ me: string }> = ({ me }) => {
   return (
     <section className="rounded-lg border border-slate-200 bg-white p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><Trophy size={18} className="text-amber-500" />Top players in EChat</h2>
+        <h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><Trophy size={18} className="text-amber-500" />Top players in Echat</h2>
         <div className="flex rounded-full bg-slate-100 p-0.5 text-xs font-bold">
           {(['wins', 'snakeHigh'] as const).map(id => (
             <button key={id} type="button" onClick={() => setTab(id)} aria-pressed={tab === id} className={`min-h-8 rounded-full px-3 ${tab === id ? 'bg-white text-[#0B5C3F] shadow-sm' : 'text-slate-600'}`}>{id === 'wins' ? 'Wins' : 'Snake'}</button>
@@ -284,7 +284,7 @@ const GameLobby: React.FC<{ game: GameMeta; me: Me }> = ({ game, me }) => {
           </div>
         )}
         <button type="button" disabled={busy} onClick={() => void create()} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0B5C3F] text-sm font-bold text-white disabled:opacity-60"><Users size={17} />{busy ? 'Creating…' : 'Create Game Room'}</button>
-        <p className="text-xs text-slate-500">You'll get a room code and can invite friends from your EChat friends list.</p>
+        <p className="text-xs text-slate-500">You'll get a room code and can invite friends from your Echat friends list.</p>
         {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
       </section>
 
@@ -343,7 +343,7 @@ export const Games: React.FC = () => {
       try { window.localStorage.setItem('echat_snake_high', String(score)); } catch { /* storage blocked */ }
       return score;
     });
-    if (uid && score > 0) void saveSnakeScore(me, score).catch(err => console.warn('[EChat games] could not save snake score', err));
+    if (uid && score > 0) void saveSnakeScore(me, score).catch(err => console.warn('[Echat games] could not save snake score', err));
   }, [uid, me]);
 
   // Joining from a shared link: auto-join the room if there's space.

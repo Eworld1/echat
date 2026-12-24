@@ -106,7 +106,7 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
   const share = async () => {
     const url = listingLink(listing.id);
     try {
-      if (navigator.share) await navigator.share({ title: listing.title, text: `${listing.title} — ${formatPrice(listing.price)} on EChat Marketplace`, url });
+      if (navigator.share) await navigator.share({ title: listing.title, text: `${listing.title} — ${formatPrice(listing.price)} on Echat Marketplace`, url });
       else { await navigator.clipboard.writeText(url); setNotice('Link copied'); }
     } catch (err) { if ((err as DOMException)?.name !== 'AbortError') setNotice(url); }
   };
@@ -208,7 +208,7 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
               <UserAvatar src={seller?.avatar || listing.sellerAvatar} name={sellerName} size={52} />
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-1 truncate font-bold text-slate-900">{sellerName}{(listing.sellerVerified || seller?.isVerified) && <BadgeCheck size={16} className="shrink-0 text-[#0B5C3F]" />}</p>
-                {joined && <p className="text-xs text-slate-500">Joined EChat in {joined}</p>}
+                {joined && <p className="text-xs text-slate-500">Joined Echat in {joined}</p>}
                 {sellerProfile?.location && <p className="text-xs text-slate-500">{sellerProfile.location}</p>}
               </div>
             </div>
@@ -221,7 +221,7 @@ export const ListingDetail: React.FC<Props> = ({ id, live, me, saved, onToggleSa
             <div className="mt-2 grid grid-cols-2 gap-2">
               <button type="button" onClick={() => onViewProfile ? onViewProfile(listing.sellerId) : onNavigate(`/marketplace/seller/${listing.sellerId}`)} className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#F0F2F5] text-sm font-bold text-slate-900"><UserRound size={16} />View Profile</button>
               <button type="button" onClick={() => onNavigate(`/marketplace/seller/${listing.sellerId}`)} className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#F0F2F5] text-sm font-bold text-slate-900"><Tag size={16} />Seller's items</button>
-              {!isOwner && sellerProfile?.showContactInfo && sellerProfile.whatsappNumber && <a href={`https://wa.me/${sellerProfile.whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi, I'm interested in your ${listing.title} on EChat`)}`} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center justify-center rounded-lg bg-[#25D366] text-sm font-bold text-white">WhatsApp</a>}
+              {!isOwner && sellerProfile?.showContactInfo && sellerProfile.whatsappNumber && <a href={`https://wa.me/${sellerProfile.whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi, I'm interested in your ${listing.title} on Echat`)}`} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center justify-center rounded-lg bg-[#25D366] text-sm font-bold text-white">WhatsApp</a>}
               {!isOwner && sellerProfile?.showContactInfo && sellerProfile.phoneNumber && <a href={`tel:${sellerProfile.phoneNumber}`} className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-300 text-sm font-bold text-slate-800"><Phone size={16} />Call</a>}
             </div>
           </section>

@@ -382,7 +382,7 @@ export const Feed: React.FC<FeedProps> = ({
                   <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-white/10">
                     {suggestions.map(u => {
                       const isDev = u.isOfficialDeveloper || u.email?.toLowerCase().trim() === 'eldermoses89@gmail.com';
-                      const displayName = isDev ? 'EChat Official - Developer' : u.name;
+                      const displayName = isDev ? 'Echat Official - Developer' : u.name;
                       const mutualCount = user?.friends ? u.friends.filter(fId => user.friends.includes(fId)).length : 0;
 
                       return (

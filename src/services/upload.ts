@@ -1,6 +1,6 @@
 /**
- * All EChat file uploads go straight from the browser to Cloudinary (free tier, unsigned preset).
- * Only the resulting https URL is stored (Firestore / the EChat API). No Firebase Storage needed.
+ * All Echat file uploads go straight from the browser to Cloudinary (free tier, unsigned preset).
+ * Only the resulting https URL is stored (Firestore / the Echat API). No Firebase Storage needed.
  *
  * Config (Vercel env, read at build time; vite.config.ts exposes NEXT_PUBLIC_* as well as VITE_*):
  *   NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME      (or VITE_CLOUDINARY_CLOUD_NAME)
@@ -90,7 +90,7 @@ async function shrinkForLowData(file: UploadBlob, onProgress?: (percent: number)
     countUploadSaving(file.size, smaller.size);
     return smaller;
   } catch (error) {
-    console.warn('[EChat upload] Low Data compression skipped, sending the original:', error);
+    console.warn('[Echat upload] Low Data compression skipped, sending the original:', error);
     return file;
   }
 }
@@ -138,7 +138,7 @@ function startCloudinaryUpload(file: UploadBlob, options: UploadOptions = {}): C
     const armStallTimer = () => {
       window.clearTimeout(stallTimer);
       stallTimer = window.setTimeout(() => {
-        console.error('[EChat upload] no progress for 60s, aborting', { name: file.name, size: file.size });
+        console.error('[Echat upload] no progress for 60s, aborting', { name: file.name, size: file.size });
         xhr.abort();
         finish(new UploadNetworkError(typeof navigator !== 'undefined' && !navigator.onLine ? 'You are offline. Check your connection and retry.' : 'Upload is not moving. Check your connection and retry.'));
       }, STALL_TIMEOUT_MS);
@@ -172,11 +172,11 @@ function startCloudinaryUpload(file: UploadBlob, options: UploadOptions = {}): C
       }
       const message = data.error?.message || xhr.statusText || '';
       // Log the REAL Cloudinary response for debugging.
-      console.error('[EChat upload] Cloudinary rejected the upload', { status: xhr.status, message, response: xhr.responseText.slice(0, 500), cloud: CLOUDINARY_CLOUD_NAME, preset: CLOUDINARY_UPLOAD_PRESET });
+      console.error('[Echat upload] Cloudinary rejected the upload', { status: xhr.status, message, response: xhr.responseText.slice(0, 500), cloud: CLOUDINARY_CLOUD_NAME, preset: CLOUDINARY_UPLOAD_PRESET });
       finish(new Error(explainCloudinaryError(xhr.status, message)));
     };
     xhr.onerror = () => {
-      console.error('[EChat upload] network error talking to Cloudinary', { name: file.name, size: file.size });
+      console.error('[Echat upload] network error talking to Cloudinary', { name: file.name, size: file.size });
       finish(new UploadNetworkError(typeof navigator !== 'undefined' && !navigator.onLine ? 'No internet connection. Please check your connection and try again.' : 'Upload failed. Please check your internet and try again.'));
     };
     xhr.onabort = () => { if (cancelled) finish(new UploadCancelledError()); };

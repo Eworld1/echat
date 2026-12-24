@@ -6,7 +6,7 @@ import { api } from './api';
 import { friendlyError } from './friendlyError';
 
 /**
- * EChat Marketplace helpers. Listings stay in the existing Firestore collection
+ * Echat Marketplace helpers. Listings stay in the existing Firestore collection
  * (echat_v2_market_listings) so every current listing keeps working; photos go to Cloudinary.
  */
 export type Listing = V2MarketListing & { updatedAt?: number; soldAt?: number };

@@ -144,7 +144,7 @@ export async function prepareVideoForUpload(file: File, onProgress: (percent: nu
     const smaller = await compressVideoInBrowser(file, onProgress, { lowData: small });
     return smaller.size > 0 && smaller.size < file.size ? smaller : file;
   } catch (error) {
-    console.warn('[EChat video] could not make the video smaller, sending the original', error);
+    console.warn('[Echat video] could not make the video smaller, sending the original', error);
     return file;
   }
 }

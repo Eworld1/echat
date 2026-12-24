@@ -15,9 +15,9 @@ export interface SoundInfo {
 }
 
 const music = (id: string, file: string, name: string, category: string): SoundInfo =>
-  ({ id, name, artist: 'EChat Studio', audioUrl: `/sounds/music/${file}.wav`, category, trending: true, kind: 'music' });
+  ({ id, name, artist: 'Echat Studio', audioUrl: `/sounds/music/${file}.wav`, category, trending: true, kind: 'music' });
 const effect = (id: string, file: string, name: string): SoundInfo =>
-  ({ id, name, artist: 'EChat Effects', audioUrl: `/sounds/sfx/${file}.wav`, category: 'Effect', trending: false, kind: 'effect' });
+  ({ id, name, artist: 'Echat Effects', audioUrl: `/sounds/sfx/${file}.wav`, category: 'Effect', trending: false, kind: 'effect' });
 
 export const TRENDING_SOUNDS: SoundInfo[] = [
   music('trend_01', 'sweet-salone-groove', 'Sweet Salone Groove', 'Afrobeats'),

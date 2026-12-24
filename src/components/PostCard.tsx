@@ -396,7 +396,7 @@ export const PostCard: React.FC<PostCardProps> = ({
   // Safe author access
   const author: Partial<User> & { id: string; name: string; avatar: string } = { ...(post.author || {
     id: post.authorId,
-    name: 'EChat User',
+    name: 'Echat User',
     avatar: initialsAvatar('Echat User'),
     isVerified: false
   }), ...(!(post.author as { isPage?: boolean } | undefined)?.isPage ? withLive({}, liveProfiles[post.authorId]) : {}),
@@ -747,7 +747,7 @@ export const PostCard: React.FC<PostCardProps> = ({
   };
 
   const isDevAuthor = author.isOfficialDeveloper || author.email?.toLowerCase().trim() === 'eldermoses89@gmail.com';
-  const displayName = isDevAuthor ? 'EChat Official - Developer' : author.name;
+  const displayName = isDevAuthor ? 'Echat Official - Developer' : author.name;
   const isLongText = (post.content || '').length > SEE_MORE_CHARS + 40 || (post.content || '').split('\n').length > 7;
 
   return (
@@ -755,7 +755,7 @@ export const PostCard: React.FC<PostCardProps> = ({
       {/* Post Header */}
       <div className={reelMode ? 'absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/75 to-transparent p-3 pb-7 text-white' : 'flex items-start justify-between gap-2 px-4 pb-2 pt-3'}>
         <div className="flex min-w-0 items-center gap-2.5">
-          <UserAvatar src={author.avatar} name={author.name || 'EChat user'} size={40} onClick={() => onViewProfile(author.id)} className={reelMode ? 'ring-2 ring-white/80' : ''} />
+          <UserAvatar src={author.avatar} name={author.name || 'Echat user'} size={40} onClick={() => onViewProfile(author.id)} className={reelMode ? 'ring-2 ring-white/80' : ''} />
           <div>
             <div className="flex items-center gap-1.5 flex-wrap">
               <span
@@ -1191,7 +1191,7 @@ export const PostCard: React.FC<PostCardProps> = ({
               }), ...withLive({}, liveProfiles[comment.authorId]), ...(user && comment.authorId === user.id ? { name: user.name, avatar: user.avatar } : {}) };
               return (
                 <div key={comment.id} className="flex items-start gap-2.5 group">
-                  <UserAvatar src={commentAuthor.avatar} name={commentAuthor.name || 'EChat user'} size={32} onClick={() => onViewProfile(comment.authorId)} className="mt-0.5" />
+                  <UserAvatar src={commentAuthor.avatar} name={commentAuthor.name || 'Echat user'} size={32} onClick={() => onViewProfile(comment.authorId)} className="mt-0.5" />
                   <div className="flex-1">
                     <div className="bg-white rounded-2xl px-3.5 py-2 shadow-2xs border border-slate-200/70 inline-block max-w-full">
                       <p
