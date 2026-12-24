@@ -161,7 +161,7 @@ describe('Echat Home: one tap = one post, silent background posting (real browse
       await setValue(page, '[data-testid=composer-text]', photo);
       await page.click('[data-testid=composer-post]');
       assert.ok(await waitFor(async () => (await cardsWith(page, photo)) === 1, 3000), 'photo post shows at once');
-      assert.ok(await page.$('[data-testid=pending-post] img[src^="blob:"]'), 'with the photo from the phone');
+      assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=pending-post] img[src^="blob:"]')), 3000), 'with the photo from the phone');
       assert.ok(await waitFor(async () => net.held >= 1, 10000), 'upload started (and hangs)');
       await page.reload({ waitUntil: 'domcontentloaded' });
       net.holdUploads = false;

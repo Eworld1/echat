@@ -828,6 +828,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               alertNewMessage(user?.id, data.chatKind === 'group' ? 'group' : 'chat', { chatId: String(data.chatId), group: data.chatKind === 'group', title: 'Event', sender: '', text: String(data.text || '').slice(0, 160) });
             }
             break;
+          // Echat Conference (Echat Chat group calls): started / changed / ended. Echat Chat listens to this.
+          case 'conference_started':
+          case 'conference_updated':
+          case 'conference_ended':
+            window.dispatchEvent(new CustomEvent('echat:conference', { detail: data }));
+            break;
           case 'chat_group_message_updated':
           case 'chat_group_message_hidden':
           case 'chat_group_updated':

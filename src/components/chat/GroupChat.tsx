@@ -28,6 +28,8 @@ import { ChatCardsContext, type ChatCardsEnv } from './ChatCardBubbles';
 import { contactAsDraft, pollAsDraft, sendChatCard, type ContactDraft, type EventDraft, type LocationDraft, type PollDraft } from '../../services/chatCards';
 import { UploadTray } from './media/UploadTray';
 import { MediaSummaryRow, SecurityNote, StarredSheet } from './info/ChatInfoParts';
+import { conferenceApi, CONFERENCE_EVENT, type ConferenceEntry, type ConferenceInfo, type ConferenceKind, type ConferenceNews } from '../../services/conference';
+const ConferenceScreen = React.lazy(() => import('./conference/ConferenceScreen').then(module => ({ default: module.ConferenceScreen })));
 import { reportGroup, useStarredIds } from '../../services/chatInfo';
 import { echatConfirm } from '../EchatDialog';
 import { fileProblem, kindOfFile, onMediaSent, photoAsInlineData, queueMedia, type OutgoingMedia } from '../../services/mediaSend';
@@ -223,7 +225,7 @@ const GroupInfoPanel: React.FC<{
       <section className="mt-2 bg-white py-1" aria-label="Members">
         <p className="px-4 pt-2 text-[13px] font-semibold text-[#65676B]">{group.members.length} members · {group.admins.length} {group.admins.length === 1 ? 'admin' : 'admins'}</p>
         {group.members.length > 4 && <div className="px-4 pb-1 pt-2"><input type="search" value={memberSearch} onChange={event => setMemberSearch(event.target.value)} placeholder="Search members" aria-label="Search members" data-testid="member-search" className="h-9 w-full rounded-full bg-[#F0F2F5] px-3 text-[14px] outline-none focus:ring-2 focus:ring-[#0B5C3F]/30" /></div>}
-        {chatApp && <p className="px-4 pb-1 pt-1 text-[12.5px] text-[#667781]">Group calls: call one member, then tap Add person during the call.</p>}
+        {chatApp && <p className="px-4 pb-1 pt-1 text-[12.5px] text-[#667781]">Group calls: tap the call button at the top of the chat to call everyone.</p>}
         {amAdmin && <button type="button" onClick={() => { onNeedPeople(); setAdding(true); setError(''); }} data-testid="add-members-row" className={rowButton}><span className="grid h-10 w-10 place-items-center rounded-full bg-[#0B5C3F] text-white"><UserPlus size={19} /></span><span className="flex-1 text-[15px] font-semibold text-[#1A1A1A]">Add members</span></button>}
         {memberSearch.trim() && !shownMembers.length && <p className="px-4 py-3 text-[13.5px] text-[#667781]">No members match.</p>}
         {shownMembers.map(member => <button key={member.id} type="button" data-testid="group-member" onClick={() => (member.id === myId ? undefined : setMemberFor(member))} className={rowButton}>
@@ -316,6 +318,40 @@ export const GroupChatView: React.FC<{
   const { isConnected, startCall } = useSocket();
   const myId = me?.id || '';
   const [group, setGroup] = useState<ChatGroupView | null>(initialGroup || null);
+  // Echat Conference (Echat Chat only): the call going on in this group, and the call screen when I am in it.
+  const [conference, setConference] = useState<ConferenceInfo | null>(null);
+  const [callMenu, setCallMenu] = useState(false);
+  const [callEntry, setCallEntry] = useState<ConferenceEntry | null>(null);
+  const [callBusy, setCallBusy] = useState(false);
+  const [callNote, setCallNote] = useState('');
+  useEffect(() => {
+    if (!chatApp) return;
+    let alive = true;
+    void conferenceApi.status(groupId).then(result => { if (alive) setConference(result.conference); }).catch(() => {});
+    const onNews = (event: Event) => {
+      const news = (event as CustomEvent<ConferenceNews>).detail;
+      if (news?.groupId !== groupId) return;
+      setConference(news.type === 'conference_ended' ? null : news.conference);
+    };
+    window.addEventListener(CONFERENCE_EVENT, onNews);
+    return () => { alive = false; window.removeEventListener(CONFERENCE_EVENT, onNews); };
+  }, [chatApp, groupId]);
+  useEffect(() => { if (!callNote) return; const timer = window.setTimeout(() => setCallNote(''), 4000); return () => window.clearTimeout(timer); }, [callNote]);
+  /** Start a group call (or join the one that is on): the call screen opens once the server gave a ticket. */
+  const enterCall = async (how: 'start' | 'join', kind: ConferenceKind = 'audio') => {
+    if (callBusy) return;
+    setCallMenu(false);
+    setCallBusy(true);
+    try {
+      const entry = how === 'join' ? await conferenceApi.join(groupId) : await conferenceApi.start(groupId, kind);
+      setConference(entry.conference);
+      setCallEntry(entry);
+    } catch (error) {
+      setCallNote(friendlyError(error, 'Could not start the call. Please try again.'));
+    } finally {
+      setCallBusy(false);
+    }
+  };
   const [messages, setMessages] = useState<GroupMessage[]>(() => (myId ? readCachedMessages(myId, groupId) as GroupMessage[] : []));
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -704,6 +740,20 @@ export const GroupChatView: React.FC<{
           <span className="block truncate text-[11px] text-slate-500">{!navigator.onLine ? 'Offline. Reconnect to load messages' : memberLine}</span>
         </span>
       </button>
+      {/* Echat Conference (Echat Chat): one call button (Voice / Video), or Join when a call is on. */}
+      {chatApp && (conference && !callEntry && !conference.inCall.includes(myId)
+        ? <button type="button" onClick={() => void enterCall('join')} disabled={callBusy} data-testid="conference-join" aria-label={`Join the ${conference.kind === 'video' ? 'video' : 'voice'} call`} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#0B5C3F] px-3.5 text-[14px] font-semibold text-white active:bg-[#094A33] disabled:opacity-60">{callBusy ? <Loader2 size={16} className="animate-spin" /> : conference.kind === 'video' ? <Video size={16} /> : <Phone size={16} />}Join</button>
+        : <div className="relative">
+          <button type="button" onClick={() => setCallMenu(open => !open)} disabled={callBusy} aria-label="Group call" aria-expanded={callMenu} data-testid="group-call" className="ec-call-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#0B5C3F] hover:bg-[#F0F2F5] disabled:opacity-60">{callBusy ? <Loader2 size={20} className="animate-spin" /> : <Phone size={20} />}</button>
+          {callMenu && <>
+            <button type="button" aria-label="Close menu" onClick={() => setCallMenu(false)} className="fixed inset-0 z-30 cursor-default" />
+            <div role="menu" data-testid="group-call-menu" className="absolute right-0 top-11 z-40 w-56 rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
+              <p className="px-3 pb-1 pt-1.5 text-[12.5px] font-semibold text-[#667781]">Call everyone in {group?.name || 'the group'}</p>
+              <button type="button" role="menuitem" data-testid="group-call-voice" onClick={() => void enterCall('start', 'audio')} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><Phone size={18} className="text-[#0B5C3F]" />Voice call</button>
+              <button type="button" role="menuitem" data-testid="group-call-video" onClick={() => void enterCall('start', 'video')} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><Video size={18} className="text-[#0B5C3F]" />Video call</button>
+            </div>
+          </>}
+        </div>)}
       <div className="relative">
         <button type="button" onClick={() => setMenuOpen(open => !open)} aria-label="Group options" aria-expanded={menuOpen} className="flex h-10 w-10 items-center justify-center rounded-full text-[#54656F] hover:bg-[#F0F2F5]"><MoreVertical size={20} /></button>
         {menuOpen && <>
@@ -810,6 +860,13 @@ export const GroupChatView: React.FC<{
       onOpenLibrary={() => setLibraryOpen(true)}
       onOpenMessage={id => { setInfoOpen(false); window.setTimeout(() => goToMessage(id), 60); }}
       onCallMember={(person, type) => { setInfoOpen(false); void startCall(person.id, person.name, person.avatar || '', type); }} />}
+    {callNote && <p role="status" data-testid="conference-note" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[320] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-medium text-white">{callNote}</p>}
+    {callEntry && group && <Suspense fallback={null}>
+      <ConferenceScreen groupId={group.id} groupName={group.name} entry={callEntry}
+        canEndForAll={callEntry.conference.startedBy === myId || group.admins.includes(myId)}
+        members={group.members.map(member => ({ id: member.id, name: member.name, avatar: member.avatar }))}
+        onClose={note => { setCallEntry(null); if (note) setCallNote(note); void conferenceApi.status(group.id).then(result => setConference(result.conference)).catch(() => {}); }} />
+    </Suspense>}
   </ChatCardsContext.Provider>;
 };
 

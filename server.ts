@@ -34,6 +34,7 @@ import { createClassVideoService } from './server/learning/video.js';
 import { LiveChatError, createLiveChat, describe, limitsFromEnv } from './server/liveChat.js';
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './server/chatSettings.js';
 import { presentGroupMessage, registerChatGroupRoutes, visibleTo as groupMessageVisible } from './server/chatGroups.js';
+import { registerConferenceRoutes } from './server/conference.js';
 import { registerChannelRoutes } from './server/channels.js';
 import { registerTranslationRoutes, translationStatus } from './server/translation.js';
 import { cleanAttachmentList } from './server/chatAttachments.js';
@@ -3374,6 +3375,15 @@ registerLearningRoutes(app, {
   files: { r2: learningFiles.r2, status: () => learningFiles.status() },
   video: { service: learningClasses.video, status: () => learningClasses.status() }
 });
+
+// ----- Echat Conference: group voice / video calls in Echat Chat groups (server/conference.ts, on LiveKit) -----
+const conferenceRoutes = registerConferenceRoutes(app, {
+  getAuthUser: req => getAuthUser(req),
+  sendToUser: (userId, data) => socketManager.sendToUser(userId, data),
+  pushTo,
+  video: () => learningClasses.video
+});
+void conferenceRoutes;
 
 // ----- Login security (Settings > Security & Privacy): sessions, login alerts, 2-step login -----
 /** While a device still needs its 2-step code it may only do these (enter the code, get one by email, log out). */
