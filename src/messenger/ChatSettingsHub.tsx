@@ -39,8 +39,8 @@ const Panel: React.FC<{ title: string; onBack: () => void; children: React.React
   useBackButton(true, onBack, `echat-settings-${title}`);
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-white" data-testid={testId}>
-      <header className="flex shrink-0 items-center gap-2 bg-[#0B5C3F] px-2 pb-3 pt-[max(12px,env(safe-area-inset-top))] text-white">
-        <button type="button" onClick={onBack} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/15"><ArrowLeft size={22} /></button>
+      <header className="flex shrink-0 items-center gap-2 border-b border-[#E4E6EB] bg-white px-2 pb-3 pt-[max(12px,env(safe-area-inset-top))] text-[#1A1A1A]">
+        <button type="button" onClick={onBack} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full hover:bg-[#F0F2F5]"><ArrowLeft size={22} /></button>
         <h2 className="min-w-0 flex-1 truncate text-[19px] font-bold">{title}</h2>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,env(safe-area-inset-bottom))]">{children}</div>

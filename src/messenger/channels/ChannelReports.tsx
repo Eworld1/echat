@@ -63,11 +63,11 @@ export const ChannelReportsPage: React.FC<{ onClose: () => void; onCount?: (coun
 
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-[#F0F2F5]" data-testid="channel-reports">
-      <header className="flex shrink-0 items-center gap-2 px-2 pb-3 pt-[max(12px,env(safe-area-inset-top))] text-white" style={{ background: GREEN }}>
-        <button type="button" onClick={onClose} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/15"><ArrowLeft size={22} /></button>
+      <header className="flex shrink-0 items-center gap-2 px-2 pb-3 pt-[max(12px,env(safe-area-inset-top))] border-b border-[#E4E6EB] bg-white text-[#1A1A1A]">
+        <button type="button" onClick={onClose} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full hover:bg-[#F0F2F5]"><ArrowLeft size={22} /></button>
         <ShieldAlert size={21} />
         <h2 className="min-w-0 flex-1 truncate text-[19px] font-bold">Channel reports</h2>
-        {counts.new > 0 && <span data-testid="reports-new-count" className="rounded-full bg-white px-2.5 py-0.5 text-[13px] font-bold" style={{ color: GREEN }}>{counts.new} new</span>}
+        {counts.new > 0 && <span data-testid="reports-new-count" className="rounded-full px-2.5 py-0.5 text-[13px] font-bold text-white" style={{ background: GREEN }}>{counts.new} new</span>}
       </header>
       <div role="tablist" aria-label="Filter reports" className="flex shrink-0 gap-2 overflow-x-auto border-b border-[#DADDE1] bg-white px-3 py-2">
         {FILTERS.map(item => (

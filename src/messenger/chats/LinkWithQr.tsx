@@ -74,8 +74,8 @@ export const LinkWithQr: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const secondsLeft = pairing ? Math.min(Math.round(pairing.ttlMs / 1000), Math.max(0, Math.ceil((shownUntil.current - now) / 1000))) : 0;
   return (
     <div className="ec-human fixed inset-0 z-[80] flex flex-col overflow-y-auto bg-white" role="dialog" aria-modal="true" aria-label="Link with QR code" data-testid="link-with-qr">
-      <header className="flex min-h-14 items-center gap-2 bg-[#0B5C3F] px-2 pt-[env(safe-area-inset-top)] text-white">
-        <button type="button" onClick={onClose} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/15"><ArrowLeft size={22} /></button>
+      <header className="flex min-h-14 items-center gap-2 bg-white px-2 pt-[env(safe-area-inset-top)] border-b border-[#E4E6EB] text-[#1A1A1A]">
+        <button type="button" onClick={onClose} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full hover:bg-[#F0F2F5]"><ArrowLeft size={22} /></button>
         <h2 className="text-[18px] font-bold">Link with QR code</h2>
       </header>
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center px-6 py-6 text-center">

@@ -14,8 +14,8 @@ export const PRIVACY_NOTE = 'Changes to your privacy settings won’t affect sta
 
 export const Screen: React.FC<{ title: string; onBack: () => void; testId?: string; right?: React.ReactNode; children: React.ReactNode }> = ({ title, onBack, testId, right, children }) => (
   <div className="ec-human fixed inset-0 z-[120] flex flex-col bg-white md:left-auto md:w-[480px] md:border-l md:border-[#E4E6EB]" role="dialog" aria-modal="true" aria-label={title} data-testid={testId}>
-    <header className="flex min-h-14 items-center gap-2 bg-[#0B5C3F] px-2 pt-[env(safe-area-inset-top)] text-white">
-      <button type="button" onClick={onBack} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/15"><ArrowLeft size={22} /></button>
+    <header className="flex min-h-14 items-center gap-2 bg-white px-2 pt-[env(safe-area-inset-top)] border-b border-[#E4E6EB] text-[#1A1A1A]">
+      <button type="button" onClick={onBack} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full hover:bg-[#F0F2F5]"><ArrowLeft size={22} /></button>
       <h2 className="min-w-0 flex-1 truncate text-[18px] font-bold">{title}</h2>
       {right}
     </header>
@@ -53,7 +53,7 @@ export const ContactPicker: React.FC<{ title: string; hint: string; contacts: St
   };
   const allShownChosen = shown.length > 0 && shown.every(person => chosen.has(person.id));
   return (
-    <Screen title={title} onBack={onClose} testId="status-contact-picker" right={<span className="pr-2 text-[13px] font-semibold text-white/90" data-testid="picker-count">{chosen.size} selected</span>}>
+    <Screen title={title} onBack={onClose} testId="status-contact-picker" right={<span className="pr-2 text-[13px] font-semibold text-[#65676B]" data-testid="picker-count">{chosen.size} selected</span>}>
       <p className="px-4 pt-3 text-[13px] text-[#65676B]">{hint}</p>
       <label className="mx-4 my-3 flex h-10 items-center gap-2 rounded-full bg-[#F0F2F5] px-3">
         <Search size={17} className="text-[#65676B]" />
@@ -146,7 +146,7 @@ export const StatusPrivacyScreen: React.FC<{ onClose: () => void }> = ({ onClose
     );
   };
   return (
-    <Screen title="Status privacy" onBack={onClose} testId="status-privacy" right={saved ? <span role="status" className="pr-3 text-[13px] font-semibold">{saved}</span> : null}>
+    <Screen title="Status privacy" onBack={onClose} testId="status-privacy" right={saved ? <span role="status" className="pr-3 text-[13px] font-semibold text-[#0B5C3F]">{saved}</span> : null}>
       {data.onlyMe && <p className="mx-4 mt-3 rounded-lg bg-[#FFF4E5] px-3 py-2 text-[13px] text-[#7A4B00]" data-testid="status-only-me">Security &amp; Privacy › Status is set to Only Me, so nobody sees your new statuses. Choosing an option below turns that off.</p>}
       <p className="px-4 pb-1 pt-4 text-[13px] font-bold text-[#0B5C3F]">Who can see my status updates</p>
       <div role="radiogroup" aria-label="Who can see my status updates">

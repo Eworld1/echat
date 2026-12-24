@@ -128,7 +128,7 @@ const BroadcastChat: React.FC<{ list: BroadcastList; contacts: BroadcastPerson[]
   return (
     <Screen title={list.name} onBack={onClose} testId="broadcast-chat" right={
       <div className="relative">
-        <button type="button" onClick={() => setMenu(open => !open)} aria-label="List options" data-testid="broadcast-menu" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/15"><MoreVertical size={21} /></button>
+        <button type="button" onClick={() => setMenu(open => !open)} aria-label="List options" data-testid="broadcast-menu" className="grid h-10 w-10 place-items-center rounded-full hover:bg-[#F0F2F5]"><MoreVertical size={21} /></button>
         {menu && <div role="menu" className="absolute right-0 top-11 z-10 w-52 rounded-lg border border-slate-200 bg-white p-1.5 text-[#1A1A1A] shadow-md">
           <button type="button" role="menuitem" onClick={() => { setMenu(false); setEditing('people'); }} data-testid="broadcast-edit-people" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Users size={18} /> Edit recipients</button>
           <button type="button" role="menuitem" onClick={() => { setMenu(false); setEditing('name'); }} data-testid="broadcast-rename" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Pencil size={18} /> Rename list</button>

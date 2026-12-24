@@ -53,8 +53,8 @@ const fileSize = (bytes?: number) => (!bytes ? '' : bytes < 1024 * 1024 ? `${Mat
 /** Full-screen page over the Updates tab, with its own top bar. */
 const Screen: React.FC<{ title: React.ReactNode; onBack: () => void; right?: React.ReactNode; children: React.ReactNode; testId?: string; onTitleClick?: () => void }> = ({ title, onBack, right, children, testId, onTitleClick }) => (
   <div className="fixed inset-0 z-40 flex flex-col bg-white" data-testid={testId}>
-    <header className="flex shrink-0 items-center gap-2 px-2 pb-2.5 pt-[max(10px,env(safe-area-inset-top))] text-white" style={{ background: GREEN }}>
-      <button type="button" onClick={onBack} aria-label="Back" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-white/10"><ArrowLeft size={22} /></button>
+    <header className="flex shrink-0 items-center gap-2 px-2 pb-2.5 pt-[max(10px,env(safe-area-inset-top))] border-b border-[#E4E6EB] bg-white text-[#1A1A1A]">
+      <button type="button" onClick={onBack} aria-label="Back" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-[#F0F2F5]"><ArrowLeft size={22} /></button>
       {onTitleClick
         ? <button type="button" onClick={onTitleClick} className="flex min-w-0 flex-1 items-center gap-2.5 text-left" data-testid="channel-header">{title}</button>
         : <div className="flex min-w-0 flex-1 items-center gap-2.5">{title}</div>}
@@ -386,10 +386,10 @@ export const ChannelScreen: React.FC<{ id: string; onClose: () => void; onChange
         <ChannelAvatar photo={channel.photo} name={channel.name} size={40} />
         <span className="min-w-0 leading-tight">
           <span className="block truncate text-[17px] font-bold">{channel.name}</span>
-          <span className="block truncate text-[12.5px] text-white/80">{followers(channel.followerCount)}</span>
+          <span className="block truncate text-[12.5px] text-[#65676B]">{followers(channel.followerCount)}</span>
         </span>
       </> : <p className="text-[17px] font-bold">Loading…</p>}
-      right={channel ? <button type="button" onClick={() => setInfoOpen(true)} aria-label="Channel info" data-testid="channel-info-open" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-white/10"><MoreVertical size={21} /></button> : undefined}>
+      right={channel ? <button type="button" onClick={() => setInfoOpen(true)} aria-label="Channel info" data-testid="channel-info-open" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-[#F0F2F5]"><MoreVertical size={21} /></button> : undefined}>
       <div ref={listRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto bg-[#F0F2F5] px-3 py-3" data-testid="channel-posts">
         {error && <ErrorNote text={error} onRetry={() => { setError(''); void load(); }} />}
         {suspended && <p className="mx-auto mb-3 max-w-[560px] rounded-lg bg-[#FFF4E5] px-3 py-2.5 text-center text-[14px] text-[#7A4B00]" data-testid="channel-suspended">This channel was suspended by Echat for breaking the rules.</p>}
