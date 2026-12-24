@@ -36,7 +36,7 @@ import { ECHAT_V2_ENABLED } from './config/featureFlags';
 // TEMP DISABLED FOR V2 ROLLBACK: import { EchatV2Boundary } from './components/EchatV2Boundary';
 import type { V2MarketListing } from './services/v2Market';
 import { Film, Home, Menu, MessageSquare, ShoppingBag } from 'lucide-react';
-import { PostingTopBar } from './components/PendingPosts';
+import { resumeOutbox } from './services/backgroundPost';
 import { lazyPage } from './utils/lazyPage';
 
 const GuestExplore = lazyPage(() => import('./components/GuestExplore').then(module => ({ default: module.GuestExplore })));
@@ -113,6 +113,8 @@ export function MainApp() {
   // Splash (logo only) for at most ~1.5 s, then straight to the app; nothing waits for the network.
   // (the page's own splash already showed while the code loaded, so the total stays under ~1.5 s).
   useEffect(() => { const timer = window.setTimeout(() => setSplashElapsed(true), 700); return () => window.clearTimeout(timer); }, []);
+  // Posts not saved yet (closed app, refresh, no network): carry on in the background, same ids, no copies.
+  useEffect(() => { if (user?.id) void resumeOutbox(user.id); }, [user?.id]);
   useEffect(() => { if (!splashElapsed || isLoading) return; const timer = window.setTimeout(() => setSplashHidden(true), 200); return () => window.clearTimeout(timer); }, [splashElapsed, isLoading]);
 
   const [currentView, setCurrentView] = useState<AppView>('feed');
@@ -766,7 +768,6 @@ export function MainApp() {
       <PushPermissionPrompt userId={user?.id ?? null} />
       <PermissionsWelcome userId={user?.id ?? null} />
       {/* Home already shows the "Posting…" card in the feed; other pages get the thin bar. */}
-      {user && currentView !== 'feed' && <PostingTopBar />}
 
       {/* Full-screen profile picture viewer (tap any avatar) */}
       <AvatarViewerHost

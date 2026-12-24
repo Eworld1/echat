@@ -2,6 +2,7 @@ import { usePreferences } from '../context/PreferencesContext';
 import { UserAvatar } from './UserAvatar';
 import { preparePhoto } from '../services/photoUpload';
 import { startBackgroundPost } from '../services/backgroundPost';
+import type { OutboxRoute } from '../services/postOutbox';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -11,7 +12,7 @@ import { TagFriendsPicker } from './TagFriendsPicker';
 import { parseVideoLink } from '../utils/embedVideo';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import type { Post, User } from '../types';
-import { makeVideoThumbnail, compressVideoInBrowser, prepareVideoForUpload } from '../utils/video';
+import { makeVideoThumbnail, compressVideoInBrowser } from '../utils/video';
 import { shouldSendSmall } from '../services/lowData';
 import { useBackButton } from '../hooks/useBackButton';
 import { PostPhotoGrid } from './PostPhotoGrid';
@@ -74,6 +75,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   );
   const [showFeelingsList, setShowFeelingsList] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitLock = useRef(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadStatus, setUploadStatus] = useState('');
   const [uploadStage, setUploadStage] = useState<'uploading' | 'compressing' | 'publishing'>('uploading');
@@ -310,6 +312,8 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    // Post tapped several times quickly: only the first tap counts (the button is locked until the composer is ready again).
+    if (submitLock.current) return;
     if (videoOnly && (!mediaFile || mediaType !== 'video')) {
       setError('Please select a video.');
       return;
@@ -338,42 +342,16 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         const scope = `personal:${user.id}`;
         const files = [mediaFile, ...additionalMediaFiles].filter((file): file is File => Boolean(file));
         const onPosted = (post: Post) => onPostCreated(post);
-        if (voiceClip) {
-          const clip = voiceClip;
-          startBackgroundPost({
-            scope, text, files: [clip.file], folder: 'echat/voice',
-            upload: async (signal, onProgress) => [await api.uploadFile(clip.file, signal, undefined, onProgress)],
-            publish: urls => api.createPost({ content: text, mediaUrl: urls[0], mediaType: 'audio', mediaDuration: clip.duration, mediaSize: clip.file.size, ...extra }),
-            onPosted
-          });
-        } else if (mediaType === 'video' && files.length) {
-          const video = files[0];
-          const small = shouldSendSmall();
-          const duration = mediaDuration || undefined;
-          startBackgroundPost({
-            scope, text, files: [video], folder: 'echat/posts',
-            // Big / HD videos are made smaller in the background first (720p, 480p on a slow network), like
-            // Facebook, then uploaded. Both steps report their real progress: preparing 0-40 %, uploading 40-99 %.
-            upload: async (signal, onProgress, onStage) => {
-              onStage('Preparing video');
-              const ready = await prepareVideoForUpload(video, percent => onProgress(percent * 0.4), small);
-              if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-              onStage('Uploading video');
-              onProgress(40);
-              return [await api.uploadFile(ready, signal, undefined, percent => onProgress(40 + percent * 0.59))];
-            },
-            publish: urls => api.createPost({ content: text, mediaUrl: urls[0], mediaUrls: urls, mediaType: 'video', type: 'post', mediaDuration: duration, mediaSize: video.size, ...extra }),
-            onPosted
-          });
-        } else if (files.length) {
-          startBackgroundPost({
-            scope, text, files, folder: 'echat/posts',
-            publish: urls => api.createPost({ content: text, mediaUrl: urls[0], mediaUrls: urls, images: urls, imagesCount: urls.length, mediaType: 'image', type: 'post', ...extra }),
-            onPosted
-          });
-        } else {
-          startBackgroundPost({ scope, text, files: [], folder: 'echat/posts', publish: () => api.createPost({ content: text, ...extra }), onPosted });
-        }
+        // One id for this post, kept until the server saved it (services/backgroundPost): never two posts.
+        // Big / HD videos are made smaller in the background first (720p, 480p on a slow network).
+        const route: OutboxRoute = voiceClip
+          ? { kind: 'home', media: 'audio', duration: voiceClip.duration, fields: extra }
+          : mediaType === 'video' && files.length
+            ? { kind: 'home', media: 'video', duration: mediaDuration || undefined, small: shouldSendSmall(), fields: extra }
+            : { kind: 'home', media: files.length ? 'image' : 'none', fields: extra };
+        submitLock.current = true;
+        window.setTimeout(() => { submitLock.current = false; }, 1500);
+        startBackgroundPost({ userId: user.id, scope, text, files: voiceClip ? [voiceClip.file] : route.media === 'video' ? [files[0]] : files, route, onPosted });
         setContent('');
         [mediaUrl, ...additionalMediaUrls].forEach(revokePreviewUrl);
         setMediaUrl(''); setMediaFile(null); setAdditionalMediaUrls([]); setAdditionalMediaFiles([]);
@@ -537,6 +515,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         <div className="p-4 flex-1 overflow-y-auto overscroll-contain">
           {contentMention.popup}
           <textarea
+            data-testid="composer-text"
             ref={contentMention.ref}
             onKeyDown={event => { contentMention.onKeyDown(event); }}
             value={content}
@@ -695,6 +674,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
           <div className="flex gap-2">
             {videoOnly && isSubmitting && <button type="button" onClick={cancelUpload} className="min-h-10 rounded-md bg-[#E4E6EB] hover:bg-[#D8DADF] px-4 text-sm font-semibold text-[#1A1A1A]">Cancel</button>}
             <button
+              data-testid="composer-post"
               onClick={() => void handleSubmit()}
               disabled={postDisabled}
               className="min-h-10 flex-1 rounded-md bg-[#0B5C3F] py-2 text-[15px] font-semibold text-white transition hover:bg-[#094A33] disabled:bg-[#E4E6EB] disabled:text-[#BCC0C4]"

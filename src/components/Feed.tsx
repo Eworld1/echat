@@ -3,7 +3,8 @@ import { FeedReelsRow } from './reels/FeedReelsRow';
 import { usePreferences } from '../context/PreferencesContext';
 import { UserAvatar, avatarSrc } from './UserAvatar';
 import { DraftBanner, PendingPostCards } from './PendingPosts';
-import React, { useState, useEffect, useRef } from 'react';
+import { POST_PUBLISHED_EVENT } from '../services/backgroundPost';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { readLastSeen, saveLastSeen } from '../services/lastSeen';
@@ -171,6 +172,19 @@ export const Feed: React.FC<FeedProps> = ({
     return () => window.removeEventListener(POST_SHARED_EVENT, onShared);
   }, []);
 
+  // A post saved from the outbox (also one carried on after a refresh): at the top, once.
+  useEffect(() => {
+    const onPublished = (event: Event) => {
+      const { scope, post } = (event as CustomEvent<{ scope: string; post: Post }>).detail || {};
+      if (!post?.id || scope !== `personal:${user?.id}` || !isFeedPost(post)) return;
+      invalidateApiReadCache('posts');
+      setPosts(prev => [post, ...prev.filter(p => p.id !== post.id)]);
+    };
+    window.addEventListener(POST_PUBLISHED_EVENT, onPublished);
+    return () => window.removeEventListener(POST_PUBLISHED_EVENT, onPublished);
+  }, [user?.id]);
+  const shownIds = useMemo(() => new Set(posts.map(post => post.id)), [posts]);
+
   // Connection back after an outage / update: refresh in place (the posts on screen stay until then).
   useEffect(() => {
     const refresh = () => { invalidateApiReadCache('posts'); void loadPostsRef.current(true); };
@@ -281,6 +295,7 @@ export const Feed: React.FC<FeedProps> = ({
         <div className="flex items-center gap-2">
           <UserAvatar src={user?.avatar} name={user?.name || 'You'} size={40} onClick={() => user && onViewProfile(user.id)} />
           <button
+            data-testid="composer-open"
             onClick={() => setIsCreateModalOpen(true)}
             className="min-h-10 flex-1 cursor-pointer rounded-full bg-[#F0F2F5] px-4 py-2 text-left text-[15px] text-[#65676B] hover:bg-[#E4E6EB] dark:bg-white/10 dark:text-slate-400"
           >
@@ -317,7 +332,7 @@ export const Feed: React.FC<FeedProps> = ({
       <StoriesBar onOpenChatWithUser={onOpenChat} />
 
       {user && <DraftBanner scope={`personal:${user.id}`} onContinue={draft => { setComposerDraft({ text: draft.text, files: draft.files }); setIsCreateModalOpen(true); }} />}
-      {user && <PendingPostCards scope={`personal:${user.id}`} authorName={user.name} authorAvatar={avatarSrc(user.avatar, user.name)} />}
+      {user && <PendingPostCards scope={`personal:${user.id}`} authorName={user.name} authorAvatar={avatarSrc(user.avatar, user.name)} hideIds={shownIds} />}
 
       {/* Posts Stream */}
       {isLoading ? (

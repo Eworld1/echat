@@ -162,9 +162,8 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
     if (!content && files.length === 0) return;
     setPostNotice('');
     startBackgroundPost({
-      scope: `group:${groupId}`, text: content, files, folder: 'echat/groups',
-      publish: images => api.createGroupPost(groupId, { content, ...(images.length ? { images } : {}) }),
-      onPosted: newPost => {
+      userId: user?.id || '', scope: `group:${groupId}`, text: content, files, route: { kind: 'group', targetId: groupId },
+      onPosted: (newPost: GroupPost) => {
         setGroups(prev => prev.map(g => g.id === groupId ? { ...g, posts: [newPost, ...(g.posts || []).filter(p => p.id !== newPost.id)] } : g));
         setPostNotice(newPost.status === 'pending' ? APPROVAL_MESSAGES.waiting : '');
       }

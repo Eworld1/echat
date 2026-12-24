@@ -394,6 +394,18 @@ function getHeaders(customHeaders: Record<string, string> = {}) {
 }
 
 /**
+ * Headers for a post sent later from the outbox: as the Page that was chosen when Post was tapped
+ * ('' = as myself), not whatever Page is chosen now. undefined = the usual headers.
+ */
+function headersAs(asPage?: string) {
+  if (asPage === undefined) return getHeaders();
+  const headers: Record<string, string> = getHeaders();
+  delete headers['x-page-id'];
+  if (asPage) headers['x-page-id'] = asPage;
+  return headers;
+}
+
+/**
  * Headers for private data (DMs, notifications, unread counts): the server also checks this Firebase
  * ID token, so nobody can read someone else's messages by typing their user id.
  */
@@ -985,10 +997,12 @@ export const api = {
     feeling?: string;
     privacy?: 'public' | 'friends' | 'only_me';
     taggedUserIds?: string[];
-  }, signal?: AbortSignal): Promise<Post> {
+    /** One id per new post, reused on every retry (the server never saves it twice). */
+    clientPostId?: string;
+  }, signal?: AbortSignal, asPage?: string): Promise<Post> {
     const res = await fetchWithTimeout(apiUrl('/api/posts'), {
       method: 'POST',
-      headers: getHeaders(),
+      headers: headersAs(asPage),
       body: JSON.stringify({ ...data, mentionIds: mentionIdsFor(data.content || '') }),
       signal
     }, signal, 60_000);
@@ -1834,10 +1848,10 @@ export const api = {
     return readResponse<Page>(res, 'Failed to toggle like');
   },
 
-  async createPagePost(pageId: string, data: { content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[] }): Promise<PagePost> {
+  async createPagePost(pageId: string, data: { content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[]; clientPostId?: string }, asPage?: string): Promise<PagePost> {
     const res = await fetch(apiUrl(`/api/pages/${pageId}/posts`), {
       method: 'POST',
-      headers: getHeaders(),
+      headers: headersAs(asPage),
       body: JSON.stringify(data)
     });
     return readResponse<PagePost>(res, 'Failed to publish post');
@@ -1885,10 +1899,10 @@ export const api = {
     return readResponse<Group>(res, 'Failed to leave group');
   },
 
-  async createGroupPost(groupId: string, data: { content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[] }): Promise<GroupPost> {
+  async createGroupPost(groupId: string, data: { content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[]; clientPostId?: string }, asPage?: string): Promise<GroupPost> {
     const res = await fetch(apiUrl(`/api/groups/${groupId}/posts`), {
       method: 'POST',
-      headers: getHeaders(),
+      headers: headersAs(asPage),
       body: JSON.stringify(data)
     });
     return readResponse<GroupPost>(res, 'Failed to post in group');

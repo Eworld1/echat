@@ -1144,10 +1144,10 @@ class Database {
     mediaType?: 'image' | 'video' | 'audio',
     feeling?: string,
     privacy: 'public' | 'friends' | 'only_me' = 'public',
-    extras: { taggedUserIds?: string[]; sharedPostId?: string; sharedFrom?: Post['sharedFrom']; mediaUrls?: string[]; images?: string[]; imagesCount?: number; v2?: Post['v2']; type?: 'post' | 'reel' | 'story'; isReel?: boolean; thumbnailUrl?: string; mediaDuration?: number; mediaSize?: number } = {}
+    extras: { id?: string; taggedUserIds?: string[]; sharedPostId?: string; sharedFrom?: Post['sharedFrom']; mediaUrls?: string[]; images?: string[]; imagesCount?: number; v2?: Post['v2']; type?: 'post' | 'reel' | 'story'; isReel?: boolean; thumbnailUrl?: string; mediaDuration?: number; mediaSize?: number } = {}
   ): Post {
     const newPost: Post = {
-      id: 'post_' + crypto.randomBytes(6).toString('hex'),
+      id: extras.id || ('post_' + crypto.randomBytes(6).toString('hex')),
       authorId,
       type: extras.type || 'post',
       isReel: extras.isReel ?? extras.type === 'reel',
@@ -1814,12 +1814,12 @@ class Database {
     return page;
   }
 
-  addPagePost(pageId: string, postData: { authorId: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[]; status?: 'approved' | 'pending'; authorName?: string; authorAvatar?: string; sharedFrom?: PagePost['sharedFrom'] }): PagePost | null {
+  addPagePost(pageId: string, postData: { id?: string; authorId: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[]; status?: 'approved' | 'pending'; authorName?: string; authorAvatar?: string; sharedFrom?: PagePost['sharedFrom'] }): PagePost | null {
     const page = this.getPageById(pageId);
     if (!page) return null;
     if (!page.posts) page.posts = [];
     const newPost: PagePost = {
-      id: 'ppost_' + crypto.randomBytes(6).toString('hex'),
+      id: postData.id || ('ppost_' + crypto.randomBytes(6).toString('hex')),
       pageId,
       authorId: postData.authorId,
       ...(postData.authorName ? { authorName: postData.authorName, authorAvatar: postData.authorAvatar || '' } : {}),
@@ -1888,14 +1888,14 @@ class Database {
     return group;
   }
 
-  addGroupPost(groupId: string, postData: { authorId: string; authorName: string; authorAvatar: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[]; status?: 'approved' | 'pending'; sharedFrom?: GroupPost['sharedFrom'] }): GroupPost | null {
+  addGroupPost(groupId: string, postData: { id?: string; authorId: string; authorName: string; authorAvatar: string; content: string; mediaUrl?: string; mediaType?: 'image' | 'video'; images?: string[]; status?: 'approved' | 'pending'; sharedFrom?: GroupPost['sharedFrom'] }): GroupPost | null {
     const group = this.getGroupById(groupId);
     if (!group) return null;
     if (!group.posts) group.posts = [];
     // The route decides (Post approval ON: members' posts wait for the owner). Owner posts are always live.
     const status: 'approved' | 'pending' = group.ownerId === postData.authorId ? 'approved' : (postData.status || 'pending');
     const newPost: GroupPost = {
-      id: 'gpost_' + crypto.randomBytes(6).toString('hex'),
+      id: postData.id || ('gpost_' + crypto.randomBytes(6).toString('hex')),
       groupId,
       authorId: postData.authorId,
       authorName: postData.authorName,

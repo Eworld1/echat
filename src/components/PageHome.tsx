@@ -7,6 +7,7 @@ import { PlacePostCard } from './PlacePostCard';
 import { PostPhotosButton, PostPhotosPreview, usePostPhotos } from './PostPhotos';
 import { DraftBanner, PendingPostCards } from './PendingPosts';
 import { startBackgroundPost } from '../services/backgroundPost';
+import { useAuth } from '../context/AuthContext';
 import { PagePeopleSheet } from './PagePeopleSheet';
 import { VerifiedBadge } from './VerifiedBadge';
 
@@ -21,6 +22,7 @@ const greeting = () => {
  */
 export const PageHome: React.FC<{ page: Page; onGoLive: () => void; onOpenPage: (pageId: string) => void }> = ({ page: initial, onGoLive, onOpenPage }) => {
   const [page, setPage] = useState<Page>(initial);
+  const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [composerOpen, setComposerOpen] = useState(false);
   const [text, setText] = useState('');
@@ -57,9 +59,8 @@ export const PageHome: React.FC<{ page: Page; onGoLive: () => void; onOpenPage: 
     const pageId = page.id;
     const pageName = page.name;
     startBackgroundPost({
-      scope: draftScope, text: content, files: photos.photos.map(photo => photo.file), folder: 'echat/pages',
-      publish: images => api.createPagePost(pageId, { content, ...(images.length ? { images } : {}) }),
-      onPosted: created => { updatePosts(list => [created, ...list.filter(item => item.id !== created.id)]); setNote(`Posted as ${pageName}`); }
+      userId: user?.id || '', scope: draftScope, text: content, files: photos.photos.map(photo => photo.file), route: { kind: 'page', targetId: pageId },
+      onPosted: (created: PagePost) => { updatePosts(list => [created, ...list.filter(item => item.id !== created.id)]); setNote(`Posted as ${pageName}`); }
     });
     setText('');
     photos.clear();

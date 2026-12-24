@@ -1730,9 +1730,28 @@ app.get('/api/posts/:id/viewers', (req: Request, res: Response) => {
   res.json(viewers);
 });
 
+/**
+ * One tap = one post. The app makes one id per new post (a UUID, kept on the phone and reused on every
+ * retry), so a slow network, double taps or a refresh can't save the same post twice: a repeat gets the
+ * post that is already saved. Posts deleted on this server run are remembered, so a late retry can't
+ * bring one back.
+ */
+function clientContentId(raw: unknown, prefix: string): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const hex = raw.toLowerCase().replace(/-/g, '');
+  return /^[0-9a-f]{32}$/.test(hex) ? `${prefix}${hex}` : undefined;
+}
+const deletedContentIds = new Set<string>();
+
 app.post('/api/posts', (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+  const clientId = clientContentId(req.body?.clientPostId, 'post_');
+  if (clientId) {
+    if (deletedContentIds.has(clientId)) return res.status(410).json({ error: 'This post was deleted.', code: 'deleted' });
+    const existing = db.getPostById(clientId);
+    if (existing) return existing.authorId === authUser.id ? res.json(populatePost(existing)) : res.status(409).json({ error: 'Please try again.', code: 'id-taken' });
+  }
 
   const { content, mediaUrl, mediaType, feeling, privacy, taggedUserIds, type, thumbnailUrl, mediaDuration, mediaSize } = req.body;
   const v2 = req.body.v2 && typeof req.body.v2 === 'object' ? req.body.v2 : undefined;
@@ -1773,7 +1792,7 @@ app.post('/api/posts', (req: Request, res: Response) => {
     safeMediaType,
     feeling,
     safePrivacy,
-    { taggedUserIds: cleanTaggedIds, mediaUrls, images: safeMediaType === 'image' ? mediaUrls : undefined, imagesCount: safeMediaType === 'image' ? mediaUrls.length || (primaryMediaUrl ? 1 : 0) : undefined, v2: v2 ? { feeling: typeof v2.feeling === 'string' ? v2.feeling.slice(0, 80) : undefined, privacy: safePrivacy } : undefined, type: requestedType, isReel: requestedType === 'reel', thumbnailUrl: safeThumbnail, mediaDuration: safeDuration, mediaSize: safeMediaSize }
+    { id: clientId, taggedUserIds: cleanTaggedIds, mediaUrls, images: safeMediaType === 'image' ? mediaUrls : undefined, imagesCount: safeMediaType === 'image' ? mediaUrls.length || (primaryMediaUrl ? 1 : 0) : undefined, v2: v2 ? { feeling: typeof v2.feeling === 'string' ? v2.feeling.slice(0, 80) : undefined, privacy: safePrivacy } : undefined, type: requestedType, isReel: requestedType === 'reel', thumbnailUrl: safeThumbnail, mediaDuration: safeDuration, mediaSize: safeMediaSize }
   );
   if (actingPage) db.assignPostPageIdentity(post.id, actingPage.id);
   const mentions = findMentions(String(content || ''), req.body.mentionIds, authUser);
@@ -2083,6 +2102,7 @@ app.delete('/api/posts/:id', (req: Request, res: Response) => {
   const before = db.getPostById(req.params.id);
   const success = db.deletePost(req.params.id, authUser.id);
   if (!success) return res.status(403).json({ error: 'Failed or not authorized to delete post' });
+  deletedContentIds.add(req.params.id);
   if (before && before.authorId !== authUser.id && isDeveloperUser(authUser)) {
     audit(authUser, 'post.delete', { type: 'post', id: before.id, name: db.getUserById(before.authorId)?.name }, (before.content || '').slice(0, 100));
   }
@@ -6088,6 +6108,12 @@ app.post('/api/pages/:id/posts', (req: Request, res: Response) => {
     }
     const pageProblem = contentProblem(page, authUser, String(req.body?.content || ''), 'page');
     if (pageProblem) return res.status(400).json({ error: pageProblem });
+    const clientId = clientContentId(req.body?.clientPostId, 'ppost_');
+    if (clientId) {
+      if (deletedContentIds.has(clientId)) return res.status(410).json({ error: 'This post was deleted.', code: 'deleted' });
+      const existing = (page.posts || []).find(item => item.id === clientId);
+      if (existing) return existing.authorId === authUser.id ? res.status(201).json(existing) : res.status(409).json({ error: 'Please try again.', code: 'id-taken' });
+    }
 
     const { content } = req.body;
     const { images, error: imagesError } = readPostImages(req.body);
@@ -6102,6 +6128,7 @@ app.post('/api/pages/:id/posts', (req: Request, res: Response) => {
     // The owner posts as the page (live at once). Followers post as themselves: they wait for approval when it is ON.
     const status = pageAdmin || !approvalOn(page) ? 'approved' : 'pending';
     const newPost = db.addPagePost(req.params.id, {
+      id: clientId,
       authorId: authUser.id,
       content: content || '',
       mediaUrl,
@@ -6246,6 +6273,12 @@ app.post('/api/groups/:id/posts', (req: Request, res: Response) => {
     if ((group.whoCanPost || 'members') === 'admins' && !canModerate(group, authUser)) return res.status(403).json({ error: 'Only group admins can post here' });
     const groupProblem = contentProblem(group, authUser, String(req.body?.content || ''), 'group');
     if (groupProblem) return res.status(400).json({ error: groupProblem });
+    const clientId = clientContentId(req.body?.clientPostId, 'gpost_');
+    if (clientId) {
+      if (deletedContentIds.has(clientId)) return res.status(410).json({ error: 'This post was deleted.', code: 'deleted' });
+      const existing = (group.posts || []).find(item => item.id === clientId);
+      if (existing) return existing.authorId === authUser.id ? res.status(201).json(existing) : res.status(409).json({ error: 'Please try again.', code: 'id-taken' });
+    }
 
     const { content } = req.body;
     const { images, error: imagesError } = readPostImages(req.body);
@@ -6258,6 +6291,7 @@ app.post('/api/groups/:id/posts', (req: Request, res: Response) => {
     }
 
     const newPost = db.addGroupPost(req.params.id, {
+      id: clientId,
       authorId: authUser.id,
       authorName: authUser.name,
       authorAvatar: sharedAvatar(authUser),
@@ -6431,6 +6465,7 @@ app.delete('/api/:kind(pages|groups)/:id/posts/:postId', (req: Request, res: Res
   if (post.authorId !== authUser.id) logActivity(place, authUser, 'Deleted a post', post.authorName || place.name);
   if (place.pinnedPostId === post.id) delete place.pinnedPostId;
   db.savePlaceChanges();
+  deletedContentIds.add(post.id);
   res.json({ success: true });
 });
 

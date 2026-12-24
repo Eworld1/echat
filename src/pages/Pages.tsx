@@ -207,9 +207,8 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
     if (!content && files.length === 0) return;
     setPostNotice('');
     startBackgroundPost({
-      scope: `page:${pageId}`, text: content, files, folder: 'echat/pages',
-      publish: images => api.createPagePost(pageId, { content, ...(images.length ? { images } : {}) }),
-      onPosted: newPost => {
+      userId: user?.id || '', scope: `page:${pageId}`, text: content, files, route: { kind: 'page', targetId: pageId },
+      onPosted: (newPost: PagePost) => {
         setPages(prev => prev.map(p => p.id === pageId ? { ...p, posts: [newPost, ...(p.posts || []).filter(item => item.id !== newPost.id)] } : p));
         setPostNotice(newPost.status === 'pending' ? APPROVAL_MESSAGES.waiting : '');
       }
