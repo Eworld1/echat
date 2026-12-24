@@ -15,6 +15,7 @@ import {
   type Audience, type DuetSource, type MediaEdit, type MediaType, type Overlay, type PlaybackSpeed, type SavedSound, type StorySticker
 } from '../../services/reels/reelsStore';
 import { newPostId } from '../../services/postOutbox';
+import { startMediaPost } from '../../services/mediaOutbox';
 import { friendlyError } from '../../services/friendlyError';
 import { useMentions } from '../MentionPicker';
 import { api } from '../../services/api';
@@ -273,6 +274,50 @@ export const CreateStudio: React.FC<CreateStudioProps> = ({ mode, preset, onClos
     // The same ids on every try for this video / photo, so Retry (or a tap after a slow try) can never make a copy.
     if (!publishIds.current || publishIds.current.file !== file) publishIds.current = { file, reel: newPostId(), story: newPostId(), alsoStory: newPostId() };
     const ids = publishIds.current;
+    // Echat (main app) reels and stories post in the background, like Home posts: the studio closes at once,
+    // the reel / story shows straight away from the phone and is saved once (services/mediaOutbox).
+    // Echat Chat statuses keep sharing here as before.
+    if (mode === 'reel' || surface === 'eworld') {
+      if (mediaType === 'video' && file.size > 30 * 1024 * 1024) { publishing.current = false; setProgress(null); setSubmitError('Video must be 30MB or less'); return; }
+      const finalEdit: MediaEdit = { ...edit, trimEnd: mediaType === 'image' ? IMAGE_SECONDS : (edit.trimEnd || Math.min(duration, maxSeconds)) };
+      const cover = coverFile && mediaType === 'video' ? coverFile : null;
+      const me = { userId: uid, userName: user.name, userAvatar: user.avatar || '' };
+      if (mode === 'story') {
+        startMediaPost({ id: ids.story, userId: uid, files: [file], cover, job: { kind: 'story', story: { ...finalEdit, ...me, mediaType, stickers, fromReelId: '', allowedViewers: [uid] }, audience: { surface, closeFriends } } });
+      } else {
+        const friends = Array.isArray(user.friends) ? user.friends : [];
+        startMediaPost({
+          id: ids.reel, userId: uid, files: [file], cover,
+          job: {
+            kind: 'reel',
+            tagged: tagged.length > 0,
+            reel: {
+              ...finalEdit,
+              mediaType,
+              caption: caption.trim(),
+              hashtags,
+              location: location.trim().slice(0, 120),
+              taggedUserIds: tagged.map(item => item.id),
+              taggedNames: tagged.map(item => item.name),
+              audience,
+              allowedViewers: audience === 'only_me' ? [uid] : Array.from(new Set([uid, ...friends])).slice(0, 2000),
+              duration: mediaType === 'image' ? IMAGE_SECONDS : Math.max(0, finalEdit.trimEnd - finalEdit.trimStart),
+              creatorId: uid,
+              creatorName: user.name,
+              creatorAvatar: shareableAvatar(user.avatar),
+              isStoryAlso: alsoStory,
+              duetOf,
+              remixOf: preset?.remixOf || ''
+            },
+            ...(alsoStory ? { alsoStory: { id: ids.alsoStory, story: { ...finalEdit, ...me, mediaType, stickers: [], allowedViewers: [uid] } } } : {})
+          }
+        });
+      }
+      // The lock and the ids stay: the studio is closing, and a second tap must not make a second copy.
+      setProgress(null);
+      onCreated('');
+      return;
+    }
     try {
       const folder = mode === 'story' ? 'stories' : 'reels';
       // Already uploaded on an earlier try: not uploaded again.

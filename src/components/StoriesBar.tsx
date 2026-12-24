@@ -11,6 +11,7 @@ import { CreateStudio } from './reels/CreateStudio';
 import { StoryViewer, type StoryGroup, type StoryMusic, type ViewerStory } from './reels/StoryViewer';
 import { StoryComposer, type StoryComposerMode } from './reels/StoryComposer';
 import { DEFAULT_EDIT, listenStories, toStory, type Story as FireStory } from '../services/reels/reelsStore';
+import { MEDIA_REFUSED_EVENT, usePendingStories } from '../services/mediaOutbox';
 import { STORY_ADDED_EVENT, recentShares, type NewStatusResult } from '../services/statusPrivacy';
 import { useLiveProfiles } from '../services/liveProfiles';
 import { useBackButton } from '../hooks/useBackButton';
@@ -226,6 +227,15 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
   }, [loadLegacy, onStoryCreated]);
 
   useEffect(() => listenStories(uid, setFireStories, error => console.warn('[Stories] Could not load stories:', error.message)), [uid]);
+  // Echat (main app): my stories still uploading (services/mediaOutbox) show at once from the phone;
+  // the saved copy (same id) replaces each one. Echat Chat statuses are not part of this.
+  const pendingStories = usePendingStories(uid);
+  useEffect(() => {
+    if (surface !== 'eworld') return;
+    const refused = (event: Event) => setStoryToast(String((event as CustomEvent<string>).detail || ''));
+    window.addEventListener(MEDIA_REFUSED_EVENT, refused);
+    return () => window.removeEventListener(MEDIA_REFUSED_EVENT, refused);
+  }, [surface]);
   // A status I just shared through the server (feed post, reshare): shown now. Firestore's live update
   // can take a while on a weak connection; when it arrives it simply replaces this copy.
   const [justAdded, setJustAdded] = useState<FireStory[]>(() => recentShares().map(item => toStory(item.id, item.story!)).filter(story => story.userId === uid));
@@ -254,7 +264,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
   const rawGroups = useMemo<StoryGroup[]>(() => {
     const now = surface === 'chat' ? clock : Date.now();
     const all = [
-      ...[...fireStories, ...justAdded.filter(extra => !fireStories.some(story => story.id === extra.id))]
+      ...[...fireStories, ...[...justAdded, ...(surface === 'eworld' ? pendingStories : [])].filter(extra => !fireStories.some(story => story.id === extra.id))]
         .filter(story => story.expiresAt > now && showsOn(story.placements, surface)).map(fromFirestore),
       ...legacyStories.filter(story => showsOn(story.placements, surface) && (surface !== 'chat' || !story.expiresAt || story.expiresAt > now)).map(fromLegacy)
     ];
@@ -276,7 +286,7 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
       if (unseenA !== unseenB) return unseenA - unseenB;
       return (b.stories[b.stories.length - 1]?.createdAt || 0) - (a.stories[a.stories.length - 1]?.createdAt || 0);
     });
-  }, [fireStories, justAdded, legacyStories, seen, uid, user, surface, clock]);
+  }, [fireStories, justAdded, pendingStories, legacyStories, seen, uid, user, surface, clock]);
   // Live names/photos on the story rings and in the viewer (not the copies saved with each story).
   const liveAuthors = useLiveProfiles(rawGroups.map(group => group.authorId));
   const groups = useMemo(() => rawGroups.map(group => {

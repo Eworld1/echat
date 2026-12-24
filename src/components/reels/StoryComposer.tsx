@@ -11,6 +11,7 @@ import {
   createVoiceStory, uploadMedia, validateMediaFile, type MediaEdit, type SavedSound
 } from '../../services/reels/reelsStore';
 import { newPostId } from '../../services/postOutbox';
+import { startMediaPost } from '../../services/mediaOutbox';
 import { loadNewStatusAudience, statusFields, type StatusSurface } from '../../services/statusPrivacy';
 import { StatusAudiencePicker } from './StatusAudiencePicker';
 import { StoryViewer, type StoryGroup, type StoryMusic } from './StoryViewer';
@@ -212,6 +213,22 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
     const files = items.map(item => item.file);
     if (!storyId.current || storyId.current.files.length !== files.length || storyId.current.files.some((file, index) => file !== files[index])) storyId.current = { files, id: newPostId() };
     const id = storyId.current.id;
+    // Echat (main app) stories post in the background like Home posts: closes at once, shows straight away
+    // from the phone and is saved once (services/mediaOutbox). Echat Chat statuses keep sharing here.
+    if (surface === 'eworld') {
+      const tooBig = items.find(item => item.kind === 'video' && item.file.size > 30 * 1024 * 1024);
+      if (tooBig) { publishing.current = false; setError('Video must be 30MB or less'); return; }
+      startMediaPost({
+        id, userId: uid, files, music: music?.file || null,
+        job: {
+          kind: 'carousel', isVideo, soundUrl: music?.file ? '' : (music?.url || ''), audience: { surface, closeFriends },
+          story: { ...edit(), userId: uid, userName: user.name, userAvatar: user.avatar || '', mediaTypes: items.map(item => item.kind), caption: caption.trim(), hashtags, stickers: [], fromReelId: '', allowedViewers: [uid] }
+        }
+      });
+      // The lock and the id stay: the composer is closing, and a second tap must not make a second story.
+      onCreated('');
+      return;
+    }
     setError('');
     cancelled.current = false;
     setProgress(0);
@@ -275,6 +292,12 @@ export const StoryComposer: React.FC<{ onClose: () => void; onCreated: (message:
     // The same id for every try with this recording: never two copies of one voice story.
     const voiceId = voiceIds.current.get(recording.file) || newPostId();
     voiceIds.current.set(recording.file, voiceId);
+    // Echat (main app): in the background like every other story (services/mediaOutbox).
+    if (surface === 'eworld') {
+      startMediaPost({ id: voiceId, userId: uid, files: [recording.file], job: { kind: 'voice', audience: { surface, closeFriends }, voice: { userId: uid, userName: user.name, userAvatar: user.avatar || '', duration: recording.duration, backgroundColor: recording.backgroundColor, waveform: recording.waveform } } });
+      onCreated('');
+      return;
+    }
     const audioUrl = await api.uploadFile(recording.file, undefined, 'echat/stories/audio');
     const audience = await loadNewStatusAudience(surface, closeFriends);
     try {

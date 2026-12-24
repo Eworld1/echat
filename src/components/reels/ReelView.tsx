@@ -87,7 +87,7 @@ export const ReelView: React.FC<ReelViewProps> = ({ reel, active, autoplay: auto
   const isOwn = viewer?.uid === reel.creatorId;
 
   useEffect(() => { injectCss(); }, []);
-  useEffect(() => { if (active) { setPaused(!autoplay); recordReelView(reel.id); } }, [active, reel.id, autoplay]);
+  useEffect(() => { if (active) { setPaused(!autoplay); if (!reel.pending) recordReelView(reel.id); } }, [active, reel.id, reel.pending, autoplay]);
   useEffect(() => {
     if (!active) return;
     onActivePlayer?.(player.current);

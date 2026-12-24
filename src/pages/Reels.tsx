@@ -17,6 +17,7 @@ import {
   getHiddenReels, getReel, listenMyReelLikes, listenMyReelSaves, listenReels, listenSavedSounds, setReelLike, setReelSave,
   type Reel, type SavedSound
 } from '../services/reels/reelsStore';
+import { MEDIA_REFUSED_EVENT, usePendingReels } from '../services/mediaOutbox';
 import { friendlyError } from '../services/friendlyError';
 import { playSound } from '../utils/sounds';
 
@@ -56,7 +57,10 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
   const { onNewPost, onPostUpdated, onPostDeleted } = useSocket();
 
   // ---- new Firebase reels ----
-  const [reels, setReels] = useState<Reel[]>([]);
+  const [savedFeedReels, setReels] = useState<Reel[]>([]);
+  // My reels still uploading (services/mediaOutbox) show at the top from the phone; the saved copy (same id) replaces each one.
+  const pendingReels = usePendingReels(uid);
+  const reels = useMemo(() => [...pendingReels.filter(item => !savedFeedReels.some(reel => reel.id === item.id)), ...savedFeedReels], [pendingReels, savedFeedReels]);
   const [reelsReady, setReelsReady] = useState(false);
   const [deepLinked, setDeepLinked] = useState<Reel | null>(null);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
@@ -67,6 +71,12 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
 
   const [tab, setTab] = useState<FeedTab>('foryou');
   const [successToast, setSuccessToast] = useState('');
+  // A reel that can never be saved (for example the account is not verified): one short note, why.
+  useEffect(() => {
+    const refused = (event: Event) => setSuccessToast(String((event as CustomEvent<string>).detail || ''));
+    window.addEventListener(MEDIA_REFUSED_EVENT, refused);
+    return () => window.removeEventListener(MEDIA_REFUSED_EVENT, refused);
+  }, []);
   const [autoplay, setAutoplay] = useState(() => localStorage.getItem('reels_autoplay') !== 'false');
   const [muted, setMuted] = useState(getReelsMuted);
   /** Reels removed on this device right now (deleted / not interested) — hidden instantly, no refresh. */
@@ -305,11 +315,11 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
                 onSetMuted={applyMuted}
                 onActivePlayer={setActivePlayer}
                 hold={Boolean(sheet) || Boolean(studio)}
-                onLike={liked => { if (!requireViewer()) return; if (liked) playSound('like_pop'); void setReelLike(item.reel.id, uid, liked).catch(error => setSuccessToast(friendlyError(error, 'Could not like.'))); }}
-                onSave={saved => { if (requireViewer()) void setReelSave(item.reel.id, uid, saved).then(() => setSuccessToast(saved ? 'Saved to Saved Reels' : 'Removed from Saved Reels')).catch(error => setSuccessToast(friendlyError(error, 'Could not save.'))); }}
-                onComments={() => setSheet({ type: 'comments', reelId: item.reel.id })}
-                onShare={() => setSheet({ type: 'share', reelId: item.reel.id })}
-                onSound={() => setSheet({ type: 'sound', reelId: item.reel.id })}
+                onLike={liked => { if (item.reel.pending || !requireViewer()) return; if (liked) playSound('like_pop'); void setReelLike(item.reel.id, uid, liked).catch(error => setSuccessToast(friendlyError(error, 'Could not like.'))); }}
+                onSave={saved => { if (!item.reel.pending && requireViewer()) void setReelSave(item.reel.id, uid, saved).then(() => setSuccessToast(saved ? 'Saved to Saved Reels' : 'Removed from Saved Reels')).catch(error => setSuccessToast(friendlyError(error, 'Could not save.'))); }}
+                onComments={() => { if (!item.reel.pending) setSheet({ type: 'comments', reelId: item.reel.id }); }}
+                onShare={() => { if (!item.reel.pending) setSheet({ type: 'share', reelId: item.reel.id }); }}
+                onSound={() => { if (!item.reel.pending) setSheet({ type: 'sound', reelId: item.reel.id }); }}
                 onMore={() => setSheet({ type: 'more', reelId: item.reel.id })}
                 onViewProfile={onViewProfile}
                 onSoundBlocked={() => {

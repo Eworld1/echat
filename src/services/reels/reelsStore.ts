@@ -107,10 +107,14 @@ export interface Reel extends MediaEdit {
   isStoryAlso: boolean;
   duetOf: DuetSource | null;
   remixOf: string;
+  /** Only on this phone, while it is still uploading (services/mediaOutbox). Never saved. */
+  pending?: boolean;
 }
 
 export interface Story extends MediaEdit {
   id: string;
+  /** Only on this phone, while it is still uploading (services/mediaOutbox). Never saved. */
+  pending?: boolean;
   userId: string;
   userName: string;
   userAvatar: string;
@@ -782,11 +786,12 @@ export function countStoryShare(storyId: string): void {
 
 /** New TikTok-style story: up to 10 photos (or 1 video) + caption + background music. */
 export type NewCarouselStory = Omit<NewStory, 'mediaUrl' | 'mediaType' | 'coverUrl'> & { mediaUrls: string[]; mediaTypes: MediaType[]; coverUrl?: string };
-export async function createCarouselStory(input: NewCarouselStory, id?: string): Promise<string> {
+/** What a multi-photo story saves (also used to show it at once while it uploads). */
+export function carouselStoryData(input: NewCarouselStory): NewStory {
   const mediaUrls = input.mediaUrls.slice(0, 10);
   const mediaTypes = input.mediaTypes.slice(0, mediaUrls.length);
   if (!mediaUrls.length) throw new Error('Add at least one photo or video.');
-  return createStory({
+  return {
     ...input,
     mediaUrl: mediaUrls[0],
     mediaType: mediaTypes[0] || 'image',
@@ -803,7 +808,10 @@ export async function createCarouselStory(input: NewCarouselStory, id?: string):
     savesCount: 0,
     sharesCount: 0,
     isActive: true
-  }, id);
+  };
+}
+export async function createCarouselStory(input: NewCarouselStory, id?: string): Promise<string> {
+  return createStory(carouselStoryData(input), id);
 }
 /**
  * Voice story: the recording is uploaded to Cloudinary (echat/stories/audio) and saved like any story
@@ -813,9 +821,10 @@ export async function createCarouselStory(input: NewCarouselStory, id?: string):
 export interface NewVoiceStory { userId: string; userName: string; userAvatar: string; audioUrl: string; duration: number; backgroundColor: string; waveform: number[]; allowedViewers: string[]; status?: StatusExtras }
 /** Saved with a new Echat Chat status (services/statusPrivacy statusFields). */
 export type StatusExtras = Pick<Story, 'placements' | 'closeFriends' | 'allowSharing' | 'statusAudience'>;
-export async function createVoiceStory(input: NewVoiceStory, id?: string): Promise<string> {
+/** What a voice story saves (also used to show it at once while it uploads). */
+export function voiceStoryData(input: NewVoiceStory): NewStory {
   const duration = Math.round(Math.min(60, Math.max(1, input.duration)) * 10) / 10;
-  return createStory({
+  return {
     ...DEFAULT_EDIT,
     trimStart: 0,
     trimEnd: duration,
@@ -841,7 +850,10 @@ export async function createVoiceStory(input: NewVoiceStory, id?: string): Promi
     backgroundColor: input.backgroundColor,
     waveform: input.waveform.slice(0, 64),
     ...(input.status || {})
-  }, id);
+  };
+}
+export async function createVoiceStory(input: NewVoiceStory, id?: string): Promise<string> {
+  return createStory(voiceStoryData(input), id);
 }
 
 export async function deleteStory(id: string, ownerId = auth.currentUser?.uid || ''): Promise<void> {
