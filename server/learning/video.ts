@@ -1,7 +1,7 @@
 import { AccessToken, RoomServiceClient, TrackSource } from 'livekit-server-sdk';
 
 /**
- * eChat Learning live classes run on LiveKit (the same service as Go Live). The keys stay on the server:
+ * Echat Learning live classes run on LiveKit (the same service as Go Live). The keys stay on the server:
  * the app only ever gets a short-lived ticket for one class room. Setup problems are reported as one word
  * (never a key or a value) in /api/health → learningClasses.
  */

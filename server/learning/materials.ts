@@ -10,7 +10,7 @@ import { cleanText, LearningHttpError, LearningInputError, type LearningCtx } fr
 import type { Course, CourseMember } from './courses.js';
 
 /**
- * eChat Learning, Stage 4a: lessons and lesson files (PDF, documents, presentations, spreadsheets,
+ * Echat Learning, Stage 4a: lessons and lesson files (PDF, documents, presentations, spreadsheets,
  * videos, audio, images, text). Files live in the private R2 bucket; people get a signed link for a few
  * minutes after the permission check. The server checks each file's real type from its first bytes.
  */

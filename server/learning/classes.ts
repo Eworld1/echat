@@ -7,7 +7,7 @@ import type { Course, CourseMember } from './courses.js';
 import type { ClassVideo, ClassVideoStatus } from './video.js';
 
 /**
- * eChat Learning, Stage 5: live classes. The teaching team schedules a class, starts it, and everyone in
+ * Echat Learning, Stage 5: live classes. The teaching team schedules a class, starts it, and everyone in
  * the course joins a private LiveKit room with a ticket from this server. Attendance is recorded when a
  * person joins. Ending the class closes the room for everyone.
  */
@@ -69,7 +69,7 @@ export function registerClassRoutes(router: Router, kit: ClassRouteKit) {
   }
   const classOut = (item: LiveClass) => ({
     id: item.id, courseId: item.courseId, title: item.title, description: item.description, startsAt: item.startsAt, durationMinutes: item.durationMinutes,
-    status: item.status, startedAt: item.startedAt, endedAt: item.endedAt, host: kit.lookupUser(item.startedBy || item.createdBy)?.name || 'eChat member'
+    status: item.status, startedAt: item.startedAt, endedAt: item.endedAt, host: kit.lookupUser(item.startedBy || item.createdBy)?.name || 'Echat member'
   });
   const learnersOf = async (ctx: LearningCtx, courseId: string) => members(ctx).find({ courseId, status: 'active', role: 'learner' }, { limit: 2000 });
 
@@ -134,7 +134,7 @@ export function registerClassRoutes(router: Router, kit: ClassRouteKit) {
     const base = { class: classOut(item), canHost: may('class.host'), canJoin: may('class.join'), available: Boolean(videoReady()) };
     if (!may('class.host')) return res.json(base);
     const list = await attendance(ctx).find({ classId: item.id }, { limit: 5000 });
-    res.json({ ...base, attendance: list.filter(row => row.role === 'learner').map(row => ({ userId: row.userId, name: kit.lookupUser(row.userId)?.name || 'eChat member', avatar: kit.lookupUser(row.userId)?.avatar || '', firstJoinedAt: row.firstJoinedAt, joins: row.joins })) });
+    res.json({ ...base, attendance: list.filter(row => row.role === 'learner').map(row => ({ userId: row.userId, name: kit.lookupUser(row.userId)?.name || 'Echat member', avatar: kit.lookupUser(row.userId)?.avatar || '', firstJoinedAt: row.firstJoinedAt, joins: row.joins })) });
   }));
 
   router.patch('/courses/:id/classes/:cid', kit.route(async (req, res, ctx) => {
@@ -174,7 +174,7 @@ export function registerClassRoutes(router: Router, kit: ClassRouteKit) {
     if (item.status !== 'live') throw new LearningHttpError(409, 'class-over', 'This class has ended.');
     const teacher = may('class.host');
     const minutesLeft = Math.ceil(((item.startedAt || Date.now()) + (item.durationMinutes + AUTO_END_GRACE_MINUTES) * 60_000 - Date.now()) / 60_000);
-    const ticket = await video.ticket({ identity: ctx.user.id, name: ctx.user.name || 'eChat member', room: item.roomName, teacher, minutes: minutesLeft, metadata: JSON.stringify({ role, teacher }) });
+    const ticket = await video.ticket({ identity: ctx.user.id, name: ctx.user.name || 'Echat member', room: item.roomName, teacher, minutes: minutesLeft, metadata: JSON.stringify({ role, teacher }) });
     const now = Date.now();
     const id = `${item.id}:${ctx.user.id}`;
     const seen = await attendance(ctx).get(id);

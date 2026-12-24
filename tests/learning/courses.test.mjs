@@ -139,7 +139,7 @@ describe('courses', { timeout: SUITE_TIMEOUT }, () => {
     const adminView = (await req('tia', 'GET', `/courses/${courseId}`)).json.course;
     assert.equal(adminView.moderationReason, 'Copied material reported', 'the course admin sees why');
     assert.equal((await req('tia', 'POST', `/courses/${courseId}/publish`)).json.code, 'suspended');
-    assert.ok((await req('tia', 'GET', '/dashboard')).json.notifications.some(note => /suspended by eChat/.test(note.title)));
+    assert.ok((await req('tia', 'GET', '/dashboard')).json.notifications.some(note => /suspended by Echat/.test(note.title)));
     assert.ok(!(await req('out', 'GET', '/courses')).json.courses.some(course => course.id === courseId), 'gone from Browse');
     assert.equal((await req('boss', 'POST', `/courses/${courseId}/moderate`, { action: 'restore' })).json.course.status, 'published');
     assert.equal((await req('tom', 'GET', `/courses/${courseId}`)).status, 200);

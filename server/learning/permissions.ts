@@ -1,7 +1,7 @@
 /**
- * Who may do what in eChat Learning. Every protected route asks `can()`: one place, checked on the server.
+ * Who may do what in Echat Learning. Every protected route asks `can()`: one place, checked on the server.
  *
- * Roles belong to a course (someone can teach one course and study in another). eChat platform admins
+ * Roles belong to a course (someone can teach one course and study in another). Echat platform admins
  * are NOT teachers: they may suspend or remove a course (moderation) but can't open student work or grades.
  */
 export const COURSE_ROLES = ['learner', 'teaching_assistant', 'instructor', 'course_admin'] as const;

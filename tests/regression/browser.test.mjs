@@ -1490,9 +1490,9 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       await page.type(box, '/hel');
       await page.waitForSelector('[data-testid=slash-option][data-shortcut="/hello"]', { timeout: 5000 });
       await page.keyboard.press('Enter');
-      assert.equal(await boxValue(page), 'Hello! Welcome to EChat. How can I help you today?');
+      assert.equal(await boxValue(page), 'Hello! Welcome to Echat. How can I help you today?');
       await sleep(600);
-      assert.ok(!(await dmTexts()).includes('Hello! Welcome to EChat. How can I help you today?'), 'Enter picked the shortcut, did not send');
+      assert.ok(!(await dmTexts()).includes('Hello! Welcome to Echat. How can I help you today?'), 'Enter picked the shortcut, did not send');
       await clearBox(page);
       await page.type(box, 'https://echat.app/');
       assert.equal(await page.$('[data-testid=slash-suggestions]'), null, 'links are left alone');

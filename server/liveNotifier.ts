@@ -46,7 +46,7 @@ export function startLiveNotifier(deps: LiveNotifierDeps): () => void {
     const already = new Set(deps.getAllNotifications().filter(n => n.type === 'live_stream' && n.targetId === streamId).map(n => n.userId));
     const host = deps.lookupUser(hostUid);
     const name = host?.name || String(data.hostName || 'Someone');
-    const title = String(data.title || `${name} is Live on EChat!`);
+    const title = String(data.title || `${name} is Live on Echat!`);
     for (const userId of await audienceOf(hostUid, host)) {
       if (already.has(userId)) continue; // never twice for the same live
       const notification = deps.addNotification({

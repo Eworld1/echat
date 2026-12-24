@@ -12,7 +12,7 @@ import type { ClassVideo, ClassVideoStatus } from './video.js';
 import type { FileStorageStatus, R2 } from './files.js';
 
 /**
- * eChat Learning API (/api/learning/*). It sits behind eChat's own login check (the global /api
+ * Echat Learning API (/api/learning/*). It sits behind Echat's own login check (the global /api
  * middleware in server.ts: Firebase token, logged-out devices, 2-step code), so it never handles logins
  * itself. It only adds Learning data, in its own collections.
  */
@@ -26,7 +26,7 @@ export interface LearningDeps {
   getAuthUser: (req: Request) => EchatUser | null;
   isPlatformAdmin: (user: EchatUser) => boolean;
   storage: () => StorageInfo;
-  /** Name and photo of an eChat account (for member lists); null when the account doesn't exist. */
+  /** Name and photo of an Echat account (for member lists); null when the account doesn't exist. */
   lookupUser: (userId: string) => EchatUser | null;
   /** Secret for scrambling course invite codes (stable across restarts). */
   inviteSecret: string;
@@ -97,11 +97,11 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
     const mode = learningMode();
     if (mode === 'off') return res.status(404).json({ error: 'Not found', code: 'learning-disabled' });
     const user = deps.getAuthUser(req);
-    if (!user) return res.status(401).json({ error: 'Please log in to use eChat Learning.', code: 'login-required' });
+    if (!user) return res.status(401).json({ error: 'Please log in to use Echat Learning.', code: 'login-required' });
     const isPlatformAdmin = deps.isPlatformAdmin(user);
     if (!learningOpenFor(mode, { isPlatformAdmin })) return res.status(404).json({ error: 'Not found', code: 'learning-disabled' });
     const store = storeFor(deps.storage());
-    if (store.mode === 'unavailable') return res.status(503).json({ error: 'eChat Learning is temporarily unavailable. Please try again shortly.', code: 'learning-storage-unavailable' });
+    if (store.mode === 'unavailable') return res.status(503).json({ error: 'Echat Learning is temporarily unavailable. Please try again shortly.', code: 'learning-storage-unavailable' });
     if (!['GET', 'HEAD'].includes(req.method)) {
       const wait = writeLimit(user.id);
       if (wait) { res.setHeader('Retry-After', String(wait)); return res.status(429).json({ error: `You're making changes too fast. Wait ${wait}s.`, code: 'rate-limited', retryAfter: wait }); }
@@ -118,7 +118,7 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
       if (error instanceof LearningHttpError) return res.status(error.status).json({ error: error.message, code: error.code });
       const storage = error instanceof LearningStorageError;
       console.error('[Learning]', JSON.stringify({ requestId: ctx.requestId, method: req.method, path: req.path, userId: ctx.user.id, category: storage ? 'storage' : 'server-error', detail: String((error as Error)?.message || error).slice(0, 300) }));
-      res.status(storage ? 503 : 500).json({ error: storage ? 'eChat Learning is temporarily unavailable. Please try again shortly.' : 'Something went wrong in eChat Learning. Please try again.', code: storage ? 'learning-storage-unavailable' : 'server-error', requestId: ctx.requestId });
+      res.status(storage ? 503 : 500).json({ error: storage ? 'Echat Learning is temporarily unavailable. Please try again shortly.' : 'Something went wrong in Echat Learning. Please try again.', code: storage ? 'learning-storage-unavailable' : 'server-error', requestId: ctx.requestId });
     }
   };
   const profiles = (ctx: Ctx) => ctx.store.collection<LearningProfile>('profiles');
@@ -187,7 +187,7 @@ export function registerLearningRoutes(app: Express, deps: LearningDeps) {
 
   // Platform admins: the Learning audit log (moderation and course administration actions).
   router.get('/admin/audit', route(async (_req, res, ctx) => {
-    if (!can(ctx.actor, 'audit.view')) return res.status(403).json({ error: 'Only eChat admins can see this.', code: 'forbidden' });
+    if (!can(ctx.actor, 'audit.view')) return res.status(403).json({ error: 'Only Echat admins can see this.', code: 'forbidden' });
     res.json({ entries: await audit(ctx).find({}, { sort: { field: 'at', direction: -1 }, limit: 100 }) });
   }));
 

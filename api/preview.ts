@@ -1,14 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 /**
- * Link previews for shared eChat links (WhatsApp, Facebook, X, Telegram, iMessage…).
+ * Link previews for shared Echat links (WhatsApp, Facebook, X, Telegram, iMessage…).
  *
  *   /post/:id  → rich card for a post        (vercel.json rewrites to /api/preview?kind=post&id=…)
  *   /u/:id     → rich card for a profile     (also /profile?user=… and old /home?post=… links)
  *
  * Crawlers don't run JavaScript, so this returns the normal app page (index.html) with the right
  * og:/twitter: tags already in <head>. People who open the link get the same page and the app opens
- * the post / profile as usual. Data comes from the EChat server's public /api/preview endpoints.
+ * the post / profile as usual. Data comes from the Echat server's public /api/preview endpoints.
  */
 
 type Req = IncomingMessage & { query?: Record<string, string | string[] | undefined> };
@@ -16,7 +16,7 @@ interface Meta { title: string; description: string; image: string; url: string;
 
 const PRODUCTION_HOST = (process.env.VERCEL_PROJECT_PRODUCTION_URL || 'echat-ivory.vercel.app').replace(/^https?:\/\//, '');
 const API_BASE = (process.env.VITE_API_URL || process.env.ECHAT_API_URL || '').trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
-const DEFAULT_DESCRIPTION = 'Chat, stream and connect on eChat: messages, HD calls, live streams, Reels and a marketplace in one place.';
+const DEFAULT_DESCRIPTION = 'Chat, stream and connect on Echat: messages, HD calls, live streams, Reels and a marketplace in one place.';
 
 const esc = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) || '';
@@ -55,7 +55,7 @@ async function lookup(kind: 'post' | 'user', id: string): Promise<{ title: strin
     const data = await response.json() as { title?: string; description?: string; image?: string; video?: boolean };
     return data.title ? { title: data.title, description: data.description || '', image: data.image || '', video: data.video } : null;
   } catch {
-    return null; // server asleep / unreachable: fall back to the eChat card
+    return null; // server asleep / unreachable: fall back to the Echat card
   }
 }
 
@@ -64,7 +64,7 @@ function metaTags(meta: Meta): string {
     `<title>${esc(meta.title)}</title>`,
     `<meta name="description" content="${esc(meta.description)}" />`,
     `<link rel="canonical" href="${esc(meta.url)}" />`,
-    `<meta property="og:site_name" content="eChat" />`,
+    `<meta property="og:site_name" content="Echat" />`,
     `<meta property="og:type" content="${meta.type}" />`,
     `<meta property="og:title" content="${esc(meta.title)}" />`,
     `<meta property="og:description" content="${esc(meta.description)}" />`,
@@ -94,7 +94,7 @@ function fallbackPage(meta: Meta, appPath: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
     ${metaTags(meta)}
     <meta http-equiv="refresh" content="0;url=${esc(appPath)}" /></head>
-    <body><p><a href="${esc(appPath)}">Open on eChat</a></p><script>location.replace(${JSON.stringify(appPath)})</script></body></html>`;
+    <body><p><a href="${esc(appPath)}">Open on Echat</a></p><script>location.replace(${JSON.stringify(appPath)})</script></body></html>`;
 }
 
 export default async function handler(req: Req, res: ServerResponse): Promise<void> {
@@ -111,7 +111,7 @@ export default async function handler(req: Req, res: ServerResponse): Promise<vo
   const image = found?.image && /^https:\/\//.test(found.image) ? shareImage(found.image, kind === 'user') : logo;
   const meta: Meta = found
     ? { title: found.title, description: found.description || DEFAULT_DESCRIPTION, image, url: shareUrl, type: kind === 'user' ? 'profile' : 'article', imageAlt: found.title, largeImage: kind === 'post' && image !== logo }
-    : { title: kind === 'user' ? 'eChat profile' : 'eChat post', description: DEFAULT_DESCRIPTION, image: logo, url: shareUrl, type: 'website', imageAlt: 'eChat logo', largeImage: false };
+    : { title: kind === 'user' ? 'Echat profile' : 'Echat post', description: DEFAULT_DESCRIPTION, image: logo, url: shareUrl, type: 'website', imageAlt: 'Echat logo', largeImage: false };
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   // Short CDN cache: edits show up within minutes, and repeated crawler hits don't wake the server.

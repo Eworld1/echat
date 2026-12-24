@@ -22,7 +22,7 @@ const SHORTCUT = /^\/[a-z0-9_-]{1,30}$/;
 const REPLY_ID = /^qr_[A-Za-z0-9_-]{4,40}$/;
 
 export const STARTER_REPLIES: { id: string; shortcut: string; message: string }[] = [
-  { id: 'qr_starter_hello', shortcut: '/hello', message: 'Hello! Welcome to EChat. How can I help you today?' },
+  { id: 'qr_starter_hello', shortcut: '/hello', message: 'Hello! Welcome to Echat. How can I help you today?' },
   { id: 'qr_starter_price', shortcut: '/price', message: 'Hello! Please let me know which product or service you are interested in so I can share the price with you.' },
   { id: 'qr_starter_hours', shortcut: '/hours', message: 'We are located in Freetown. Please contact us for our current location and opening hours.' },
   { id: 'qr_starter_thanks', shortcut: '/thanks', message: 'Thank you for contacting us. We appreciate your support!' },

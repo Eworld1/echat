@@ -8,7 +8,7 @@ import { averageOf, bestOnly, type Assignment, type Grade, type Quiz, type QuizA
 import type { ClassAttendance, LiveClass } from './classes.js';
 
 /**
- * eChat Learning, Stage 6: progress and reports. Everything here is counted from what really happened
+ * Echat Learning, Stage 6: progress and reports. Everything here is counted from what really happened
  * (lessons marked done, work handed in, quizzes taken, classes attended, grades) — nothing is estimated.
  * A learner sees only their own progress; the teaching team sees the course report.
  */
@@ -122,7 +122,7 @@ export function registerProgressRoutes(router: Router, kit: ProgressRouteKit) {
     const learners = await members(ctx).find({ courseId: course.id, status: 'active', role: 'learner' }, { limit: 5000 });
     const rows = learners.map(member => {
       const user = kit.lookupUser(member.userId);
-      return { userId: member.userId, name: user?.name || 'eChat member', avatar: user?.avatar || '', joinedAt: member.joinedAt, ...figuresFor(data, member.userId, member.joinedAt) };
+      return { userId: member.userId, name: user?.name || 'Echat member', avatar: user?.avatar || '', joinedAt: member.joinedAt, ...figuresFor(data, member.userId, member.joinedAt) };
     }).sort((a, b) => a.name.localeCompare(b.name));
     const avg = (values: (number | null)[]) => { const real = values.filter((value): value is number => value !== null); return real.length ? Math.round(real.reduce((sum, value) => sum + value, 0) / real.length) : null; };
     const learnerIds = new Set(learners.map(member => member.userId));

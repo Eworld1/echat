@@ -1,9 +1,9 @@
 import type { NextFunction, Request, Response } from 'express';
 
 /**
- * Server-wide safety rules for the eChat API (Render):
+ * Server-wide safety rules for the Echat API (Render):
  * - HTTPS only (http → https redirect + HSTS), safe browser headers, no "X-Powered-By: Express".
- * - Requests that change data must come from the eChat app (Origin check = CSRF protection).
+ * - Requests that change data must come from the Echat app (Origin check = CSRF protection).
  * - Errors never show server details (stack, file names, database messages) to people.
  * - Strict limits for login / password reset (5 tries per 15 minutes).
  * - Uploaded files are checked by their real first bytes; programs and web pages are refused.
@@ -24,7 +24,7 @@ export function securityHeaders(req: Request, res: Response, next: NextFunction)
   next();
 }
 
-/** The eChat app's own addresses (web, Android app, local development). */
+/** The Echat app's own addresses (web, Android app, local development). */
 /**
  * Secret / server files are never served: any path with a dot-folder or dot-file (/.env, /.env.local,
  * /.git/config, /.htaccess …), database dumps and backups (/backup.sql, *.bak), config / key files
@@ -59,7 +59,7 @@ export function allowedOrigin(origin: string, extra: string[]): boolean {
 
 /**
  * CSRF protection: a request that changes data and comes from another website is refused.
- * (eChat sends its login as a header token, not a cookie, so other sites can't use it anyway;
+ * (Echat sends its login as a header token, not a cookie, so other sites can't use it anyway;
  * this is the second lock.) Requests with no Origin (Android app, server-to-server webhooks) pass.
  */
 export function originCheck(extra: string[]) {
@@ -67,7 +67,7 @@ export function originCheck(extra: string[]) {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
     const origin = req.get('origin');
     if (!origin || allowedOrigin(origin, extra)) return next();
-    return res.status(403).json({ error: 'This request did not come from eChat.' });
+    return res.status(403).json({ error: 'This request did not come from Echat.' });
   };
 }
 
@@ -77,8 +77,8 @@ export function hideServerErrors(req: Request, res: Response, next: NextFunction
   res.json = (body?: unknown) => {
     if (res.statusCode >= 500 && body && typeof body === 'object' && !Array.isArray(body)) {
       const { error, detail, stack, ...rest } = body as Record<string, unknown>;
-      if (error || detail || stack) console.error(`[EChat] ${req.method} ${req.path} failed:`, detail || error, stack || '');
-      return json({ ...rest, error: 'Something went wrong on eChat. Please try again in 1 minute.' });
+      if (error || detail || stack) console.error(`[Echat] ${req.method} ${req.path} failed:`, detail || error, stack || '');
+      return json({ ...rest, error: 'Something went wrong on Echat. Please try again in 1 minute.' });
     }
     return json(body);
   };

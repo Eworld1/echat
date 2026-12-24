@@ -13,7 +13,7 @@ export interface PublicProfile { id: string; name: string; avatar: string; isVer
 export function publicProfile(user: User): PublicProfile {
   return {
     id: user.id,
-    name: user.name || 'EChat user',
+    name: user.name || 'Echat user',
     avatar: sharedAvatar(user), // Privacy > Profile photo: copies carry it only when everyone may see it
     isVerified: user.isVerified === true,
     isOfficialDeveloper: user.isOfficialDeveloper === true,

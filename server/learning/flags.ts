@@ -1,7 +1,7 @@
 /**
- * eChat Learning on / off switch (Render environment variable LEARNING_ENABLED):
+ * Echat Learning on / off switch (Render environment variable LEARNING_ENABLED):
  *   off     (default) nobody sees Learning; every /api/learning route answers 404
- *   admins  only eChat platform admins (to try it on the live site before launch)
+ *   admins  only Echat platform admins (to try it on the live site before launch)
  *   on      every signed-in person
  */
 export type LearningMode = 'off' | 'admins' | 'on';

@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import { AwsClient } from 'aws4fetch';
 
 /**
- * eChat Learning private file storage: Cloudflare R2 (S3-compatible), bucket kept private.
+ * Echat Learning private file storage: Cloudflare R2 (S3-compatible), bucket kept private.
  * - Keys come only from the server environment (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY,
  *   R2_BUCKET). They are never logged, never returned to the app, never put in a URL except inside the
  *   short-lived signed links R2 itself checks.
@@ -91,7 +91,7 @@ export type R2 = ReturnType<typeof createR2>;
  */
 export async function checkR2(r2: R2): Promise<FileStorageStatus> {
   const key = `_healthcheck/${crypto.randomUUID()}.txt`;
-  const body = Buffer.from(`eChat Learning storage check ${new Date().toISOString()}`);
+  const body = Buffer.from(`Echat Learning storage check ${new Date().toISOString()}`);
   const tmp = `${process.env.TMPDIR || '/tmp'}/learning-check-${crypto.randomUUID()}.txt`;
   try {
     fs.writeFileSync(tmp, body);

@@ -9,7 +9,7 @@ import { isAllowedFile, limitFor, receiveFile, safeFileName, type MaterialKind }
 import type { Course, CourseMember } from './courses.js';
 
 /**
- * eChat Learning, Stage 4b: assignments (deadlines, submissions with text and files), grading with written
+ * Echat Learning, Stage 4b: assignments (deadlines, submissions with text and files), grading with written
  * feedback, and quizzes (marked by the server). Students only ever see their own work and grades; correct
  * quiz answers never reach a learner before they have submitted.
  */
@@ -106,7 +106,7 @@ export function registerAssessmentRoutes(router: Router, kit: AssessmentRouteKit
   }
   const deny = (what = 'do that') => new LearningHttpError(403, 'forbidden', `You don't have permission to ${what} in this course.`);
   const notFound = (what: string) => new LearningHttpError(404, 'not-found', `This ${what} was not found.`);
-  const person = (userId: string) => { const user = kit.lookupUser(userId); return { userId, name: user?.name || 'eChat member', avatar: user?.avatar || '' }; };
+  const person = (userId: string) => { const user = kit.lookupUser(userId); return { userId, name: user?.name || 'Echat member', avatar: user?.avatar || '' }; };
   const r2Ready = () => { if (!kit.files.r2) throw new LearningHttpError(503, 'files-unavailable', 'File uploads aren\'t available right now. Please try again later.'); return kit.files.r2; };
 
   async function loadAssignment(ctx: LearningCtx, courseId: string, assignmentId: string) {

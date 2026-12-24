@@ -3,7 +3,7 @@ import { promises as dns } from 'node:dns';
 import { firestore, getFirebaseAdminAuth } from './firebase-admin.js';
 
 /**
- * eChat 6-digit verification codes (sign-up, verify existing email, password reset).
+ * Echat 6-digit verification codes (sign-up, verify existing email, password reset).
  *
  * - Codes are random (crypto.randomInt), never logged, never returned to the browser.
  * - Firestore keeps only an HMAC-SHA-256 hash: verificationCodes/{sha256(purpose:email)}
@@ -187,16 +187,16 @@ async function consumeCode(purpose: CodePurpose, email: string, code: unknown): 
 // ---------- email ----------
 
 function emailHtml(code: string, purpose: CodePurpose): string {
-  const intro = purpose === 'reset' ? 'Use this code to reset your eChat password.' : 'Use this code to verify your email and finish setting up your eChat account.';
+  const intro = purpose === 'reset' ? 'Use this code to reset your Echat password.' : 'Use this code to verify your email and finish setting up your Echat account.';
   return `<!doctype html><html><body style="margin:0;background:#f6f3ea;font-family:Arial,Helvetica,sans-serif;color:#111">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 12px"><tr><td align="center">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:440px;background:#ffffff;border:1px solid #e2c06e;border-radius:20px;padding:32px 28px">
-      <tr><td align="center"><img src="${appUrl()}/logo-512.png" width="64" height="64" alt="eChat" style="display:block;border-radius:16px" /></td></tr>
-      <tr><td align="center" style="padding-top:12px;font-size:22px;font-weight:800">eChat</td></tr>
+      <tr><td align="center"><img src="${appUrl()}/logo-512.png" width="64" height="64" alt="Echat" style="display:block;border-radius:16px" /></td></tr>
+      <tr><td align="center" style="padding-top:12px;font-size:22px;font-weight:800">Echat</td></tr>
       <tr><td style="padding-top:20px;font-size:15px;line-height:1.5;color:#374151">${intro}</td></tr>
-      <tr><td style="padding-top:16px;font-size:15px;color:#111">Your eChat verification code is:</td></tr>
+      <tr><td style="padding-top:16px;font-size:15px;color:#111">Your Echat verification code is:</td></tr>
       <tr><td align="center" style="padding:14px 0 6px"><div style="display:inline-block;letter-spacing:10px;font-size:34px;font-weight:800;color:#1f3d1a;background:#fdf6e3;border:1px solid #e2c06e;border-radius:14px;padding:14px 18px 14px 28px">${code}</div></td></tr>
-      <tr><td style="padding-top:14px;font-size:13px;line-height:1.5;color:#6b7280">This code expires in <b>10 minutes</b>. Never share it with anyone &mdash; eChat staff will never ask for it.</td></tr>
+      <tr><td style="padding-top:14px;font-size:13px;line-height:1.5;color:#6b7280">This code expires in <b>10 minutes</b>. Never share it with anyone &mdash; Echat staff will never ask for it.</td></tr>
       <tr><td style="padding-top:10px;font-size:13px;line-height:1.5;color:#6b7280">If you didn't ask for this code, you can ignore this email.</td></tr>
       <tr><td align="center" style="padding-top:24px;font-size:11px;color:#9ca3af">From Eworld (LEK GOD)</td></tr>
     </table>
@@ -205,7 +205,7 @@ function emailHtml(code: string, purpose: CodePurpose): string {
 
 function parseFrom(from: string): { name: string; email: string } {
   const match = from.match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
-  return match ? { name: match[1] || 'eChat', email: match[2] } : { name: 'eChat', email: from };
+  return match ? { name: match[1] || 'Echat', email: match[2] } : { name: 'Echat', email: from };
 }
 
 /** Send one email through the configured provider (Brevo, else Resend). Throws a friendly error if it fails. */
@@ -238,8 +238,8 @@ export async function sendPlainEmail(to: string, subject: string, text: string, 
 export const emailConfigured = () => Boolean(brevoKey() || resendKey());
 
 async function sendCodeEmail(to: string, code: string, purpose: CodePurpose): Promise<void> {
-  const subject = purpose === 'reset' ? `${code} is your eChat password reset code` : `${code} is your eChat verification code`;
-  const text = `Your eChat verification code is: ${code}\n\nIt expires in 10 minutes. Never share it with anyone.\n\nIf you didn't ask for this code, ignore this email.\n\nFrom Eworld (LEK GOD)`;
+  const subject = purpose === 'reset' ? `${code} is your Echat password reset code` : `${code} is your Echat verification code`;
+  const text = `Your Echat verification code is: ${code}\n\nIt expires in 10 minutes. Never share it with anyone.\n\nIf you didn't ask for this code, ignore this email.\n\nFrom Eworld (LEK GOD)`;
   await sendPlainEmail(to, subject, text, emailHtml(code, purpose));
 }
 
@@ -322,7 +322,7 @@ const accountDocId = (uid: string) => sha256(`account-email:${uid}`);
 /**
  * Send a code to the address a signed-in person wants to verify (their own, or a new one). One waiting
  * code per account: asking again cancels the one before. If the address already belongs to another
- * account, the answer looks exactly the same (nobody can test who is on eChat); the owner of that inbox
+ * account, the answer looks exactly the same (nobody can test who is on Echat); the owner of that inbox
  * is told instead and no code is sent that could work.
  */
 export async function sendAccountEmailCode(uid: string, rawEmail: unknown, ip: string, takenElsewhere: (email: string) => boolean): Promise<{ email: string }> {
@@ -345,9 +345,9 @@ export async function sendAccountEmailCode(uid: string, rawEmail: unknown, ip: s
     const now = Date.now();
     await ref.set({ purpose: 'verify', email, codeHash: hashCode(id, code), expiresAt: now + CODE_TTL_MS, attempts: 0, used: false, createdAt: now });
     if (taken) {
-      await sendPlainEmail(email, 'Someone tried to add your email on eChat',
-        `Someone tried to add this email address to another eChat account. Nothing changed.\n\nIf it was you, log in to the account that already uses this email.\n\nFrom Eworld (LEK GOD)`,
-        '<p>Someone tried to add this email address to another eChat account. Nothing changed.</p><p>If it was you, log in to the account that already uses this email.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>');
+      await sendPlainEmail(email, 'Someone tried to add your email on Echat',
+        `Someone tried to add this email address to another Echat account. Nothing changed.\n\nIf it was you, log in to the account that already uses this email.\n\nFrom Eworld (LEK GOD)`,
+        '<p>Someone tried to add this email address to another Echat account. Nothing changed.</p><p>If it was you, log in to the account that already uses this email.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>');
     } else await sendCodeEmail(email, code, 'verify');
   } catch (error) {
     await ref.delete().catch(() => {});

@@ -118,13 +118,13 @@ describe('quick replies', () => {
     const person = await newAccount('Quick Starter');
     const first = await list(person);
     assert.deepEqual(first.map(item => item.shortcut).sort(), ['/delivery', '/hello', '/hours', '/price', '/thanks']);
-    assert.equal(first.find(item => item.shortcut === '/hello').message, 'Hello! Welcome to EChat. How can I help you today?');
+    assert.equal(first.find(item => item.shortcut === '/hello').message, 'Hello! Welcome to Echat. How can I help you today?');
     assert.equal(first.find(item => item.shortcut === '/price').message, 'Hello! Please let me know which product or service you are interested in so I can share the price with you.');
     assert.equal(first.find(item => item.shortcut === '/hours').message, 'We are located in Freetown. Please contact us for our current location and opening hours.');
     assert.equal(first.find(item => item.shortcut === '/thanks').message, 'Thank you for contacting us. We appreciate your support!');
     assert.equal(first.find(item => item.shortcut === '/delivery').message, 'Yes, delivery is available. Please share your location so we can confirm the delivery arrangements.');
     const hello = first.find(item => item.shortcut === '/hello');
-    assert.equal((await put(person, hello.id, { shortcut: '/hello', message: 'Hello {{name}}, welcome to EChat. How can I help you today?' })).status, 200, 'edit a starter');
+    assert.equal((await put(person, hello.id, { shortcut: '/hello', message: 'Hello {{name}}, welcome to Echat. How can I help you today?' })).status, 200, 'edit a starter');
     const created = await put(person, 'qr_test_price_le150', { shortcut: 'Price2', message: 'Hello, the price is Le 150. Delivery is available in Freetown.' });
     assert.equal(created.status, 201);
     assert.equal(created.json.item.shortcut, '/price2', 'slash added, lower case');
@@ -132,7 +132,7 @@ describe('quick replies', () => {
     for (const item of first.filter(item => item.shortcut !== '/hello')) assert.equal((await call(person, 'DELETE', `/api/me/quick-replies/${item.id}`)).status, 200);
     assert.equal((await call(person, 'DELETE', `/api/me/quick-replies/${first.find(item => item.shortcut === '/thanks').id}`)).json.removed, false, 'deleting twice is fine');
     const after = await list(person);
-    assert.deepEqual(after.map(item => [item.shortcut, item.message]), [['/hello', 'Hello {{name}}, welcome to EChat. How can I help you today?'], ['/price2', 'Le 175 now']]);
+    assert.deepEqual(after.map(item => [item.shortcut, item.message]), [['/hello', 'Hello {{name}}, welcome to Echat. How can I help you today?'], ['/price2', 'Le 175 now']]);
     assert.deepEqual((await list(person)).length, 2, 'starters are not made again');
   });
 

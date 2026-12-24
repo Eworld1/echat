@@ -175,7 +175,7 @@ class Database {
               groups: (Array.isArray(parsed.groups) && parsed.groups.length > 0) ? parsed.groups : SEED_GROUPS,
               events: (Array.isArray(parsed.events) && parsed.events.length > 0) ? parsed.events : SEED_EVENTS,
               jobs: Array.isArray(parsed.jobs) ? parsed.jobs : [],
-              siteConfig: Array.isArray(parsed.siteConfig) && parsed.siteConfig.length > 0 ? parsed.siteConfig : [{ id: 'site', welcomeTitle: 'Welcome to EChat', welcomeSubtitle: 'Connect with friends, share 24-hour stories, and make calls with the people in your life.', liveAccessMode: 'approved_only' }]
+              siteConfig: Array.isArray(parsed.siteConfig) && parsed.siteConfig.length > 0 ? parsed.siteConfig : [{ id: 'site', welcomeTitle: 'Welcome to Echat', welcomeSubtitle: 'Connect with friends, share 24-hour stories, and make calls with the people in your life.', liveAccessMode: 'approved_only' }]
             },
             path: found.path
           };
@@ -213,7 +213,7 @@ class Database {
       groups: SEED_GROUPS,
       events: SEED_EVENTS,
       jobs: [],
-      siteConfig: [{ id: 'site', welcomeTitle: 'Welcome to EChat', welcomeSubtitle: 'Connect with friends, share 24-hour stories, and make calls with the people in your life.', liveAccessMode: 'approved_only' }]
+      siteConfig: [{ id: 'site', welcomeTitle: 'Welcome to Echat', welcomeSubtitle: 'Connect with friends, share 24-hour stories, and make calls with the people in your life.', liveAccessMode: 'approved_only' }]
     };
     this.saveToAll(initial);
     return { data: initial, path: defaultPath };
@@ -458,7 +458,7 @@ class Database {
       groups: Array.isArray(parsed.groups) && parsed.groups.length > 0 ? parsed.groups : SEED_GROUPS,
       events: Array.isArray(parsed.events) && parsed.events.length > 0 ? parsed.events : SEED_EVENTS,
       jobs: Array.isArray(parsed.jobs) ? parsed.jobs : [],
-      siteConfig: Array.isArray(parsed.siteConfig) && parsed.siteConfig.length > 0 ? parsed.siteConfig : [{ id: 'site', welcomeTitle: 'Welcome to EChat', welcomeSubtitle: 'Connect with friends, share 24-hour stories, and make calls with the people in your life.', liveAccessMode: 'approved_only' }]
+      siteConfig: Array.isArray(parsed.siteConfig) && parsed.siteConfig.length > 0 ? parsed.siteConfig : [{ id: 'site', welcomeTitle: 'Welcome to Echat', welcomeSubtitle: 'Connect with friends, share 24-hour stories, and make calls with the people in your life.', liveAccessMode: 'approved_only' }]
     };
   }
 
@@ -576,7 +576,7 @@ class Database {
     return { request, user };
   }
 
-  /** Blue tick paid without admin review (eChat Wallet) or after an admin confirmed a Monime payment. */
+  /** Blue tick paid without admin review (Echat Wallet) or after an admin confirmed a Monime payment. */
   grantPaidVerification(userId: string, days: number, proof: { transactionId: string; amount: number; method: VerificationRequest['method']; reviewerId: string }): { request: VerificationRequest; user: User } | null {
     this.data.verificationRequests ||= [];
     const user = this.getUserById(userId);
@@ -611,7 +611,7 @@ class Database {
    * Without it the app keeps using the local JSON file, exactly as before.
    */
   /**
-   * Storage for modules with their own collections (eChat Learning). 'mongodb' = the real database;
+   * Storage for modules with their own collections (Echat Learning). 'mongodb' = the real database;
    * 'local-file' = no MONGO_URI (development / tests); 'unavailable' = MongoDB is configured but down,
    * so the module must refuse instead of saving somewhere that would be lost.
    */
@@ -885,7 +885,7 @@ class Database {
 
   /**
    * Privacy > Profile photo / About: may this viewer see it? 'public' = everyone, 'friends' = friends on
-   * both sides, 'only_me' = nobody else. The person themself and eChat admins always can.
+   * both sides, 'only_me' = nobody else. The person themself and Echat admins always can.
    */
   canSeePrivate(subject: User, choice: unknown, viewerId: string): boolean {
     if (choice !== 'friends' && choice !== 'only_me') return true;
@@ -915,7 +915,7 @@ class Database {
     // Status privacy lists (who is excluded, close friends) too.
     if (isOwner) Object.assign(safe, { ...(chatSettings ? { chatSettings } : {}), ...(blockedUsers ? { blockedUsers } : {}), ...(statusPrivacy ? { statusPrivacy } : {}) });
     const viewer = viewerId ? this.getUserById(viewerId) : undefined;
-    // Email and phone are private: only the person themself (and eChat admins) see them.
+    // Email and phone are private: only the person themself (and Echat admins) see them.
     const viewerIsAdmin = Boolean(viewer && (['developer', 'super_admin', 'admin'].includes(viewer.role) || (viewer as { isAdmin?: boolean }).isAdmin === true));
     if (!isOwner && !viewerIsAdmin) {
       delete (safe as { email?: string }).email;

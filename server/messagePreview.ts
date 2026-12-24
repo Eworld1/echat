@@ -84,7 +84,7 @@ export function isStoryReactionText(text: unknown): boolean {
 export interface MarketListingCard { type: 'listing'; listingId: string; title: string; price: number; photo: string; text: string }
 export interface MarketOfferCard { type: 'offer'; offerId: string; round: number; listingId: string; title: string; price: number; photo: string; amount: number; fromId: string; fromName: string; kind: 'offer' | 'counter' }
 export interface MarketOfferStatusCard { type: 'offer_status'; offerId: string; listingId: string; title: string; photo: string; amount: number; status: 'accepted' | 'declined'; byId: string; byName: string }
-/** Marketplace payment: paid with eChat Wallet (done), or paid to the seller's mobile money (seller must confirm). */
+/** Marketplace payment: paid with Echat Wallet (done), or paid to the seller's mobile money (seller must confirm). */
 export interface MarketPaymentCard { type: 'payment'; paymentId: string; listingId: string; title: string; photo: string; amount: number; method: 'wallet' | 'mobile_money'; transactionId: string; buyerId: string; buyerName: string }
 export type MarketCard = MarketListingCard | MarketOfferCard | MarketOfferStatusCard | MarketPaymentCard;
 

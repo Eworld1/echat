@@ -4,9 +4,9 @@ import path from 'node:path';
 import type { Db } from 'mongodb';
 
 /**
- * eChat Learning storage: its own collections, separate from the rest of eChat.
+ * Echat Learning storage: its own collections, separate from the rest of Echat.
  * - Production: MongoDB collections named learn_<name>, read and written directly (never loaded into the
- *   server's memory with the rest of eChat), with indexes.
+ *   server's memory with the rest of Echat), with indexes.
  * - Development / tests without MONGO_URI: the same API on JSON files in data/learning/.
  * - MongoDB configured but down: every call fails (LearningStorageError), so nothing is saved somewhere
  *   it would be lost.

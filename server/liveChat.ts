@@ -15,7 +15,7 @@ export interface LiveChatLimits {
   /** Viewers: shortest time between two comments, and most per minute. */
   minGapMs: number;
   perMinute: number;
-  /** Host, co-hosts and eChat admins. */
+  /** Host, co-hosts and Echat admins. */
   hostMinGapMs: number;
   hostPerMinute: number;
 }
@@ -53,7 +53,7 @@ export interface LiveComment {
 }
 
 export interface LiveChatAuthor {
-  /** eChat user id, then the Firebase login id when it differs (older accounts). */
+  /** Echat user id, then the Firebase login id when it differs (older accounts). */
   ids: string[];
   name: string;
   avatar: string;
@@ -63,7 +63,7 @@ export interface LiveChatAuthor {
 export interface LiveChatDeps {
   firestore: Firestore | null;
   limits: LiveChatLimits;
-  /** Blocked in eChat itself (either direction). */
+  /** Blocked in Echat itself (either direction). */
   isBlockedBetween: (a: string, b: string) => boolean;
   broadcast: (message: Record<string, unknown>) => void;
   now?: () => number;

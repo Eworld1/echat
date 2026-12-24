@@ -5,8 +5,8 @@ import { LearningConflictError, newId, type LearnDoc } from './store.js';
 import { cleanText, LearningHttpError, LearningInputError, type EchatUser, type LearningCtx } from './routes.js';
 
 /**
- * eChat Learning, Stage 3: courses, joining (open courses or an invite code), members and their roles,
- * and moderation by eChat platform admins. Every action goes through can() (permissions.ts).
+ * Echat Learning, Stage 3: courses, joining (open courses or an invite code), members and their roles,
+ * and moderation by Echat platform admins. Every action goes through can() (permissions.ts).
  */
 export const CATEGORIES = ['Technology', 'Business', 'Languages', 'Science', 'Mathematics', 'Arts & Design', 'Health', 'Education', 'Personal growth', 'Other'] as const;
 export const LEVELS = ['beginner', 'intermediate', 'advanced', 'all'] as const;
@@ -30,7 +30,7 @@ export interface Course extends LearnDoc {
   inviteCodeHash: string | null;
   inviteCodeSealed: string | null;
   publishedAt: number | null;
-  /** Moderation (eChat platform admins). */
+  /** Moderation (Echat platform admins). */
   statusBeforeSuspend: CourseStatus | null;
   moderationReason: string;
 }
@@ -138,7 +138,7 @@ export function registerCourseRoutes(router: Router, kit: CourseRouteKit) {
   async function activeAdmins(ctx: LearningCtx, courseId: string) {
     return members(ctx).count({ courseId, status: 'active', role: 'course_admin' });
   }
-  const person = (userId: string) => { const user = kit.lookupUser(userId); return { userId, name: user?.name || 'eChat member', avatar: user?.avatar || '' }; };
+  const person = (userId: string) => { const user = kit.lookupUser(userId); return { userId, name: user?.name || 'Echat member', avatar: user?.avatar || '' }; };
 
   async function teamOf(ctx: LearningCtx, courseId: string) {
     const team = (await members(ctx).find({ courseId, status: 'active' }, { limit: 500 })).filter(member => member.role !== 'learner');
@@ -245,7 +245,7 @@ export function registerCourseRoutes(router: Router, kit: CourseRouteKit) {
   router.post('/courses/:id/:action(publish|unpublish)', kit.route(async (req, res, ctx) => {
     const { course, member, allowed } = await load(ctx, String(req.params.id), 'course.publish');
     if (!allowed) throw deny();
-    if (course.status === 'suspended') throw new LearningHttpError(409, 'suspended', 'This course was suspended by eChat. It can\'t be published.');
+    if (course.status === 'suspended') throw new LearningHttpError(409, 'suspended', 'This course was suspended by Echat. It can\'t be published.');
     const publish = req.params.action === 'publish';
     const updated = await courses(ctx).update(course.id, publish ? { status: 'published', publishedAt: course.publishedAt || Date.now() } : { status: 'draft' });
     await kit.writeAudit(ctx, { action: publish ? 'course.publish' : 'course.unpublish', courseId: course.id });
@@ -339,7 +339,7 @@ export function registerCourseRoutes(router: Router, kit: CourseRouteKit) {
     res.json({ removed: true });
   }));
 
-  // ----- moderation: eChat platform admins (they never see student work) -----
+  // ----- moderation: Echat platform admins (they never see student work) -----
   router.get('/admin/courses', kit.route(async (req, res, ctx) => {
     if (!can(ctx.actor, 'course.moderate')) throw deny();
     const status = ['draft', 'published', 'suspended'].includes(String(req.query.status)) ? String(req.query.status) : 'published';
@@ -363,7 +363,7 @@ export function registerCourseRoutes(router: Router, kit: CourseRouteKit) {
     } else updated = await courses(ctx).update(course.id, { status: 'deleted', inviteCodeHash: null, inviteCodeSealed: null, moderationReason: reason });
     await kit.writeAudit(ctx, { action: `course.moderate.${action}`, courseId: course.id, details: reason });
     const admins = await members(ctx).find({ courseId: course.id, status: 'active', role: 'course_admin' }, { limit: 20 });
-    const title = action === 'suspend' ? `${course.title} was suspended by eChat` : action === 'restore' ? `${course.title} was restored by eChat` : `${course.title} was removed by eChat`;
+    const title = action === 'suspend' ? `${course.title} was suspended by Echat` : action === 'restore' ? `${course.title} was restored by Echat` : `${course.title} was removed by Echat`;
     for (const admin of admins) await kit.notify(ctx, admin.userId, { kind: `moderation.${action}`, title, body: reason, link: action === 'remove' ? '' : `/learning/courses/${course.id}` });
     res.json({ course: updated ? await courseOut(ctx, updated, null) : null });
   }));

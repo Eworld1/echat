@@ -134,7 +134,7 @@ export function matchTotp(secret: string, code: string, now = Date.now()): numbe
   return null;
 }
 export const otpauthUrl = (secret: string, account: string) =>
-  `otpauth://totp/${encodeURIComponent(`eChat:${account}`)}?secret=${secret}&issuer=eChat&algorithm=SHA1&digits=6&period=30`;
+  `otpauth://totp/${encodeURIComponent(`Echat:${account}`)}?secret=${secret}&issuer=Echat&algorithm=SHA1&digits=6&period=30`;
 
 // ---------------- recovery codes ----------------
 export function newRecoveryCodes(): { plain: string[]; hashed: string[] } {
