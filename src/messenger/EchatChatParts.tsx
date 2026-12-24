@@ -65,40 +65,33 @@ const TABS: { id: ChatTab; label: string; icon: React.ElementType }[] = [
 ];
 
 /**
- * Bottom tabs (iPhone style): a floating frosted-glass capsule with five sections. A light-green pill slides
- * (CSS transform) to the open tab; badges kept (unread chats, new channel updates, channel reports).
- * "You" shows your own photo.
+ * Bottom tabs (WhatsApp style, flat since 2026-12-23): a white bar across the bottom with a thin line on top,
+ * five sections. The open tab is green with a light-green pill behind its icon; badges kept (unread chats, new
+ * channel updates, channel reports). "You" shows your own photo.
  */
-export const ChatTabBar: React.FC<{ tab: ChatTab; onTab: (tab: ChatTab) => void; unread?: number; channelsUnread?: number; settingsBadge?: number; me?: Pick<User, 'avatar' | 'name'> | null }> = ({ tab, onTab, unread = 0, channelsUnread = 0, settingsBadge = 0, me }) => {
-  const index = TABS.findIndex(item => item.id === tab);
-  return (
-    <nav aria-label="Echat Chat" className="shrink-0 bg-white px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-1.5">
-      <div className="ec-frost-strong relative mx-auto h-[62px] max-w-xl rounded-full p-1.5" data-testid="chat-nav-capsule">
-        <span aria-hidden="true" data-testid="chat-nav-pill" className="ec-nav-pill pointer-events-none absolute bottom-1.5 left-1.5 top-1.5 w-[calc((100%-12px)/5)] rounded-full bg-[#0B5C3F]/12"
-          style={{ transform: `translateX(${Math.max(index, 0) * 100}%)`, opacity: index < 0 ? 0 : 1 }} />
-        <div className="relative grid h-full grid-cols-5">
-          {TABS.map(({ id, label, icon: Icon }) => {
-            const active = tab === id;
-            return (
-              <button key={id} type="button" onClick={() => onTab(id)} aria-current={active ? 'page' : undefined} aria-label={label} data-testid={`chat-tab-${id}`}
-                className={`group flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold transition-colors duration-200 max-[359px]:text-[10px] ${active ? 'text-[#0B5C3F]' : 'text-[#65676B]'}`}>
-                <span className="relative grid h-7 w-12 place-items-center">
-                  {id === 'settings' && me
-                    ? <span className={`block rounded-full ${active ? 'ring-2 ring-[#0B5C3F]' : ''}`}><UserAvatar src={me.avatar} name={me.name || 'You'} size={24} /></span>
-                    : <Icon size={23} strokeWidth={active ? 2.5 : 2} />}
-                  {id === 'channels' && channelsUnread > 0 && <span data-testid="channels-dot" aria-label="New channel updates" className="absolute right-2 top-0 h-2.5 w-2.5 rounded-full bg-[#0B5C3F] ring-2 ring-white" />}
-                  {id === 'settings' && settingsBadge > 0 && <span data-testid="settings-badge" aria-label={`${settingsBadge} new channel reports`} className="absolute -right-0.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#C62828] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{settingsBadge > 99 ? '99+' : settingsBadge}</span>}
-                  {id === 'chats' && unread > 0 && <span data-testid="chats-tab-unread" className="absolute -right-0.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{unread > 99 ? '99+' : unread}</span>}
-                </span>
-                <span className="max-w-full truncate">{label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </nav>
-  );
-};
+export const ChatTabBar: React.FC<{ tab: ChatTab; onTab: (tab: ChatTab) => void; unread?: number; channelsUnread?: number; settingsBadge?: number; me?: Pick<User, 'avatar' | 'name'> | null }> = ({ tab, onTab, unread = 0, channelsUnread = 0, settingsBadge = 0, me }) => (
+  <nav aria-label="Echat Chat" className="shrink-0 border-t border-[#E4E6EB] bg-white pb-[env(safe-area-inset-bottom)]" data-testid="chat-nav-bar">
+    <div className="mx-auto grid h-16 max-w-xl grid-cols-5">
+      {TABS.map(({ id, label, icon: Icon }) => {
+        const active = tab === id;
+        return (
+          <button key={id} type="button" onClick={() => onTab(id)} aria-current={active ? 'page' : undefined} aria-label={label} data-testid={`chat-tab-${id}`}
+            className={`flex min-w-0 flex-col items-center justify-center gap-1 text-[12px] font-semibold transition-colors duration-150 max-[359px]:text-[11px] ${active ? 'text-[#0B5C3F]' : 'text-[#54656F]'}`}>
+            <span className={`relative grid h-8 w-14 place-items-center rounded-full transition-colors duration-150 ${active ? 'bg-[#D8F0E3]' : ''}`} data-testid={active ? 'chat-nav-pill' : undefined}>
+              {id === 'settings' && me
+                ? <span className={`block rounded-full ${active ? 'ring-2 ring-[#0B5C3F]' : ''}`}><UserAvatar src={me.avatar} name={me.name || 'You'} size={24} /></span>
+                : <Icon size={23} strokeWidth={active ? 2.5 : 2} />}
+              {id === 'channels' && channelsUnread > 0 && <span data-testid="channels-dot" aria-label="New channel updates" className="absolute right-2.5 top-0.5 h-2.5 w-2.5 rounded-full bg-[#0B5C3F] ring-2 ring-white" />}
+              {id === 'settings' && settingsBadge > 0 && <span data-testid="settings-badge" aria-label={`${settingsBadge} new channel reports`} className="absolute -top-1 right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#C62828] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{settingsBadge > 99 ? '99+' : settingsBadge}</span>}
+              {id === 'chats' && unread > 0 && <span data-testid="chats-tab-unread" className="absolute -top-1 right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#0B5C3F] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{unread > 99 ? '99+' : unread}</span>}
+            </span>
+            <span className="max-w-full truncate">{label}</span>
+          </button>
+        );
+      })}
+    </div>
+  </nav>
+);
 
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 /** Day heading above a group of calls: Today, Yesterday, Monday…, then 12 Dec 2026. */

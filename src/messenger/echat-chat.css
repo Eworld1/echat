@@ -31,18 +31,10 @@ html, body, .ec-human, .ec-human :is(button, input, textarea, select) {
  * Android, and over the chat background the colours, edge and highlight already give the glass look.
  * ---------------------------------------------------------------------------------------------------- */
 
-/* Chat list rows: rounded glass cards with a little space between them. */
-.ec-chat-row {
-  margin-bottom: 8px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(15, 23, 42, 0.06);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  transition: background-color .15s ease, transform .15s ease;
-}
-.ec-chat-row:hover { background: rgba(248, 250, 249, 0.96); }
-.ec-chat-row:active { transform: scale(0.99); }
-.ec-chat-row.bg-\[\#E7F1EC\] { background: rgba(231, 243, 238, 0.95); border-color: rgba(11, 92, 63, 0.18); }
+/* Chat list rows (flat since 2026-12-23, like WhatsApp): plain rows on white, no card, border, shadow or gap;
+   grey when pressed, light green for the open chat (set by the row's own classes). */
+.ec-chat-row { transition: background-color .15s ease; }
+.ec-chat-row:active { background-color: #E4E6EB; }
 
 /* Conversation header: frosted, no hard line; voice / video in round glass buttons with green icons. */
 .ec-conv-header {

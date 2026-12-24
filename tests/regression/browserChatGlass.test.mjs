@@ -69,9 +69,6 @@ async function login(page, who, target, marker) {
   await closePrompts(page);
 }
 
-const pill = page => page.$eval('[data-testid=chat-nav-pill]', el => Math.round(el.getBoundingClientRect().left));
-const tabX = (page, id) => page.$eval(`[data-testid=chat-tab-${id}]`, el => Math.round(el.getBoundingClientRect().left));
-const pillOn = async (page, id) => waitFor(async () => Math.abs((await pill(page)) - (await tabX(page, id))) <= 2, 8000);
 const style = (page, selector, props) => page.$eval(selector, (el, list) => { const s = getComputedStyle(el); return Object.fromEntries(list.map(p => [p, s[p]])); }, props);
 const listText = page => page.$eval('aside', el => el.innerText);
 
@@ -117,21 +114,21 @@ describe('Echat Chat glass redesign (real browser)', { skip: !CHROME && 'Chrome 
       await setValue(page, 'input[aria-label="Search friends and chats"]', '');
       assert.ok(await waitFor(async () => (await listText(page)).includes(`Welcome to Echat ${stamp}`), 5000));
 
-      // Rows: rounded glass cards, unread count kept.
-      const row = await page.$$eval('.ec-chat-row', rows => rows.map(r => ({ radius: getComputedStyle(r).borderTopLeftRadius, shadow: getComputedStyle(r).boxShadow, text: r.innerText })));
-      assert.ok(row.length >= 3 && row.every(r => r.radius === '18px' && /inset/.test(r.shadow)), 'glass rows');
+      // Rows (flat since 2026-12-23, like WhatsApp): no card, shadow or gap between rows; unread count kept.
+      const row = await page.$$eval('.ec-chat-row', rows => rows.map(r => ({ shadow: getComputedStyle(r).boxShadow, margin: getComputedStyle(r).marginBottom, border: getComputedStyle(r).borderTopWidth, text: r.innerText })));
+      assert.ok(row.length >= 3 && row.every(r => r.shadow === 'none' && r.margin === '0px' && r.border === '0px'), `flat rows ${JSON.stringify(row.map(r => [r.shadow, r.margin, r.border]))}`);
       assert.ok(row.some(r => r.text.includes(`Welcome to Echat ${stamp}`) && /\b2\b/.test(r.text)), 'unread count 2 on Ama');
 
-      // Floating tab capsule; pill follows the real tab and slides.
-      const capsule = await page.$eval('[data-testid=chat-nav-capsule]', el => { const b = el.getBoundingClientRect(); return { left: b.left, right: window.innerWidth - b.right, radius: getComputedStyle(el).borderTopLeftRadius, blur: getComputedStyle(el).backdropFilter }; });
-      assert.ok(capsule.left >= 8 && capsule.right >= 8 && /blur\(20px\)/.test(capsule.blur), `floating glass capsule ${JSON.stringify(capsule)}`);
-      assert.ok(await pillOn(page, 'chats'), 'pill on Chats');
-      assert.notEqual((await style(page, '[data-testid=chat-nav-pill]', ['transitionDuration'])).transitionDuration, '0s');
+      // Tab bar: flat white, full width at the bottom with a thin top line; a light-green pill behind the open tab's icon.
+      const bar = await page.$eval('[data-testid=chat-nav-bar]', el => { const b = el.getBoundingClientRect(); const s = getComputedStyle(el); return { left: b.left, right: window.innerWidth - b.right, bottom: Math.round(window.innerHeight - b.bottom) <= 1 ? 0 : Math.round(window.innerHeight - b.bottom), line: s.borderTopWidth, bg: s.backgroundColor, blur: s.backdropFilter || 'none' }; });
+      assert.deepEqual(bar, { left: 0, right: 0, bottom: 0, line: '1px', bg: 'rgb(255, 255, 255)', blur: 'none' }, 'flat full-width tab bar');
+      assert.equal(await page.$('[data-testid=chat-nav-capsule]'), null, 'no floating capsule');
+      assert.ok(await page.$('[data-testid=chat-tab-chats] [data-testid=chat-nav-pill]'), 'pill on Chats');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no sideways scroll');
       await page.screenshot({ path: path.join(SHOTS, 'chat-glass-list-iphone.png') });
       for (const id of ['updates', 'calls', 'channels', 'settings', 'chats']) {
         await click(page, `[data-testid=chat-tab-${id}]`);
-        assert.ok(await pillOn(page, id), `pill slid to ${id}`);
+        assert.ok(await waitFor(async () => Boolean(await page.$(`[data-testid=chat-tab-${id}] [data-testid=chat-nav-pill]`)), 5000), `pill on ${id}`);
         assert.equal(await page.$eval(`[data-testid=chat-tab-${id}]`, el => el.getAttribute('aria-current')), 'page');
       }
 
