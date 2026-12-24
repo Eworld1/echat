@@ -520,11 +520,8 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       const openMenu = () => page.evaluate(() => document.querySelector('header button[aria-label="More"]').click());
       const chatPromos = async () => {
         await page.waitForSelector('[data-testid=chat-tab-chats]', { timeout: 20000 });
-        // The Install pill is in the header of Calls / Channels / You (Chats has the WhatsApp-style header).
-        await page.evaluate(() => document.querySelector('[data-testid=chat-tab-calls]').click());
-        await page.waitForSelector('[data-testid=calls-tab]', { timeout: 10000 });
+        // Since the one-header change (2026-12-23) no tab has an Install pill in its header: the ⋯ menu and Settings offer it.
         const header = await has('[data-testid=header-install]');
-        await page.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]').click());
         await openMenu();
         await page.waitForSelector('[role=menu]', { timeout: 5000 });
         const menu = await has('[data-testid=menu-install]');
@@ -543,14 +540,14 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
 
       // Not installed (browser tab): the install option is offered in all three places.
-      assert.deepEqual(await chatPromos(), { header: true, menu: true, settings: true }, 'not installed: Install offered');
+      assert.deepEqual(await chatPromos(), { header: false, menu: true, settings: true }, 'not installed: Install offered in the menu and Settings');
 
-      // Installed (the device confirmed it): gone from the header, the menu and Settings, also in a browser tab.
+      // Installed (the device confirmed it): gone from the menu and Settings, also in a browser tab.
       await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
-      await page.evaluate(() => document.querySelector('[data-testid=chat-tab-calls]').click());
-      assert.ok(await waitFor(async () => !(await has('[data-testid=header-install]')), 5000), 'Install button leaves at once');
-      await page.evaluate(() => document.querySelector('[data-testid=chat-tab-chats]').click());
-      assert.equal(await page.evaluate(() => localStorage.getItem('echat_chat_app_installed')), '1');
+      assert.ok(await waitFor(() => page.evaluate(() => localStorage.getItem('echat_chat_app_installed') === '1'), 5000), 'install noted at once');
+      await openMenu();
+      assert.ok(await waitFor(async () => !(await has('[data-testid=menu-install]')), 5000), 'Install leaves the menu at once');
+      await openMenu();
       await page.goto(`${stack.webUrl}/chat`, { waitUntil: 'domcontentloaded' });
       assert.deepEqual(await chatPromos(), { header: false, menu: false, settings: false }, 'installed: no Install anywhere');
 
@@ -587,8 +584,8 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       await other.type('#echat-current-password', user.password);
       await other.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
       await other.waitForSelector('[data-testid=chat-tab-chats]', { timeout: 20000 });
-      await other.evaluate(() => document.querySelector('[data-testid=chat-tab-calls]').click());
-      assert.ok(await waitFor(() => other.evaluate(() => Boolean(document.querySelector('[data-testid=header-install]'))), 5000), 'the other device still offers Install');
+      await other.evaluate(() => document.querySelector('header button[aria-label="More"]').click());
+      assert.ok(await waitFor(() => other.evaluate(() => Boolean(document.querySelector('[data-testid=menu-install]'))), 5000), 'the other device still offers Install');
       assert.equal(await other.evaluate(() => localStorage.getItem('echat_chat_app_installed')), null);
     } finally {
       await first.browser.close();

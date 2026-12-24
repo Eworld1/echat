@@ -25,26 +25,8 @@ export const openEchat = (path = '/home', standalone = false) => {
 };
 
 /**
- * Top of every tab, iPhone style: a light bar with the official Echat Chat logo, "Echat Chat" and "by EWORLD"
- * plus the buttons on the right, then the tab's big title (Chats, Updates…), like iOS large titles.
- */
-export const EchatChatHeader: React.FC<{ title?: string; right?: React.ReactNode }> = ({ title, right }) => (
-  <header className="shrink-0 bg-white px-4 pt-[max(10px,env(safe-area-inset-top))]" data-testid="echat-chat-header">
-    <div className="flex h-11 items-center gap-2.5">
-      <img src={CHAT_LOGO} alt="Echat Chat" width={30} height={30} className="h-[30px] w-[30px] shrink-0 rounded-[9px]" />
-      <div className="min-w-0 flex-1 leading-none">
-        <p className="truncate text-[15px] font-bold text-[#0B5C3F]">Echat Chat</p>
-        <p className="mt-0.5 text-[9.5px] font-semibold tracking-[0.14em] text-[#65676B]">by EWORLD</p>
-      </div>
-      {right}
-    </div>
-    <h1 className="truncate pb-2 pt-1 text-[32px] font-extrabold leading-tight tracking-tight text-[#1A1A1A]" data-testid="echat-chat-title">{title || 'Chats'}</h1>
-  </header>
-);
-
-/**
- * Chats and Updates header (WhatsApp style): ⋯ menu on the left, the title in the middle, the green + (Chats) on
- * the right. On Chats the middle also holds the small status circles that replace the title while the list
+ * The header of every tab (WhatsApp style, one look for all five): ⋯ menu on the left, the title in the middle,
+ * the green + (Chats) on the right. On Chats the middle also holds the small status circles that replace the title while the list
  * scrolls (`slotRef`, filled by the status row; see updates/statusCollapse.ts).
  */
 export const CenteredHeader = React.forwardRef<HTMLElement, { title: string; left: React.ReactNode; right?: React.ReactNode; slotRef?: (element: HTMLDivElement | null) => void }>(({ title, left, right, slotRef }, ref) => (
@@ -61,23 +43,17 @@ export const CenteredHeader = React.forwardRef<HTMLElement, { title: string; lef
 ));
 CenteredHeader.displayName = 'CenteredHeader';
 
-/** The official logo and "by EWORLD" at the end of the Chats list and the Updates page (their headers have no logo). */
+/** The official logo and "by EWORLD" at the end of the Chats list and the Updates page (the headers have no logo). */
 export const ChatBrandLine: React.FC = () => (
   <p className="flex items-center justify-center gap-1.5 px-4 pb-4 pt-5 text-[12px] text-[#8A8D91]" data-testid="chat-brand-line">
     <img src={CHAT_LOGO} alt="" width={16} height={16} className="h-4 w-4 rounded-[5px]" />Echat Chat · by EWORLD
   </p>
 );
 
-/** Flat round header button for the Chats / Updates header: light grey, or solid green for +. */
+/** Flat round header button: light grey, or solid green for +. */
 export const FlatHeaderButton: React.FC<{ label: string; onClick: () => void; children: React.ReactNode; testId?: string; primary?: boolean; expanded?: boolean }> = ({ label, onClick, children, testId, primary, expanded }) => (
   <button type="button" onClick={onClick} aria-label={label} title={label} data-testid={testId} aria-expanded={expanded}
     className={`grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors active:scale-95 ${primary ? 'bg-[#0B5C3F] text-white hover:bg-[#094A33]' : 'bg-[#F0F2F5] text-[#1A1A1A] hover:bg-[#E4E6EB]'}`}>{children}</button>
-);
-
-/** Round header button (iPhone style): frosted-glass circle, dark icon; `primary` = the solid green "+". */
-export const HeaderButton: React.FC<{ label: string; onClick: () => void; children: React.ReactNode; testId?: string; primary?: boolean }> = ({ label, onClick, children, testId, primary }) => (
-  <button type="button" onClick={onClick} aria-label={label} title={label} data-testid={testId}
-    className={`grid h-9 w-9 shrink-0 place-items-center rounded-full transition active:scale-95 ${primary ? 'bg-[#0B5C3F] text-white shadow-[0_6px_16px_rgba(11,92,63,0.28),inset_0_1px_0_rgba(255,255,255,0.25)] hover:bg-[#094A33]' : 'ec-frost-btn text-[#1A1A1A]'}`}>{children}</button>
 );
 
 const TABS: { id: ChatTab; label: string; icon: React.ElementType }[] = [
