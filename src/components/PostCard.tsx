@@ -61,6 +61,7 @@ import { followCreator, listenFollowingState, unfollowCreator } from '../service
 import { mentionText, rememberMention } from '../utils/mentions';
 import { useMentions } from './MentionPicker';
 import { playSound } from '../utils/sounds';
+import { deleteNow, isDeleted, useDeletedVersion } from '../services/deleteQueue';
 
 interface PostCardProps {
   post: Post;
@@ -117,7 +118,7 @@ const REACTIONS: { type: ReactionType; label: string; emoji: string; color: stri
   { type: 'angry', label: 'Angry', emoji: '😡', color: 'text-orange-600' }
 ];
 
-export const PostCard: React.FC<PostCardProps> = ({
+const PostCardBody: React.FC<PostCardProps> = ({
   post: postFromFeed,
   onPostUpdated,
   onPostDeleted,
@@ -172,8 +173,6 @@ export const PostCard: React.FC<PostCardProps> = ({
   const sharesButton = (label: string, className = '') => (
     <button type="button" onClick={event => { event.stopPropagation(); setShowSharesList(true); }} className={`whitespace-nowrap hover:underline ${className}`} aria-label={`${label}. See who shared`}>{label}</button>
   );
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [editText, setEditText] = useState(post.content || '');
   const editMention = useMentions<HTMLTextAreaElement>(editText, setEditText);
@@ -619,18 +618,10 @@ export const PostCard: React.FC<PostCardProps> = ({
     window.dispatchEvent(new CustomEvent<Post>(POST_SHARED_EVENT, { detail: sharedPost }));
   };
 
-  const handleDelete = async () => {
-    setIsDeleting(true);
-    try {
-      await api.deletePost(post.id);
-      setShowDeleteConfirm(false);
-      onPostDeleted(post.id);
-    } catch (err) {
-      console.error('Failed to delete post:', err);
-      echatAlert(friendlyError(err, 'Could not delete this post. Please try again.'));
-    } finally {
-      setIsDeleting(false);
-    }
+  // Instant delete (services/deleteQueue): gone at once, deleted on the server in the background, kept until confirmed.
+  const handleDelete = () => {
+    deleteNow({ kind: 'post', id: post.id });
+    onPostDeleted(post.id);
   };
 
   const handleReport = async () => {
@@ -824,7 +815,7 @@ export const PostCard: React.FC<PostCardProps> = ({
                 {!detailMode && user && post.authorId !== user.id && <MenuItem icon={<EyeOff size={20} />} label="Hide post" hint="See fewer posts like this." onClick={hideThisPost} />}
                 {user?.id !== post.authorId && <MenuItem icon={<Flag size={20} />} label="Report post" hint="Tell Echat something is wrong." onClick={() => { setShowReportModal(true); setShowOptions(false); }} />}
                 {user?.id === post.authorId && <MenuItem icon={<Pencil size={20} />} label="Edit post" onClick={() => { setEditText(post.content || ''); setEditError(''); setIsEditing(true); setShowOptions(false); }} />}
-                {canDelete && <MenuItem icon={<Trash2 size={20} />} label="Delete post" danger onClick={() => { setShowOptions(false); setShowDeleteConfirm(true); }} />}
+                {canDelete && <MenuItem icon={<Trash2 size={20} />} label="Delete post" danger onClick={() => { setShowOptions(false); handleDelete(); }} />}
               </div>
             </>
           )}
@@ -837,31 +828,6 @@ export const PostCard: React.FC<PostCardProps> = ({
       )}
       {showSharesList && <SharesListModal load={() => api.getPostShares(post.sharedPostId || post.id)} onClose={() => setShowSharesList(false)} onViewProfile={onViewProfile} />}
 
-      {/* Delete confirmation (in-app, works in every browser) */}
-      {showDeleteConfirm && (
-        <div className="fixed inset-0 z-[90] bg-black/50 flex items-center justify-center p-4" onClick={() => !isDeleting && setShowDeleteConfirm(false)}>
-          <div className="bg-white rounded-2xl shadow-2xl p-6 max-w-sm w-full" onClick={e => e.stopPropagation()}>
-            <h3 className="text-base font-extrabold text-slate-900">{t('delete_confirm_title')}</h3>
-            <p className="text-sm text-slate-500 mt-1.5">This can't be undone. The post, its reactions and comments will be removed.</p>
-            <div className="flex justify-end gap-2 mt-5">
-              <button
-                onClick={() => setShowDeleteConfirm(false)}
-                disabled={isDeleting}
-                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-sm font-bold text-slate-700 disabled:opacity-60"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                onClick={handleDelete}
-                disabled={isDeleting}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-sm font-bold text-white disabled:opacity-60"
-              >
-                {isDeleting ? 'Deleting...' : 'Delete'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Inline editor (author only) */}
       {isEditing && (
@@ -1433,4 +1399,10 @@ const SharedVideo: React.FC<{ url: string }> = ({ url }) => {
   if (lowData && !open) return <LowDataVideoCover url={url} countsAsSaving={false} onPlay={() => { setOpen(true); setRequested(true); }} className="aspect-video max-h-80" />;
   const src = lowData && !failed ? lightVideoUrl(url) : url;
   return <video src={src} autoPlay={requested} controls playsInline preload="none" onError={() => { if (src !== url) setFailed(true); }} className="w-full max-h-80 object-contain bg-black" />;
+};
+
+/** A post deleted on this phone (or still being deleted in the background) never shows, in any list. */
+export const PostCard: React.FC<PostCardProps> = props => {
+  useDeletedVersion();
+  return isDeleted('post', props.post.id) ? null : <PostCardBody {...props} />;
 };

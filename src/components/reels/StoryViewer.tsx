@@ -10,7 +10,7 @@ import { isLowDataMode, lightImageUrl } from '../../services/lowData';
 import { listenFollowingIds } from '../../services/liveDiscovery';
 import { StickerPreview } from './CreateStudio';
 import {
-  DEFAULT_EDIT, IMAGE_SECONDS, MAX_STORY_SECONDS, addStoryComment, countStoryShare, deleteStory, deleteStoryComment, editStoryComment, filterCss,
+  DEFAULT_EDIT, IMAGE_SECONDS, MAX_STORY_SECONDS, addStoryComment, countStoryShare, editStoryComment, filterCss,
   listenMyStoryLikes, listenMyStorySaves, listenStoryComments, listenStoryLikers, listenStoryViewers, listenStoryVotes, recordStoryView, setStoryLike, setStorySave, voteOnStory,
   type MediaEdit, type StoryComment, type StoryLikeRecord, type StorySticker, type StoryViewRecord
 } from '../../services/reels/reelsStore';
@@ -27,6 +27,7 @@ import { ShareAppsRow } from '../ShareApps';
 import { useBackButton } from '../../hooks/useBackButton';
 import { useContentProtection } from '../security/ContentShield';
 import { useProtectedUser } from '../../services/advancedSecurity';
+import { deleteNow } from '../../services/deleteQueue';
 const NO_COMMENTS: StoryComment[] = [];
 
 /* ------------------------------------------------------------------ types */
@@ -200,7 +201,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
   /* ---- pause state ---- */
   const [held, setHeld] = useState(false);
   const [typing, setTyping] = useState(false);
-  const [sheet, setSheet] = useState<'' | 'comments' | 'share' | 'volume' | 'menu' | 'viewers' | 'storyMenu' | 'deleteStory'>('');
+  const [sheet, setSheet] = useState<'' | 'comments' | 'share' | 'volume' | 'menu' | 'viewers' | 'storyMenu'>('');
   const [hidden, setHidden] = useState(() => document.hidden);
   useEffect(() => { const onVisibility = () => setHidden(document.hidden); document.addEventListener('visibilitychange', onVisibility); return () => document.removeEventListener('visibilitychange', onVisibility); }, []);
 
@@ -459,13 +460,12 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
       setToast('Answer added');
     } catch { setToast('Could not send your answer.'); }
   };
-  const [deletingStory, setDeletingStory] = useState(false);
-  const confirmDeleteStory = async () => {
-    if (!story || deletingStory) return;
-    setDeletingStory(true);
-    try { await deleteStory(story.id); setSheet(''); setToast('Story deleted'); go('next'); }
-    catch { setToast('Could not delete the story.'); }
-    finally { setDeletingStory(false); }
+  // Instant delete (services/deleteQueue): the story goes at once (likes, comments and views too), in the background.
+  const deleteStoryNow = () => {
+    if (!story) return;
+    setSheet('');
+    deleteNow({ kind: 'story', id: story.id, ownerId: uid });
+    go('next');
   };
 
   if (!group || !slide || !story) {
@@ -598,7 +598,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
               <button type="button" onClick={() => setSheet(sheet === 'storyMenu' ? '' : 'storyMenu')} aria-label="Story options" aria-haspopup="menu" aria-expanded={sheet === 'storyMenu'} className="grid h-9 w-9 place-items-center rounded-full bg-black/45"><MoreVertical size={18} /></button>
               {sheet === 'storyMenu' && (
                 <div role="menu" className="absolute right-0 top-11 w-44 overflow-hidden rounded-lg border border-[#DADDE1] bg-white py-1 text-sm font-semibold text-[#1A1A1A]">
-                  <button type="button" role="menuitem" onClick={() => setSheet('deleteStory')} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[#E41E3F] hover:bg-[#F0F2F5]"><Trash2 size={16} />Delete Story</button>
+                  <button type="button" role="menuitem" onClick={deleteStoryNow} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[#E41E3F] hover:bg-[#F0F2F5]"><Trash2 size={16} />Delete Story</button>
                 </div>
               )}
             </div>
@@ -707,9 +707,6 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({ groups, startGroup, st
 
         {sheet === 'viewers' && isOwn && !preview && <OwnerActivitySheet story={story} ownerId={uid} onClose={() => setSheet('')} onOpenProfile={id => { onClose(); openUserProfile(id); }} />}
         {sheet === 'comments' && interactive && <CommentsSheet story={story} uid={uid} isOwnStory={isOwn} onClose={() => setSheet('')} onTyping={setTyping} />}
-        {sheet === 'deleteStory' && isOwn && (
-          <ConfirmDialog title="Delete this story?" text="Its likes and comments will be deleted too." confirmLabel="Delete" busy={deletingStory} onCancel={() => setSheet('')} onConfirm={() => void confirmDeleteStory()} />
-        )}
         {sheet === 'share' && canShare && <ShareSheet story={story} isOwn={isOwn} surface={surface} links={interactive} onClose={() => setSheet('')} onDone={message => { setSheet(''); setToast(message); }} />}
       </div>
     </div>
@@ -789,7 +786,7 @@ const OwnerActivitySheet: React.FC<{ story: ViewerStory; ownerId: string; onClos
     </li>
   );
   // Story owner: long-press any comment > Delete (owners can't edit other people's comments).
-  const actions = useCommentActions(ownerId, true, setError);
+  const actions = useCommentActions(ownerId, true);
   const commentChip = (comment: StoryComment) => (
     <PressableComment key={comment.id} canAct label={`Comment: ${comment.text}. Press and hold for options`} onMenu={() => actions.open(comment)} className="mt-1 rounded-md bg-[#F0F2F5] px-2.5 py-1.5">
       <span className="block whitespace-pre-wrap break-words text-sm text-[#1A1A1A]"><RichText text={comment.text} /></span>
@@ -857,7 +854,7 @@ const CommentsSheet: React.FC<{ story: ViewerStory; uid: string; isOwnStory: boo
   const inputRef = useRef<HTMLInputElement>(null);
   const sheetMention = useMentions<HTMLInputElement>(text, setText, inputRef);
   const listRef = useRef<HTMLUListElement>(null);
-  const actions = useCommentActions(uid, isOwnStory, setError, comment => { setEditing(comment); setText(comment.text); setError(''); window.setTimeout(() => inputRef.current?.focus(), 0); });
+  const actions = useCommentActions(uid, isOwnStory, comment => { setEditing(comment); setText(comment.text); setError(''); window.setTimeout(() => inputRef.current?.focus(), 0); });
   const stopEditing = () => { setEditing(null); setText(''); };
   useEffect(() => listenStoryComments(story.id, items => { setComments(items); setError(''); }, err => setError(friendlyError(err))), [story.id]);
   useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [comments?.length]);
@@ -978,39 +975,17 @@ const CommentActionSheet: React.FC<{ comment: StoryComment; canEdit: boolean; on
   </div>
 );
 
-/** Small confirm box: [Cancel] [Delete in red]. */
-const ConfirmDialog: React.FC<{ title: string; text?: string; confirmLabel: string; busy?: boolean; onCancel: () => void; onConfirm: () => void }> = ({ title, text, confirmLabel, busy, onCancel, onConfirm }) => (
-  <div className="absolute inset-0 z-[70] grid place-items-center bg-black/50 px-6" onClick={onCancel}>
-    <div role="alertdialog" aria-modal="true" aria-label={title} onClick={event => event.stopPropagation()} className="w-full max-w-[300px] rounded-lg bg-white p-4 text-[#1A1A1A]">
-      <p className="text-[17px] font-bold">{title}</p>
-      {text && <p className="mt-1 text-sm text-[#65676B]">{text}</p>}
-      <div className="mt-4 flex gap-2">
-        <button type="button" autoFocus onClick={onCancel} className="h-10 flex-1 rounded-md bg-[#E4E6EB] text-sm font-semibold text-[#1A1A1A] hover:bg-[#D8DADF]">Cancel</button>
-        <button type="button" disabled={busy} onClick={onConfirm} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md bg-[#E41E3F] text-sm font-semibold text-white hover:bg-[#C8102E] disabled:opacity-60">{busy && <Loader2 size={15} className="animate-spin" />}{confirmLabel}</button>
-      </div>
-    </div>
-  </div>
-);
-
-/** Long-press menu + delete confirm for a comment list. */
-function useCommentActions(uid: string, isOwnStory: boolean, onError: (text: string) => void, onEdit?: (comment: StoryComment) => void) {
+/** Long-press menu for a comment list (Edit, Delete). */
+function useCommentActions(uid: string, isOwnStory: boolean, onEdit?: (comment: StoryComment) => void) {
   const [menuFor, setMenuFor] = useState<StoryComment | null>(null);
-  const [confirmFor, setConfirmFor] = useState<StoryComment | null>(null);
-  const [busy, setBusy] = useState(false);
+  // Delete is instant (services/deleteQueue): no "are you sure?", kept until the server confirmed it.
   const canDelete = (comment: StoryComment) => comment.authorId === uid || isOwnStory;
   const canEdit = (comment: StoryComment) => Boolean(onEdit) && comment.authorId === uid;
-  const remove = async () => {
-    if (!confirmFor || busy) return;
-    setBusy(true);
-    try { await deleteStoryComment(confirmFor.id, confirmFor.storyId); setConfirmFor(null); }
-    catch { onError('Could not delete the comment.'); setConfirmFor(null); }
-    finally { setBusy(false); }
-  };
+  const remove = (comment: StoryComment) => deleteNow({ kind: 'storyComment', id: comment.id, storyId: comment.storyId });
   const overlays = <>
     {menuFor && <CommentActionSheet comment={menuFor} canEdit={canEdit(menuFor)} onClose={() => setMenuFor(null)}
       onEdit={() => { const target = menuFor; setMenuFor(null); onEdit?.(target); }}
-      onDelete={() => { setConfirmFor(menuFor); setMenuFor(null); }} />}
-    {confirmFor && <ConfirmDialog title="Delete this comment?" confirmLabel="Delete" busy={busy} onCancel={() => setConfirmFor(null)} onConfirm={() => void remove()} />}
+      onDelete={() => { remove(menuFor); setMenuFor(null); }} />}
   </>;
   return { open: (comment: StoryComment) => { if (canDelete(comment)) setMenuFor(comment); }, canAct: (comment: StoryComment) => canDelete(comment), overlays };
 }

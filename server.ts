@@ -2100,6 +2100,8 @@ app.delete('/api/posts/:id', (req: Request, res: Response) => {
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
 
   const before = db.getPostById(req.params.id);
+  // Already gone (a retry from the phone's delete queue): done, nothing else is touched.
+  if (!before) return res.json({ success: true, alreadyDeleted: true });
   const success = db.deletePost(req.params.id, authUser.id);
   if (!success) return res.status(403).json({ error: 'Failed or not authorized to delete post' });
   deletedContentIds.add(req.params.id);

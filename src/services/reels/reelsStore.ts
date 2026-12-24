@@ -21,6 +21,7 @@ import {
 } from 'firebase/firestore';
 import { uploadToCloudinary } from '../upload';
 import { auth, db } from '../firebase';
+import { isDeleted, onDeletedChange } from '../deleteQueue';
 import { ALL_CATALOG_SOUNDS, type SoundInfo } from './soundCatalog';
 
 /**
@@ -372,20 +373,22 @@ export async function createReel(input: NewReel): Promise<string> {
 export function listenReels(uid: string, onReels: (reels: Reel[]) => void, onError: (error: Error) => void): Unsubscribe {
   const reels = collection(db, 'reels');
   const buckets: { publicReels: Reel[]; mine: Reel[] } = { publicReels: [], mine: [] };
-  const emit = () => onReels([...new Map([...buckets.publicReels, ...buckets.mine].map(reel => [reel.id, reel])).values()].sort((a, b) => b.createdAt - a.createdAt));
+  const emit = () => onReels([...new Map([...buckets.publicReels, ...buckets.mine].map(reel => [reel.id, reel])).values()].filter(reel => !isDeleted('reel', reel.id)).sort((a, b) => b.createdAt - a.createdAt));
+  let ready = false;
+  const stopDeleted = onDeletedChange(() => { if (ready) emit(); }); // deleted on this phone: gone at once, even before Firestore has it
   const stopPublic = listenWithFallback(
     query(reels, where('audience', '==', 'public'), orderBy('createdAt', 'desc'), limit(30)),
     query(reels, where('audience', '==', 'public'), limit(60)),
-    docs => { buckets.publicReels = docs.map(item => toReel(item.id, item.data)); emit(); },
+    docs => { buckets.publicReels = docs.map(item => toReel(item.id, item.data)); ready = true; emit(); },
     onError
   );
   const stopShared = uid ? listenWithFallback(
     query(reels, where('allowedViewers', 'array-contains', uid), orderBy('createdAt', 'desc'), limit(30)),
     query(reels, where('allowedViewers', 'array-contains', uid), limit(60)),
-    docs => { buckets.mine = docs.map(item => toReel(item.id, item.data)); emit(); },
+    docs => { buckets.mine = docs.map(item => toReel(item.id, item.data)); ready = true; emit(); },
     () => { /* private reels are optional */ }
   ) : () => {};
-  return () => { stopPublic(); stopShared(); };
+  return () => { stopPublic(); stopShared(); stopDeleted(); };
 }
 
 /** Public reels with this #hashtag (newest first), for the hashtag page. */
@@ -563,12 +566,16 @@ export function listenStories(uid: string, onStories: (stories: Story[]) => void
   if (!uid) { onStories([]); return () => {}; }
   const stories = collection(db, 'stories');
   const now = Date.now();
-  return listenWithFallback(
+  let last: Story[] | null = null;
+  const emit = () => { if (last) onStories(last.filter(story => story.expiresAt > Date.now() && !isDeleted('story', story.id))); };
+  const stopDeleted = onDeletedChange(emit); // deleted on this phone: gone at once, even offline
+  const stop = listenWithFallback(
     query(stories, where('allowedViewers', 'array-contains', uid), where('expiresAt', '>', now)),
     query(stories, where('allowedViewers', 'array-contains', uid), limit(300)),
-    docs => onStories(docs.map(item => toStory(item.id, item.data)).filter(story => story.expiresAt > Date.now()).sort((a, b) => a.createdAt - b.createdAt)),
+    docs => { last = docs.map(item => toStory(item.id, item.data)).sort((a, b) => a.createdAt - b.createdAt); emit(); },
     onError
   );
+  return () => { stop(); stopDeleted(); };
 }
 
 /**
@@ -679,13 +686,18 @@ export async function setStorySave(storyId: string, uid: string, saved: boolean)
   await batch.commit();
 }
 export function listenStoryComments(storyId: string, onComments: (comments: StoryComment[]) => void, onError: (error: Error) => void): Unsubscribe {
-  return onSnapshot(query(collection(db, 'storyComments'), where('storyId', '==', storyId)), snapshot => {
-    onComments(snapshot.docs.map(item => {
+  let last: StoryComment[] | null = null;
+  const emit = () => { if (last) onComments(last.filter(comment => !isDeleted('storyComment', comment.id))); };
+  const stopDeleted = onDeletedChange(emit);
+  const stop = onSnapshot(query(collection(db, 'storyComments'), where('storyId', '==', storyId)), snapshot => {
+    last = snapshot.docs.map(item => {
       const data = item.data();
       // New comments use userId / userName / userPhoto; older ones authorId / authorName / authorAvatar.
       return { id: item.id, storyId: str(data.storyId), authorId: str(data.userId) || str(data.authorId), authorName: str(data.userName) || str(data.authorName) || 'Echat member', authorAvatar: str(data.userPhoto) || str(data.authorAvatar), text: str(data.text), createdAt: num(data.createdAt), edited: data.edited === true };
-    }).sort((a, b) => a.createdAt - b.createdAt));
+    }).sort((a, b) => a.createdAt - b.createdAt);
+    emit();
   }, onError);
+  return () => { stop(); stopDeleted(); };
 }
 /**
  * Comment on a story. The comment stays on the story (storyComments), it never goes to DM / Messages.

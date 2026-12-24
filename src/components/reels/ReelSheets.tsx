@@ -3,7 +3,7 @@ import { UserAvatar } from '../UserAvatar';
 import { Bookmark, BookmarkCheck, Camera, EyeOff, Flag, Heart, Link2, Loader2, Music2, Pause, Pencil, Play, Repeat2, SendHorizontal, Share2, SquarePlus, Trash2, Users, X } from 'lucide-react';
 import { api } from '../../services/api';
 import {
-  addReelComment, createStory, deleteReel, hideReel, listenMyCommentLikes, listenReelComments, REEL_REPORT_REASONS, reelSound, reportReel, saveSound, setCommentLike, storyFromReel, unsaveSound, updateReelCaption,
+  addReelComment, createStory, hideReel, listenMyCommentLikes, listenReelComments, REEL_REPORT_REASONS, reelSound, reportReel, saveSound, setCommentLike, storyFromReel, unsaveSound, updateReelCaption,
   type Reel, type ReelComment, type SavedSound
 } from '../../services/reels/reelsStore';
 import type { StudioPreset } from './CreateStudio';
@@ -16,6 +16,7 @@ import { playSound } from '../../utils/sounds';
 import { ShareAppsRow } from '../ShareApps';
 import { loadNewStatusAudience, statusFields } from '../../services/statusPrivacy';
 import { useBackButton } from '../../hooks/useBackButton';
+import { deleteNow } from '../../services/deleteQueue';
 
 export interface Viewer { uid: string; name: string; avatar: string; friends: string[] }
 
@@ -194,7 +195,7 @@ export const SoundSheet: React.FC<{ reel: Reel; viewer: Viewer | null; savedSoun
 };
 
 // ---------------- More (⋯) ----------------
-type MoreView = 'menu' | 'confirmDelete' | 'editCaption' | 'report';
+type MoreView = 'menu' | 'editCaption' | 'report';
 
 export const MoreSheet: React.FC<{
   reel: Reel;
@@ -234,19 +235,11 @@ export const MoreSheet: React.FC<{
     void loadNewStatusAudience('eworld', false).then(audience => createStory({ ...storyFromReel(reel, { id: viewer.uid, name: viewer.name, avatar: viewer.avatar, friends: viewer.friends }), ...statusFields(audience) })).then(() => { onToast('Added to your Story'); onClose(); }).catch(err => onToast(friendlyError(err, 'Could not add to Story.')));
   };
 
-  const confirmDelete = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      await deleteReel(reel.id);
-      onDeleted(reel.id);
-      onToast('Reel deleted');
-      onClose();
-    } catch (err) {
-      const code = (err as { code?: string })?.code;
-      setError(code === 'permission-denied' ? 'Only the owner can delete this reel.' : friendlyError(err, 'Could not delete. Try again.'));
-      setBusy(false);
-    }
+  // Instant delete (services/deleteQueue): the reel goes at once and is deleted in the background, kept until confirmed.
+  const deleteNowAndClose = () => {
+    deleteNow({ kind: 'reel', id: reel.id });
+    onDeleted(reel.id);
+    onClose();
   };
 
   const saveCaption = async () => {
@@ -276,22 +269,6 @@ export const MoreSheet: React.FC<{
     onClose();
   };
 
-  if (view === 'confirmDelete') {
-    return (
-      <div className="fixed inset-0 z-[95] grid place-items-center bg-black/60 p-4" role="alertdialog" aria-modal="true" aria-labelledby="delete-reel-title" aria-describedby="delete-reel-text">
-        <div className="w-full max-w-sm rounded-lg bg-white p-5 text-center shadow-sm">
-          <span className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-rose-100 text-rose-600"><Trash2 size={22} /></span>
-          <h2 id="delete-reel-title" className="text-lg font-extrabold text-slate-900">Delete reel?</h2>
-          <p id="delete-reel-text" className="mt-1 text-sm text-slate-600">Are you sure you want to delete this reel? This cannot be undone</p>
-          {error && <p role="alert" className="mt-3 rounded-md bg-rose-50 p-2 text-sm text-rose-700">{error}</p>}
-          <div className="mt-5 grid grid-cols-2 gap-2">
-            <button type="button" disabled={busy} onClick={() => { setView('menu'); setError(''); }} className="min-h-11 rounded-md border border-slate-300 bg-white text-sm font-bold text-slate-700">Cancel</button>
-            <button type="button" disabled={busy} onClick={() => void confirmDelete()} className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-rose-600 text-sm font-bold text-white disabled:opacity-70">{busy && <Loader2 size={16} className="animate-spin" />}Delete</button>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   if (view === 'editCaption') {
     return (
@@ -334,7 +311,7 @@ export const MoreSheet: React.FC<{
         {isOwner ? (
           <>
             {option(<Pencil size={18} />, 'Edit Reel', () => setView('editCaption'))}
-            {option(<Trash2 size={18} />, 'Delete Reel', () => setView('confirmDelete'), true)}
+            {option(<Trash2 size={18} />, 'Delete Reel', deleteNowAndClose, true)}
             <div className="my-1 border-t border-slate-100" />
             {option(saved ? <BookmarkCheck size={18} /> : <Bookmark size={18} />, saved ? 'Remove from Saved' : 'Save', () => { onSave(!saved); onClose(); })}
             {option(<Share2 size={18} />, 'Share', onShare)}

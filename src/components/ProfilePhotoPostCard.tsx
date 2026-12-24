@@ -8,10 +8,10 @@ import { timeAgo } from '../services/market';
 import { useLiveProfiles, withLive } from '../services/liveProfiles';
 import { VerifiedBadge } from './VerifiedBadge';
 import {
-  addProfilePhotoComment, deleteProfilePhotoComment, deleteProfilePhotoPost, listenProfilePhotoComments,
+  addProfilePhotoComment, deleteProfilePhotoComment, listenProfilePhotoComments,
   setProfilePhotoLike, type ProfilePhotoComment, type ProfilePhotoPost
 } from '../services/profilePhotoPosts';
-import { echatConfirm } from './EchatDialog';
+import { deleteNow, isDeleted, useDeletedVersion } from '../services/deleteQueue';
 
 interface Props {
   post: ProfilePhotoPost;
@@ -19,7 +19,7 @@ interface Props {
 }
 
 /** Facebook-style "[Name] updated their profile picture." post. */
-export const ProfilePhotoPostCard: React.FC<Props> = ({ post, onViewProfile }) => {
+const ProfilePhotoPostCardBody: React.FC<Props> = ({ post, onViewProfile }) => {
   const { user } = useAuth();
   const isOwner = user?.id === post.userId;
   const liked = Boolean(user && post.likes.includes(user.id));
@@ -53,10 +53,10 @@ export const ProfilePhotoPostCard: React.FC<Props> = ({ post, onViewProfile }) =
     try { await addProfilePhotoComment(post.id, user, draft); setDraft(''); } catch { setNotice('Could not post your comment.'); } finally { setBusy(false); }
   };
   const shareable = canSharePost(post); // always false for profile picture posts
-  const remove = async () => {
+  // Instant delete (services/deleteQueue); the profile picture itself stays the same.
+  const remove = () => {
     setMenuOpen(false);
-    if (!(await echatConfirm({ title: 'Delete post?', message: 'Your profile picture stays the same.', confirmLabel: 'Delete', danger: true }))) return;
-    try { await deleteProfilePhotoPost(post.id); } catch { setNotice('Could not delete this post.'); }
+    deleteNow({ kind: 'profilePhotoPost', id: post.id });
   };
 
   return (
@@ -139,4 +139,10 @@ export const ProfilePhotoPostCard: React.FC<Props> = ({ post, onViewProfile }) =
       {notice && <p role="status" className="px-4 pb-3 text-xs font-semibold text-slate-600">{notice}</p>}
     </article>
   );
+};
+
+/** Deleted on this phone (or still being deleted in the background): never shown. */
+export const ProfilePhotoPostCard: React.FC<Props> = props => {
+  useDeletedVersion();
+  return isDeleted('profilePhotoPost', props.post.id) ? null : <ProfilePhotoPostCardBody {...props} />;
 };

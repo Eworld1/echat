@@ -2,6 +2,7 @@
 // 1) Post tapped 5 times quickly: one post. 2) No internet when posting: the post shows at once, survives a
 // refresh, and is saved once when the internet is back. 3) Photo post refreshed during the upload: one post,
 // the photo uploaded once. 4) Delete a post that is not saved yet: gone at once, never comes back.
+// 5) Delete a saved post offline: gone at once (no "are you sure?"), stays gone after a refresh, deleted when online.
 // Never on screen: "Posting…", a percentage, "Posting failed", "Tap to Retry".
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,7 +38,7 @@ async function openBrowser() {
   const page = await browser.newPage();
   await page.setViewport(PHONE);
   const errors = [];
-  const net = { blockPosts: false, holdUploads: false, uploadsDone: 0, held: 0, postCalls: 0 };
+  const net = { blockPosts: false, blockDeletes: false, holdUploads: false, uploadsDone: 0, held: 0, postCalls: 0, deleteCalls: 0 };
   // Firebase Analytics can't reach Google here (outside requests are blocked on purpose): only those are ignored.
   page.on('pageerror', error => { if (!/fetchDynamicConfig/.test(error.stack || '')) errors.push(error.stack || error.message); });
   await page.exposeFunction('__resign', token => (token ? resign(token) : token));
@@ -67,6 +68,10 @@ async function openBrowser() {
     if (request.method() === 'POST' && new URL(url).pathname === '/api/posts') {
       net.postCalls += 1;
       if (net.blockPosts) return request.abort('internetdisconnected');
+    }
+    if (request.method() === 'DELETE' && new URL(url).pathname.startsWith('/api/posts/')) {
+      net.deleteCalls += 1;
+      if (net.blockDeletes) return request.abort('internetdisconnected');
     }
     const headers = { ...request.headers() };
     if (headers['x-firebase-id-token']) headers['x-firebase-id-token'] = resign(headers['x-firebase-id-token']);
@@ -179,6 +184,29 @@ describe('Echat Home: one tap = one post, silent background posting (real browse
       await sleep(4000);
       assert.equal(await cardsWith(page, gone), 0, 'not back after a refresh');
       assert.equal(await savedCount(me, gone), 0, 'never saved');
+
+      // 5) Delete a saved post with no internet: gone at once (no "are you sure?"), still gone after a refresh,
+      // and deleted on the server when the internet is back.
+      const doomed = `Delete me offline ${Date.now()}`;
+      await writePost(page, doomed);
+      assert.ok(await waitFor(async () => (await savedCount(me, doomed)) === 1, 15000), 'saved first');
+      const doomedId = ((await call(me, 'GET', '/api/posts')).json.posts || []).find(post => post.content === doomed).id;
+      assert.ok(await page.waitForSelector(`#post-${doomedId}`, { timeout: 8000 }), 'the saved post is on screen');
+      net.blockDeletes = true;
+      await page.evaluate(id => document.querySelector(`#post-${id} button[aria-label="Post options"]`).click(), doomedId);
+      await page.evaluate(() => [...document.querySelectorAll('[role=menuitem]')].find(item => item.innerText.trim() === 'Delete post').click());
+      assert.equal(await cardsWith(page, doomed), 0, 'gone at once');
+      assert.ok(!/Delete this post\?|can't be undone|Deleting/i.test(await bodyText(page)), 'no confirmation or "Deleting…" write-up');
+      assert.ok(await waitFor(async () => net.deleteCalls >= 1, 8000), 'the delete was sent (and failed: no internet)');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-testid=composer-open]', { timeout: 25000 });
+      await sleep(3000);
+      assert.equal(await cardsWith(page, doomed), 0, 'still gone after a refresh');
+      assert.equal(await savedCount(me, doomed), 1, 'not deleted on the server yet (offline)');
+      net.blockDeletes = false;
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      assert.ok(await waitFor(async () => (await savedCount(me, doomed)) === 0, 15000), 'deleted on the server when the internet came back');
+      assert.equal(await cardsWith(page, doomed), 0);
 
       await page.screenshot({ path: path.join(SHOTS, 'post-once-home-phone.png') });
       assert.deepEqual(errors, [], 'no page errors');

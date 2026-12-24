@@ -81,3 +81,19 @@ describe('posts are saved once, whatever the network does', () => {
     assert.equal((await call(author, 'POST', `/api/pages/${pageId}/posts`, { content: 'Page once', clientPostId: pagePostId })).status, 410);
   });
 });
+
+describe('deleting is safe to repeat (the phone retries deletes until the server confirms)', () => {
+  it('deleting twice is fine; someone else still can\'t delete your post', async () => {
+    const owner = await newAccount('Delete Owner');
+    const stranger = await newAccount('Delete Stranger');
+    const post = (await call(owner, 'POST', '/api/posts', { content: 'Delete me twice', privacy: 'public', clientPostId: randomUUID() })).json;
+    assert.equal((await call(stranger, 'DELETE', `/api/posts/${post.id}`)).status, 403, 'not yours: refused');
+    assert.equal((await call(owner, 'GET', `/api/posts/${post.id}`)).status, 200, 'still there');
+    assert.equal((await call(owner, 'DELETE', `/api/posts/${post.id}`)).status, 200);
+    const again = await call(owner, 'DELETE', `/api/posts/${post.id}`);
+    assert.equal(again.status, 200, 'a repeat is done, not an error');
+    assert.equal(again.json.alreadyDeleted, true);
+    const other = (await call(owner, 'POST', '/api/posts', { content: 'Keep me', privacy: 'public' })).json;
+    assert.equal((await call(owner, 'GET', `/api/posts/${other.id}`)).status, 200, 'nothing else was touched');
+  });
+});

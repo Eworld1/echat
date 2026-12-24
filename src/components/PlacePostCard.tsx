@@ -17,6 +17,7 @@ import { RichText } from './RichText';
 import { SharesListModal } from './SharesListModal';
 import { openUserProfile } from '../utils/profileNav';
 import { playSound } from '../utils/sounds';
+import { deleteNow, isDeleted, useDeletedVersion } from '../services/deleteQueue';
 
 /**
  * One Group / Page post, like Facebook: Like / Comment / Share (counts, who liked), comments with replies,
@@ -61,7 +62,7 @@ export const placePostLink = (kind: PlaceKindPath, placeId: string, postId: stri
 
 let tempId = 0;
 
-export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, placeName, placeAvatar, placeVerified, post, isAdmin, onChange, onRemoved, pinned = false, canPin = false, onPinChange }) => {
+const PlacePostCardBody: React.FC<PlacePostCardProps> = ({ kind, placeId, placeName, placeAvatar, placeVerified, post, isAdmin, onChange, onRemoved, pinned = false, canPin = false, onPinChange }) => {
   const { user, activePage } = useAuth();
   const uid = user?.id || '';
   // Using Echat as a Page: likes are the Page's (the server checks I manage it).
@@ -139,11 +140,11 @@ export const PlacePostCard: React.FC<PlacePostCardProps> = ({ kind, placeId, pla
     catch (e) { onPinChange?.(!want); flash(friendlyError(e, 'Could not pin the post')); }
   };
 
-  const deletePost = async () => {
+  // Instant delete (services/deleteQueue): gone at once, deleted on the server in the background.
+  const deletePost = () => {
     setMenuOpen(false);
-    if (!(await echatConfirm({ title: 'Delete post?', message: 'This post will be removed for everyone.', confirmLabel: 'Delete', danger: true }))) return;
-    try { await api.deletePlacePost(kind, placeId, p.id); onRemoved(p.id); }
-    catch (e) { flash(friendlyError(e, 'Could not delete the post')); }
+    deleteNow({ kind: 'placePost', place: kind, placeId, id: p.id });
+    onRemoved(p.id);
   };
 
   return (
@@ -265,8 +266,11 @@ const CommentsBlock: React.FC<{
   const [replyTo, setReplyTo] = useState<LocalComment | null>(null);
   const [editingId, setEditingId] = useState('');
   const [editText, setEditText] = useState('');
-  const top = useMemo(() => comments.filter(comment => !comment.parentId).sort((a, b) => a.createdAt - b.createdAt), [comments]);
-  const repliesOf = (id: string) => comments.filter(comment => comment.parentId === id).sort((a, b) => a.createdAt - b.createdAt);
+  const deletedVersion = useDeletedVersion();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const shown = useMemo(() => comments.filter(comment => !isDeleted('placeComment', comment.id) && !(comment.parentId && isDeleted('placeComment', comment.parentId))), [comments, deletedVersion]);
+  const top = useMemo(() => shown.filter(comment => !comment.parentId).sort((a, b) => a.createdAt - b.createdAt), [shown]);
+  const repliesOf = (id: string) => shown.filter(comment => comment.parentId === id).sort((a, b) => a.createdAt - b.createdAt);
 
   /** Send: the comment shows at once, then saves; if saving fails it goes and the text comes back. */
   const send = () => {
@@ -307,11 +311,9 @@ const CommentsBlock: React.FC<{
     });
   };
 
-  const remove = async (comment: LocalComment) => {
-    if (!(await echatConfirm({ title: 'Delete comment?', message: 'This comment will be removed.', confirmLabel: 'Delete', danger: true }))) return;
-    const before = commentsRef.current;
-    onComments(before.filter(item => item.id !== comment.id && item.parentId !== comment.id));
-    api.deletePlaceComment(kind, placeId, postId, comment.id).catch(() => { onComments(before); flash('Could not delete the comment, try again'); });
+  const remove = (comment: LocalComment) => {
+    onComments(commentsRef.current.filter(item => item.id !== comment.id && item.parentId !== comment.id));
+    deleteNow({ kind: 'placeComment', place: kind, placeId, postId, id: comment.id });
   };
 
   const row = (comment: LocalComment, reply = false) => {
@@ -607,4 +609,10 @@ const EditPostModal: React.FC<{ kind: PlaceKindPath; placeId: string; post: Plac
     </div>
     </OnTop>
   );
+};
+
+/** A Group / Page post deleted on this phone (or still being deleted in the background) never shows. */
+export const PlacePostCard: React.FC<PlacePostCardProps> = props => {
+  useDeletedVersion();
+  return isDeleted('placePost', props.post.id) ? null : <PlacePostCardBody {...props} />;
 };
