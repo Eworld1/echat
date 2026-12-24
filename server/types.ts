@@ -279,6 +279,8 @@ export interface CallLog {
    * Everyone invited is listed, with what happened for them, as the live-call server saw it.
    */
   group?: { participants: GroupCallParticipant[] };
+  /** Echat Conference: a group call in an Echat Chat group (server/conference.ts), with the group's name then. */
+  conference?: { groupId: string; groupName: string };
 }
 
 /** One person in a group call: invited (still ringing), joined, didn't answer, declined, or busy in another call. */

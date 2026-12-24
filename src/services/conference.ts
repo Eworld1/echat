@@ -65,3 +65,19 @@ export function closeConference() { session = null; sessionListeners.forEach(fn 
 export function onConferenceSession(fn: () => void): () => void { sessionListeners.add(fn); return () => { sessionListeners.delete(fn); }; }
 /** A note after a call closed ("The call ended"), shown by the group chat if it is open. */
 export const CONFERENCE_CLOSED_EVENT = 'echat:conference-closed';
+
+/**
+ * Call a group (or join its call when one is on) from anywhere, e.g. the Calls tab: the call screen opens
+ * through ConferenceHost. Throws a friendly error when it can't.
+ */
+export async function callGroup(groupId: string, kind: ConferenceKind, myId: string): Promise<void> {
+  if (currentConference()) throw new Error('You are already in a call.');
+  const status = await conferenceApi.status(groupId);
+  const entry = status.conference ? await conferenceApi.join(groupId) : await conferenceApi.start(groupId, kind);
+  const group = await api.getChatGroup(groupId);
+  openConference({
+    groupId: group.id, groupName: group.name, entry,
+    canEndForAll: entry.conference.startedBy === myId || group.admins.includes(myId),
+    members: group.members.map(member => ({ id: member.id, name: member.name, avatar: member.avatar }))
+  });
+}

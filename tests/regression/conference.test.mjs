@@ -117,3 +117,50 @@ describe('Echat Conference: ringing again, and leaving the group', () => {
     await call(host, 'POST', `${base}/end`, {});
   });
 });
+
+describe('Echat Conference in the Calls tab', () => {
+  it('one row per call; joined, declined, missed and outgoing as each person saw it; group name; live while on', async () => {
+    const host = await newAccount('Hist Host');
+    const ama = await newAccount('Hist Ama');
+    const bai = await newAccount('Hist Bai');
+    const cole = await newAccount('Hist Cole');
+    const outsider = await newAccount('Hist Outsider');
+    const groupId = (await call(host, 'POST', '/api/chat-groups', { name: 'History crew', memberIds: [ama.uid, bai.uid, cole.uid] })).json.group.id;
+    const base = `/api/chat-groups/${groupId}/conference`;
+    const started = (await call(host, 'POST', base, { kind: 'video' })).json.conference;
+    const rowFor = async who => ((await call(who, 'GET', '/api/calls')).json.calls || []).find(item => item.id === started.id);
+
+    // While it is on: everyone rung sees it, marked live; outsiders don't.
+    const live = await rowFor(cole);
+    assert.ok(live, 'rung members see the call');
+    assert.equal(live.conference.groupName, 'History crew');
+    assert.equal(live.conference.live, true);
+    assert.equal(live.conference.member, true);
+    assert.equal(live.direction, 'incoming');
+    assert.equal(live.callType, 'video');
+    assert.equal(await rowFor(outsider), undefined, 'outsiders see nothing');
+
+    await call(ama, 'POST', `${base}/join`, {});
+    await call(bai, 'POST', `${base}/leave`, { declined: true });
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    await call(ama, 'POST', `${base}/leave`, {});
+    await call(host, 'POST', `${base}/end`, {});
+
+    const mine = await rowFor(host);
+    assert.equal(mine.direction, 'outgoing');
+    assert.equal(mine.status, 'answered', 'someone joined');
+    assert.ok(mine.duration >= 1, `my time in the call: ${mine.duration}`);
+    assert.equal(mine.conference.live, false);
+    const people = Object.fromEntries(mine.group.people.map(person => [person.user.id, person.outcome]));
+    assert.deepEqual(people, { [ama.uid]: 'joined', [bai.uid]: 'declined', [cole.uid]: 'no_answer' });
+
+    const amaRow = await rowFor(ama);
+    assert.equal(amaRow.direction, 'incoming');
+    assert.equal(amaRow.status, 'answered');
+    assert.ok(amaRow.duration >= 1);
+    assert.equal((await rowFor(bai)).status, 'rejected', 'declined');
+    assert.equal((await rowFor(cole)).status, 'missed', 'never answered');
+    const all = (await call(host, 'GET', '/api/calls')).json.calls.filter(item => item.id === started.id);
+    assert.equal(all.length, 1, 'one row per call, however often it changed');
+  });
+});

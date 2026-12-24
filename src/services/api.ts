@@ -95,6 +95,8 @@ export interface CallHistoryItem {
   duration: number | null;
   /** Group call: everyone else in it and what happened for them (partner = who started it, or the first person). */
   group?: { people: { user: User; outcome: 'joined' | 'invited' | 'no_answer' | 'declined' | 'busy'; started: boolean }[] };
+  /** Echat Conference: a call in an Echat Chat group (photo only while I am in the group; live = still on). */
+  conference?: { groupId: string; groupName: string; groupPhoto: string; member: boolean; live: boolean };
 }
 
 export interface CallHistoryPage { calls: CallHistoryItem[]; hasMore: boolean; unavailable: boolean }

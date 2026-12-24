@@ -3197,7 +3197,7 @@ app.get('/api/calls', async (req: Request, res: Response) => {
     const hasMore = rows.length > limit;
     const calls = rows.slice(0, limit).map(log => {
       if (log.group) {
-        const live = socketManager.isGroupCallLive(log.id);
+        const live = log.conference ? conferenceRoutes.isLive(log.id) : socketManager.isGroupCallLive(log.id);
         const mine = groupCallFor(log, authUser.id, live);
         const people = log.group.participants.filter(person => person.id !== authUser.id).map(person => {
           const user = db.getUserById(person.id);
@@ -3217,7 +3217,13 @@ app.get('/api/calls', async (req: Request, res: Response) => {
           startedAt: log.startedAt,
           answeredAt: null,
           endedAt: log.endedAt ?? null,
-          duration: mine?.duration ?? null
+          duration: mine?.duration ?? null,
+          // Echat Conference: the group (its photo only for people still in it), and whether the call is still on.
+          ...(log.conference ? { conference: (() => {
+            const chatGroup = db.getChatGroup(log.conference!.groupId);
+            const member = Boolean(chatGroup?.members.includes(authUser.id));
+            return { groupId: log.conference!.groupId, groupName: member ? chatGroup!.name : log.conference!.groupName, groupPhoto: member ? chatGroup!.photo || '' : '', member, live };
+          })() } : {})
         };
       }
       return {
@@ -3382,7 +3388,12 @@ const conferenceRoutes = registerConferenceRoutes(app, {
   getAuthUser: req => getAuthUser(req),
   sendToUser: (userId, data) => socketManager.sendToUser(userId, data),
   pushTo,
-  video: () => learningClasses.video
+  video: () => learningClasses.video,
+  // Calls history: the same row as the call goes on; everyone in it refreshes their Calls list.
+  saveCallLog(log) {
+    if (!db.upsertCallLog(log)) return;
+    for (const person of log.group?.participants || []) socketManager.sendToUser(person.id, { type: 'call_history_changed', callId: log.id });
+  }
 });
 
 // ----- Login security (Settings > Security & Privacy): sessions, login alerts, 2-step login -----

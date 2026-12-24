@@ -2,7 +2,7 @@
 // microphones join one group call through a real LiveKit server running on this computer
 // (LIVEKIT_SERVER_BIN, built from LiveKit's official source; the test is skipped when it is not there).
 // Checks: ringing (accept, decline, ring again), the call screen, each person receives the others' video frames and audio, the active speaker,
-// mute, camera off, leave and "End call for everyone". Nothing leaves this computer.
+// mute, camera off, leave and "End call for everyone", then the call in the Calls tab. Nothing leaves this computer.
 //
 // The app server keeps its usual test LiveKit stand-in (same test key); only the address in the join reply
 // is pointed at the local LiveKit, so the tickets the server signs are checked by real LiveKit.
@@ -227,6 +227,19 @@ describe('Echat Conference with real audio and video (local LiveKit)', { skip: S
       assert.ok(await waitFor(async () => !(await B.$('[data-testid=conference-screen]')), 10000), 'Bai\'s call ended');
       assert.ok(await waitFor(async () => !(await B.$('[data-testid=conference-join]')), 10000), 'no Join after the end');
       assert.equal((await call(ama, 'GET', `/api/chat-groups/${groupId}/conference`)).json.conference, null);
+
+      // Calls tab: the group call, as Ama saw it (incoming, joined, how long), with who was in it.
+      await A.evaluate(() => [...document.querySelectorAll('[data-testid=chat-nav-bar] button')].find(button => /Calls/.test(button.innerText)).click());
+      assert.ok(await waitFor(async () => A.evaluate(() => [...document.querySelectorAll('[data-testid=call-row][data-group=yes]')].some(row => /Real call crew/.test(row.innerText))), 15000), 'the group call is in Calls');
+      const row = await A.evaluate(() => [...document.querySelectorAll('[data-testid=call-row][data-group=yes]')].find(item => /Real call crew/.test(item.innerText)).innerText);
+      assert.match(row, /Incoming group video call/);
+      assert.match(row, /\d+:\d\d/, 'with how long Ama was in it');
+      await A.screenshot({ path: path.join(SHOTS, 'conference-calls-tab-phone.png') });
+      await A.evaluate(() => [...document.querySelectorAll('[data-testid=call-row][data-group=yes]')].find(item => /Real call crew/.test(item.innerText)).querySelector('button').click());
+      await A.waitForSelector('[data-testid=group-call-sheet]', { timeout: 5000 });
+      const sheet = await A.$eval('[data-testid=group-call-sheet]', el => el.innerText);
+      assert.ok(/Conf Host Real/.test(sheet) && /Started the call/.test(sheet) && /Conf Bai Real/.test(sheet) && /Joined/.test(sheet), sheet);
+      assert.ok(await A.$('[data-testid=group-call-again]'), 'Call the group again');
       for (const run of runs) assert.deepEqual(run.errors, [], 'no page errors');
     } finally {
       for (const run of runs) await run.browser.close().catch(() => {});

@@ -9,6 +9,8 @@ import { lazyPage } from '../utils/lazyPage';
 import { useBackButton } from '../hooks/useBackButton';
 import { CHANNEL_EVENT, channelReportsApi, channelsApi, isEchatTeam } from '../services/channels';
 import type { User } from '../types';
+import { useAuth } from '../context/AuthContext';
+import { friendlyError } from '../services/friendlyError';
 
 
 /**
@@ -131,6 +133,7 @@ type CallFilter = 'all' | 'missed';
 
 /** "Ana, Ben +2": the other people of a group call. */
 const groupNames = (call: CallHistoryItem) => {
+  if (call.conference) return call.conference.groupName;
   const names = (call.group?.people || []).map(person => person.user.name.split(' ')[0] || person.user.name);
   return names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ') || 'Group call';
 };
@@ -138,6 +141,11 @@ const GROUP_OUTCOME: Record<string, string> = { joined: 'Joined', invited: 'Ring
 
 /** Two faces of a group call, one over the other. */
 const GroupFaces: React.FC<{ call: CallHistoryItem }> = ({ call }) => {
+  // Echat Conference: the group's own photo (or the grey group icon). Drawn here, not imported from the group
+  // chat files, so the Calls tab never pulls the group chat code into its own bundle.
+  if (call.conference) return call.conference.groupPhoto
+    ? <img src={call.conference.groupPhoto} alt={call.conference.groupName} className="h-12 w-12 shrink-0 rounded-full object-cover" />
+    : <span role="img" aria-label={call.conference.groupName} className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#E4E6EB] text-[#8A8D91]"><Users size={24} strokeWidth={2.25} /></span>;
   const [first, second] = call.group?.people || [];
   if (!second) return <UserAvatar src={first?.user.avatar} name={first?.user.name || 'Group call'} size={48} />;
   return (
@@ -149,7 +157,7 @@ const GroupFaces: React.FC<{ call: CallHistoryItem }> = ({ call }) => {
 };
 
 /** A group call opened from Calls: who was in it, and a message or call button for each of them. */
-const GroupCallSheet: React.FC<{ call: CallHistoryItem; onClose: () => void; onOpenChat: (user: User) => void }> = ({ call, onClose, onOpenChat }) => {
+const GroupCallSheet: React.FC<{ call: CallHistoryItem; onClose: () => void; onOpenChat: (user: User) => void; onCallGroup: (call: CallHistoryItem) => void }> = ({ call, onClose, onOpenChat, onCallGroup }) => {
   const { startCall } = useSocket();
   useBackButton(true, onClose, 'group-call-sheet');
   const line = callLine(call);
@@ -158,7 +166,7 @@ const GroupCallSheet: React.FC<{ call: CallHistoryItem; onClose: () => void; onO
       <div className="max-h-[85dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white pb-[max(12px,env(safe-area-inset-bottom))] sm:rounded-2xl" onClick={event => event.stopPropagation()}>
         <div className="flex items-start gap-3 px-4 pb-2 pt-4">
           <div className="min-w-0 flex-1">
-            <p id="group-call-title" className="text-[17px] font-bold text-[#1A1A1A]">Group call</p>
+            <p id="group-call-title" className="truncate text-[17px] font-bold text-[#1A1A1A]">{call.conference ? call.conference.groupName : 'Group call'}</p>
             <p className={`mt-0.5 flex items-center gap-1 text-[13px] ${line.missed ? 'text-[#C62828]' : 'text-[#65676B]'}`}>
               <line.icon size={14} aria-hidden="true" />{line.label} · {callDay(call.startedAt)}, {clock(call.startedAt)}{call.duration !== null ? ` · ${callLength(call.duration)}` : ''}
             </p>
@@ -180,7 +188,9 @@ const GroupCallSheet: React.FC<{ call: CallHistoryItem; onClose: () => void; onO
             </li>
           ))}
         </ul>
-        <p className="px-4 pb-2 pt-1 text-[12px] text-[#65676B]">To call the group again, call one person, then tap Add person.</p>
+        {call.conference
+          ? call.conference.member && <div className="px-4 pb-2 pt-2"><button type="button" onClick={() => { onClose(); onCallGroup(call); }} data-testid="group-call-again" className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[15px] font-semibold text-white active:bg-[#094A33]">{call.callType === 'video' ? <Video size={19} /> : <Phone size={18} />}{call.conference.live ? 'Join the call' : 'Call the group again'}</button></div>
+          : <p className="px-4 pb-2 pt-1 text-[12px] text-[#65676B]">To call the group again, call one person, then tap Add person.</p>}
       </div>
     </div>
   );
@@ -206,6 +216,15 @@ export const CallsTab: React.FC<{ onOpenChat: (user: User) => void }> = ({ onOpe
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<CallFilter>('all');
   const [openGroup, setOpenGroup] = useState<CallHistoryItem | null>(null);
+  const { user } = useAuth();
+  const [callNote, setCallNote] = useState('');
+  useEffect(() => { if (!callNote) return; const timer = window.setTimeout(() => setCallNote(''), 4000); return () => window.clearTimeout(timer); }, [callNote]);
+  /** Echat Conference: call the group again (or join its call while it is on). */
+  const onCallGroup = (call: CallHistoryItem) => {
+    if (!call.conference || !user) return;
+    const groupId = call.conference.groupId;
+    void import('../services/conference').then(module => module.callGroup(groupId, call.callType, user.id)).catch(problem => setCallNote(friendlyError(problem, 'Could not start the call. Please try again.')));
+  };
   /** Older pages were loaded: a refresh of the newest page must not hide "Load older calls" state. */
   const olderLoaded = useRef(false);
   const offlineText = 'You are offline. Your calls will show when you are back online.';
@@ -309,7 +328,12 @@ export const CallsTab: React.FC<{ onOpenChat: (user: User) => void }> = ({ onOpe
                     {call.duration !== null && <span className="mt-0.5 block" aria-label={`Length ${callLength(call.duration)}`}>{callLength(call.duration)}</span>}
                   </span>
                 </button>
-                {call.group
+                {call.conference?.member
+                  ? <button type="button" onClick={() => onCallGroup(call)} aria-label={call.conference.live ? `Join the call in ${call.conference.groupName}` : `${call.callType === 'video' ? 'Video call' : 'Voice call'} ${call.conference.groupName}`}
+                    className={call.conference.live ? 'mr-1 flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#0B5C3F] px-3.5 text-[14px] font-semibold text-white' : 'mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-[#0B5C3F] hover:bg-[#E7F1EC]'} data-testid="call-group">
+                    {call.conference.live ? <>{call.callType === 'video' ? <Video size={16} /> : <Phone size={16} />}Join</> : call.callType === 'video' ? <Video size={21} /> : <Phone size={20} />}
+                  </button>
+                  : call.group
                   ? <button type="button" onClick={() => setOpenGroup(call)} aria-label={`People in the group call with ${groupNames(call)}`}
                     className="mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-[#0B5C3F] hover:bg-[#E7F1EC]" data-testid="call-people"><Users size={21} /></button>
                   : <button type="button" onClick={() => void startCall(call.partner.id, call.partner.name, call.partner.avatar, call.callType)} aria-label={`${call.callType === 'video' ? 'Video call' : 'Voice call'} ${call.partner.name}`}
@@ -321,7 +345,8 @@ export const CallsTab: React.FC<{ onOpenChat: (user: User) => void }> = ({ onOpe
           );
         })}
       </ul>
-      {openGroup && <GroupCallSheet call={openGroup} onClose={() => setOpenGroup(null)} onOpenChat={onOpenChat} />}
+      {openGroup && <GroupCallSheet call={openGroup} onClose={() => setOpenGroup(null)} onOpenChat={onOpenChat} onCallGroup={onCallGroup} />}
+      {callNote && <p role="status" data-testid="calls-note" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[150] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-medium text-white">{callNote}</p>}
       {hasMore && calls !== null && (
         <div className="px-4 pb-6 pt-1">
           <button type="button" onClick={() => void loadOlder()} disabled={loadingOlder} data-testid="calls-load-older"

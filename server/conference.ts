@@ -15,7 +15,7 @@ import type { Express, Request, Response } from 'express';
 import { db } from './db.js';
 import { realAvatar } from './avatar.js';
 import type { PushPayload } from './push.js';
-import type { ChatGroup, User } from './types.js';
+import type { CallLog, ChatGroup, GroupCallParticipant, User } from './types.js';
 
 export interface ConferenceVideo {
   url: string;
@@ -30,8 +30,8 @@ export interface ConferenceDeps {
   pushTo(userIds: string[], payload: Omit<PushPayload, 'badge'>): void;
   /** LiveKit (null when it is not set up on the server). */
   video(): ConferenceVideo | null;
-  /** The call ended: one line in everyone's Calls history (Stage 3). */
-  onEnded?(conference: Conference): void;
+  /** Save the call in Calls history (the same row, updated as people join, leave or decline). */
+  saveCallLog?(log: CallLog): void;
 }
 
 export interface ConferenceSeat { joinedAt: number; leftAt?: number; inCall: boolean }
@@ -45,8 +45,10 @@ export interface Conference {
   endedAt?: number;
   /** Everyone who joined, and whether they are in the call now. */
   seats: Record<string, ConferenceSeat>;
-  /** Members rung when it started. */
+  /** Members rung (when it started, or again). */
   rang: string[];
+  /** Said no to the ring (and never joined). */
+  declined: string[];
 }
 
 const ID_PATTERN = /^[\w-]{1,80}$/;
@@ -76,6 +78,29 @@ export function registerConferenceRoutes(app: Express, deps: ConferenceDeps) {
     ...(conference.endedAt ? { endedAt: conference.endedAt } : {}),
     inCall: inCall(conference)
   });
+  /** Calls history: one row per call, for everyone rung or in it; what happened for each person. */
+  const record = (conference: Conference) => {
+    if (!deps.saveCallLog) return;
+    const ids = Array.from(new Set([conference.startedBy, ...conference.rang, ...Object.keys(conference.seats)]));
+    const participants: GroupCallParticipant[] = ids.map(id => {
+      const seat = conference.seats[id];
+      if (seat) return { id, outcome: 'joined', joinedAt: seat.joinedAt, ...(seat.leftAt ? { leftAt: seat.leftAt } : {}) };
+      return { id, outcome: conference.declined.includes(id) ? 'declined' : 'invited', invitedBy: conference.startedBy, invitedAt: conference.startedAt };
+    });
+    const joinedOthers = participants.some(person => person.id !== conference.startedBy && person.joinedAt);
+    const group = db.getChatGroup(conference.groupId);
+    try {
+      deps.saveCallLog({
+        id: conference.id, callerId: conference.startedBy, receiverId: '', callType: conference.kind, startedAt: conference.startedAt,
+        status: joinedOthers ? 'answered' : conference.endedAt ? 'missed' : 'ringing',
+        ...(conference.endedAt ? { endedAt: conference.endedAt } : {}),
+        group: { participants },
+        conference: { groupId: conference.groupId, groupName: group?.name || 'Group' }
+      });
+    } catch (error) {
+      console.warn('[Conference] not saved in call history', (error as Error)?.message);
+    }
+  };
   const tellMembers = (group: ChatGroup, data: Record<string, unknown>, except?: string) => {
     for (const id of group.members) if (id !== except) deps.sendToUser(id, data);
   };
@@ -90,7 +115,7 @@ export function registerConferenceRoutes(app: Express, deps: ConferenceDeps) {
     await deps.video()?.endRoom(conference.room).catch(error => console.warn('[Conference] could not close the call room', (error as Error)?.message));
     const group = db.getChatGroup(conference.groupId);
     if (group) tellMembers(group, { type: 'conference_ended', groupId: conference.groupId, conference: present(conference), reason });
-    deps.onEnded?.(conference);
+    record(conference);
   };
   /** Nobody left in the call: wait a little (someone may be reconnecting), then end it. */
   const checkEmpty = (conference: Conference) => {
@@ -131,7 +156,7 @@ export function registerConferenceRoutes(app: Express, deps: ConferenceDeps) {
     const started = !conference;
     if (!conference) {
       const id = `conf_${crypto.randomBytes(10).toString('hex')}`;
-      conference = { id, groupId: group.id, room: `echat-conf-${group.id}-${id}`, kind, startedBy: user.id, startedAt: Date.now(), seats: {}, rang: group.members.filter(member => member !== user.id) };
+      conference = { id, groupId: group.id, room: `echat-conf-${group.id}-${id}`, kind, startedBy: user.id, startedAt: Date.now(), seats: {}, rang: group.members.filter(member => member !== user.id), declined: [] };
       active.set(group.id, conference);
     }
     let ticket: string;
@@ -142,6 +167,7 @@ export function registerConferenceRoutes(app: Express, deps: ConferenceDeps) {
       return res.status(503).json({ error: 'Group calls are not available right now. Please try again later.', code: 'ticket' });
     }
     seatIn(conference, user.id);
+    record(conference);
     if (started) {
       tellMembers(group, { type: 'conference_started', groupId: group.id, groupName: group.name, groupPhoto: group.photo || '', from: { id: user.id, name: user.name, avatar: realAvatar(user.avatar) || '' }, conference: present(conference) }, user.id);
       deps.pushTo(conference.rang, { kind: 'message', title: group.name, body: `${user.name} is calling the group (${kind === 'video' ? 'video' : 'voice'})`, url: `/chat?group=${encodeURIComponent(group.id)}&conference=1`, tag: `conf-${conference.id}` });
@@ -163,6 +189,7 @@ export function registerConferenceRoutes(app: Express, deps: ConferenceDeps) {
     try { ticket = await ticketFor(video, conference, user); }
     catch { return res.status(503).json({ error: 'Could not join the call. Please try again.', code: 'ticket' }); }
     seatIn(conference, user.id);
+    record(conference);
     tellMembers(group, { type: 'conference_updated', groupId: group.id, conference: present(conference) });
     res.json({ conference: present(conference), url: video.url, ticket });
   });
@@ -175,7 +202,8 @@ export function registerConferenceRoutes(app: Express, deps: ConferenceDeps) {
     if (!conference) return res.json({ ok: true, ended: true });
     const seat = conference.seats[user.id];
     if (seat?.inCall) { seat.inCall = false; seat.leftAt = Date.now(); }
-    if (req.body?.declined === true && !seat) conference.rang = conference.rang.filter(id => id !== user.id);
+    if (req.body?.declined === true && !seat && !conference.declined.includes(user.id)) conference.declined.push(user.id);
+    record(conference);
     tellMembers(group, { type: 'conference_updated', groupId: group.id, conference: present(conference) });
     checkEmpty(conference);
     res.json({ ok: true, conference: present(conference) });
@@ -201,8 +229,10 @@ export function registerConferenceRoutes(app: Express, deps: ConferenceDeps) {
     for (const id of targets) {
       lastRing.set(`${conference.id}:${id}`, now);
       if (!conference.rang.includes(id)) conference.rang.push(id);
+      conference.declined = conference.declined.filter(person => person !== id);
       deps.sendToUser(id, { type: 'conference_started', groupId: group.id, groupName: group.name, groupPhoto: group.photo || '', from: { id: user.id, name: user.name, avatar: realAvatar(user.avatar) || '' }, conference: present(conference), again: true });
     }
+    if (targets.length) record(conference);
     if (targets.length) deps.pushTo(targets, { kind: 'message', title: group.name, body: `${user.name} is calling you to the group ${conference.kind === 'video' ? 'video' : 'voice'} call`, url: `/chat?group=${encodeURIComponent(group.id)}&conference=1`, tag: `conf-${conference.id}` });
     res.json({ rung: targets });
   });
@@ -231,9 +261,12 @@ export function registerConferenceRoutes(app: Express, deps: ConferenceDeps) {
         void deps.video()?.removePerson?.(conference.room, userId).catch(error => console.warn('[Conference] could not remove from the call room', (error as Error)?.message));
         const group = db.getChatGroup(groupId);
         if (group) tellMembers(group, { type: 'conference_updated', groupId, conference: present(conference) });
+        record(conference);
         checkEmpty(conference);
       }
     },
-    activeFor: (groupId: string) => active.get(groupId) || null
+    activeFor: (groupId: string) => active.get(groupId) || null,
+    /** Is this call (by its history id) still going? */
+    isLive: (conferenceId: string) => [...active.values()].some(item => item.id === conferenceId)
   };
 }
