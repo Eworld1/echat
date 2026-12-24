@@ -107,7 +107,7 @@ app.use('/api', (req: Request, res: Response, next: express.NextFunction) => {
   });
 });
 
-app.use('/api', originCheck(CORS_ORIGINS)); // CSRF: changes only from the eChat app
+app.use('/api', originCheck(CORS_ORIGINS)); // CSRF: changes only from the Echat app
 app.use(hideServerErrors); // 500 answers never show server details
 app.use(express.json({ limit: '3mb' })); // 2 MB binary payload plus base64 and JSON overhead
 app.use(express.urlencoded({ extended: true, limit: '3mb' }));
@@ -678,7 +678,7 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
   try {
     const { name, email, password, dob, avatar, bio, location, termsAccepted } = req.body;
     // The account is created on Firebase first. Only the person holding that login may create (or
-    // upgrade) the eChat record with the same id and email - nobody can claim someone else's.
+    // upgrade) the Echat record with the same id and email - nobody can claim someone else's.
     const proof = String(req.get('x-firebase-id-token') || '');
     const owner = proof ? await verifyIdTokenCached(proof).catch(() => null) : null;
     if (!owner) return res.status(401).json({ error: 'Please log in again.', code: 'session-expired' });
@@ -697,7 +697,7 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
 
     // Task 4: User cannot create account without checking Terms & Conditions
     if (!termsAccepted) {
-      return res.status(400).json({ error: 'You must read and agree to the EChat Terms & Conditions to create an account.' });
+      return res.status(400).json({ error: 'You must read and agree to the Echat Terms & Conditions to create an account.' });
     }
 
     const cleanEmail = email.toLowerCase().trim();
@@ -714,7 +714,7 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
     const reservedKeywords = ['echat official', 'super admin', 'developer', 'moderator', 'system admin', 'verified staff', 'official admin'];
     const lowerName = name.toLowerCase().trim();
     if (reservedKeywords.some(kw => lowerName.includes(kw))) {
-      return res.status(400).json({ error: 'Prohibited Name: Impersonating EChat staff or developers violates Terms & Conditions.' });
+      return res.status(400).json({ error: 'Prohibited Name: Impersonating Echat staff or developers violates Terms & Conditions.' });
     }
 
     const birthDate = new Date(dob);
@@ -900,7 +900,7 @@ async function verifyIdTokenCached(token: string) {
   verifiedTokens.set(token, value);
   return value;
 }
-/** True when the token's Firebase account is this eChat user (links older accounts by verified email once). */
+/** True when the token's Firebase account is this Echat user (links older accounts by verified email once). */
 async function tokenOwnsUser(userId: string, token: string): Promise<boolean> {
   if (!token) return false;
   const user = db.getUserById(userId);
@@ -986,7 +986,7 @@ app.post('/api/net-test', express.raw({ type: () => true, limit: '1mb' }), (req:
 
 /**
  * "Download" for phones that can't reach the photo host directly (some networks block it): the server
- * fetches the eChat photo / video and hands it over as a file. Only eChat's own media, signed-in members only.
+ * fetches the Echat photo / video and hands it over as a file. Only Echat's own media, signed-in members only.
  */
 app.get('/api/media/download', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
@@ -1003,7 +1003,7 @@ app.get('/api/media/download', async (req: Request, res: Response) => {
     if (size > 150 * 1024 * 1024) return res.status(413).json({ error: 'This file is too large to save.' });
     res.setHeader('Content-Type', type);
     if (size) res.setHeader('Content-Length', String(size));
-    res.setHeader('Content-Disposition', 'attachment; filename="eChat-media"');
+    res.setHeader('Content-Disposition', 'attachment; filename="Echat-media"');
     res.setHeader('Cache-Control', 'private, max-age=300');
     const { Readable } = await import('node:stream');
     Readable.fromWeb(response.body as unknown as import('node:stream/web').ReadableStream).pipe(res);
@@ -1161,7 +1161,7 @@ app.post('/api/verify/reset/confirm', verifyRoute(async req => {
 }));
 // Old token endpoints: removed for security.
 app.post(['/api/auth/forgot-password', '/api/auth/reset-password'], (_req: Request, res: Response) => {
-  res.status(410).json({ error: 'Please update eChat and use "Forgot password?" again.' });
+  res.status(410).json({ error: 'Please update Echat and use "Forgot password?" again.' });
 });
 
 app.get('/api/auth/me', (req: Request, res: Response) => {
@@ -1225,10 +1225,10 @@ app.get('/api/users-public', (req: Request, res: Response) => {
 
 /**
  * Security & Privacy > Profile (Public / Friends / Only Me): who may see this person's posts, reels and
- * friends on their profile. The person themself and eChat admins always can.
+ * friends on their profile. The person themself and Echat admins always can.
  */
 function canSeeProfile(owner: User, viewer: User | null): boolean {
-  // Blocked (either way): the profile can't be seen at all (eChat admins still can).
+  // Blocked (either way): the profile can't be seen at all (Echat admins still can).
   if (viewer && viewer.id !== owner.id && !isAdminUser(viewer) && db.isBlockedBetween(owner.id, viewer.id)) return false;
   const setting = owner.privacySettings?.profileVisibility || 'public';
   if (setting === 'public') return true;
@@ -1331,7 +1331,7 @@ app.put('/api/users/:id', (req: Request, res: Response) => {
     const reservedKeywords = ['echat official', 'super admin', 'developer', 'moderator', 'system admin', 'verified staff', 'official admin'];
     const lowerName = String(name).toLowerCase().trim();
     if (reservedKeywords.some(kw => lowerName.includes(kw))) {
-      return res.status(400).json({ error: 'Prohibited Name: Impersonating EChat staff or developers violates Terms & Conditions.' });
+      return res.status(400).json({ error: 'Prohibited Name: Impersonating Echat staff or developers violates Terms & Conditions.' });
     }
   }
 
@@ -1481,7 +1481,7 @@ function notifyMentions(author: User, people: { id: string }[], message: string,
     if (db.getNotifications(person.id).some(n => n.type === 'post_tag' && n.actorId === author.id && n.targetId === targetId && n.message === message)) continue;
     const notification = db.addNotification({ userId: person.id, actorId: author.id, type: 'post_tag', message, targetId, ...(commentId ? { commentId } : {}), ...(link ? { link } : {}), read: false });
     socketManager.sendToUser(person.id, { type: 'new_notification', notification: populateNotification(notification) });
-    pushTo([person.id], { kind: 'activity', title: 'eChat', body: message, url: link || postUrl(targetId, commentId), tag: `tag-${targetId}`, icon: pushIcon(author.avatar) });
+    pushTo([person.id], { kind: 'activity', title: 'Echat', body: message, url: link || postUrl(targetId, commentId), tag: `tag-${targetId}`, icon: pushIcon(author.avatar) });
   }
 }
 
@@ -1602,20 +1602,20 @@ app.get('/api/preview/post/:id', (req: Request, res: Response) => {
   if (photoPost) {
     const owner = db.getUserById(photoPost[1]);
     if (!owner) return res.status(404).json({ error: 'Post not found' });
-    return res.json({ kind: 'post', title: `${owner.name} updated their profile picture`, description: `See ${owner.name}'s new profile picture on eChat.`, image: previewAbsolute(req, owner.avatar), author: owner.name });
+    return res.json({ kind: 'post', title: `${owner.name} updated their profile picture`, description: `See ${owner.name}'s new profile picture on Echat.`, image: previewAbsolute(req, owner.avatar), author: owner.name });
   }
   const post = db.getPostById(id);
   if (!post || post.privacy !== 'public') return res.status(404).json({ error: 'Post not found' });
   const author = db.getUserById(post.authorId);
   const page = post.pageId ? db.getPageById(post.pageId) : null;
-  const name = page?.name || author?.name || 'eChat user';
+  const name = page?.name || author?.name || 'Echat user';
   const images = [post.mediaType === 'video' ? post.thumbnailUrl : post.mediaUrl, ...(Array.isArray(post.mediaUrls) ? post.mediaUrls : []), post.thumbnailUrl]
     .filter((url): url is string => typeof url === 'string' && Boolean(url) && !/\.(mp4|mov|webm|m4v)(\?|$)/i.test(url));
   const firstLine = previewText(String(post.content || '').split('\n').find(line => line.trim()) || '', 200);
   res.json({
     kind: 'post',
-    title: firstLine ? `${name} on eChat: "${previewText(firstLine, 70)}"` : `${name} shared a ${post.mediaType === 'video' ? 'video' : post.mediaType === 'image' ? 'photo' : 'post'} on eChat`,
-    description: firstLine || `See ${name}'s post on eChat.`,
+    title: firstLine ? `${name} on Echat: "${previewText(firstLine, 70)}"` : `${name} shared a ${post.mediaType === 'video' ? 'video' : post.mediaType === 'image' ? 'photo' : 'post'} on Echat`,
+    description: firstLine || `See ${name}'s post on Echat.`,
     image: previewAbsolute(req, images[0] || author?.avatar || ''),
     author: name,
     video: post.mediaType === 'video'
@@ -1625,7 +1625,7 @@ app.get('/api/preview/user/:id', (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'public, max-age=300');
   const user = db.getUserById(String(req.params.id || ''));
   if (!user || (user as { isBlocked?: boolean }).isBlocked) return res.status(404).json({ error: 'User not found' });
-  res.json({ kind: 'user', title: `${user.name} | eChat`, description: previewText(user.bio || '', 200) || `${user.name} is on eChat. Chat, stream and connect.`, image: previewAbsolute(req, user.avatar), author: user.name });
+  res.json({ kind: 'user', title: `${user.name} | Echat`, description: previewText(user.bio || '', 200) || `${user.name} is on Echat. Chat, stream and connect.`, image: previewAbsolute(req, user.avatar), author: user.name });
 });
 
 app.get('/api/posts', (req: Request, res: Response) => {
@@ -1905,7 +1905,7 @@ app.post('/api/posts/:id/comment', (req: Request, res: Response) => {
     const message = `${authUser.name} replied to your comment`;
     const replyNote = db.addNotification({ userId: target.authorId, actorId: authUser.id, type: 'post_comment', message, targetId: result.post.id, commentId: result.comment.id, read: false });
     socketManager.sendToUser(target.authorId, { type: 'new_notification', notification: populateNotification(replyNote) });
-    pushTo([target.authorId], { kind: 'activity', title: 'eChat', body: message, url: postUrl(result.post.id, result.comment.id), tag: `reply-${result.comment.id}`, icon: pushIcon(authUser.avatar) });
+    pushTo([target.authorId], { kind: 'activity', title: 'Echat', body: message, url: postUrl(result.post.id, result.comment.id), tag: `reply-${result.comment.id}`, icon: pushIcon(authUser.avatar) });
   }
   const mentions = findMentions(text, req.body.mentionIds, authUser);
   if (mentions.length) {
@@ -2001,7 +2001,7 @@ app.post('/api/posts/:id/share', (req: Request, res: Response) => {
       return res.status(201).json({ success: true, post: populatedShared, sharesCount: db.getPostById(rootId)?.sharesCount });
     }
 
-    // Sent to another app (WhatsApp, Facebook...): not counted. The share count is only real eChat shares
+    // Sent to another app (WhatsApp, Facebook...): not counted. The share count is only real Echat shares
     // (a saved post on someone's timeline), so "2 shares" always matches the people in the shares list.
     res.json({ success: true, sharesCount: original.sharesCount || 0 });
   } catch (e: any) {
@@ -2544,7 +2544,7 @@ async function deliverDm(sender: User, receiverId: string, text: string, notifyT
     socketManager.sendToUser(receiverId, { type: 'direct_message', message, partner: db.sanitizeUser(sender, receiverId) });
     const notif = db.upsertMessageNotification(receiverId, sender.id, notifyText);
     socketManager.sendToUser(receiverId, { type: 'new_notification', notification: populateNotification(notif) });
-    pushTo([receiverId], { kind: 'message', title: 'eChat Marketplace', body: notifyText, url: `/messages?chat=${encodeURIComponent(sender.id)}`, tag: `chat-${sender.id}`, icon: pushIcon(sender.avatar) });
+    pushTo([receiverId], { kind: 'message', title: 'Echat Marketplace', body: notifyText, url: `/messages?chat=${encodeURIComponent(sender.id)}`, tag: `chat-${sender.id}`, icon: pushIcon(sender.avatar) });
   }
   return message;
 }
@@ -2612,7 +2612,7 @@ app.post('/api/market/listings/:id/contact', async (req: Request, res: Response)
   const listing = await loadListing(String(req.params.id || ''));
   if (!listing) return res.status(404).json({ error: 'This listing is no longer available.' });
   const seller = sellerOf(listing);
-  if (!seller) return res.status(404).json({ error: 'This seller is no longer on eChat.' });
+  if (!seller) return res.status(404).json({ error: 'This seller is no longer on Echat.' });
   if (seller.id === authUser.id) return res.status(400).json({ error: 'This is your own listing.' });
   if (db.isBlockedBetween(seller.id, authUser.id)) return res.status(403).json({ error: 'You cannot message this seller.' });
   try { const sent = await ensureListingCard(authUser, seller, listing); res.json({ sellerId: seller.id, sent }); }
@@ -2631,7 +2631,7 @@ app.post('/api/market/listings/:id/offers', async (req: Request, res: Response) 
   const listing = await loadListing(String(req.params.id || ''));
   if (!listing || listing.status === 'sold' || listing.status === 'hidden') return res.status(404).json({ error: 'This listing is no longer available.' });
   const seller = sellerOf(listing);
-  if (!seller) return res.status(404).json({ error: 'This seller is no longer on eChat.' });
+  if (!seller) return res.status(404).json({ error: 'This seller is no longer on Echat.' });
   if (seller.id === authUser.id) return res.status(400).json({ error: 'You cannot make an offer on your own listing.' });
   if (db.isBlockedBetween(seller.id, authUser.id)) return res.status(403).json({ error: 'You cannot message this seller.' });
   try {
@@ -2788,7 +2788,7 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     const quoted = (await findChatMessage(req.body.replyToId))?.message;
     const sameChat = quoted && ((quoted.senderId === authUser.id && quoted.receiverId === receiverId) || (quoted.senderId === receiverId && quoted.receiverId === authUser.id));
     if (quoted && sameChat && visibleDm(authUser.id, quoted)) {
-      replyTo = { id: quoted._id, senderId: quoted.senderId, senderName: db.getUserById(quoted.senderId)?.name || 'EChat user', preview: messagePreview(quoted) };
+      replyTo = { id: quoted._id, senderId: quoted.senderId, senderName: db.getUserById(quoted.senderId)?.name || 'Echat user', preview: messagePreview(quoted) };
     }
   }
   const message = {
@@ -2842,7 +2842,7 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
         const notif = db.upsertMessageNotification(receiverId, authUser.id, lockedForReceiver ? 'New message in a locked chat' : `${authUser.name}: ${preview}`);
         socketManager.sendToUser(receiverId, { type: 'new_notification', notification: populateNotification(notif) });
         pushTo([receiverId], lockedForReceiver
-          ? { kind: 'message', title: 'eChat', body: 'New message', url: '/messages', tag: 'chat-locked', icon: pushIcon('') }
+          ? { kind: 'message', title: 'Echat', body: 'New message', url: '/messages', tag: 'chat-locked', icon: pushIcon('') }
           : { kind: 'message', title: authUser.name, body: preview, url: `/messages?chat=${encodeURIComponent(authUser.id)}`, tag: `chat-${authUser.id}`, icon: pushIcon(authUser.avatar) });
       }
       // Chat with EWORLD / E-Chat Admin: the E-Chat Assistant answers in a moment (unless the admin took over).
@@ -2998,7 +2998,7 @@ chatCards = registerChatCardRoutes(app, {
       // Locked chat: the notification never says what it is about.
       const locked = (db.getUserById(id)?.security?.advanced?.lockedChats || []).includes(partnerId);
       pushTo([id], locked
-        ? { kind: 'message', title: 'eChat', body: 'New message', url: '/messages', tag: 'chat-locked' }
+        ? { kind: 'message', title: 'Echat', body: 'New message', url: '/messages', tag: 'chat-locked' }
         : { kind: 'message', title: partner?.name || 'Echat', body, url: `/messages?chat=${encodeURIComponent(partnerId)}`, tag, icon: pushIcon(partner?.avatar) });
     }
   },
@@ -3337,7 +3337,7 @@ app.post('/api/users/:id/block', (req: Request, res: Response) => {
   res.json({ blockedUsers });
 });
 
-// ----- eChat Learning (its own module and collections; off unless LEARNING_ENABLED is set) -----
+// ----- Echat Learning (its own module and collections; off unless LEARNING_ENABLED is set) -----
 // Private lesson files on Cloudflare R2 (keys only in the server environment; checked at start).
 const learningFiles = createFileStorage();
 learningFiles.start();
@@ -3432,9 +3432,9 @@ function sendLoginAlert(user: User, session: SessionRecord, what: string, always
   socketManager.sendToUser(user.id, { type: 'new_notification', notification: populateNotification(notification) });
   if ((alwaysEmail || user.security?.loginAlerts !== false) && realEmail(user.email) && emailConfigured()) {
     const when = new Date().toUTCString();
-    const text = `Hi ${user.name},\n\n${what} on your eChat account.\n\nDevice: ${session.name}\n${session.country ? `Country: ${countryName(session.country)}\n` : ''}Network: ${maskIp(session.ip)}\nTime: ${when}\n\nIf this was you, you can ignore this email.\nIf it wasn't you, open eChat > Settings > Security & Privacy, log out that device and change your password.\n\nFrom Eworld (LEK GOD)`;
-    const html = `<p>Hi ${user.name.replace(/[<>&]/g, '')},</p><p><b>${what}</b> on your eChat account.</p><p>Device: ${session.name}<br/>${session.country ? `Country: ${countryName(session.country)}<br/>` : ''}Network: ${maskIp(session.ip)}<br/>Time: ${when}</p><p>If this was you, you can ignore this email.<br/>If it wasn't you, open eChat &gt; Settings &gt; Security &amp; Privacy, log out that device and change your password.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>`;
-    void sendPlainEmail(user.email, `eChat security alert: ${what.toLowerCase()}`, text, html).catch(() => {});
+    const text = `Hi ${user.name},\n\n${what} on your Echat account.\n\nDevice: ${session.name}\n${session.country ? `Country: ${countryName(session.country)}\n` : ''}Network: ${maskIp(session.ip)}\nTime: ${when}\n\nIf this was you, you can ignore this email.\nIf it wasn't you, open Echat > Settings > Security & Privacy, log out that device and change your password.\n\nFrom Eworld (LEK GOD)`;
+    const html = `<p>Hi ${user.name.replace(/[<>&]/g, '')},</p><p><b>${what}</b> on your Echat account.</p><p>Device: ${session.name}<br/>${session.country ? `Country: ${countryName(session.country)}<br/>` : ''}Network: ${maskIp(session.ip)}<br/>Time: ${when}</p><p>If this was you, you can ignore this email.<br/>If it wasn't you, open Echat &gt; Settings &gt; Security &amp; Privacy, log out that device and change your password.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>`;
+    void sendPlainEmail(user.email, `Echat security alert: ${what.toLowerCase()}`, text, html).catch(() => {});
   }
 }
 
@@ -3450,7 +3450,7 @@ function securityGate(req: Request, userId: string, tokenAuthTime: number, path:
   const deviceId = validDeviceId(req.get('x-device-id'));
   const needsCode = { status: 403, body: { error: 'Enter your 2-step login code to continue.', code: '2fa-required' } };
   // A login that was logged out / unlinked stays refused, even if the device stops sending its device id.
-  if ((security.revokedAuthTimes || []).includes(tokenAuthTime)) return { status: 401, body: { error: 'This device was logged out of your eChat account. Please log in again.', code: 'session-revoked' } };
+  if ((security.revokedAuthTimes || []).includes(tokenAuthTime)) return { status: 401, body: { error: 'This device was logged out of your Echat account. Please log in again.', code: 'session-revoked' } };
   if (!deviceId) return twoFactorOn(security) && !TWO_STEP_ALLOWED.test(path) ? needsCode : null;
   const now = Date.now();
   const info = requestInfo(req.headers as Record<string, string>, req.ip || '');
@@ -3461,7 +3461,7 @@ function securityGate(req: Request, userId: string, tokenAuthTime: number, path:
   else if (session.revokedAt) {
     // Logged out from Security settings: refused until someone logs in again on that device.
     if (tokenAuthTime > session.revokedAt) { session = { id: deviceId, ...info, createdAt: now, lastSeen: now }; newLogin = true; }
-    else return { status: 401, body: { error: 'This device was logged out of your eChat account. Please log in again.', code: 'session-revoked' } };
+    else return { status: 401, body: { error: 'This device was logged out of your Echat account. Please log in again.', code: 'session-revoked' } };
   }
   let changed = newLogin;
   if (!newLogin && now - session.lastSeen > 5 * 60_000) { session = { ...session, ...info, lastSeen: now }; changed = true; }
@@ -3600,7 +3600,7 @@ app.post('/api/security/2fa/email/start', async (req: Request, res: Response) =>
   if (!realEmail(user.email) || !emailConfigured()) return res.status(400).json({ error: 'Email codes are not available for this account.' });
   const issued = issueEmailCode(user.id);
   if ('waitSeconds' in issued) return res.status(429).json({ error: `Wait ${issued.waitSeconds} seconds, then ask for a new code.` });
-  try { await sendPlainEmail(user.email, `${issued.code} is your eChat security code`, `Your eChat security code is: ${issued.code}\n\nIt expires in 10 minutes. Never share it with anyone.\n\nFrom Eworld (LEK GOD)`, `<p>Your eChat security code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px">${issued.code}</p><p>It expires in 10 minutes. Never share it with anyone.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>`); }
+  try { await sendPlainEmail(user.email, `${issued.code} is your Echat security code`, `Your Echat security code is: ${issued.code}\n\nIt expires in 10 minutes. Never share it with anyone.\n\nFrom Eworld (LEK GOD)`, `<p>Your Echat security code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px">${issued.code}</p><p>It expires in 10 minutes. Never share it with anyone.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>`); }
   catch { return res.status(502).json({ error: 'We couldn\'t send the email right now. Please try again in a minute.' }); }
   res.json({ sent: true });
 });
@@ -3621,7 +3621,7 @@ app.post('/api/security/2fa/email-code', async (req: Request, res: Response) => 
   if (!(user.security?.emailCodes || lockdownActive(user.security)) || !realEmail(user.email) || !emailConfigured()) return res.status(400).json({ error: 'Use your authenticator app or a recovery code.' });
   const issued = issueEmailCode(user.id);
   if ('waitSeconds' in issued) return res.status(429).json({ error: `Wait ${issued.waitSeconds} seconds, then ask for a new code.` });
-  try { await sendPlainEmail(user.email, `${issued.code} is your eChat login code`, `Your eChat login code is: ${issued.code}\n\nIt expires in 10 minutes. Never share it with anyone — eChat staff will never ask for it.\n\nFrom Eworld (LEK GOD)`, `<p>Your eChat login code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px">${issued.code}</p><p>It expires in 10 minutes. Never share it with anyone — eChat staff will never ask for it.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>`); }
+  try { await sendPlainEmail(user.email, `${issued.code} is your Echat login code`, `Your Echat login code is: ${issued.code}\n\nIt expires in 10 minutes. Never share it with anyone — Echat staff will never ask for it.\n\nFrom Eworld (LEK GOD)`, `<p>Your Echat login code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px">${issued.code}</p><p>It expires in 10 minutes. Never share it with anyone — Echat staff will never ask for it.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>`); }
   catch { return res.status(502).json({ error: 'We couldn\'t send the email right now. Please try again in a minute.' }); }
   const [name, domain] = user.email.split('@');
   res.json({ sent: true, to: `${name.slice(0, 2)}${'*'.repeat(Math.max(1, name.length - 2))}@${domain}` });
@@ -3719,7 +3719,7 @@ app.get('/api/security/blocked', async (req: Request, res: Response) => {
   res.json({ blocked: people });
 });
 
-// Report a problem or a person: saved, and every eChat admin gets it in their bell.
+// Report a problem or a person: saved, and every Echat admin gets it in their bell.
 const REPORT_TYPES = ['A person', 'A post or reel', 'A message', 'A problem with eChat'];
 app.post('/api/security/reports', async (req: Request, res: Response) => {
   const user = await securityUser(req, res); if (!user) return;
@@ -3755,7 +3755,7 @@ app.patch('/api/security/app-lock', async (req: Request, res: Response) => {
   const pinSalt = hex(body.pinSalt, 32) || current?.pinSalt || '';
   const pinHash = hex(body.pinHash, 64) || current?.pinHash || '';
   if (!pinSalt || !pinHash) return res.status(400).json({ error: 'Set a PIN first.' });
-  // Lock after 1 minute / 5 minutes in the background, or -1 = only when eChat is opened ("Never").
+  // Lock after 1 minute / 5 minutes in the background, or -1 = only when Echat is opened ("Never").
   const autoLockSeconds = [-1, 60, 300].includes(Number(body.autoLockSeconds)) ? Number(body.autoLockSeconds) : (current?.autoLockSeconds ?? 60);
   const fingerprint = typeof body.fingerprint === 'boolean' ? body.fingerprint : Boolean(current?.fingerprint);
   saveSecurity(user.id, { ...security, appLock: { pinSalt, pinHash, fingerprint, autoLockSeconds, updatedAt: Date.now() } });
@@ -3779,11 +3779,11 @@ const pinTries = new Map<string, number[]>();
 /** Check the App Lock PIN typed on the phone (sent over HTTPS, hashed here like on the phone). 5 wrong = wait 15 min. */
 async function checkPin(user: User, pin: unknown): Promise<{ status: number; body: Record<string, unknown> } | null> {
   const lock = user.security?.appLock;
-  if (!lock) return { status: 400, body: { error: 'Create your eChat PIN first (Security & Privacy > PIN).' } };
+  if (!lock) return { status: 400, body: { error: 'Create your Echat PIN first (Security & Privacy > PIN).' } };
   const recent = (pinTries.get(user.id) || []).filter(at => Date.now() - at < 15 * 60_000);
   if (recent.length >= 5) return { status: 429, body: { error: 'Too many wrong PINs. Wait 15 minutes and try again.', code: 'pin-required' } };
   const typed = typeof pin === 'string' && /^\d{4}$/.test(pin) ? pin : '';
-  if (!typed) return { status: 403, body: { error: 'Enter your eChat PIN to continue.', code: 'pin-required' } };
+  if (!typed) return { status: 403, body: { error: 'Enter your Echat PIN to continue.', code: 'pin-required' } };
   if (await pinHashOf(typed, lock.pinSalt) !== lock.pinHash) { pinTries.set(user.id, [...recent, Date.now()]); return { status: 403, body: { error: 'That PIN is not right.', code: 'pin-required', wrong: true } }; }
   pinTries.delete(user.id);
   return null;
@@ -3813,13 +3813,13 @@ app.patch('/api/security/advanced', async (req: Request, res: Response) => {
     advanced.loginLockdown = onOff;
   } else if (setting === 'pinForMoney') {
     if (onOff === null) return res.status(400).json({ error: 'Choose On or Off.' });
-    if (!security.appLock) return res.status(400).json({ error: 'Create your eChat PIN first (Security & Privacy > PIN).' });
+    if (!security.appLock) return res.status(400).json({ error: 'Create your Echat PIN first (Security & Privacy > PIN).' });
     if (!onOff || advanced.pinForMoney) { const problem = await checkPin(user, req.body?.pin); if (problem) return res.status(problem.status).json(problem.body); }
     advanced.pinForMoney = onOff;
   } else if (setting === 'lockChat' || setting === 'unlockChat') {
     const partnerId = typeof value === 'string' ? value : '';
     if (!partnerId || partnerId === user.id || !db.getUserById(partnerId)) return res.status(404).json({ error: 'Chat not found.' });
-    if (!security.appLock) return res.status(400).json({ error: 'Create your eChat PIN first (Security & Privacy > PIN). Locked chats open with it.' });
+    if (!security.appLock) return res.status(400).json({ error: 'Create your Echat PIN first (Security & Privacy > PIN). Locked chats open with it.' });
     const current = advanced.lockedChats || [];
     if (setting === 'unlockChat') { const problem = await checkPin(user, req.body?.pin); if (problem) return res.status(problem.status).json(problem.body); }
     advanced.lockedChats = setting === 'lockChat' ? Array.from(new Set([...current, partnerId])).slice(0, 200) : current.filter(id => id !== partnerId);
@@ -3956,10 +3956,10 @@ app.post('/api/security/email/confirm', async (req: Request, res: Response) => {
     if (result.changed && result.previous) {
       emailAudit(user, 'changed', result.email, `was ${maskEmail(result.previous)}`);
       // Tell the old inbox: if this wasn't them, they need to know now.
-      if (result.previousVerified) void sendPlainEmail(result.previous, 'Your eChat email was changed',
-        `The email on your eChat account was changed to ${maskEmail(result.email)}.\n\nIf this wasn't you, contact the eChat team at once.\n\nFrom Eworld (LEK GOD)`,
-        `<p>The email on your eChat account was changed to <b>${maskEmail(result.email)}</b>.</p><p>If this wasn't you, contact the eChat team at once.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>`).catch(() => {});
-      const note = db.addNotification({ userId: user.id, actorId: user.id, type: 'announcement', message: `Your eChat email is now ${maskEmail(result.email)}. Not you? Change your password and contact eChat.`, link: '/settings?tab=profile', read: false });
+      if (result.previousVerified) void sendPlainEmail(result.previous, 'Your Echat email was changed',
+        `The email on your Echat account was changed to ${maskEmail(result.email)}.\n\nIf this wasn't you, contact the Echat team at once.\n\nFrom Eworld (LEK GOD)`,
+        `<p>The email on your Echat account was changed to <b>${maskEmail(result.email)}</b>.</p><p>If this wasn't you, contact the Echat team at once.</p><p style="color:#65676B">From Eworld (LEK GOD)</p>`).catch(() => {});
+      const note = db.addNotification({ userId: user.id, actorId: user.id, type: 'announcement', message: `Your Echat email is now ${maskEmail(result.email)}. Not you? Change your password and contact Echat.`, link: '/settings?tab=profile', read: false });
       socketManager.sendToUser(user.id, { type: 'new_notification', notification: populateNotification(note) });
     }
     res.json({ ...await emailView(db.getUserById(user.id)!, uid), keepSignedInToken: result.changed ? await keepSignedInToken(uid) : '' });
@@ -4096,7 +4096,7 @@ app.post('/api/messages', (req: Request, res: Response) => {
   const what = messagePreview({ text, mediaType, mediaUrl, attachments });
   const notif = db.upsertMessageNotification(receiverId, authUser.id, `${authUser.name}: ${what}`);
   socketManager.sendToUser(receiverId, { type: 'new_notification', notification: populateNotification(notif) });
-  // Push to the phone too (works with eChat closed). One notification per chat: newer ones replace it.
+  // Push to the phone too (works with Echat closed). One notification per chat: newer ones replace it.
   pushTo([receiverId], { kind: 'message', title: authUser.name, body: what, url: `/messages?chat=${encodeURIComponent(authUser.id)}`, tag: `chat-${authUser.id}`, icon: pushIcon(authUser.avatar) });
 
   res.json(message);
@@ -4216,7 +4216,7 @@ app.get('/api/notifications', (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.json([]);
 
-  // Using eChat as a Page: only that Page's notifications (its follows, likes, comments, approvals).
+  // Using Echat as a Page: only that Page's notifications (its follows, likes, comments, approvals).
   const actingPageId = String(req.get('x-page-id') || '');
   const acting = actingPageId ? db.getPageById(actingPageId) : null;
   const forPage = acting && canPostAsPage(acting, authUser) ? acting : null;
@@ -4381,7 +4381,7 @@ app.post('/api/market/listings', async (req: Request, res: Response) => {
     ...fields,
     currency: 'SLL',
     sellerId: authUser.id,
-    sellerName: String(authUser.name || 'eChat member').slice(0, 80),
+    sellerName: String(authUser.name || 'Echat member').slice(0, 80),
     sellerAvatar: (() => { const photo = sharedAvatar(authUser); return /^https:\/\//i.test(photo) && photo.length <= 900 ? photo : ''; })(),
     sellerVerified: Boolean(authUser.isVerified),
     sellerJoinedAt: authUser.createdAt || now,
@@ -4505,7 +4505,7 @@ app.post('/api/notifications/notify', async (req: Request, res: Response) => {
     if (type !== 'post_comment' && db.getNotifications(owner.id).some(n => n.actorId === authUser.id && n.type === type && n.targetId === targetId)) return res.json({ success: true });
     const notification = db.addNotification({ userId: owner.id, actorId: authUser.id, type, targetId, link, message, read: false });
     socketManager.sendToUser(owner.id, { type: 'new_notification', notification: populateNotification(notification) });
-    pushTo([owner.id], { kind: 'activity', title: 'eChat', body: message, url: link, tag: `${type}-${targetId}`, icon: pushIcon(authUser.avatar) });
+    pushTo([owner.id], { kind: 'activity', title: 'Echat', body: message, url: link, tag: `${type}-${targetId}`, icon: pushIcon(authUser.avatar) });
     res.json({ success: true });
   } catch (error) {
     console.warn('[Notify] Could not create notification:', error instanceof Error ? error.message : error);
@@ -5205,7 +5205,7 @@ app.post('/api/live/start', async (req: Request, res: Response) => {
     hostAvatar: pageIdentity?.avatar || sharedAvatar(authUser),
     hostEmail: authUser.email,
     isHostVerified: authUser.isVerified ?? isDev,
-    title: title?.trim() || `${pageIdentity?.name || authUser.name} is Live on EChat!`,
+    title: title?.trim() || `${pageIdentity?.name || authUser.name} is Live on Echat!`,
     taggedPageIds: Array.isArray(taggedPageIds) ? [...new Set<string>(taggedPageIds.filter((id: unknown): id is string => typeof id === 'string' && Boolean(db.getPageById(id))))].slice(0, 22) : [],
     viewersCount: 1,
     reactionsCount: 0,
@@ -5215,7 +5215,7 @@ app.post('/api/live/start', async (req: Request, res: Response) => {
       {
         id: 'lc_init',
         userId: authUser.id,
-        userName: 'EChat Broadcast',
+        userName: 'Echat Broadcast',
         userAvatar: sharedAvatar(authUser),
         text: 'Stream started. Live comments are open!',
         createdAt: Date.now()
@@ -5338,7 +5338,7 @@ const notifyAdmins = (actorId: string, message: string, targetId: string) =>
   db.getUsers(true).filter(user => isDeveloperUser(user) || user.role === 'super_admin' || user.role === 'admin').forEach(admin => notifyUser(admin.id, actorId, message, targetId));
 const requireWalletAdmin = (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
-  if (!isAdminUser(authUser)) { res.status(403).json({ error: 'Only eChat admins can do this.' }); return null; }
+  if (!isAdminUser(authUser)) { res.status(403).json({ error: 'Only Echat admins can do this.' }); return null; }
   return authUser!;
 };
 type WalletTxRecord = { userId: string; userName: string; type: string; amount: number; status: 'Approved' | 'Pending' | 'Rejected'; direction: 'in' | 'out'; transactionId?: string; [key: string]: unknown };
@@ -5346,7 +5346,7 @@ const walletTxDoc = (t: FirebaseFirestore.Transaction, id: string, record: Walle
   t.set(firestore!.collection('walletTransactions').doc(id), { id, proofUrl: '', transactionId: '', createdAt: Date.now(), ...record });
 const newId = (prefix: string) => `${prefix}_${Date.now().toString(36)}${crypto.randomBytes(5).toString('hex')}`;
 
-// ---- Blue tick paid from the eChat Wallet (instant, no browser) ----
+// ---- Blue tick paid from the Echat Wallet (instant, no browser) ----
 app.post('/api/wallet/pay-badge', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
@@ -5630,7 +5630,7 @@ app.post('/api/market/listings/:id/buy', async (req: Request, res: Response) => 
       walletTxDoc(t, `${id}_out`, { userId: buyerWalletId, userName: authUser.name, type: `Bought: ${card.title}`.slice(0, 80), amount: price, status: 'Approved', direction: 'out', transactionId: id, listingId: listing.id });
       walletTxDoc(t, `${id}_in`, { userId: sellerWalletId, userName: seller.name, type: `Sold: ${card.title}`.slice(0, 80), amount: price, status: 'Approved', direction: 'in', transactionId: id, listingId: listing.id });
     });
-    await deliverDm(authUser, seller.id, paymentCardText(payment), `${authUser.name} paid ${money(price)} with eChat Wallet for ${card.title}`);
+    await deliverDm(authUser, seller.id, paymentCardText(payment), `${authUser.name} paid ${money(price)} with Echat Wallet for ${card.title}`);
     res.json({ success: true, balance: left, payment, sellerId: seller.id });
   } catch (error) { payFail(res, error, 'Could not pay. Please try again.'); }
 });
@@ -6409,7 +6409,7 @@ function findPlacePost(req: Request, res: Response, opts: { approvedOnly?: boole
 }
 const placePostOut = (post: PlacePostRecord) => post;
 /**
- * Switch identity (Facebook style): the app sends x-page-id while the person uses eChat as one of
+ * Switch identity (Facebook style): the app sends x-page-id while the person uses Echat as one of
  * their Pages. Likes and comments on Page / Group posts are then made as that Page. Only someone who
  * can post as the Page (owner, admin, editor) gets this; anyone else acts as themselves.
  */
@@ -7414,7 +7414,7 @@ async function startServer() {
     if (status >= 500) console.error('[Echat] Unhandled error:', err);
     // Details stay in the server log; people only see a plain message.
     res.status(status).json({
-      error: status === 413 ? 'File or request is too large' : status < 500 ? 'Bad request' : 'Something went wrong on eChat. Please try again in 1 minute.'
+      error: status === 413 ? 'File or request is too large' : status < 500 ? 'Bad request' : 'Something went wrong on Echat. Please try again in 1 minute.'
     });
   });
 
