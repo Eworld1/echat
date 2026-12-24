@@ -1,7 +1,7 @@
-// Echat Chat frosted-glass redesign in a real browser (chat list + one conversation): glass header buttons
-// with the solid green +, the glass search pill and All / Unread / Groups pills (still filtering), glass chat
-// rows, the floating tab capsule whose green pill slides to the real tab, and in a chat the glass header with
-// green call buttons, white / light-green glass bubbles with green time and ticks (real read receipt), the
+// Echat Chat look in a real browser (chat list + one conversation), FLAT since 2026-12-23 (glass removed, like
+// WhatsApp): flat header buttons with the solid green +, the grey search pill and filter pills (still filtering),
+// flat chat rows, the flat tab bar with a light-green pill on the open tab, and in a chat the white header with
+// plain green call buttons, solid white / light-green bubbles with grey time and green ticks (real read receipt), the
 // date pill, the typing bubble above the message box, and the + | message | emoji | camera pill with the
 // solid green send button. Sending, the attach menu, calls buttons and the main app's own Messages page
 // (unchanged) are checked too. Phone, small phone and desktop. Nothing leaves this computer.
@@ -135,14 +135,22 @@ describe('Echat Chat glass redesign (real browser)', { skip: !CHROME && 'Chrome 
       // Open Ama's chat.
       await page.evaluate(words => [...document.querySelectorAll('.ec-chat-row')].find(r => r.innerText.includes(words))?.click(), `Welcome to Echat ${stamp}`);
       await page.waitForSelector('.ec-conv-header', { visible: true, timeout: 10000 });
-      assert.match((await style(page, '.ec-conv-header', ['backdropFilter'])).backdropFilter, /blur\(20px\)/, 'frosted header');
-      for (const label of ['Voice call', 'Video call']) assert.equal((await style(page, `.ec-conv-header button[aria-label="${label}"]`, ['color'])).color, 'rgb(11, 92, 63)', `${label} green in a glass circle`);
+      // Flat since 2026-12-23 (like WhatsApp): white header with a thin line, plain green call icons, solid bubbles.
+      const head = await style(page, '.ec-conv-header', ['backdropFilter', 'backgroundColor', 'borderBottomWidth']);
+      assert.deepEqual([head.backdropFilter || 'none', head.backgroundColor, head.borderBottomWidth], ['none', 'rgb(255, 255, 255)', '1px'], 'flat white header');
+      for (const label of ['Voice call', 'Video call']) {
+        const button = await style(page, `.ec-conv-header button[aria-label="${label}"]`, ['color', 'boxShadow', 'backgroundColor']);
+        assert.deepEqual(button, { color: 'rgb(11, 92, 63)', boxShadow: 'none', backgroundColor: 'rgba(0, 0, 0, 0)' }, `${label}: a plain green icon`);
+      }
       assert.ok(await waitFor(async () => (await page.$$('.ec-bubble-theirs')).length >= 2, 10000), 'received bubbles');
       const theirs = await style(page, '.ec-bubble-theirs', ['backgroundColor', 'borderTopRightRadius', 'boxShadow']);
-      assert.equal(theirs.backgroundColor, 'rgba(255, 255, 255, 0.9)');
-      assert.equal(theirs.borderTopRightRadius, '16px');
+      assert.equal(theirs.backgroundColor, 'rgb(255, 255, 255)');
+      assert.equal(theirs.borderTopRightRadius, '8px');
+      assert.doesNotMatch(theirs.boxShadow, /inset/, 'no glass highlight');
       assert.ok(await page.$('.ec-daypill'), 'date pill');
-      assert.equal((await style(page, '.ec-daypill', ['borderTopLeftRadius'])).borderTopLeftRadius, '9999px');
+      assert.equal((await style(page, '.ec-daypill', ['borderTopLeftRadius', 'backgroundColor'])).backgroundColor, 'rgb(255, 255, 255)');
+      const box = await style(page, '[data-testid=composer-pill]', ['backgroundColor', 'backdropFilter']);
+      assert.deepEqual([box.backgroundColor, box.backdropFilter || 'none'], ['rgb(255, 255, 255)', 'none'], 'solid white message box');
 
       // Composer: + | message | emoji | camera inside one glass pill, solid green round button beside it.
       const pillButtons = await page.$$eval('[data-testid=composer-pill] button', items => items.map(b => b.getAttribute('aria-label')));
@@ -162,9 +170,8 @@ describe('Echat Chat glass redesign (real browser)', { skip: !CHROME && 'Chrome 
       assert.ok(await waitFor(async () => (await page.$$eval('.ec-bubble-mine', (els, words) => els.some(el => el.innerText.includes(words)), `Thank you so much ${stamp}`)), 10000), 'sent bubble');
       const mine = await page.$$eval('.ec-bubble-mine', (els, words) => { const el = els.find(item => item.innerText.includes(words)); if (!el.querySelector('.ec-meta')) return { html: el.outerHTML.slice(0, 1500) }; const s = getComputedStyle(el); const meta = el.querySelector('.ec-meta'); return { bg: s.backgroundColor, border: s.borderTopColor, meta: getComputedStyle(meta).color, wide: el.getBoundingClientRect().right <= window.innerWidth }; }, `Thank you so much ${stamp}`);
       assert.ok(!mine.html, mine.html);
-      assert.equal(mine.bg, 'rgba(187, 247, 208, 0.65)');
-      assert.equal(mine.border, 'rgba(34, 197, 94, 0.35)');
-      assert.equal(mine.meta, 'rgb(21, 128, 61)', 'green time');
+      assert.equal(mine.bg, 'rgb(217, 253, 211)', 'solid light green');
+      assert.equal(mine.meta, 'rgb(102, 119, 129)', 'grey time, like WhatsApp');
       assert.ok(mine.wide, 'long message wraps inside the screen');
       assert.ok(await waitFor(async () => (await page.$$eval('.ec-bubble-mine [aria-label="Sent"], .ec-bubble-mine [aria-label="Read"]', els => els.length)) > 0, 10000), 'tick shown');
       assert.equal((await call(ama, 'POST', `/api/dm/${me.uid}/read`, {})).status < 300, true);
@@ -177,7 +184,7 @@ describe('Echat Chat glass redesign (real browser)', { skip: !CHROME && 'Chrome 
       await sleep(500); // it slides open (0.2 s)
       const typing = await page.evaluate(() => { const bubble = document.querySelector('.ec-typing > div').getBoundingClientRect(); const pill = document.querySelector('[data-testid=composer-pill]').getBoundingClientRect(); return { box: [Math.round(bubble.top), Math.round(bubble.bottom), Math.round(pill.top)], above: bubble.bottom <= pill.top + 1, radius: getComputedStyle(document.querySelector('.ec-typing > div')).borderBottomRightRadius }; });
       assert.ok(typing.above, `typing bubble sits above the message box ${JSON.stringify(typing.box)}`);
-      assert.equal(typing.radius, '16px');
+      assert.equal(typing.radius, '8px');
       await page.screenshot({ path: path.join(SHOTS, 'chat-glass-conversation-iphone.png') });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no sideways scroll in the chat');
       assert.deepEqual(errors.filter(message => !/Failed to fetch/.test(message)), [], 'no page errors');

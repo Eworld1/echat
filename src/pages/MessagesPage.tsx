@@ -590,7 +590,7 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
         </>;
         return chatApp
           ? <div className="ec-composer-row flex min-w-0 items-end gap-2">
-              <div className="ec-frost-strong flex min-w-0 flex-1 items-end rounded-[26px] px-1 py-0.5" data-testid="composer-pill">{attachButton}{inputField}{emojiButton}{sideButton}</div>
+              <div className="flex min-w-0 flex-1 items-end rounded-[26px] bg-white px-1 py-0.5 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] dark:bg-[#2A3942]" data-testid="composer-pill">{attachButton}{inputField}{emojiButton}{sideButton}</div>
               {sendButton}
             </div>
           : <div className="flex min-w-0 items-end gap-0.5 sm:gap-1">{emojiButton}{attachButton}{inputField}{sideButton}{sendButton}</div>;
