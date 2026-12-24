@@ -78,3 +78,42 @@ describe('Echat Conference (group calls)', () => {
     }
   });
 });
+
+describe('Echat Conference: ringing again, and leaving the group', () => {
+  it('only people in the call can ring; only members not in it; at most every 20 s; removed members are out', async () => {
+    const host = await newAccount('Ring Host');
+    const ama = await newAccount('Ring Ama');
+    const bai = await newAccount('Ring Bai');
+    const outsider = await newAccount('Ring Outsider');
+    const groupId = (await call(host, 'POST', '/api/chat-groups', { name: 'Ring crew', memberIds: [ama.uid, bai.uid] })).json.group.id;
+    const base = `/api/chat-groups/${groupId}/conference`;
+    assert.equal((await call(host, 'POST', `${base}/ring`, {})).status, 404, 'no call yet');
+    await call(host, 'POST', base, { kind: 'audio' });
+    assert.equal((await call(ama, 'POST', `${base}/ring`, {})).status, 403, 'join the call first');
+    assert.equal((await call(outsider, 'POST', `${base}/ring`, {})).status, 404);
+
+    const sb = await openSocket(bai);
+    try {
+      const rang = await call(host, 'POST', `${base}/ring`, { userIds: [bai.uid, outsider.uid, host.uid] });
+      assert.deepEqual(rang.json.rung, [bai.uid], 'only members who are not in the call');
+      const again = await waitFor(() => sb.received.find(m => m.type === 'conference_started' && m.groupId === groupId && m.again));
+      assert.equal(again.from.name, 'Ring Host');
+      assert.deepEqual((await call(host, 'POST', `${base}/ring`, { userIds: [bai.uid] })).json.rung, [], 'not again within 20 seconds');
+      assert.deepEqual((await call(host, 'POST', `${base}/ring`, {})).json.rung, [ama.uid], 'everyone not in the call (Bai was just rung)');
+    } finally {
+      sb.close();
+    }
+
+    // Bai joins, then the admin removes him from the group: he is out of the call too.
+    await call(bai, 'POST', `${base}/join`, {});
+    assert.ok((await call(host, 'GET', base)).json.conference.inCall.includes(bai.uid));
+    assert.equal((await call(host, 'DELETE', `/api/chat-groups/${groupId}/members/${bai.uid}`)).status, 200);
+    assert.ok(!(await call(host, 'GET', base)).json.conference.inCall.includes(bai.uid), 'removed from the call');
+    assert.equal((await call(bai, 'POST', `${base}/join`, {})).status, 404, 'and can\'t join again');
+    // Ama leaves the group while in the call: out of it too.
+    await call(ama, 'POST', `${base}/join`, {});
+    assert.equal((await call(ama, 'POST', `/api/chat-groups/${groupId}/leave`, {})).status, 200);
+    assert.deepEqual((await call(host, 'GET', base)).json.conference.inCall, [host.uid]);
+    await call(host, 'POST', `${base}/end`, {});
+  });
+});

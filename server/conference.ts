@@ -21,6 +21,7 @@ export interface ConferenceVideo {
   url: string;
   ticket: (options: { identity: string; name: string; room: string; teacher: boolean; minutes: number; metadata?: string }) => Promise<string>;
   endRoom: (room: string) => Promise<void>;
+  removePerson?: (room: string, identity: string) => Promise<void>;
 }
 
 export interface ConferenceDeps {
@@ -180,6 +181,32 @@ export function registerConferenceRoutes(app: Express, deps: ConferenceDeps) {
     res.json({ ok: true, conference: present(conference) });
   });
 
+  /**
+   * Ring people again (from the call's participant list): members not in the call. Someone in the call can
+   * ring each person at most once every 20 seconds.
+   */
+  const lastRing = new Map<string, number>();
+  app.post('/api/chat-groups/:id/conference/ring', (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const group = memberGroup(req, res, user); if (!group) return;
+    const conference = active.get(group.id);
+    if (!conference) return res.status(404).json({ error: 'This call has ended.', code: 'ended' });
+    if (!conference.seats[user.id]?.inCall) return res.status(403).json({ error: 'Join the call first.' });
+    const asked: string[] = Array.isArray(req.body?.userIds) ? req.body.userIds.filter((id: unknown): id is string => typeof id === 'string') : [];
+    const now = Date.now();
+    const targets = (asked.length ? asked : group.members)
+      .filter(id => id !== user.id && group.members.includes(id) && !conference.seats[id]?.inCall)
+      .filter(id => now - (lastRing.get(`${conference.id}:${id}`) || 0) > 20_000)
+      .slice(0, 50);
+    for (const id of targets) {
+      lastRing.set(`${conference.id}:${id}`, now);
+      if (!conference.rang.includes(id)) conference.rang.push(id);
+      deps.sendToUser(id, { type: 'conference_started', groupId: group.id, groupName: group.name, groupPhoto: group.photo || '', from: { id: user.id, name: user.name, avatar: realAvatar(user.avatar) || '' }, conference: present(conference), again: true });
+    }
+    if (targets.length) deps.pushTo(targets, { kind: 'message', title: group.name, body: `${user.name} is calling you to the group ${conference.kind === 'video' ? 'video' : 'voice'} call`, url: `/chat?group=${encodeURIComponent(group.id)}&conference=1`, tag: `conf-${conference.id}` });
+    res.json({ rung: targets });
+  });
+
   /** End the call for everyone: the person who started it, or a group admin. */
   app.post('/api/chat-groups/:id/conference/end', async (req, res) => {
     const user = authed(req, res); if (!user) return;
@@ -195,8 +222,17 @@ export function registerConferenceRoutes(app: Express, deps: ConferenceDeps) {
     /** Someone left the group: they are out of its call too. */
     memberLeft(groupId: string, userId: string) {
       const conference = active.get(groupId);
-      const seat = conference?.seats[userId];
-      if (conference && seat?.inCall) { seat.inCall = false; seat.leftAt = Date.now(); checkEmpty(conference); }
+      if (!conference) return;
+      conference.rang = conference.rang.filter(id => id !== userId);
+      const seat = conference.seats[userId];
+      if (seat?.inCall) {
+        seat.inCall = false; seat.leftAt = Date.now();
+        // Out of the call room too (their ticket would otherwise still work until it runs out).
+        void deps.video()?.removePerson?.(conference.room, userId).catch(error => console.warn('[Conference] could not remove from the call room', (error as Error)?.message));
+        const group = db.getChatGroup(groupId);
+        if (group) tellMembers(group, { type: 'conference_updated', groupId, conference: present(conference) });
+        checkEmpty(conference);
+      }
     },
     activeFor: (groupId: string) => active.get(groupId) || null
   };

@@ -2891,6 +2891,7 @@ app.get('/api/support/contact', (req: Request, res: Response) => {
 
 // ----- Echat Chat groups (server/chatGroups.ts) -----
 const chatGroupRoutes = registerChatGroupRoutes(app, {
+  onMemberGone: (groupId, userId) => conferenceRoutes.memberLeft(groupId, userId),
   cards: () => chatCards,
   getAuthUser: req => getAuthUser(req),
   sendToUser: (userId, data) => socketManager.sendToUser(userId, data),
@@ -3383,7 +3384,6 @@ const conferenceRoutes = registerConferenceRoutes(app, {
   pushTo,
   video: () => learningClasses.video
 });
-void conferenceRoutes;
 
 // ----- Login security (Settings > Security & Privacy): sessions, login alerts, 2-step login -----
 /** While a device still needs its 2-step code it may only do these (enter the code, get one by email, log out). */

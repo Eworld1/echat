@@ -1,7 +1,7 @@
 // Echat Conference with REAL audio / video (Echat Chat group calls): three browsers with fake cameras and
 // microphones join one group call through a real LiveKit server running on this computer
 // (LIVEKIT_SERVER_BIN, built from LiveKit's official source; the test is skipped when it is not there).
-// Checks: the call screen, each person receives the others' video frames and audio, the active speaker,
+// Checks: ringing (accept, decline, ring again), the call screen, each person receives the others' video frames and audio, the active speaker,
 // mute, camera off, leave and "End call for everyone". Nothing leaves this computer.
 //
 // The app server keeps its usual test LiveKit stand-in (same test key); only the address in the join reply
@@ -157,12 +157,22 @@ describe('Echat Conference with real audio and video (local LiveKit)', { skip: S
       assert.ok(await waitFor(() => connected(H), 20000), 'the host is in the call');
       assert.ok(await H.$('[data-testid=conference-waiting]'), '"Waiting for others to join…" while alone');
 
-      // The others see Join in the group header (live) and join.
+      // The others are rung: the incoming group call screen (group, who calls, video), with the ringtone.
       for (const page of [A, B]) {
-        assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=conference-join]')), 10000), 'Join shows in the group');
-        await page.click('[data-testid=conference-join]');
-        assert.ok(await waitFor(() => connected(page), 20000), 'joined');
+        assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=conference-ringing]')), 10000), 'it rings');
+        assert.equal(await page.$eval('[data-testid=conference-ringing-group]', el => el.innerText), 'Real call crew');
+        assert.equal(await page.$eval('[data-testid=conference-ringing-from]', el => el.innerText), 'Conf Host Real is calling');
+        assert.match(await page.$eval('[data-testid=conference-ringing]', el => el.innerText), /group video call/);
       }
+      await A.screenshot({ path: path.join(SHOTS, 'conference-ringing-phone.png') });
+      // Ama accepts. Bai declines, then changes his mind and taps Join in the group.
+      await A.click('[data-testid=conference-accept]');
+      assert.ok(await waitFor(() => connected(A), 20000), 'Ama joined from the ring');
+      await B.click('[data-testid=conference-decline]');
+      assert.ok(await waitFor(async () => !(await B.$('[data-testid=conference-ringing]')), 5000), 'ringing stopped');
+      assert.ok(await waitFor(async () => Boolean(await B.$('[data-testid=conference-join]')), 10000), 'Join shows in the group');
+      await B.click('[data-testid=conference-join]');
+      assert.ok(await waitFor(() => connected(B), 20000), 'Bai joined');
 
       // Everyone sees 3 tiles, with real video frames from the other two, and hears the other two.
       for (const [index, page] of [H, A, B].entries()) {
@@ -198,11 +208,23 @@ describe('Echat Conference with real audio and video (local LiveKit)', { skip: S
       assert.ok(await waitFor(async () => (await tiles(H)).length === 2, 15000), 'the host now sees 2');
       assert.ok(await waitFor(async () => Boolean(await B.$('[data-testid=conference-join]')), 8000), 'Bai can join again');
 
+      // The host rings Bai again from the participant list: it rings on his phone, he accepts, 3 again.
+      await H.click('[data-testid=conference-people]');
+      await H.waitForSelector('[data-testid=conference-ring]', { timeout: 5000 });
+      await H.click('[data-testid=conference-ring]');
+      assert.ok(await waitFor(async () => /Ringing/.test(await H.$eval('[data-testid=conference-ring]', el => el.innerText).catch(() => '')), 3000), '"Ringing" on the button');
+      await H.evaluate(() => document.querySelector('[role=dialog][aria-label^="In this call"] button[aria-label="Close"]').click());
+      assert.ok(await waitFor(async () => Boolean(await B.$('[data-testid=conference-ringing]')), 10000), 'Bai is rung again');
+      await B.click('[data-testid=conference-accept]');
+      assert.ok(await waitFor(() => connected(B), 20000), 'Bai is back');
+      assert.ok(await waitFor(async () => (await tiles(H)).length === 3, 15000), 'the host sees 3 again');
+
       // The host ends it for everyone: Ama's call closes too, and Join goes away.
       await H.click('[data-testid=conference-end]');
       await H.waitForSelector('[data-testid=conference-end-all]', { timeout: 5000 });
       await H.click('[data-testid=conference-end-all]');
       assert.ok(await waitFor(async () => !(await A.$('[data-testid=conference-screen]')), 10000), 'Ama\'s call ended');
+      assert.ok(await waitFor(async () => !(await B.$('[data-testid=conference-screen]')), 10000), 'Bai\'s call ended');
       assert.ok(await waitFor(async () => !(await B.$('[data-testid=conference-join]')), 10000), 'no Join after the end');
       assert.equal((await call(ama, 'GET', `/api/chat-groups/${groupId}/conference`)).json.conference, null);
       for (const run of runs) assert.deepEqual(run.errors, [], 'no page errors');

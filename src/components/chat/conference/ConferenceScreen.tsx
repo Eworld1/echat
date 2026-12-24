@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ConnectionQuality, DisconnectReason, Room, RoomEvent, Track, type LocalVideoTrack, type Participant, type RemoteTrack } from 'livekit-client';
-import { ArrowLeft, Mic, MicOff, PhoneOff, SwitchCamera, Users, Video, VideoOff, Volume2, X } from 'lucide-react';
+import { ArrowLeft, Mic, MicOff, Phone, PhoneOff, SwitchCamera, Users, Video, VideoOff, Volume2, X } from 'lucide-react';
 import { conferenceApi, CONFERENCE_EVENT, type ConferenceEntry, type ConferenceNews } from '../../../services/conference';
 import { friendlyError } from '../../../services/friendlyError';
 import { useBackButton } from '../../../hooks/useBackButton';
@@ -131,6 +131,15 @@ export const ConferenceScreen: React.FC<ConferenceScreenProps> = ({ groupId, gro
   const cols = people.length <= 1 ? 1 : people.length <= 4 ? 2 : 3;
   const stateLine = state === 'connecting' ? 'Connecting…' : state === 'reconnecting' ? 'Reconnecting…' : `${clock(now - entry.conference.startedAt)} · ${people.length} ${people.length === 1 ? 'person' : 'people'}`;
   const alone = state === 'connected' && people.length === 1;
+  // Ring members who are not in the call (each at most every 20 seconds, like the server).
+  const [rung, setRung] = useState<Set<string>>(new Set());
+  const ringPeople = async (ids: string[]) => {
+    const fresh = ids.filter(id => !rung.has(id));
+    if (!fresh.length) return;
+    setRung(current => new Set([...current, ...fresh]));
+    window.setTimeout(() => setRung(current => { const next = new Set(current); fresh.forEach(id => next.delete(id)); return next; }), 20_000);
+    try { await conferenceApi.ring(groupId, fresh); } catch (error) { setProblem(friendlyError(error, 'Could not ring.')); }
+  };
   const notInCall = members.filter(member => !people.some(person => person.identity === member.id));
 
   return (
@@ -187,8 +196,17 @@ export const ConferenceScreen: React.FC<ConferenceScreenProps> = ({ groupId, gro
             ))}
           </ul>
           {notInCall.length > 0 && <>
-            <p className="px-2 pb-1 pt-4 text-[13px] font-semibold text-[#65676B]">Not in the call</p>
-            <ul>{notInCall.map(member => <li key={member.id} className="flex min-h-12 items-center gap-3 px-2"><UserAvatar src={member.avatar} name={member.name} size={36} /><span className="min-w-0 flex-1 truncate text-[15px] text-[#1A1A1A]">{member.name}</span></li>)}</ul>
+            <div className="flex items-center justify-between px-2 pb-1 pt-4">
+              <p className="text-[13px] font-semibold text-[#65676B]">Not in the call</p>
+              {notInCall.length > 1 && <button type="button" onClick={() => void ringPeople(notInCall.map(member => member.id))} disabled={notInCall.every(member => rung.has(member.id))} data-testid="conference-ring-all" className="rounded-full px-3 py-1 text-[13px] font-semibold text-[#0B5C3F] hover:bg-[#E7F1EC] disabled:text-[#8A8D91]">Ring everyone</button>}
+            </div>
+            <ul>{notInCall.map(member => (
+              <li key={member.id} className="flex min-h-12 items-center gap-3 px-2">
+                <UserAvatar src={member.avatar} name={member.name} size={36} />
+                <span className="min-w-0 flex-1 truncate text-[15px] text-[#1A1A1A]">{member.name}</span>
+                <button type="button" onClick={() => void ringPeople([member.id])} disabled={rung.has(member.id)} data-testid="conference-ring" aria-label={`Ring ${member.name}`} className="flex h-8 items-center gap-1.5 rounded-full bg-[#E7F1EC] px-3 text-[13px] font-semibold text-[#0B5C3F] disabled:bg-[#F0F2F5] disabled:text-[#8A8D91]"><Phone size={14} />{rung.has(member.id) ? 'Ringing' : 'Ring'}</button>
+              </li>
+            ))}</ul>
           </>}
         </Sheet>
       )}

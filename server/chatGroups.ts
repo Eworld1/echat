@@ -36,6 +36,8 @@ const ID_PATTERN = /^[\w-]{1,80}$/;
 
 export interface ChatGroupDeps {
   getAuthUser(req: Request): User | null | undefined;
+  /** Someone left or was removed (Echat Conference takes them out of the group's call). */
+  onMemberGone?(groupId: string, userId: string): void;
   sendToUser(userId: string, data: Record<string, unknown>): void;
   pushTo(userIds: string[], payload: Omit<PushPayload, 'badge'>): void;
   syncUnread(userId: string): void;
@@ -307,6 +309,7 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
     })!;
     deps.sendToUser(targetId, { type: 'chat_group_removed', groupId: group.id });
     deps.syncUnread(targetId);
+    deps.onMemberGone?.(group.id, targetId);
     await addNotice(updated, 'removed', user.id, `${user.name} removed ${nameOf(targetId)}`, [targetId]).catch(() => {});
     broadcastGroup(updated);
     res.json({ group: presentGroup(updated, user.id) });
@@ -334,6 +337,7 @@ export function registerChatGroupRoutes(app: Express, deps: ChatGroupDeps) {
     const user = authed(req, res); if (!user) return;
     const group = memberGroup(req, res, user); if (!group) return;
     const remaining = group.members.filter(id => id !== user.id);
+    deps.onMemberGone?.(group.id, user.id);
     if (!remaining.length) {
       await db.deleteChatGroup(group.id);
       deps.sendToUser(user.id, { type: 'chat_group_removed', groupId: group.id });

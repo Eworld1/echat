@@ -27,6 +27,8 @@ export const conferenceApi = {
   join: (groupId: string) => api.groupCall<ConferenceEntry>(path(groupId, '/join'), 'POST', {}, 'Could not join the call. Please try again.'),
   /** declined: said no to the ring without joining. */
   leave: (groupId: string, declined = false) => api.groupCall<{ ok: boolean }>(path(groupId, '/leave'), 'POST', { declined }, 'Could not leave the call'),
+  /** Ring members who are not in the call (none given: everyone not in it). */
+  ring: (groupId: string, userIds?: string[]) => api.groupCall<{ rung: string[] }>(path(groupId, '/ring'), 'POST', userIds ? { userIds } : {}, 'Could not ring'),
   end: (groupId: string) => api.groupCall<{ ok: boolean }>(path(groupId, '/end'), 'POST', {}, 'Could not end the call')
 };
 
@@ -40,4 +42,26 @@ export interface ConferenceNews {
   from?: { id: string; name: string; avatar: string };
   conference: ConferenceInfo;
   reason?: string;
+  /** Rung again by someone in the call. */
+  again?: boolean;
 }
+
+/**
+ * The one group call on this phone (Echat Chat keeps it going while you move between chats). The call
+ * screen is shown by ConferenceHost; a group chat or the ring screen opens a call with openConference.
+ */
+export interface ConferenceSession {
+  groupId: string;
+  groupName: string;
+  entry: ConferenceEntry;
+  canEndForAll: boolean;
+  members: { id: string; name: string; avatar?: string }[];
+}
+let session: ConferenceSession | null = null;
+const sessionListeners = new Set<() => void>();
+export const currentConference = () => session;
+export function openConference(next: ConferenceSession) { session = next; sessionListeners.forEach(fn => fn()); }
+export function closeConference() { session = null; sessionListeners.forEach(fn => fn()); }
+export function onConferenceSession(fn: () => void): () => void { sessionListeners.add(fn); return () => { sessionListeners.delete(fn); }; }
+/** A note after a call closed ("The call ended"), shown by the group chat if it is open. */
+export const CONFERENCE_CLOSED_EVENT = 'echat:conference-closed';

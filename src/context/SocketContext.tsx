@@ -375,7 +375,8 @@ function startCallVibration(): () => void {
   return () => { window.clearInterval(timer); try { navigator.vibrate(0); } catch { /* ignore */ } };
 }
 
-function startCallTone(kind: 'incoming' | 'outgoing'): () => void {
+/** Ringtone + vibration (also used by Echat Conference group calls). Returns stop. */
+export function startCallTone(kind: 'incoming' | 'outgoing'): () => void {
   const stopVibration = kind === 'incoming' ? startCallVibration() : () => {};
   if (localStorage.getItem('echat_sound') === 'false') return stopVibration;
   const stopTone = startSynthRingtone(localStorage.getItem('echat_ringtone') || 'classic', kind);

@@ -28,8 +28,7 @@ import { ChatCardsContext, type ChatCardsEnv } from './ChatCardBubbles';
 import { contactAsDraft, pollAsDraft, sendChatCard, type ContactDraft, type EventDraft, type LocationDraft, type PollDraft } from '../../services/chatCards';
 import { UploadTray } from './media/UploadTray';
 import { MediaSummaryRow, SecurityNote, StarredSheet } from './info/ChatInfoParts';
-import { conferenceApi, CONFERENCE_EVENT, type ConferenceEntry, type ConferenceInfo, type ConferenceKind, type ConferenceNews } from '../../services/conference';
-const ConferenceScreen = React.lazy(() => import('./conference/ConferenceScreen').then(module => ({ default: module.ConferenceScreen })));
+import { conferenceApi, CONFERENCE_EVENT, currentConference, onConferenceSession, openConference, type ConferenceEntry, type ConferenceInfo, type ConferenceKind, type ConferenceNews } from '../../services/conference';
 import { reportGroup, useStarredIds } from '../../services/chatInfo';
 import { echatConfirm } from '../EchatDialog';
 import { fileProblem, kindOfFile, onMediaSent, photoAsInlineData, queueMedia, type OutgoingMedia } from '../../services/mediaSend';
@@ -321,7 +320,9 @@ export const GroupChatView: React.FC<{
   // Echat Conference (Echat Chat only): the call going on in this group, and the call screen when I am in it.
   const [conference, setConference] = useState<ConferenceInfo | null>(null);
   const [callMenu, setCallMenu] = useState(false);
-  const [callEntry, setCallEntry] = useState<ConferenceEntry | null>(null);
+  // In this group's call on this phone (the call screen itself is ConferenceHost's).
+  const [callEntry, setCallEntry] = useState<ConferenceEntry | null>(() => (currentConference()?.groupId === groupId ? currentConference()!.entry : null));
+  useEffect(() => onConferenceSession(() => { const now = currentConference(); setCallEntry(now?.groupId === groupId ? now.entry : null); if (!now) void conferenceApi.status(groupId).then(result => setConference(result.conference)).catch(() => {}); }), [groupId]);
   const [callBusy, setCallBusy] = useState(false);
   const [callNote, setCallNote] = useState('');
   useEffect(() => {
@@ -343,9 +344,15 @@ export const GroupChatView: React.FC<{
     setCallMenu(false);
     setCallBusy(true);
     try {
+      if (currentConference()) { setCallNote('You are already in a call.'); return; }
       const entry = how === 'join' ? await conferenceApi.join(groupId) : await conferenceApi.start(groupId, kind);
       setConference(entry.conference);
-      setCallEntry(entry);
+      const shown = group;
+      openConference({
+        groupId, groupName: shown?.name || 'Group', entry,
+        canEndForAll: entry.conference.startedBy === myId || Boolean(shown?.admins.includes(myId)),
+        members: (shown?.members || []).map(member => ({ id: member.id, name: member.name, avatar: member.avatar }))
+      });
     } catch (error) {
       setCallNote(friendlyError(error, 'Could not start the call. Please try again.'));
     } finally {
@@ -861,12 +868,6 @@ export const GroupChatView: React.FC<{
       onOpenMessage={id => { setInfoOpen(false); window.setTimeout(() => goToMessage(id), 60); }}
       onCallMember={(person, type) => { setInfoOpen(false); void startCall(person.id, person.name, person.avatar || '', type); }} />}
     {callNote && <p role="status" data-testid="conference-note" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[320] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-medium text-white">{callNote}</p>}
-    {callEntry && group && <Suspense fallback={null}>
-      <ConferenceScreen groupId={group.id} groupName={group.name} entry={callEntry}
-        canEndForAll={callEntry.conference.startedBy === myId || group.admins.includes(myId)}
-        members={group.members.map(member => ({ id: member.id, name: member.name, avatar: member.avatar }))}
-        onClose={note => { setCallEntry(null); if (note) setCallNote(note); void conferenceApi.status(group.id).then(result => setConference(result.conference)).catch(() => {}); }} />
-    </Suspense>}
   </ChatCardsContext.Provider>;
 };
 
