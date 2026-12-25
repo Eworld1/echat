@@ -100,3 +100,61 @@ describe('Echat Home when the Firestore daily read limit is used up (real browse
     }
   });
 });
+
+// Reels page (main Echat) with the daily read limit used up: the Reels this phone already got stay on screen
+// (even with Firestore unreachable for them), a plain note says new ones can't load, never "No Reels yet".
+const FS = 'http://127.0.0.1:8085/v1/projects/demo-echat/databases/(default)/documents';
+const fsValue = v => (Array.isArray(v) ? { arrayValue: { values: v.map(fsValue) } } : typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : typeof v === 'boolean' ? { booleanValue: v } : v === null ? { nullValue: null } : typeof v === 'object' ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fsValue(x)])) } } : { stringValue: String(v) });
+const fsWrite = async (collection, id, data) => { const res = await fetch(`${FS}/${collection}/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' }, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, fsValue(v)])) }) }); assert.equal(res.status, 200, await res.text()); };
+const fsDelete = async (collection, id) => { const res = await fetch(`${FS}/${collection}/${id}`, { method: 'DELETE', headers: { authorization: 'Bearer owner' } }); assert.equal(res.status, 200); };
+
+describe('Echat Reels page when the Firestore daily read limit is used up (real browser)', { skip: !CHROME && 'Chrome not found (set CHROME_PATH)' }, () => {
+  it('reels already seen stay, plain note, no "No Reels yet", back to normal after the reset', async () => {
+    const me = await newAccount('Quota Reels');
+    const creator = await newAccount('Reel Maker');
+    const caption = `Seen before the limit ${Date.now()}`;
+    const reelId = `quota_reel_${Date.now()}`;
+    await fsWrite('reels', reelId, { trimStart: 0, trimEnd: 0, speed: 1, filter: 'normal', overlays: [], musicVolume: 0.8, originalVolume: 1, soundId: '', soundName: '', soundArtist: '', soundUrl: '', effects: [], mediaType: 'image', mediaUrl: 'https://res.cloudinary.com/demo/image/upload/v1/quota-reel.jpg', coverUrl: '', caption, hashtags: [], location: '', taggedUserIds: [], taggedNames: [], audience: 'public', allowedViewers: [], duration: 5, views: 3, likesCount: 0, commentsCount: 0, creatorId: creator.uid, creatorName: creator.name, creatorAvatar: '', createdAt: Date.now(), isStoryAlso: false, duetOf: null, remixOf: '' });
+    const { browser, page, errors } = await openBrowser();
+    const openReels = async () => { await page.goto(`${stack.webUrl}/reels`, { waitUntil: 'domcontentloaded' }); await sleep(1500); await closePrompts(page); };
+    const reelsText = () => page.evaluate(() => document.body.innerText);
+    try {
+      await login(page, me);
+      // Normal day: the reel comes from Firestore and is saved on the phone.
+      await openReels();
+      assert.ok(await waitFor(async () => (await reelsText()).includes(caption), 20000), 'the reel shows (normal day)');
+      assert.equal(await page.$('[data-testid=reels-quota-notice]'), null, 'no note on a normal day');
+      assert.ok(await waitFor(() => page.evaluate(id => Object.keys(localStorage).some(key => key.startsWith('echat_reels_cache_v1_') && localStorage.getItem(key).includes(id)), reelId), 5000), 'saved on the phone');
+
+      // Limit used up. The reel is even gone from Firestore now, so what shows can only be the phone's copy.
+      // Set on a plain page with no live Firestore connection: on the Reels page, the update caused by the
+      // delete would (rightly) tell the app Firestore is answering again and clear the mark.
+      await fsDelete('reels', reelId);
+      await page.goto(`${stack.webUrl}/offline.html`, { waitUntil: 'domcontentloaded' });
+      await page.evaluate(() => localStorage.setItem('echat_firestore_quota_until', String(Date.now() + 6 * 3600_000)));
+      await openReels();
+      assert.ok(await waitFor(async () => (await reelsText()).includes(caption), 10000), 'the reel already seen stays on screen');
+      assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=reels-quota-notice]')), 5000), 'plain note shown');
+      assert.match(await page.$eval('[data-testid=reels-quota-notice]', el => el.innerText), /can't load right now/);
+      assert.ok(!/Loading Reels/.test(await reelsText()), 'not stuck on "Loading Reels…"');
+      await page.screenshot({ path: path.join(SHOTS, 'reels-firestore-quota.png') });
+
+      // Nothing saved on the phone: an honest message, not "No Reels yet".
+      await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('echat_reels_cache_v1_')).forEach(key => localStorage.removeItem(key)));
+      await openReels();
+      assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=reels-quota-empty]')), 10000), '"Reels can\'t load right now"');
+      const text = await reelsText();
+      assert.ok(!/No Reels yet/.test(text) && !/Loading Reels/.test(text), 'never "No Reels yet", not stuck loading');
+      assert.ok(!/RESOURCE_EXHAUSTED|Quota limit|resource-exhausted/i.test(text), 'no technical error text');
+
+      // Reset passed: back to normal (the reel was deleted, so now the usual empty Reels page).
+      await page.evaluate(() => localStorage.setItem('echat_firestore_quota_until', String(Date.now() - 1000)));
+      await openReels();
+      assert.ok(await waitFor(async () => !(await page.$('[data-testid=reels-quota-empty]')) && !(await page.$('[data-testid=reels-quota-notice]')), 10000), 'notes gone after the reset');
+      assert.ok(await waitFor(async () => !(await reelsText()).includes(caption), 10000), 'deleted reel not shown once Firestore answers');
+      assert.deepEqual(errors, [], 'no page errors');
+    } finally {
+      await browser.close();
+    }
+  });
+});

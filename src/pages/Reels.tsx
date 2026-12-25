@@ -19,6 +19,8 @@ import {
 } from '../services/reels/reelsStore';
 import { MEDIA_REFUSED_EVENT, usePendingReels } from '../services/mediaOutbox';
 import { friendlyError } from '../services/friendlyError';
+import { isDeleted } from '../services/deleteQueue';
+import { firestoreQuotaPaused, isQuotaError, keepListening, useFirestoreQuotaPaused } from '../services/firestoreQuota';
 import { playSound } from '../utils/sounds';
 
 interface ReelsProps {
@@ -34,6 +36,18 @@ type FeedItem = { kind: 'fs'; id: string; createdAt: number; reel: Reel } | { ki
 
 const isLegacyReel = (post: Post) => (post.type === 'reel' || post.isReel === true) && post.mediaType === 'video' && Boolean(post.mediaUrl) && post.privacy === 'public';
 const trendScore = (reel: Reel) => reel.likesCount * 3 + reel.commentsCount * 4 + reel.views;
+
+/** The last Reels this phone got from Firestore (newest 30, per account), shown at once next time. */
+const CACHE_KEY = (uid: string) => `echat_reels_cache_v1_${uid || 'guest'}`;
+function readCachedReels(uid: string): Reel[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(CACHE_KEY(uid)) || '[]') as Reel[];
+    return Array.isArray(list) ? list.filter(reel => reel && typeof reel.id === 'string' && reel.mediaUrl && !isDeleted('reel', reel.id)) : [];
+  } catch { return []; }
+}
+function saveCachedReels(uid: string, reels: Reel[]): void {
+  try { localStorage.setItem(CACHE_KEY(uid), JSON.stringify(reels.filter(reel => !reel.pending).slice(0, 30))); } catch { /* storage full */ }
+}
 
 export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
   const { user } = useAuth();
@@ -57,11 +71,12 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
   const { onNewPost, onPostUpdated, onPostDeleted } = useSocket();
 
   // ---- new Firebase reels ----
-  const [savedFeedReels, setReels] = useState<Reel[]>([]);
+  // Starts from the copy saved on this phone (on screen at once; kept while Firestore can't be read).
+  const [savedFeedReels, setReels] = useState<Reel[]>(() => readCachedReels(auth.currentUser?.uid || ''));
   // My reels still uploading (services/mediaOutbox) show at the top from the phone; the saved copy (same id) replaces each one.
   const pendingReels = usePendingReels(uid);
   const reels = useMemo(() => [...pendingReels.filter(item => !savedFeedReels.some(reel => reel.id === item.id)), ...savedFeedReels], [pendingReels, savedFeedReels]);
-  const [reelsReady, setReelsReady] = useState(false);
+  const [reelsReady, setReelsReady] = useState(() => savedFeedReels.length > 0);
   const [deepLinked, setDeepLinked] = useState<Reel | null>(null);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
@@ -161,12 +176,26 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
     return () => { stopNew(); stopUpdate(); stopDelete(); };
   }, [load, onNewPost, onPostUpdated, onPostDeleted]);
 
-  // Firebase listeners
-  useEffect(() => listenReels(uid, items => { setReels(items); setReelsReady(true); }, error => { setReelsReady(true); setLoadError(friendlyError(error)); }), [uid]);
-  useEffect(() => listenMyReelLikes(uid, setLikedIds), [uid]);
-  useEffect(() => listenMyReelSaves(uid, setSavedIds), [uid]);
-  useEffect(() => listenSavedSounds(uid, setSavedSounds), [uid]);
-  useEffect(() => listenFollowingIds(uid, setFollowingIds), [uid]);
+  // Firebase listeners. Firestore's daily read limit used up: what is on screen stays (or the copy saved
+  // on this phone), a plain note says so, and each listener starts again after the reset by itself
+  // (services/firestoreQuota). "Try again" restarts them all (listenKey).
+  const firestoreBusy = useFirestoreQuotaPaused();
+  const [listenKey, setListenKey] = useState(0);
+  useEffect(() => {
+    // Not started while the limit is known to be used up: show the saved copy instead of "Loading…".
+    if (firestoreQuotaPaused()) setReelsReady(true);
+    let latest: Reel[] = [];
+    return keepListening((onFail, onLive) => listenReels(uid, items => { latest = items; setReels(items); setReelsReady(true); }, error => {
+      setReelsReady(true);
+      if (!isQuotaError(error)) setLoadError(friendlyError(error));
+      onFail(error);
+    }, () => { onLive(); saveCachedReels(uid, latest); }));
+  }, [uid, listenKey]);
+  useEffect(() => keepListening((onFail, onLive) => listenMyReelLikes(uid, setLikedIds, onFail, onLive)), [uid, listenKey]);
+  useEffect(() => keepListening((onFail, onLive) => listenMyReelSaves(uid, setSavedIds, onFail, onLive)), [uid, listenKey]);
+  useEffect(() => listenSavedSounds(uid, setSavedSounds), [uid, listenKey]);
+  useEffect(() => keepListening(onFail => listenFollowingIds(uid, setFollowingIds, onFail)), [uid, listenKey]);
+  const tryAgain = () => { setLoadError(''); setListenKey(key => key + 1); void load(); };
 
   // Share links: /reels?r=<id> opens that reel first.
   useEffect(() => {
@@ -288,9 +317,13 @@ export const Reels: React.FC<ReelsProps> = ({ onViewProfile, onBack }) => {
       </button>
     </header>
 
-    {loadError && items.length === 0 && <div role="alert" className="mx-2 mb-2 mt-[calc(56px+env(safe-area-inset-top))] flex flex-wrap items-center justify-between gap-2 rounded-md bg-rose-500/15 px-3 py-2 text-sm text-rose-100"><span>{loadError}</span><button type="button" onClick={() => void load()} className="min-h-10 rounded-md bg-[#E41E3F] px-3 font-semibold text-white">Try again</button></div>}
+    {loadError && items.length === 0 && <div role="alert" data-testid="reels-load-error" className="mx-2 mb-2 mt-[calc(56px+env(safe-area-inset-top))] flex flex-wrap items-center justify-between gap-2 rounded-md bg-white/10 px-3 py-2 text-sm text-white"><span>{loadError}</span><button type="button" onClick={tryAgain} className="inline-flex min-h-10 items-center gap-1.5 rounded-md bg-white/15 px-3 font-semibold text-white hover:bg-white/25"><RefreshCw size={15} />Try again</button></div>}
+
+    {/* Firestore's daily read limit used up: say so plainly (Reels already here stay and keep playing). */}
+    {firestoreBusy && items.length > 0 && <div role="status" data-testid="reels-quota-notice" className="pointer-events-none absolute inset-x-2 top-[calc(52px+env(safe-area-inset-top))] z-30 rounded-md bg-black/70 px-3 py-2 text-[13px] text-white">New Reels can't load right now. They will come back by themselves.</div>}
 
     {isLoading ? <div className="grid flex-1 place-items-center text-sm text-white/70"><span className="flex flex-col items-center gap-3"><span className="h-10 w-10 animate-spin rounded-full border-4 border-white/25 border-t-white" />Loading Reels…</span></div>
+      : items.length === 0 && firestoreBusy && tab !== 'nearby' ? <div role="status" data-testid="reels-quota-empty" className="grid flex-1 place-items-center p-8 text-center"><div><Film size={34} className="mx-auto mb-2 text-white/60" /><p className="font-bold text-white">Reels can't load right now</p><p className="mt-1 text-sm text-white/70">Nothing is lost. They will come back by themselves.</p></div></div>
       : items.length === 0 ? <div className="grid flex-1 place-items-center p-8 text-center"><div><Film size={34} className="mx-auto mb-2 text-white/60" /><p className="font-bold text-white">{emptyMessage[tab]}</p>{tab !== 'saved' && <button onClick={() => openStudio()} className="mt-4 rounded-md bg-[#0B5C3F] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#094A33]">Create reel</button>}</div></div>
       : <div ref={feedRef} tabIndex={0} aria-label="Reels feed" onScroll={event => { const feed = event.currentTarget; if (tab === 'foryou' && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 500) void loadMore(); }} onKeyDown={event => {
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;

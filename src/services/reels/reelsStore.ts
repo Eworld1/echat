@@ -478,9 +478,10 @@ export function recordReelView(id: string): void {
 }
 
 // likes
-export function listenMyReelLikes(uid: string, onIds: (ids: Set<string>) => void): Unsubscribe {
+/** My liked reels, live. With onFail, an error keeps the hearts as they are (the caller restarts later); without it they clear. */
+export function listenMyReelLikes(uid: string, onIds: (ids: Set<string>) => void, onFail?: (error: unknown) => void, onLive?: () => void): Unsubscribe {
   if (!uid) { onIds(new Set()); return () => {}; }
-  return onSnapshot(query(collection(db, 'reelLikes'), where('userId', '==', uid)), snapshot => onIds(new Set(snapshot.docs.map(item => str(item.data().reelId)))), () => onIds(new Set()));
+  return onSnapshot(query(collection(db, 'reelLikes'), where('userId', '==', uid)), snapshot => { onIds(new Set(snapshot.docs.map(item => str(item.data().reelId)))); if (!snapshot.metadata.fromCache) onLive?.(); }, error => (onFail ? onFail(error) : onIds(new Set())));
 }
 export async function setReelLike(reelId: string, uid: string, liked: boolean): Promise<void> {
   const batch = writeBatch(db);
@@ -491,9 +492,10 @@ export async function setReelLike(reelId: string, uid: string, liked: boolean): 
 }
 
 // saves
-export function listenMyReelSaves(uid: string, onIds: (ids: Set<string>) => void): Unsubscribe {
+/** My saved reels, live (same error rule as listenMyReelLikes). */
+export function listenMyReelSaves(uid: string, onIds: (ids: Set<string>) => void, onFail?: (error: unknown) => void, onLive?: () => void): Unsubscribe {
   if (!uid) { onIds(new Set()); return () => {}; }
-  return onSnapshot(query(collection(db, 'reelSaves'), where('userId', '==', uid)), snapshot => onIds(new Set(snapshot.docs.map(item => str(item.data().reelId)))), () => onIds(new Set()));
+  return onSnapshot(query(collection(db, 'reelSaves'), where('userId', '==', uid)), snapshot => { onIds(new Set(snapshot.docs.map(item => str(item.data().reelId)))); if (!snapshot.metadata.fromCache) onLive?.(); }, error => (onFail ? onFail(error) : onIds(new Set())));
 }
 export async function setReelSave(reelId: string, uid: string, saved: boolean): Promise<void> {
   const ref = doc(db, 'reelSaves', `${reelId}_${uid}`);
