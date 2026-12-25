@@ -223,7 +223,7 @@ export const CallsTab: React.FC<{ onOpenChat: (user: User) => void }> = ({ onOpe
   const onCallGroup = (call: CallHistoryItem) => {
     if (!call.conference || !user) return;
     const groupId = call.conference.groupId;
-    void import('../services/conference').then(module => module.callGroup(groupId, call.callType, user.id)).catch(problem => setCallNote(friendlyError(problem, 'Could not start the call. Please try again.')));
+    void import('../services/conference').then(module => { if (!module.callGroup(groupId, call.callType, user.id)) setCallNote('You are already in a call.'); }).catch(problem => setCallNote(friendlyError(problem, 'Could not start the call. Please try again.')));
   };
   /** Older pages were loaded: a refresh of the newest page must not hide "Load older calls" state. */
   const olderLoaded = useRef(false);

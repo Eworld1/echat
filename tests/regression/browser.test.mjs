@@ -620,6 +620,11 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       // 1) Voice call, the receiver rejects it.
       assert.ok(await click(a, '[aria-label="Voice call"]'));
       assert.ok(await rings(), 'the receiver\'s phone rings');
+      // Echat Chat call design (Stage 4): the incoming screen and the caller's voice call screen.
+      await b.screenshot({ path: path.join(SHOTS, 'call-incoming-chat-phone.png') });
+      await a.screenshot({ path: path.join(SHOTS, 'call-voice-chat-phone.png') });
+      assert.ok(await a.$('[data-testid=call-controls]'), 'one row of call buttons');
+      assert.ok(await b.$('[data-testid=incoming-call]'), 'the Echat Chat incoming screen');
       assert.ok(await click(b, '[aria-label="Decline"]'));
       assert.ok(await idle(), 'the call closes on the caller\'s phone');
       assert.ok(await waitFor(async () => (await histories()).every(list => list.length === 1 && list[0].status === 'rejected'), 15000), `rejected for both (${JSON.stringify(await histories())})`);

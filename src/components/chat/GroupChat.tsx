@@ -28,7 +28,7 @@ import { ChatCardsContext, type ChatCardsEnv } from './ChatCardBubbles';
 import { contactAsDraft, pollAsDraft, sendChatCard, type ContactDraft, type EventDraft, type LocationDraft, type PollDraft } from '../../services/chatCards';
 import { UploadTray } from './media/UploadTray';
 import { MediaSummaryRow, SecurityNote, StarredSheet } from './info/ChatInfoParts';
-import { conferenceApi, CONFERENCE_EVENT, currentConference, onConferenceSession, openConference, type ConferenceEntry, type ConferenceInfo, type ConferenceKind, type ConferenceNews } from '../../services/conference';
+import { beginConference, conferenceApi, CONFERENCE_EVENT, currentConference, loadConferenceScreen, onConferenceSession, type ConferenceEntry, type ConferenceInfo, type ConferenceKind, type ConferenceNews } from '../../services/conference';
 import { reportGroup, useStarredIds } from '../../services/chatInfo';
 import { echatConfirm } from '../EchatDialog';
 import { fileProblem, kindOfFile, onMediaSent, photoAsInlineData, queueMedia, type OutgoingMedia } from '../../services/mediaSend';
@@ -323,7 +323,6 @@ export const GroupChatView: React.FC<{
   // In this group's call on this phone (the call screen itself is ConferenceHost's).
   const [callEntry, setCallEntry] = useState<ConferenceEntry | null>(() => (currentConference()?.groupId === groupId ? currentConference()!.entry : null));
   useEffect(() => onConferenceSession(() => { const now = currentConference(); setCallEntry(now?.groupId === groupId ? now.entry : null); if (!now) void conferenceApi.status(groupId).then(result => setConference(result.conference)).catch(() => {}); }), [groupId]);
-  const [callBusy, setCallBusy] = useState(false);
   const [callNote, setCallNote] = useState('');
   useEffect(() => {
     if (!chatApp) return;
@@ -338,27 +337,26 @@ export const GroupChatView: React.FC<{
     return () => { alive = false; window.removeEventListener(CONFERENCE_EVENT, onNews); };
   }, [chatApp, groupId]);
   useEffect(() => { if (!callNote) return; const timer = window.setTimeout(() => setCallNote(''), 4000); return () => window.clearTimeout(timer); }, [callNote]);
-  /** Start a group call (or join the one that is on): the call screen opens once the server gave a ticket. */
-  const enterCall = async (how: 'start' | 'join', kind: ConferenceKind = 'audio') => {
-    if (callBusy) return;
+  /**
+   * Start a group call (or join the one that is on). Instant, like a 1-to-1 call: the call screen opens
+   * now ("Connecting…") and the call is set up behind it (services/conference beginConference).
+   */
+  const enterCall = (how: 'start' | 'join', kind: ConferenceKind = 'audio') => {
     setCallMenu(false);
-    setCallBusy(true);
-    try {
-      if (currentConference()) { setCallNote('You are already in a call.'); return; }
-      const entry = how === 'join' ? await conferenceApi.join(groupId) : await conferenceApi.start(groupId, kind);
-      setConference(entry.conference);
-      const shown = group;
-      openConference({
-        groupId, groupName: shown?.name || 'Group', entry,
-        canEndForAll: entry.conference.startedBy === myId || Boolean(shown?.admins.includes(myId)),
-        members: (shown?.members || []).map(member => ({ id: member.id, name: member.name, avatar: member.avatar }))
-      });
-    } catch (error) {
-      setCallNote(friendlyError(error, 'Could not start the call. Please try again.'));
-    } finally {
-      setCallBusy(false);
-    }
+    const started = beginConference({
+      groupId, how, kind: how === 'join' ? conference?.kind || kind : kind, myId,
+      groupName: group?.name, groupPhoto: group?.photo,
+      ...(group ? { members: group.members.map(member => ({ id: member.id, name: member.name, avatar: member.avatar })), admins: group.admins } : {})
+    });
+    // A second tap on this group's call is simply ignored; a call in another group is mentioned.
+    if (!started && currentConference()?.groupId !== groupId) setCallNote('You are already in a call.');
   };
+  // The call screen's code is fetched quietly soon after a group opens, so tapping call never waits for it.
+  useEffect(() => {
+    if (!chatApp) return;
+    const timer = window.setTimeout(() => { void loadConferenceScreen().catch(() => {}); }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [chatApp]);
   const [messages, setMessages] = useState<GroupMessage[]>(() => (myId ? readCachedMessages(myId, groupId) as GroupMessage[] : []));
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -749,15 +747,15 @@ export const GroupChatView: React.FC<{
       </button>
       {/* Echat Conference (Echat Chat): one call button (Voice / Video), or Join when a call is on. */}
       {chatApp && (conference && !callEntry && !conference.inCall.includes(myId)
-        ? <button type="button" onClick={() => void enterCall('join')} disabled={callBusy} data-testid="conference-join" aria-label={`Join the ${conference.kind === 'video' ? 'video' : 'voice'} call`} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#0B5C3F] px-3.5 text-[14px] font-semibold text-white active:bg-[#094A33] disabled:opacity-60">{callBusy ? <Loader2 size={16} className="animate-spin" /> : conference.kind === 'video' ? <Video size={16} /> : <Phone size={16} />}Join</button>
+        ? <button type="button" onClick={() => enterCall('join')} data-testid="conference-join" aria-label={`Join the ${conference.kind === 'video' ? 'video' : 'voice'} call`} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#0B5C3F] px-3.5 text-[14px] font-semibold text-white active:bg-[#094A33] disabled:opacity-60">{conference.kind === 'video' ? <Video size={16} /> : <Phone size={16} />}Join</button>
         : <div className="relative">
-          <button type="button" onClick={() => setCallMenu(open => !open)} disabled={callBusy} aria-label="Group call" aria-expanded={callMenu} data-testid="group-call" className="ec-call-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#0B5C3F] hover:bg-[#F0F2F5] disabled:opacity-60">{callBusy ? <Loader2 size={20} className="animate-spin" /> : <Phone size={20} />}</button>
+          <button type="button" onClick={() => setCallMenu(open => !open)} aria-label="Group call" aria-expanded={callMenu} data-testid="group-call" className="ec-call-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#0B5C3F] hover:bg-[#F0F2F5] disabled:opacity-60"><Phone size={20} /></button>
           {callMenu && <>
             <button type="button" aria-label="Close menu" onClick={() => setCallMenu(false)} className="fixed inset-0 z-30 cursor-default" />
             <div role="menu" data-testid="group-call-menu" className="absolute right-0 top-11 z-40 w-56 rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
               <p className="px-3 pb-1 pt-1.5 text-[12.5px] font-semibold text-[#667781]">Call everyone in {group?.name || 'the group'}</p>
-              <button type="button" role="menuitem" data-testid="group-call-voice" onClick={() => void enterCall('start', 'audio')} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><Phone size={18} className="text-[#0B5C3F]" />Voice call</button>
-              <button type="button" role="menuitem" data-testid="group-call-video" onClick={() => void enterCall('start', 'video')} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><Video size={18} className="text-[#0B5C3F]" />Video call</button>
+              <button type="button" role="menuitem" data-testid="group-call-voice" onClick={() => enterCall('start', 'audio')} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><Phone size={18} className="text-[#0B5C3F]" />Voice call</button>
+              <button type="button" role="menuitem" data-testid="group-call-video" onClick={() => enterCall('start', 'video')} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><Video size={18} className="text-[#0B5C3F]" />Video call</button>
             </div>
           </>}
         </div>)}

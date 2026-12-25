@@ -48,36 +48,91 @@ export interface ConferenceNews {
 
 /**
  * The one group call on this phone (Echat Chat keeps it going while you move between chats). The call
- * screen is shown by ConferenceHost; a group chat or the ring screen opens a call with openConference.
+ * screen is shown by ConferenceHost.
+ *
+ * Opening a call is instant, like a 1-to-1 call: beginConference shows the call screen at once
+ * ("Connecting…") and does the slow parts behind it, all at the same time: asking the server for the call
+ * (it makes the room, the ticket and rings the others), loading the group's members, and loading the call
+ * screen's code. A second tap while a call is open does nothing. If it fails, the call screen says why.
  */
 export interface ConferenceSession {
+  /** This tap (a call closed while connecting is never opened later). */
+  key: number;
   groupId: string;
   groupName: string;
-  entry: ConferenceEntry;
+  groupPhoto: string;
+  kind: ConferenceKind;
+  /** null while the call is being set up behind the open screen. */
+  entry: ConferenceEntry | null;
+  /** Setting up failed: shown on the call screen, which then closes. */
+  error?: string;
   canEndForAll: boolean;
   members: { id: string; name: string; avatar?: string }[];
 }
 let session: ConferenceSession | null = null;
+let nextKey = 1;
 const sessionListeners = new Set<() => void>();
+const changed = () => sessionListeners.forEach(fn => fn());
 export const currentConference = () => session;
-export function openConference(next: ConferenceSession) { session = next; sessionListeners.forEach(fn => fn()); }
-export function closeConference() { session = null; sessionListeners.forEach(fn => fn()); }
+export function closeConference() { session = null; changed(); }
 export function onConferenceSession(fn: () => void): () => void { sessionListeners.add(fn); return () => { sessionListeners.delete(fn); }; }
-/** A note after a call closed ("The call ended"), shown by the group chat if it is open. */
-export const CONFERENCE_CLOSED_EVENT = 'echat:conference-closed';
+const update = (key: number, patch: Partial<ConferenceSession>) => { if (session?.key !== key) return false; session = { ...session, ...patch }; changed(); return true; };
 
-/**
- * Call a group (or join its call when one is on) from anywhere, e.g. the Calls tab: the call screen opens
- * through ConferenceHost. Throws a friendly error when it can't.
- */
-export async function callGroup(groupId: string, kind: ConferenceKind, myId: string): Promise<void> {
-  if (currentConference()) throw new Error('You are already in a call.');
-  const status = await conferenceApi.status(groupId);
-  const entry = status.conference ? await conferenceApi.join(groupId) : await conferenceApi.start(groupId, kind);
-  const group = await api.getChatGroup(groupId);
-  openConference({
-    groupId: group.id, groupName: group.name, entry,
-    canEndForAll: entry.conference.startedBy === myId || group.admins.includes(myId),
-    members: group.members.map(member => ({ id: member.id, name: member.name, avatar: member.avatar }))
-  });
+/** The call screen's code (with LiveKit): loaded once, early (when a group chat opens), so a call opens at once. */
+let screenCode: Promise<typeof import('../components/chat/conference/ConferenceScreen')> | null = null;
+export function loadConferenceScreen() {
+  if (!screenCode) screenCode = import('../components/chat/conference/ConferenceScreen').catch(error => { screenCode = null; throw error; });
+  return screenCode;
+}
+
+export interface BeginConference {
+  groupId: string;
+  /** start = a new call (joins it if one is on); join = the call that is on; auto = whichever fits. */
+  how: 'start' | 'join' | 'auto';
+  kind: ConferenceKind;
+  myId: string;
+  /** What the chat already knows (shown at once); fetched in the background when missing. */
+  groupName?: string;
+  groupPhoto?: string;
+  members?: { id: string; name: string; avatar?: string }[];
+  admins?: string[];
+}
+
+/** Open the call screen now and set the call up behind it. false: a call is already open (nothing done). */
+export function beginConference(input: BeginConference): boolean {
+  if (session) return false;
+  const key = nextKey++;
+  const admins = input.admins || [];
+  session = {
+    key, groupId: input.groupId, groupName: input.groupName || 'Group call', groupPhoto: input.groupPhoto || '', kind: input.kind, entry: null,
+    canEndForAll: input.how === 'start' || admins.includes(input.myId), members: input.members || []
+  };
+  changed();
+  void loadConferenceScreen().catch(() => {});
+  void (async () => {
+    try {
+      const how = input.how === 'auto' ? ((await conferenceApi.status(input.groupId)).conference ? 'join' : 'start') : input.how;
+      const [entry, group] = await Promise.all([
+        how === 'join' ? conferenceApi.join(input.groupId) : conferenceApi.start(input.groupId, input.kind),
+        input.members ? Promise.resolve(null) : api.getChatGroup(input.groupId).catch(() => null)
+      ]);
+      const groupAdmins = group?.admins || admins;
+      const shown = update(key, {
+        entry, kind: entry.conference.kind,
+        canEndForAll: entry.conference.startedBy === input.myId || groupAdmins.includes(input.myId),
+        ...(group ? { groupName: group.name, groupPhoto: group.photo || '', members: group.members.map(member => ({ id: member.id, name: member.name, avatar: member.avatar })) } : {})
+      });
+      // Closed while it was connecting: don't leave a call ringing everyone with nobody in it.
+      if (!shown) void (entry.started ? conferenceApi.end(input.groupId) : conferenceApi.leave(input.groupId)).catch(() => {});
+    } catch (error) {
+      const { friendlyError } = await import('./friendlyError');
+      update(key, { error: friendlyError(error, 'Could not start the call. Please try again.') });
+    }
+  })();
+  return true;
+}
+
+/** Call a group (or join its call when one is on) from anywhere, e.g. the Calls tab. */
+export function callGroup(groupId: string, kind: ConferenceKind, myId: string): boolean {
+  return beginConference({ groupId, how: 'auto', kind, myId });
 }

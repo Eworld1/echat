@@ -3,12 +3,11 @@ import { Phone, PhoneOff, Video } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { startCallTone, useSocket } from '../../../context/SocketContext';
 import { api } from '../../../services/api';
-import { friendlyError } from '../../../services/friendlyError';
-import { closeConference, conferenceApi, CONFERENCE_EVENT, currentConference, onConferenceSession, openConference, type ConferenceInfo, type ConferenceNews } from '../../../services/conference';
+import { beginConference, closeConference, conferenceApi, CONFERENCE_EVENT, currentConference, loadConferenceScreen, onConferenceSession, type ConferenceInfo, type ConferenceNews, type ConferenceSession } from '../../../services/conference';
 import { GroupAvatar } from '../GroupBits';
 import { UserAvatar } from '../../UserAvatar';
 
-const ConferenceScreen = React.lazy(() => import('./ConferenceScreen').then(module => ({ default: module.ConferenceScreen })));
+const ConferenceScreen = React.lazy(() => loadConferenceScreen().then(module => ({ default: module.ConferenceScreen })));
 
 /** Rings this long, then it counts as missed. */
 const RING_MS = 45_000;
@@ -26,7 +25,6 @@ export const ConferenceHost: React.FC = () => {
   const myId = user?.id || '';
   const [ring, setRing] = useState<Ring | null>(null);
   const [session, setSession] = useState(currentConference);
-  const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const stopTone = useRef<(() => void) | null>(null);
   const busyInCall = Boolean(activeCall || incomingCall);
@@ -93,25 +91,13 @@ export const ConferenceHost: React.FC = () => {
     void conferenceApi.leave(ring.groupId, true).catch(() => {});
     setRing(null);
   };
-  const accept = async () => {
-    if (!ring || busy) return;
+  // Accept: the call screen is there at once ("Connecting…"); joining happens behind it.
+  const accept = () => {
+    if (!ring) return;
     const target = ring;
     stopRinging();
-    setBusy(true);
-    try {
-      const [entry, group] = await Promise.all([conferenceApi.join(target.groupId), api.getChatGroup(target.groupId)]);
-      setRing(null);
-      openConference({
-        groupId: group.id, groupName: group.name, entry,
-        canEndForAll: entry.conference.startedBy === myId || group.admins.includes(myId),
-        members: group.members.map(member => ({ id: member.id, name: member.name, avatar: member.avatar }))
-      });
-    } catch (error) {
-      setRing(null);
-      setNote(friendlyError(error, 'Could not join the call. Please try again.'));
-    } finally {
-      setBusy(false);
-    }
+    setRing(null);
+    if (!beginConference({ groupId: target.groupId, how: 'join', kind: target.conference.kind, myId, groupName: target.groupName, groupPhoto: target.groupPhoto })) setNote('You are already in a call.');
   };
 
   const video = ring?.conference.kind === 'video';
@@ -130,16 +116,46 @@ export const ConferenceHost: React.FC = () => {
             <span className="text-[13px] text-white/80">Decline</span>
           </div>
           <div className="flex flex-col items-center gap-2">
-            <button type="button" onClick={() => void accept()} disabled={busy} aria-label="Accept" data-testid="conference-accept" className="grid h-16 w-16 place-items-center rounded-full bg-[#1FA855] active:bg-[#178A45] disabled:opacity-60">{video ? <Video size={28} /> : <Phone size={28} />}</button>
+            <button type="button" onClick={accept} aria-label="Accept" data-testid="conference-accept" className="grid h-16 w-16 place-items-center rounded-full bg-[#1FA855] active:bg-[#178A45] disabled:opacity-60">{video ? <Video size={28} /> : <Phone size={28} />}</button>
             <span className="text-[13px] text-white/80">Accept</span>
           </div>
         </div>
       </div>
     )}
-    {session && <Suspense fallback={null}>
-      <ConferenceScreen groupId={session.groupId} groupName={session.groupName} entry={session.entry} canEndForAll={session.canEndForAll} members={session.members}
-        onClose={message => { closeConference(); if (message) setNote(message); }} />
-    </Suspense>}
+    {session && (session.entry && !session.error
+      ? <Suspense fallback={<OpeningCall session={session} />}>
+        <ConferenceScreen groupId={session.groupId} groupName={session.groupName} entry={session.entry} canEndForAll={session.canEndForAll} members={session.members}
+          onClose={message => { closeConference(); if (message) setNote(message); }} />
+      </Suspense>
+      : <OpeningCall session={session} />)}
     {note && <p role="status" data-testid="conference-note" className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[340] -translate-x-1/2 rounded-md bg-[#1A1A1A] px-4 py-2.5 text-sm font-medium text-white">{note}</p>}
   </>;
+};
+
+/**
+ * The call screen while the call is being set up (shown the moment Voice / Video call or Accept is tapped,
+ * like a 1-to-1 call): the group, "Connecting…" and the red button to stop. If setting up fails, it says why
+ * here and closes by itself.
+ */
+const OpeningCall: React.FC<{ session: ConferenceSession }> = ({ session }) => {
+  const failed = Boolean(session.error);
+  useEffect(() => {
+    if (!failed) return;
+    const timer = window.setTimeout(() => { if (currentConference()?.key === session.key) closeConference(); }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [failed, session.key]);
+  return (
+    <div className="fixed inset-0 z-[300] flex flex-col items-center bg-[#0B141A] px-6 pb-[max(28px,env(safe-area-inset-bottom))] pt-[max(48px,env(safe-area-inset-top))] text-white" role="dialog" aria-modal="true" aria-label={`${session.groupName} call`} data-testid="conference-screen" data-state={failed ? 'failed' : 'opening'}>
+      <p className="text-[14px] text-white/70">{session.kind === 'video' ? 'Group video call' : 'Group voice call'}</p>
+      <div className="mt-10"><GroupAvatar photo={session.groupPhoto} name={session.groupName} size={112} /></div>
+      <h2 className="mt-5 max-w-full truncate text-[24px] font-semibold">{session.groupName}</h2>
+      {failed
+        ? <p role="alert" data-testid="conference-error" className="mt-3 max-w-xs text-center text-[15px] text-[#FF8A80]">{session.error}</p>
+        : <p className="mt-2 text-[15px] text-white/80" data-testid="conference-connecting">Connecting…</p>}
+      <div className="mt-auto flex flex-col items-center gap-2">
+        <button type="button" onClick={closeConference} aria-label={failed ? 'Close' : 'Cancel call'} data-testid="conference-cancel" className="grid h-16 w-16 place-items-center rounded-full bg-[#E5343A] active:bg-[#C82A30]"><PhoneOff size={28} /></button>
+        <span className="text-[13px] text-white/80">{failed ? 'Close' : 'Cancel'}</span>
+      </div>
+    </div>
+  );
 };

@@ -42,6 +42,20 @@ const PATTERN = `url("data:image/svg+xml,${encodeURIComponent(
 )}")`;
 
 const avatarOf = (name: string, avatar?: string) => avatar || initialsAvatar(name || '');
+/**
+ * Echat Chat (the messaging app at /chat) has the newer call design, the same as its group calls
+ * (Echat Conference): plain dark screen, one row of round buttons. The main Echat app keeps its own look.
+ */
+const inChatApp = () => typeof window !== 'undefined' && /^\/chat(\/|$)/.test(window.location.pathname);
+const CHAT_DARK = '#0B141A';
+
+/** Echat Chat call button: a plain round button (the name is for screen readers and the tooltip). */
+const ChatButton: React.FC<{ label: string; onClick: () => void; active?: boolean; danger?: boolean; dim?: boolean; children: React.ReactNode }> = ({ label, onClick, active, danger, dim, children }) => (
+  <button type="button" onClick={onClick} aria-label={label} aria-pressed={active} title={label}
+    className={`grid h-14 w-14 shrink-0 place-items-center rounded-full transition-colors active:scale-95 ${danger ? 'bg-[#E5343A] text-white active:bg-[#C82A30]' : active ? 'bg-white text-[#0B141A]' : 'bg-[#2A3942] text-white active:bg-[#3B4A54]'} ${dim ? 'opacity-40' : ''}`}>
+    {children}
+  </button>
+);
 const formatTime = (secs: number) => {
   const h = Math.floor(secs / 3600);
   const m = Math.floor((secs % 3600) / 60);
@@ -313,12 +327,41 @@ const CallScreenView: React.FC = () => {
   }, [group, activeCall, me, user?.name, user?.avatar, localPreview, micMuted, cameraOn, facingMode, localVersion, directGone, groupPeers, remoteStream]);
 
   const askToJoin = groupInvite && !activeCall;
+  const chat = inChatApp();
 
   // 1. Someone is calling me (1-to-1 or group invite)
   if ((incomingCall || askToJoin) && !activeCall) {
     const name = incomingCall ? incomingCall.callerName : groupInvite!.fromName;
     const avatar = incomingCall ? incomingCall.callerAvatar : groupInvite!.fromAvatar;
     const line = incomingCall ? `Incoming ${incomingCall.callType === 'video' ? 'video' : 'voice'} call` : `invited you to a group call`;
+    // Echat Chat: the same incoming screen as its group calls.
+    if (inChatApp()) return (
+      <div className="fixed inset-0 z-[9999] flex flex-col items-center px-6 pb-[max(28px,env(safe-area-inset-bottom))] pt-[max(48px,env(safe-area-inset-top))] text-white" style={{ backgroundColor: CHAT_DARK }} data-testid="incoming-call">
+        <p className="text-[14px] text-white/70">{incomingCall ? `Echat ${incomingCall.callType === 'video' ? 'video' : 'voice'} call` : 'Echat group call'}</p>
+        <img src={avatarOf(name, avatar)} alt="" className="mt-10 h-28 w-28 rounded-full object-cover" />
+        <h2 className="mt-5 max-w-full truncate text-[24px] font-semibold">{name}</h2>
+        <p className="mt-1 text-[15px] text-white/80">{line}</p>
+        {groupInvite && !incomingCall && groupInvite.members.length > 1 && (
+          <div className="mt-6 flex items-center gap-2">
+            <div className="flex -space-x-2">
+              {groupInvite.members.slice(0, 5).map(member => <img key={member.id} src={avatarOf(member.name, member.avatar)} alt="" className="h-8 w-8 rounded-full border-2 object-cover" style={{ borderColor: CHAT_DARK }} />)}
+            </div>
+            <span className="text-[13px] text-white/60">{groupInvite.members.length} people in the call</span>
+          </div>
+        )}
+        <p className="mt-4 flex items-center gap-1.5 text-[12px] text-white/50"><Lock size={12} /> End-to-end encrypted</p>
+        <div className="mt-auto flex w-full max-w-xs items-start justify-between">
+          <div className="flex flex-col items-center gap-2">
+            <button type="button" onClick={() => { if (incomingCall) void rejectCall(); else declineGroupInvite(); }} aria-label="Decline" className="grid h-16 w-16 place-items-center rounded-full bg-[#E5343A] text-white active:bg-[#C82A30]"><PhoneOff size={28} /></button>
+            <span className="text-[13px] text-white/80">Decline</span>
+          </div>
+          <div className="flex flex-col items-center gap-2">
+            <button type="button" onClick={() => { if (incomingCall) void acceptCall(); else void acceptGroupInvite(); }} aria-label="Accept call" className="grid h-16 w-16 place-items-center rounded-full bg-[#1FA855] text-white active:bg-[#178A45]">{incomingCall?.callType === 'video' ? <Video size={28} /> : <Phone size={28} />}</button>
+            <span className="text-[13px] text-white/80">Accept</span>
+          </div>
+        </div>
+      </div>
+    );
     return (
       <div className="fixed inset-0 z-[9999] flex flex-col items-center bg-[#111614] px-6 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(3.5rem,env(safe-area-inset-top))] text-white" style={{ backgroundImage: PATTERN }}>
         <p className="flex items-center gap-1.5 text-xs text-white/60"><Lock size={12} /> End-to-end encrypted</p>
@@ -455,7 +498,7 @@ const CallScreenView: React.FC = () => {
   } else {
     middle = (
       <div className="flex h-full flex-col items-center justify-center px-6">
-        <img src={avatarOf(activeCall.partnerName, activeCall.partnerAvatar)} alt="" className="aspect-square w-[52vw] max-w-[220px] rounded-full object-cover" />
+        <img src={avatarOf(activeCall.partnerName, activeCall.partnerAvatar)} alt="" className={chat ? 'h-32 w-32 rounded-full object-cover' : 'aspect-square w-[52vw] max-w-[220px] rounded-full object-cover'} />
         {partnerMedia.muted && connected && <p className="mt-4 flex items-center gap-1.5 text-sm text-white/75"><MicOff size={15} /> {activeCall.partnerName} muted their mic</p>}
         {partnerMedia.video && !liveVideo(remoteStream) && connected && !viaServer && <p className="mt-4 text-sm text-white/75">Video is starting…</p>}
       </div>
@@ -513,7 +556,7 @@ const CallScreenView: React.FC = () => {
 
   // 3. Call screen
   return (
-    <div data-call-screen className="fixed inset-0 z-[9999] flex flex-col bg-[#111614] text-white" style={{ backgroundImage: fullVideo ? undefined : PATTERN }}
+    <div data-call-screen className="fixed inset-0 z-[9999] flex flex-col text-white" style={chat ? { backgroundColor: CHAT_DARK } : { backgroundColor: '#111614', backgroundImage: fullVideo ? undefined : PATTERN }}
       onClick={videoLayout ? tapScreen : undefined}>
       {/* Video fills the whole screen, behind the top bar and the buttons (my video when swapped) */}
       {fullVideo && <div className="absolute inset-0">{meBig ? <StreamVideo stream={localPreview} mirror={facingMode === 'user'} version={localVersion} /> : middle}</div>}
@@ -521,15 +564,15 @@ const CallScreenView: React.FC = () => {
         {/* Top: minimize · name + encrypted · add person */}
         <div onClick={event => { if (videoLayout) { event.stopPropagation(); wake(); } }}
           className={`relative z-20 flex items-start justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] transition-opacity duration-300 ${fullVideo ? 'bg-gradient-to-b from-black/45 to-transparent pb-6' : ''} ${showControls ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
-          <button type="button" onClick={() => setMinimized(true)} aria-label="Minimize call" className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/10 hover:bg-white/15"><Minimize2 size={20} /></button>
+          <button type="button" onClick={() => setMinimized(true)} aria-label="Minimize call" className={`grid h-12 w-12 shrink-0 place-items-center rounded-full ${chat && !fullVideo ? 'hover:bg-white/10' : 'bg-white/10 hover:bg-white/15'}`}><Minimize2 size={20} /></button>
           <div className="min-w-0 flex-1 pt-1 text-center">
-            <h2 className="truncate text-lg font-semibold">{title}</h2>
+            <h2 className={`truncate font-semibold ${chat ? 'text-[19px]' : 'text-lg'}`}>{title}</h2>
             <p className="flex items-center justify-center gap-1 text-xs text-white/70">
               <Lock size={11} /> {viaServer ? `Secure ${anyVideo ? 'video' : 'voice'} connection` : 'End-to-end encrypted'}
             </p>
             <p className="mt-0.5 text-xs tabular-nums text-white/70">{status}{group ? ` · ${group.members.length} in call` : ''}</p>
           </div>
-          <button type="button" onClick={() => setSheet('add')} aria-label="Add person" className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/10 hover:bg-white/15"><UserPlus size={20} /></button>
+          <button type="button" onClick={() => setSheet('add')} aria-label="Add person" className={`grid h-12 w-12 shrink-0 place-items-center rounded-full ${chat && !fullVideo ? 'hover:bg-white/10' : 'bg-white/10 hover:bg-white/15'}`}><UserPlus size={20} /></button>
         </div>
 
         {!fullVideo && (
@@ -578,8 +621,17 @@ const CallScreenView: React.FC = () => {
         </div>
       )}
 
+      {/* Echat Chat voice and group calls: one row of round buttons, like its group calls (Flip is in More). */}
+      {!videoLayout && chat && <div className="relative flex items-center justify-center gap-4 px-4 pb-[max(18px,env(safe-area-inset-bottom))] pt-4 sm:gap-6" data-testid="call-controls">
+        <ChatButton label="Speaker" active={speakerEnabled} onClick={() => setSpeakerEnabled(!speakerEnabled)}><Volume2 size={24} /></ChatButton>
+        <ChatButton label="Video" active={cameraOn} onClick={() => void toggleVideo()}>{cameraOn ? <Video size={24} /> : <VideoOff size={24} />}</ChatButton>
+        <ChatButton label={micMuted ? 'Unmute' : 'Mute'} active={micMuted} onClick={() => setMicMuted(!micMuted)}>{micMuted ? <MicOff size={24} /> : <Mic size={24} />}</ChatButton>
+        <ChatButton label="More" onClick={() => setSheet('more')}><MoreHorizontal size={24} /></ChatButton>
+        <ChatButton label="End" danger onClick={() => void endCall()}><PhoneOff size={26} /></ChatButton>
+      </div>}
+
       {/* Voice and group calls: 2 rows x 3 */}
-      {!videoLayout && <div className="relative px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
+      {!videoLayout && !chat && <div className="relative px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
         <div className="mx-auto grid max-w-md grid-cols-3 gap-y-5 rounded-lg bg-[#1A1A1A] px-4 py-5">
           <RoundButton label="Speaker" active={speakerEnabled} onClick={() => setSpeakerEnabled(!speakerEnabled)}><Volume2 size={22} /></RoundButton>
           <RoundButton label="Video" active={cameraOn} green onClick={() => void toggleVideo()}>{cameraOn ? <Video size={22} /> : <VideoOff size={22} />}</RoundButton>
@@ -718,7 +770,7 @@ export const CallScreen: React.FC = () => {
       {groupPeers.map(peer => <GroupAudio key={peer.id} stream={peer.stream} speakerOn={speakerEnabled} />)}
       <CallScreenView />
       {ended && !activeCall && (
-        <div className="fixed inset-0 z-[9998] flex flex-col items-center justify-center bg-[#111614] text-white" style={{ backgroundImage: PATTERN }} onClick={() => setEnded(null)}>
+        <div className="fixed inset-0 z-[9998] flex flex-col items-center justify-center text-white" style={inChatApp() ? { backgroundColor: CHAT_DARK } : { backgroundColor: '#111614', backgroundImage: PATTERN }} onClick={() => setEnded(null)}>
           <img src={avatarOf(ended.name, ended.avatar)} alt="" className="h-28 w-28 rounded-full object-cover" />
           <h2 className="mt-5 text-xl font-semibold">{ended.name}</h2>
           <p className="mt-1 text-sm text-white/70">Call ended{ended.seconds ? ` · ${formatTime(ended.seconds)}` : ''}</p>

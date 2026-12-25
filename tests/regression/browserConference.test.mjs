@@ -32,6 +32,7 @@ async function openBrowser() {
   const page = await browser.newPage();
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   const errors = [];
+  const flags = { failStart: false };
   page.on('pageerror', error => { if (!/fetchDynamicConfig/.test(error.stack || '')) errors.push(error.stack || error.message); });
   await page.exposeFunction('__resign', token => (token ? resign(token) : token));
   await page.evaluateOnNewDocument(() => {
@@ -72,6 +73,7 @@ async function openBrowser() {
     if (headers['x-firebase-id-token']) headers['x-firebase-id-token'] = resign(headers['x-firebase-id-token']);
     // Start / join a group call: the same reply, with the local LiveKit's address.
     if (request.method() === 'POST' && /\/api\/chat-groups\/[^/]+\/conference(\/join)?$/.test(new URL(url).pathname)) {
+      if (flags.failStart) return request.respond({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': headers.origin || '*', 'access-control-allow-credentials': 'true' }, body: JSON.stringify({ error: 'Group calls are not available right now. Please try again later.' }) });
       return void fetch(url, { method: 'POST', headers, body: request.postData() }).then(async answer => {
         const body = await answer.json();
         if (body && body.url) body.url = LIVEKIT_URL;
@@ -80,7 +82,7 @@ async function openBrowser() {
     }
     request.continue({ headers });
   });
-  return { browser, page, errors };
+  return { browser, page, errors, flags };
 }
 const bodyText = page => page.evaluate(() => document.body.innerText);
 const closePrompts = page => page.evaluate(() => [...document.querySelectorAll('button')].filter(b => /stay here|not now|remind me later/i.test(b.textContent || '') || /dismiss|close install/i.test(b.getAttribute('aria-label') || '')).forEach(b => b.click()));
@@ -149,15 +151,62 @@ describe('Echat Conference with real audio and video (local LiveKit)', { skip: S
       for (const who of [host, ama, bai]) { const run = await openBrowser(); runs.push(run); await openGroup(run.page, who, groupId); }
       const [H, A, B] = runs.map(run => run.page);
 
-      // The host starts a video call from the group header (one button: Voice call / Video call).
+      // How fast the call screen opens after tapping Voice call / Video call, on a slow mobile network (about
+      // 3G: 400 ms delay, 1.6 Mbit/s down) and an empty cache, like a phone calling for the first time.
+      // Target: the screen is there in under 1 second; it connects in the background.
+      const opened = {};
+      for (const [kind, P, others] of [['voice', H, [A, B]], ['video', A, [H, B]]]) {
+        const client = await P.target().createCDPSession();
+        await client.send('Network.enable');
+        await client.send('Network.setCacheDisabled', { cacheDisabled: true });
+        await client.send('Network.emulateNetworkConditions', { offline: false, latency: 400, downloadThroughput: 200 * 1024, uploadThroughput: 90 * 1024 });
+        await P.click('[data-testid=group-call]');
+        await P.waitForSelector(`[data-testid=group-call-${kind}]`, { timeout: 5000 });
+        const started = Date.now();
+        await P.click(`[data-testid=group-call-${kind}]`);
+        await P.waitForSelector('[data-testid=conference-screen]', { timeout: 90000 });
+        opened[kind] = Date.now() - started;
+        assert.ok(await waitFor(() => connected(P), 90000), `${kind} call connects in the background`);
+        await client.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        await client.send('Network.setCacheDisabled', { cacheDisabled: false });
+        await client.detach();
+        await P.click('[data-testid=conference-end]');
+        await P.waitForSelector('[data-testid=conference-end-all]', { timeout: 5000 });
+        await P.click('[data-testid=conference-end-all]');
+        assert.ok(await waitFor(async () => !(await P.$('[data-testid=conference-screen]')), 10000));
+        for (const page of others) {
+          await waitFor(async () => !(await page.$('[data-testid=conference-ringing]')), 15000);
+          await waitFor(async () => !(await page.$('[data-testid=conference-join]')), 15000);
+        }
+      }
+      console.log(`[measure] tap -> call screen on slow 3G, empty cache: voice ${opened.voice} ms, video ${opened.video} ms`);
+
+      // If the call can't be set up, the call screen says why and goes back to the chat (never a stuck spinner).
+      runs[0].flags.failStart = true;
+      await H.click('[data-testid=group-call]');
+      await H.waitForSelector('[data-testid=group-call-voice]', { timeout: 5000 });
+      await H.click('[data-testid=group-call-voice]');
+      await H.waitForSelector('[data-testid=conference-error]', { timeout: 10000 });
+      assert.match(await H.$eval('[data-testid=conference-error]', el => el.innerText), /not available right now/);
+      await H.screenshot({ path: path.join(SHOTS, 'conference-start-failed-phone.png') });
+      assert.ok(await waitFor(async () => !(await H.$('[data-testid=conference-screen]')), 8000), 'back to the chat by itself');
+      assert.ok(await H.$('[data-testid=group-chat-header]'), 'the group chat is still open');
+      runs[0].flags.failStart = false;
+
+      // Voice call tapped twice quickly: one call (the others are rung once).
+      if (process.env.MEASURE_ONLY !== '1') for (const kind of ['voice', 'video']) assert.ok(opened[kind] < 1000, `${kind} call screen opens in under 1 s (took ${opened[kind]} ms)`);
+
+      // The host starts a video call from the group header (one button: Voice call / Video call), tapping twice.
       await H.click('[data-testid=group-call]');
       await H.waitForSelector('[data-testid=group-call-menu]', { timeout: 5000 });
       await H.screenshot({ path: path.join(SHOTS, 'conference-menu-phone.png') });
-      await H.click('[data-testid=group-call-video]');
+      await H.evaluate(() => { const button = document.querySelector('[data-testid=group-call-video]'); button.click(); button.click(); });
+      await H.screenshot({ path: path.join(SHOTS, 'conference-connecting-phone.png') });
       assert.ok(await waitFor(() => connected(H), 20000), 'the host is in the call');
       assert.ok(await H.$('[data-testid=conference-waiting]'), '"Waiting for others to join…" while alone');
 
       // The others are rung: the incoming group call screen (group, who calls, video), with the ringtone.
+      assert.equal(await H.$$eval('[data-testid=conference-screen]', items => items.length), 1, 'one call screen');
       for (const page of [A, B]) {
         assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=conference-ringing]')), 10000), 'it rings');
         assert.equal(await page.$eval('[data-testid=conference-ringing-group]', el => el.innerText), 'Real call crew');
