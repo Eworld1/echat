@@ -282,10 +282,13 @@ function clean<T>(value: T): T {
 export const extractHashtags = (text: string) => Array.from(new Set((text.match(/#[\p{L}\p{N}_]{1,40}/gu) || []).map(tag => tag.toLowerCase()))).slice(0, 20);
 
 /** Runs an indexed query; if the composite index isn't deployed yet, falls back to an unordered query. */
-function listenWithFallback(primary: Query, fallback: Query, onDocs: (docs: { id: string; data: DocumentData }[]) => void, onError: (error: Error) => void): Unsubscribe {
+function listenWithFallback(primary: Query, fallback: Query, onDocs: (docs: { id: string; data: DocumentData }[]) => void, onError: (error: Error) => void, onLive?: () => void): Unsubscribe {
   let stop: Unsubscribe = () => {};
   let usingFallback = false;
-  const handle = (snapshot: { docs: { id: string; data: () => DocumentData }[] }) => onDocs(snapshot.docs.map(item => ({ id: item.id, data: item.data() })));
+  const handle = (snapshot: { docs: { id: string; data: () => DocumentData }[]; metadata: { fromCache: boolean } }) => {
+    onDocs(snapshot.docs.map(item => ({ id: item.id, data: item.data() })));
+    if (!snapshot.metadata.fromCache) onLive?.(); // came from the server (not only the phone's copy)
+  };
   stop = onSnapshot(primary, handle, error => {
     if (!usingFallback && /index|failed-precondition/i.test(`${(error as { code?: string }).code} ${error.message}`)) {
       usingFallback = true;
@@ -393,7 +396,7 @@ export async function createReel(input: NewReel, id?: string): Promise<string> {
 }
 
 /** Public reels + reels shared with me (friends / only me), merged and de-duplicated by the caller. */
-export function listenReels(uid: string, onReels: (reels: Reel[]) => void, onError: (error: Error) => void): Unsubscribe {
+export function listenReels(uid: string, onReels: (reels: Reel[]) => void, onError: (error: Error) => void, onLive?: () => void): Unsubscribe {
   const reels = collection(db, 'reels');
   const buckets: { publicReels: Reel[]; mine: Reel[] } = { publicReels: [], mine: [] };
   const emit = () => onReels([...new Map([...buckets.publicReels, ...buckets.mine].map(reel => [reel.id, reel])).values()].filter(reel => !isDeleted('reel', reel.id)).sort((a, b) => b.createdAt - a.createdAt));
@@ -403,7 +406,8 @@ export function listenReels(uid: string, onReels: (reels: Reel[]) => void, onErr
     query(reels, where('audience', '==', 'public'), orderBy('createdAt', 'desc'), limit(30)),
     query(reels, where('audience', '==', 'public'), limit(60)),
     docs => { buckets.publicReels = docs.map(item => toReel(item.id, item.data)); ready = true; emit(); },
-    onError
+    onError,
+    onLive
   );
   const stopShared = uid ? listenWithFallback(
     query(reels, where('allowedViewers', 'array-contains', uid), orderBy('createdAt', 'desc'), limit(30)),
@@ -584,7 +588,7 @@ export async function createStory(input: NewStory, id?: string): Promise<string>
   return saved.id;
 }
 
-export function listenStories(uid: string, onStories: (stories: Story[]) => void, onError: (error: Error) => void): Unsubscribe {
+export function listenStories(uid: string, onStories: (stories: Story[]) => void, onError: (error: Error) => void, onLive?: () => void): Unsubscribe {
   if (!uid) { onStories([]); return () => {}; }
   const stories = collection(db, 'stories');
   const now = Date.now();
@@ -595,7 +599,8 @@ export function listenStories(uid: string, onStories: (stories: Story[]) => void
     query(stories, where('allowedViewers', 'array-contains', uid), where('expiresAt', '>', now)),
     query(stories, where('allowedViewers', 'array-contains', uid), limit(300)),
     docs => { last = docs.map(item => toStory(item.id, item.data)).sort((a, b) => a.createdAt - b.createdAt); emit(); },
-    onError
+    onError,
+    onLive
   );
   return () => { stop(); stopDeleted(); };
 }

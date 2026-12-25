@@ -127,18 +127,37 @@ const newestPerUser = (items: ProfilePhotoPost[]) => {
   return items.filter(item => (seen.has(item.userId) ? false : (seen.add(item.userId), true)));
 };
 
-/** Newest profile-picture posts, live. */
-export function listenProfilePhotoPosts(onChange: (items: ProfilePhotoPost[]) => void, max = 20): Unsubscribe {
+/** Last list shown on this phone: on screen at once, and kept while Firestore can't be read. */
+const CACHE_KEY = 'echat_pp_posts_v1';
+export function cachedProfilePhotoPosts(): ProfilePhotoPost[] {
+  try { const list = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]'); return Array.isArray(list) ? list.map(item => toPost(String(item.id), item)).filter(item => item.newPhotoURL) : []; }
+  catch { return []; }
+}
+
+/**
+ * Newest profile-picture posts, live. `onFail` gets errors other than a missing index (e.g. the daily
+ * read limit); `onLive` is told when a list came from the server rather than the phone's cache.
+ * A failed listener is not restarted here (see services/firestoreQuota keepListening).
+ */
+export function listenProfilePhotoPosts(onChange: (items: ProfilePhotoPost[]) => void, max = 20, onFail?: (error: unknown) => void, onLive?: () => void): Unsubscribe {
   const map = (docs: { id: string; data: () => Record<string, unknown> }[]) =>
     newestPerUser(docs.map(item => toPost(item.id, item.data())).filter(item => item.newPhotoURL).sort((a, b) => b.createdAt - a.createdAt));
+  const deliver = (items: ProfilePhotoPost[], fromCache: boolean) => {
+    onChange(items);
+    if (fromCache) return;
+    onLive?.();
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(items)); } catch { /* storage full */ }
+  };
   let fallback: Unsubscribe | null = null;
   const primary = onSnapshot(
     query(posts(), where('type', '==', PROFILE_PICTURE_UPDATE), orderBy('createdAt', 'desc'), limit(max)),
-    snapshot => onChange(map(snapshot.docs)),
+    snapshot => deliver(map(snapshot.docs), snapshot.metadata.fromCache),
     error => {
-      // Composite index not deployed yet: same data without server-side ordering.
+      // Only a missing composite index gets the unordered copy of the query. Anything else (daily read
+      // limit, offline) would fail the same way: no second query, the caller decides when to try again.
+      if (!/index|failed-precondition/i.test(`${(error as { code?: string }).code} ${error.message}`)) { onFail?.(error); return; }
       console.warn('Profile photo posts: falling back to unordered query.', error);
-      fallback = onSnapshot(query(posts(), where('type', '==', PROFILE_PICTURE_UPDATE), limit(60)), snapshot => onChange(map(snapshot.docs).slice(0, max)), () => onChange([]));
+      fallback = onSnapshot(query(posts(), where('type', '==', PROFILE_PICTURE_UPDATE), limit(60)), snapshot => deliver(map(snapshot.docs).slice(0, max), snapshot.metadata.fromCache), fallbackError => onFail?.(fallbackError));
     }
   );
   return () => { primary(); fallback?.(); };

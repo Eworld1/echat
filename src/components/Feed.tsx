@@ -14,7 +14,8 @@ import { LiveStream, Post, User } from '../types';
 import { StoriesBar } from './StoriesBar';
 import { PostCard } from './PostCard';
 import { ProfilePhotoPostCard } from './ProfilePhotoPostCard';
-import { listenProfilePhotoPosts, removeOldProfilePhotoPosts, type ProfilePhotoPost } from '../services/profilePhotoPosts';
+import { cachedProfilePhotoPosts, listenProfilePhotoPosts, removeOldProfilePhotoPosts, type ProfilePhotoPost } from '../services/profilePhotoPosts';
+import { firestoreQuotaPaused, keepListening, useFirestoreQuotaPaused } from '../services/firestoreQuota';
 import { CreatePostModal } from './CreatePostModal';
 import { PageHome } from './PageHome';
 import { LiveFeedBanner } from './LiveFeedBanner';
@@ -62,13 +63,16 @@ export const Feed: React.FC<FeedProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   // "[Name] updated their profile picture" posts live in Firestore; merged into the stream by time.
-  const [photoPosts, setPhotoPosts] = useState<ProfilePhotoPost[]>([]);
-  useEffect(() => listenProfilePhotoPosts(setPhotoPosts), []);
+  // Shown from the phone's copy at once (also while Firestore's daily read limit is used up).
+  const [photoPosts, setPhotoPosts] = useState<ProfilePhotoPost[]>(cachedProfilePhotoPosts);
+  useEffect(() => keepListening((onFail, onLive) => listenProfilePhotoPosts(setPhotoPosts, 20, onFail, onLive)), []);
+  const firestoreBusy = useFirestoreQuotaPaused();
   // Clean up profile-picture posts left over from earlier picture changes (keeps only the newest).
+  // Once a day per person is plenty (changing the picture cleans up straight away anyway).
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || firestoreQuotaPaused()) return;
     const key = `echat_pp_cleanup_${user.id}`;
-    try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { /* private mode */ }
+    try { if (Date.now() - (Number(localStorage.getItem(key)) || 0) < 24 * 60 * 60 * 1000) return; localStorage.setItem(key, String(Date.now())); } catch { /* private mode */ }
     void removeOldProfilePhotoPosts(user.id).catch(() => {});
   }, [user?.id]);
   const touchStartY = useRef<number | null>(null);
@@ -333,6 +337,17 @@ export const Feed: React.FC<FeedProps> = ({
 
       {user && <DraftBanner scope={`personal:${user.id}`} onContinue={draft => { setComposerDraft({ text: draft.text, files: draft.files }); setIsCreateModalOpen(true); }} />}
       {user && <PendingPostCards scope={`personal:${user.id}`} authorName={user.name} authorAvatar={avatarSrc(user.avatar, user.name)} hideIds={shownIds} />}
+
+      {/* Firestore's daily read limit is used up: say so instead of Home looking half empty. */}
+      {firestoreBusy && (
+        <div role="status" data-testid="feed-quota-notice" className="flex items-start gap-3 rounded-lg border border-[#DADDE1] bg-white px-4 py-3 dark:border-white/10 dark:bg-[#242526]">
+          <RefreshCw size={18} className="mt-0.5 shrink-0 text-[#65676B] dark:text-slate-400" aria-hidden="true" />
+          <p className="text-sm text-[#1A1A1A] dark:text-slate-200">
+            <span className="font-semibold">Some updates can't load right now.</span>{' '}
+            <span className="text-[#65676B] dark:text-slate-400">Stories, Reels and profile picture updates will come back by themselves. Your posts are safe.</span>
+          </p>
+        </div>
+      )}
 
       {/* Posts Stream */}
       {isLoading ? (

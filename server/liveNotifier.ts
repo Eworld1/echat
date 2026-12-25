@@ -6,6 +6,7 @@
  */
 import type { Firestore } from 'firebase-admin/firestore';
 import type { Notification, User } from './types.js';
+import { isQuotaError, type QuotaGuard } from './firestoreGuard.js';
 
 export interface LiveNotifierDeps {
   firestore: Firestore | null;
@@ -15,6 +16,8 @@ export interface LiveNotifierDeps {
   addNotification: (n: Omit<Notification, 'id' | 'createdAt'>) => Notification;
   save: () => void;
   push: (userId: string, notification: Notification) => void;
+  /** Shared quota pause (see firestoreGuard): a quota error here also pauses background jobs. */
+  guard?: QuotaGuard;
 }
 
 /** Only announce lives that started recently (a server restart must not re-announce old lives). */
@@ -73,15 +76,37 @@ export function startLiveNotifier(deps: LiveNotifierDeps): () => void {
     if (changed) deps.save();
   };
 
-  return firestore.collection('lives').onSnapshot(snapshot => {
-    for (const change of snapshot.docChanges()) {
-      const hostUid = change.doc.id;
-      const data = change.doc.data();
-      const key = `${data.streamId}:${data.status}`;
-      if (handled.get(hostUid) === key) continue;
-      handled.set(hostUid, key);
-      if (data.status === 'live') void announce(hostUid, data).catch(error => console.warn('[Live notifier] announce failed', error instanceof Error ? error.message : error));
-      else if (data.status === 'ended') markEnded(data);
-    }
-  }, error => console.warn('[Live notifier] Firestore listener failed:', error.message));
+  // A failed listener stays closed (Firestore never restarts it). Quota used up: listen again after the
+  // daily reset; any other error: again after 5, 10, 20… minutes (max 1 hour). Never in a tight loop.
+  let stop: () => void = () => {};
+  let retry: ReturnType<typeof setTimeout> | null = null;
+  let failures = 0;
+  let closed = false;
+  const listen = () => {
+    retry = null;
+    if (closed) return;
+    stop = firestore.collection('lives').onSnapshot(snapshot => {
+      failures = 0;
+      deps.guard?.reportOk();
+      for (const change of snapshot.docChanges()) {
+        const hostUid = change.doc.id;
+        const data = change.doc.data();
+        const key = `${data.streamId}:${data.status}`;
+        if (handled.get(hostUid) === key) continue;
+        handled.set(hostUid, key);
+        if (data.status === 'live') void announce(hostUid, data).catch(error => console.warn('[Live notifier] announce failed', error instanceof Error ? error.message : error));
+        else if (data.status === 'ended') markEnded(data);
+      }
+    }, error => {
+      stop();
+      const quota = isQuotaError(error);
+      const at = quota && deps.guard ? deps.guard.reportQuota() : Date.now() + Math.min(5 * 60_000 * 2 ** failures, 60 * 60_000) + Math.round(Math.random() * 60_000);
+      failures += 1;
+      console.warn(`[Live notifier] Firestore listener failed${quota ? ' (daily read quota used up)' : ''}: listening again at ${new Date(at).toISOString()}.`, quota ? '' : error.message);
+      retry = setTimeout(listen, Math.max(at - Date.now(), 1000));
+      retry.unref?.();
+    });
+  };
+  listen();
+  return () => { closed = true; stop(); if (retry) clearTimeout(retry); };
 }

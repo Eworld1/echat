@@ -4,6 +4,7 @@ import { Clapperboard, Film, MoreHorizontal, Play, X } from 'lucide-react';
 import { useBackButton } from '../../hooks/useBackButton';
 import { auth } from '../../services/firebase';
 import { getHiddenReels, listenReels, type Reel } from '../../services/reels/reelsStore';
+import { isQuotaError, keepListening } from '../../services/firestoreQuota';
 import { reelCardPoster, reelCardVideo, useLowDataMode } from '../../services/lowData';
 import { useAuth } from '../../context/AuthContext';
 
@@ -40,10 +41,11 @@ export const FeedReelsRow: React.FC = () => {
   useBackButton(optionsOpen, () => setOptionsOpen(false));
   const hideForNow = () => { try { sessionStorage.setItem(HIDE_REELS_KEY, '1'); } catch { /* storage unavailable */ } setOptionsOpen(false); setHiddenForNow(true); };
 
-  useEffect(() => listenReels(uid, items => {
+  // Daily read limit used up: the reels already shown stay, and the listener starts again after the reset.
+  useEffect(() => keepListening((onFail, onLive) => listenReels(uid, items => {
     const hidden = getHiddenReels();
     setReels(items.filter(reel => !hidden.has(reel.id) && reel.mediaUrl && (reel.mediaType === 'video' || reel.mediaType === 'image')).slice(0, SHOWN));
-  }, () => setReels([])), [uid]);
+  }, error => { if (!isQuotaError(error)) setReels([]); onFail(error); }, onLive)), [uid]);
 
   if (!reels.length || hiddenForNow) return null;
   return (

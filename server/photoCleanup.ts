@@ -53,9 +53,26 @@ export async function destroyCloudinaryImage(url: string): Promise<boolean> {
   }
 }
 
+/**
+ * The app already removes a person's older picture posts when they change their picture, so this
+ * server sweep is only a safety net: at most once a week (meta/maintenance.profilePhotoCleanupAt),
+ * not on every restart. Returns null when it was not due.
+ */
+export const PROFILE_PHOTO_CLEANUP_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+export async function removeDuplicateProfilePhotoPostsIfDue(firestore: Firestore | null, now = Date.now()): Promise<number | null> {
+  if (!firestore) return null;
+  const ref = firestore.collection('meta').doc('maintenance');
+  const last = Number((await ref.get()).get('profilePhotoCleanupAt')) || 0;
+  if (now - last < PROFILE_PHOTO_CLEANUP_EVERY_MS) return null;
+  const removed = await removeDuplicateProfilePhotoPosts(firestore);
+  await ref.set({ profilePhotoCleanupAt: now }, { merge: true });
+  return removed;
+}
+
 export async function removeDuplicateProfilePhotoPosts(firestore: Firestore | null): Promise<number> {
   if (!firestore) return 0;
-  const snapshot = await firestore.collection('posts').where('type', '==', 'profile_picture_update').get();
+  // Only the two fields needed (smaller reads than whole posts).
+  const snapshot = await firestore.collection('posts').where('type', '==', 'profile_picture_update').select('userId', 'createdAt').get();
   const newest = new Map<string, { id: string; createdAt: number }>();
   const all = snapshot.docs.map(doc => ({ id: doc.id, userId: String(doc.get('userId') || ''), createdAt: Number(doc.get('createdAt')) || 0 }));
   for (const post of all) {

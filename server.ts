@@ -11,8 +11,9 @@ import { db, hashPassword, isLegacyPasswordHash, verifyPassword } from './server
 import { SocketManager, privateProfilesFor } from './server/socket.js';
 import { viewerContext } from './server/viewerContext.js';
 import { firebaseProjectId, firestore, getFirebaseAdminAuth } from './server/firebase-admin.js';
-import { cloudinaryDeleteConfigured, destroyCloudinaryImage, removeDuplicateProfilePhotoPosts } from './server/photoCleanup.js';
+import { cloudinaryDeleteConfigured, destroyCloudinaryImage, removeDuplicateProfilePhotoPostsIfDue } from './server/photoCleanup.js';
 import { deleteExpiredStoryViews } from './server/storyViewCleanup.js';
+import { firestoreGuard, isQuotaError, nextQuotaReset } from './server/firestoreGuard.js';
 import { createCheckout, flutterwaveEnabled, isFlutterwaveWebhook, verifyFlutterwavePayment } from './server/flutterwave.js';
 import { verifyFirebaseIdToken } from './server/firebase-token.js';
 import { cleanNotificationText, formatLe, isStoryReactionText, marketCardOf, messagePreview } from './server/messagePreview.js';
@@ -291,6 +292,8 @@ app.get('/api/health', async (_req: Request, res: Response) => {
     ...(storage.state === 'degraded' ? { message: 'Database unavailable; using local storage. Data may not persist across restarts.' } : {}),
     uptime: process.uptime(),
     storage: db.persistenceStats ?? storage.state,
+    // Background Firestore jobs paused because the free daily read quota ran out (no reads used to check).
+    firestoreJobs: firestoreGuard.isPaused() ? { paused: true, resumesAt: new Date(firestoreGuard.resumesAt()).toISOString() } : 'running',
     turn: configuredTurnProvider(),
     learningFiles: learningFiles.status(),
     learningClasses: learningClasses.status(),
@@ -7461,6 +7464,12 @@ async function startServer() {
 
   // Central error handler: never leak stack traces, always answer JSON.
   app.use((err: unknown, _req: Request, res: Response, _next: express.NextFunction) => {
+    // Firestore daily read quota used up: say so plainly (nothing is lost) and when to try again.
+    if (isQuotaError(err)) {
+      firestoreGuard.reportQuota();
+      res.setHeader('Retry-After', String(Math.max(60, Math.round((nextQuotaReset() - Date.now()) / 1000))));
+      return res.status(503).json({ error: 'This part of Echat is busy right now. Nothing is lost. Please try again later.', code: 'quota-exhausted' });
+    }
     const status = typeof (err as { status?: unknown })?.status === 'number' ? (err as { status: number }).status : 500;
     if (status >= 500) console.error('[Echat] Unhandled error:', err);
     // Details stay in the server log; people only see a plain message.
@@ -7478,19 +7487,20 @@ async function startServer() {
   expirePaidTicks();
   setInterval(expirePaidTicks, 60 * 60 * 1000).unref?.();
 
-  // Story viewers: deleted together with the story after 24 hours (checked every 30 minutes).
-  const cleanStoryViews = () => deleteExpiredStoryViews(firestore)
-    .then(count => { if (count) console.info(`[Stories] Deleted ${count} expired story views.`); })
-    .catch(error => console.warn('[Stories] Expired story view cleanup failed:', error instanceof Error ? error.message : error));
-  setTimeout(cleanStoryViews, 30_000);
-  setInterval(cleanStoryViews, 30 * 60 * 1000).unref?.();
+  // Firestore housekeeping (free tier = limited reads per day). Every job goes through firestoreGuard:
+  // one run at a time, and all of them pause until the daily reset when the quota is used up (no retry
+  // storms). First runs wait a while after start, so several deploys in a row don't each repeat them.
+  // Story viewers: deleted with the story (24 hours), checked every 3 hours in small batches.
+  const cleanStoryViews = () => void firestoreGuard.run('Stories', () => deleteExpiredStoryViews(firestore))
+    .then(count => { if (count) console.info(`[Stories] Deleted ${count} expired story views.`); });
+  setTimeout(cleanStoryViews, 10 * 60 * 1000).unref?.();
+  setInterval(cleanStoryViews, 3 * 60 * 60 * 1000).unref?.();
 
-  // Once after start: old "updated their profile picture" posts → keep only each person's newest.
-  setTimeout(() => {
-    removeDuplicateProfilePhotoPosts(firestore)
-      .then(count => console.info(`[Photos] Removed ${count} old profile-picture posts. Cloudinary delete: ${cloudinaryDeleteConfigured() ? 'on' : 'off (set CLOUDINARY_API_KEY + CLOUDINARY_API_SECRET)'}`))
-      .catch(error => console.warn('[Photos] Profile-picture post cleanup failed:', error instanceof Error ? error.message : error));
-  }, 20_000);
+  // Old "updated their profile picture" posts → keep only each person's newest. Safety net, weekly at most.
+  const cleanPhotoPosts = () => void firestoreGuard.run('Photos', () => removeDuplicateProfilePhotoPostsIfDue(firestore))
+    .then(count => { if (count !== null) console.info(`[Photos] Removed ${count} old profile-picture posts. Cloudinary delete: ${cloudinaryDeleteConfigured() ? 'on' : 'off (set CLOUDINARY_API_KEY + CLOUDINARY_API_SECRET)'}`); });
+  setTimeout(cleanPhotoPosts, 20 * 60 * 1000).unref?.();
+  setInterval(cleanPhotoPosts, 24 * 60 * 60 * 1000).unref?.();
 
   // Bind Render's port before starting the existing database initialization.
   void Promise.resolve(db.init()).then(() => {
@@ -7510,7 +7520,7 @@ async function startServer() {
       setTimeout(() => { void db.catchUpFromStore().then(() => recount('catch-up')).catch(error => console.warn('[DB] Catch-up after update failed:', error instanceof Error ? error.message : error)); }, delay).unref?.();
     }
     // One-time: refresh names/photos copied into older Firestore posts, comments, stories and reels.
-    setTimeout(() => { void migrateEmbeddedProfilesOnce(firestore, lookupProfileOwner); }, 20_000);
+    setTimeout(() => { void firestoreGuard.run('profileSync', () => migrateEmbeddedProfilesOnce(firestore, lookupProfileOwner)); }, 20_000);
     // Bell notifications when someone goes live (camera or OBS), with a deep link to the player.
     startLiveNotifier({
       firestore,
@@ -7519,7 +7529,8 @@ async function startServer() {
       getAllNotifications: () => db.getAllNotificationsRef(),
       addNotification: n => db.addNotification(n),
       save: () => db.saveNotifications(),
-      push: (userId, notification) => socketManager.sendToUser(userId, { type: 'new_notification', notification: populateNotification(notification) })
+      push: (userId, notification) => socketManager.sendToUser(userId, { type: 'new_notification', notification: populateNotification(notification) }),
+      guard: firestoreGuard
     });
   }).catch(() => {});
 

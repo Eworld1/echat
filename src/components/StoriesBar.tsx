@@ -11,6 +11,7 @@ import { CreateStudio } from './reels/CreateStudio';
 import { StoryViewer, type StoryGroup, type StoryMusic, type ViewerStory } from './reels/StoryViewer';
 import { StoryComposer, type StoryComposerMode } from './reels/StoryComposer';
 import { DEFAULT_EDIT, listenStories, toStory, type Story as FireStory } from '../services/reels/reelsStore';
+import { keepListening } from '../services/firestoreQuota';
 import { MEDIA_REFUSED_EVENT, usePendingStories } from '../services/mediaOutbox';
 import { STORY_ADDED_EVENT, recentShares, type NewStatusResult } from '../services/statusPrivacy';
 import { useLiveProfiles } from '../services/liveProfiles';
@@ -226,7 +227,13 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
     return () => unsub();
   }, [loadLegacy, onStoryCreated]);
 
-  useEffect(() => listenStories(uid, setFireStories, error => console.warn('[Stories] Could not load stories:', error.message)), [uid]);
+  // Daily read limit used up: stories already shown stay (server stories keep loading) and the listener
+  // starts again after the reset, never in a loop. Main Echat only; Echat Chat statuses keep their own behaviour.
+  useEffect(() => {
+    const warn = (error: Error) => console.warn('[Stories] Could not load stories:', error.message);
+    if (surface !== 'eworld') return listenStories(uid, setFireStories, warn);
+    return keepListening((onFail, onLive) => listenStories(uid, setFireStories, error => { warn(error); onFail(error); }, onLive));
+  }, [uid, surface]);
   // Echat (main app): my stories still uploading (services/mediaOutbox) show at once from the phone;
   // the saved copy (same id) replaces each one. Echat Chat statuses are not part of this.
   const pendingStories = usePendingStories(uid);
