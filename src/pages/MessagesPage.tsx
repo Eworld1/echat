@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { Archive, ArchiveRestore, Heart, ArrowLeft, Ban, ChevronRight, CalendarDays, FolderOpen, Star, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Languages, MessageSquare, Paperclip, SquarePen, MapPin, BarChart3, Zap, Phone, Play, SendHorizontal, Smile, Video, X , Plus } from 'lucide-react';
+import { Radio, Archive, ArchiveRestore, Heart, ArrowLeft, Ban, ChevronRight, CalendarDays, FolderOpen, Star, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Languages, MessageSquare, Paperclip, SquarePen, MapPin, BarChart3, Zap, Phone, Play, SendHorizontal, Smile, Video, X , Plus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
@@ -33,6 +33,8 @@ import { ViewOnceBubble } from '../components/chat/ViewOnce';
 import { setOpenChatPartner, useContentProtection } from '../components/security/ContentShield';
 import { isLockedChatOpen, openLockedChatForNow, requestPin, saveAdvanced, useAdvanced } from '../services/advancedSecurity';
 import { ChatWallpaperLayer, DisappearingSheet, GeneralChatSettingsSheet, MuteSheet, WallpaperSheet, disappearingLabel, muteLabel, saveChatSettings } from '../components/chat/ChatSettingsSheets';
+import { LiveChatBar } from '../components/chat/liveconnect/LiveChatBar';
+import { openGoLive } from '../services/liveConnect';
 import { OPEN_CHAT_EVENT } from '../services/messageAlerts';
 import { ChatCardsContext, ContactCard, LocationCard, PollCard, type ChatCardsEnv } from '../components/chat/ChatCardBubbles';
 import { EventCard } from '../components/chat/EventCard';
@@ -1571,6 +1573,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
               {chatMenuOpen && <>
                 <button type="button" aria-label="Close menu" onClick={()=>setChatMenuOpen(false)} className="fixed inset-0 z-30 cursor-default" />
                 <div role="menu" data-testid="chat-menu" className="absolute right-0 top-11 z-40 max-h-[75dvh] w-60 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
+                  {/* Echat Live Connect (Echat Chat): broadcast live to this person (and friends you pick). */}
+                  {isMessenger && <button type="button" role="menuitem" data-testid="chat-go-live" onClick={()=>{ setChatMenuOpen(false); const friendIds=currentUser?.friends||[]; const mine=new Set(friendIds); openGoLive({ source:{ kind:'dm', id:selectedUser.id }, chatName:selectedUser.name, chatPeople:[{ id:selectedUser.id, name:selectedUser.name, avatar:selectedUser.avatar }], friends:forwardPeople.filter(person=>mine.has(person.id)).map(person=>({ id:person.id, name:person.name, avatar:person.avatar })), friendIds }); }} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="text-[#E41E3F]"><Radio size={18}/></span>Go live</button>}
                   {([
                     ['contact', <UserRound key="i" size={18}/>, isMessenger ? 'Contact info' : 'View contact'],
                     ['media', <FolderOpen key="i" size={18}/>, 'Media, links and docs'],
@@ -1593,6 +1597,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
             </div>
           </div>
           {chatMarket && <MarketPinnedBar {...chatMarket} />}
+          {isMessenger && <LiveChatBar chat={{ kind:'dm', id:selectedUser.id }} myId={currentUser?.id} chatName={selectedUser.name} />}
           {!isMessenger && <ChatActivityIndicator activity={partnerActivity} className="shrink-0 border-b border-slate-100 bg-white" />}
           {searchOpen && <div data-testid="chat-search" className="flex shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-2 py-1.5">
             <button type="button" onClick={()=>{setSearchOpen(false);setSearchText('');}} aria-label="Close search" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-[#F0F2F5]"><ArrowLeft size={19}/></button>

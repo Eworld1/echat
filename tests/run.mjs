@@ -30,7 +30,7 @@ const fakeLiveKit = await startFakeLiveKit();
 // Translation goes to a local stand-in for Google Cloud Translation (never the real one); tests read its calls.
 const fakeTranslate = await startFakeTranslate();
 process.env.FAKE_TRANSLATE_URL = fakeTranslate.url;
-const stack = await startStack({ web, env: { LEARNING_ENABLED: 'on', ADMIN_EMAIL: TEST_ADMIN.email, ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN.password, ...fakeR2.env, ...fakeLiveKit.env, ...fakeTranslate.env } });
+const stack = await startStack({ web, env: { LEARNING_ENABLED: 'on', ADMIN_EMAIL: TEST_ADMIN.email, ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN.password, LIVE_CONNECT_SILENCE_MS: '6000', ...fakeR2.env, ...fakeLiveKit.env, ...fakeTranslate.env } });
 const files = ['regression', 'learning'].flatMap(folder => fs.readdirSync(path.join(ROOT, 'tests', folder))
   .filter(name => name.endsWith('.test.mjs') && (web || !name.startsWith('browser')))
   // TEST_ONLY=browser (part of a file name): run just those files, for quick checks while fixing something.

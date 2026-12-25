@@ -15,6 +15,7 @@ import { cloudinaryDeleteConfigured, destroyCloudinaryImage, removeDuplicateProf
 import { deleteExpiredStoryViews } from './server/storyViewCleanup.js';
 import { firestoreGuard, isQuotaError, nextQuotaReset } from './server/firestoreGuard.js';
 import { startMarketListingsMirror, type MarketListingsMirror } from './server/marketListings.js';
+import { registerLiveConnectRoutes } from './server/liveConnect.js';
 import { createCheckout, flutterwaveEnabled, isFlutterwaveWebhook, verifyFlutterwavePayment } from './server/flutterwave.js';
 import { verifyFirebaseIdToken } from './server/firebase-token.js';
 import { cleanNotificationText, formatLe, isStoryReactionText, marketCardOf, messagePreview } from './server/messagePreview.js';
@@ -939,7 +940,7 @@ const REAUTH_ERROR = { error: 'Please confirm it\'s you first.', code: 'reauth-r
 // '/api/admin/verification-requests': approving a paid blue tick must come from the real admin
 // account (Firebase token), not just an x-user-id header.
 // '/api/stories': stories (and voice status) are for signed-in members only, never for guests.
-const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies', '/api/chat-media', '/api/chat-stars', '/api/status-privacy', '/api/status-audience', '/api/statuses', '/api/chat-events', '/api/chats', '/api/broadcasts', '/api/link-device'];
+const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies', '/api/chat-media', '/api/chat-stars', '/api/status-privacy', '/api/status-audience', '/api/statuses', '/api/chat-events', '/api/chats', '/api/broadcasts', '/api/link-device', '/api/live-connect'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
   const authUser = getAuthUser(req);
@@ -2895,7 +2896,7 @@ app.get('/api/support/contact', (req: Request, res: Response) => {
 
 // ----- Echat Chat groups (server/chatGroups.ts) -----
 const chatGroupRoutes = registerChatGroupRoutes(app, {
-  onMemberGone: (groupId, userId) => conferenceRoutes.memberLeft(groupId, userId),
+  onMemberGone: (groupId, userId) => { conferenceRoutes.memberLeft(groupId, userId); liveConnectRoutes.memberLeft(groupId, userId); },
   cards: () => chatCards,
   getAuthUser: req => getAuthUser(req),
   sendToUser: (userId, data) => socketManager.sendToUser(userId, data),
@@ -3398,6 +3399,16 @@ const conferenceRoutes = registerConferenceRoutes(app, {
     if (!db.upsertCallLog(log)) return;
     for (const person of log.group?.participants || []) socketManager.sendToUser(person.id, { type: 'call_history_changed', callId: log.id });
   }
+});
+
+// Echat Live Connect (Echat Chat): go live from a chat (server/liveConnect.ts), on the same LiveKit setup.
+const liveConnectRoutes = registerLiveConnectRoutes(app, {
+  getAuthUser: req => getAuthUser(req),
+  sendToUser: (userId, data) => socketManager.sendToUser(userId, data),
+  video: () => learningClasses.video,
+  isBlockedBetween: (a, b) => db.isBlockedBetween(a, b),
+  // Tests use a shorter wait; the app is told how often to check in (aliveEveryMs).
+  silenceMs: Number(process.env.LIVE_CONNECT_SILENCE_MS) || undefined
 });
 
 // ----- Login security (Settings > Security & Privacy): sessions, login alerts, 2-step login -----

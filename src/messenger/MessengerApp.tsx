@@ -34,6 +34,7 @@ import { OPEN_NEW_CHAT_EVENT, OPEN_NEW_GROUP_EVENT, NEW_CHAT_ACTION_EVENT, openC
 import { friendlyError } from '../services/friendlyError';
 
 const ConferenceHost = React.lazy(() => import('../components/chat/conference/ConferenceHost').then(module => ({ default: module.ConferenceHost })));
+const LiveConnectHost = React.lazy(() => import('../components/chat/liveconnect/LiveConnectHost').then(module => ({ default: module.LiveConnectHost })));
 const StatusPrivacyScreen = React.lazy(() => import('./updates/StatusPrivacy').then(module => ({ default: module.StatusPrivacyScreen })));
 const AllStarredScreen = React.lazy(() => import('./updates/UpdatesScreens').then(module => ({ default: module.AllStarredScreen })));
 const AllEventsScreen = React.lazy(() => import('./updates/UpdatesScreens').then(module => ({ default: module.AllEventsScreen })));
@@ -345,6 +346,8 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
       </React.Suspense>
       {/* Echat Conference: group calls ring on every tab, and the call stays open while you move around. */}
       <React.Suspense fallback={null}><ConferenceHost /></React.Suspense>
+      {/* Echat Live Connect: going live from a chat, and watching (separate from calls). */}
+      <React.Suspense fallback={null}><LiveConnectHost /></React.Suspense>
       {menuNotice && <div key={menuNotice.id} role="status" aria-live="polite" data-testid="menu-notice" className="ec-toast fixed bottom-[calc(96px+env(safe-area-inset-bottom))] left-1/2 z-[130] flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-2xl bg-[#1A1A1A]/95 px-4 py-2.5 text-[14px] font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.25)]">
         <span className="min-w-0">{menuNotice.text}</span>
         {menuNotice.retry && <button type="button" onClick={() => { const again = menuNotice.retry; setMenuNoticeState(null); again?.(); }} data-testid="menu-notice-retry" className="shrink-0 font-bold text-[#7DDBA8]">Try again</button>}

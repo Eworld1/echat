@@ -1,0 +1,148 @@
+import { useEffect, useState } from 'react';
+import { privateHeaders, readResponse } from './api';
+import { apiUrl } from './apiBase';
+
+/**
+ * Echat Live Connect (Echat Chat): go live from a 1-to-1 or group chat. The server decides who may watch
+ * and gives each person a ticket for the live's LiveKit room: the broadcaster can send camera and
+ * microphone, viewers can only watch (server/liveConnect.ts). Not a call: see services/conference for calls.
+ */
+export type LiveSourceRef = { kind: 'dm'; id: string } | { kind: 'group'; id: string };
+export interface LivePerson { id: string; name: string; avatar: string }
+export interface LiveInfo {
+  id: string;
+  title: string;
+  host: LivePerson;
+  startedAt: number;
+  endedAt?: number;
+  endReason?: 'ended' | 'host-lost' | 'host-left-group';
+  source: { kind: 'group'; groupId: string; groupName: string } | { kind: 'dm'; partnerId: string };
+  includeChat: boolean;
+  /** People watching now (the broadcaster not counted). */
+  watchingCount: number;
+}
+export interface LiveEntry { live: LiveInfo; url: string; ticket: string; role: 'host' | 'viewer'; allowedViewers?: number; /** How often the broadcaster's app checks in. */ aliveEveryMs?: number }
+export interface LiveSummary { durationMs: number; viewersJoined: number; peakWatching: number; allowedViewers: number }
+
+async function call<T>(path: string, method: 'GET' | 'POST', body: Record<string, unknown> | undefined, fallback: string): Promise<T> {
+  const res = await fetch(apiUrl(`/api/live-connect${path}`), { method, headers: await privateHeaders(), cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}) });
+  return readResponse<T>(res, fallback);
+}
+const at = (id: string, rest = '') => `/${encodeURIComponent(id)}${rest}`;
+
+export const liveConnectApi = {
+  /** Lives I may watch now. */
+  list: () => call<{ lives: LiveInfo[]; available: boolean }>('', 'GET', undefined, 'Could not check for lives'),
+  start: (input: { source: LiveSourceRef; title: string; includeChat: boolean; friendIds: string[] }) => call<LiveEntry>('', 'POST', input, 'Could not go live. Please try again.'),
+  join: (id: string) => call<LiveEntry>(at(id, '/join'), 'POST', {}, 'Could not open the live. Please try again.'),
+  leave: (id: string) => call<{ ok: boolean }>(at(id, '/leave'), 'POST', {}, 'Could not leave'),
+  alive: (id: string, peakWatching: number) => call<{ ok: boolean; live: LiveInfo }>(at(id, '/alive'), 'POST', { peakWatching }, 'Lost the live'),
+  end: (id: string, peakWatching: number) => call<{ ok: boolean; live: LiveInfo; summary: LiveSummary }>(at(id, '/end'), 'POST', { peakWatching }, 'Could not end the live. Please try again.')
+};
+
+/** Live news from the server (socket): a live I may watch started / changed / ended. */
+export const LIVE_CONNECT_EVENT = 'echat:live-connect';
+export interface LiveConnectNews { type: 'live_connect_started' | 'live_connect_updated' | 'live_connect_ended'; live: LiveInfo; summary?: LiveSummary; removed?: boolean }
+
+/** Which chat a live shows in, from my side: the group, or my 1-to-1 chat with the broadcaster (or partner, for my own). */
+export function liveBelongsTo(live: LiveInfo, chat: LiveSourceRef, myId: string): boolean {
+  if (chat.kind === 'group') return live.source.kind === 'group' && live.source.groupId === chat.id;
+  if (live.source.kind !== 'dm') return false;
+  return live.host.id === myId ? live.source.partnerId === chat.id : live.host.id === chat.id;
+}
+
+/** The live on in this chat (for the LIVE bar), kept current by the server's messages. */
+export function useChatLive(chat: LiveSourceRef | null, myId: string | undefined): LiveInfo | null {
+  const [live, setLive] = useState<LiveInfo | null>(null);
+  const key = chat ? `${chat.kind}:${chat.id}` : '';
+  useEffect(() => {
+    setLive(null);
+    if (!chat || !myId) return;
+    let alive = true;
+    void liveConnectApi.list().then(result => { if (alive) setLive(result.lives.find(item => liveBelongsTo(item, chat, myId)) || null); }).catch(() => {});
+    const onNews = (event: Event) => {
+      const news = (event as CustomEvent<LiveConnectNews>).detail;
+      if (!news?.live || !liveBelongsTo(news.live, chat, myId)) return;
+      setLive(news.type === 'live_connect_ended' ? null : news.live);
+    };
+    window.addEventListener(LIVE_CONNECT_EVENT, onNews);
+    return () => { alive = false; window.removeEventListener(LIVE_CONNECT_EVENT, onNews); };
+  }, [key, myId]); // eslint-disable-line react-hooks/exhaustive-deps
+  return live;
+}
+
+// ---------------- the one live on this phone (screen shown by LiveConnectHost) ----------------
+export interface LivePickPerson { id: string; name: string; avatar?: string }
+export type LiveConnectSession =
+  /** Choosing title + who can watch. */
+  | { stage: 'setup'; key: number; source: LiveSourceRef; chatName: string; chatPeople: LivePickPerson[]; friends: LivePickPerson[]; friendIds: string[] }
+  /** Live (as broadcaster or viewer). entry null while connecting. */
+  | { stage: 'live'; key: number; role: 'host' | 'viewer'; entry: LiveEntry | null; error?: string; chatName: string }
+  /** The broadcaster's summary after ending. */
+  | { stage: 'summary'; key: number; live: LiveInfo; summary: LiveSummary }
+  /** A viewer's "live ended" screen. */
+  | { stage: 'ended'; key: number; live: LiveInfo; reason: string };
+
+let session: LiveConnectSession | null = null;
+let nextKey = 1;
+const listeners = new Set<() => void>();
+const changed = () => listeners.forEach(fn => fn());
+export const currentLiveSession = () => session;
+export function onLiveSession(fn: () => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; }
+export function closeLiveSession() { session = null; changed(); }
+export function setLiveSession(next: LiveConnectSession | null) { session = next; changed(); }
+export const newLiveKey = () => nextKey++;
+
+/** The live screen's code (with LiveKit): loaded once, early. */
+let screenCode: Promise<typeof import('../components/chat/liveconnect/LiveConnectScreen')> | null = null;
+export function loadLiveScreen() {
+  if (!screenCode) screenCode = import('../components/chat/liveconnect/LiveConnectScreen').catch(error => { screenCode = null; throw error; });
+  return screenCode;
+}
+
+/** "Go live" from a chat: opens the setup sheet. false when a live is already open on this phone. */
+/** friends: the ones already known on this phone; friendIds: all my friends (names looked up by the sheet when missing). */
+export function openGoLive(input: { source: LiveSourceRef; chatName: string; chatPeople: LivePickPerson[]; friends: LivePickPerson[]; friendIds: string[] }): boolean {
+  if (session && session.stage === 'live') return false;
+  session = { stage: 'setup', key: newLiveKey(), ...input };
+  changed();
+  void loadLiveScreen().catch(() => {});
+  return true;
+}
+
+/** Start broadcasting (from the setup sheet): the live screen opens at once, connecting behind it. */
+export function startLive(input: { source: LiveSourceRef; chatName: string; title: string; includeChat: boolean; friendIds: string[] }) {
+  const key = newLiveKey();
+  session = { stage: 'live', key, role: 'host', entry: null, chatName: input.chatName };
+  changed();
+  void (async () => {
+    try {
+      const entry = await liveConnectApi.start({ source: input.source, title: input.title, includeChat: input.includeChat, friendIds: input.friendIds });
+      if (session?.key === key) { session = { ...session, entry } as LiveConnectSession; changed(); }
+      else void liveConnectApi.end(entry.live.id, 0).catch(() => {}); // closed while connecting: don't leave it on
+    } catch (error) {
+      const { friendlyError } = await import('./friendlyError');
+      if (session?.key === key && session.stage === 'live') { session = { ...session, error: friendlyError(error, 'Could not go live. Please try again.') }; changed(); }
+    }
+  })();
+}
+
+/** Watch a live (from the LIVE bar in a chat). */
+export function watchLive(liveId: string, chatName: string): boolean {
+  if (session && session.stage === 'live') return false;
+  const key = newLiveKey();
+  session = { stage: 'live', key, role: 'viewer', entry: null, chatName };
+  changed();
+  void loadLiveScreen().catch(() => {});
+  void (async () => {
+    try {
+      const entry = await liveConnectApi.join(liveId);
+      if (session?.key === key) { session = { ...session, entry } as LiveConnectSession; changed(); }
+      else void liveConnectApi.leave(liveId).catch(() => {});
+    } catch (error) {
+      const { friendlyError } = await import('./friendlyError');
+      if (session?.key === key && session.stage === 'live') { session = { ...session, error: friendlyError(error, 'Could not open the live. Please try again.') }; changed(); }
+    }
+  })();
+  return true;
+}

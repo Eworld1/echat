@@ -10,7 +10,8 @@ export type ClassVideoStatus = 'ok' | 'checking' | 'not-configured' | 'url-inval
 export interface ClassVideo {
   /** The address the app connects to (wss://…). */
   url: string;
-  ticket: (options: { identity: string; name: string; room: string; teacher: boolean; minutes: number; metadata?: string }) => Promise<string>;
+  /** watchOnly: can join and watch, but never send camera, microphone or data (Live Connect viewers). */
+  ticket: (options: { identity: string; name: string; room: string; teacher: boolean; minutes: number; metadata?: string; watchOnly?: boolean }) => Promise<string>;
   endRoom: (room: string) => Promise<void>;
   removePerson: (room: string, identity: string) => Promise<void>;
   mute: (room: string, identity: string, trackSid: string) => Promise<void>;
@@ -33,9 +34,10 @@ export function createClassVideo(config: { url: string; apiKey: string; apiSecre
   const ignoreMissing = (error: unknown) => { if (!/not.?found|does not exist/i.test(String((error as Error)?.message || error))) throw error; };
   return {
     url: config.url,
-    async ticket({ identity, name, room, teacher, minutes, metadata }) {
+    async ticket({ identity, name, room, teacher, minutes, metadata, watchOnly }) {
       const token = new AccessToken(config.apiKey, config.apiSecret, { identity, name, ttl: Math.max(15, Math.min(minutes, 9 * 60)) * 60, metadata });
-      token.addGrant({
+      if (watchOnly) token.addGrant({ roomJoin: true, room, canSubscribe: true, canPublish: false, canPublishData: false });
+      else token.addGrant({
         roomJoin: true, room, canSubscribe: true, canPublish: true, canPublishData: true,
         // Learners: camera and microphone. The teaching team can also share their screen.
         canPublishSources: teacher ? [TrackSource.CAMERA, TrackSource.MICROPHONE, TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO] : [TrackSource.CAMERA, TrackSource.MICROPHONE]

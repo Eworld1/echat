@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, FolderOpen, Flag, Phone, Star, Video, Bell, BellOff, Camera, Check, ChevronDown, ChevronUp, Image as ImageIcon, Loader2, LogOut, MoreVertical, Pencil, Pin, PinOff, Heart, Archive, ArchiveRestore, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, X, MessageCircle, UserRound } from 'lucide-react';
+import { Radio, ArrowLeft, ArrowRight, FolderOpen, Flag, Phone, Star, Video, Bell, BellOff, Camera, Check, ChevronDown, ChevronUp, Image as ImageIcon, Loader2, LogOut, MoreVertical, Pencil, Pin, PinOff, Heart, Archive, ArchiveRestore, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, X, MessageCircle, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { UserAvatar } from '../UserAvatar';
@@ -27,6 +27,8 @@ import { ChatMediaLibrary, ContactSheet, DayPill, EDIT_WINDOW_MS, EventSheet, Lo
 import { ChatCardsContext, type ChatCardsEnv } from './ChatCardBubbles';
 import { contactAsDraft, pollAsDraft, sendChatCard, type ContactDraft, type EventDraft, type LocationDraft, type PollDraft } from '../../services/chatCards';
 import { UploadTray } from './media/UploadTray';
+import { LiveChatBar } from './liveconnect/LiveChatBar';
+import { openGoLive } from '../../services/liveConnect';
 import { MediaSummaryRow, SecurityNote, StarredSheet } from './info/ChatInfoParts';
 import { beginConference, conferenceApi, CONFERENCE_EVENT, currentConference, loadConferenceScreen, onConferenceSession, type ConferenceEntry, type ConferenceInfo, type ConferenceKind, type ConferenceNews } from '../../services/conference';
 import { reportGroup, useStarredIds } from '../../services/chatInfo';
@@ -764,6 +766,8 @@ export const GroupChatView: React.FC<{
         {menuOpen && <>
           <button type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} className="fixed inset-0 z-30 cursor-default" />
           <div role="menu" data-testid="group-menu" className="absolute right-0 top-11 z-40 w-60 rounded-lg border border-slate-200 bg-white p-1.5 shadow-md">
+            {/* Echat Live Connect (Echat Chat): broadcast live to the group (and friends you pick). */}
+            {chatApp && group && <button type="button" role="menuitem" data-testid="group-menu-golive" onClick={() => { setMenuOpen(false); const friendIds = me?.friends || []; const mine = new Set(friendIds); openGoLive({ source: { kind: 'group', id: group.id }, chatName: group.name, chatPeople: group.members.filter(member => member.id !== myId).map(member => ({ id: member.id, name: member.name, avatar: member.avatar })), friends: people.filter(person => mine.has(person.id)).map(person => ({ id: person.id, name: person.name, avatar: person.avatar })), friendIds }); }} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="text-[#E41E3F]"><Radio size={18} /></span>Go live</button>}
             {([
               ['info', <Users key="i" size={18} />, 'Group info', () => { setMenuOpen(false); setInfoOpen(true); }],
               ['media', <FolderOpen key="i" size={18} />, 'Media, links and docs', () => { setMenuOpen(false); setLibraryOpen(true); }],
@@ -782,6 +786,7 @@ export const GroupChatView: React.FC<{
         </>}
       </div>
     </div>
+    {chatApp && <LiveChatBar chat={{ kind: 'group', id: groupId }} myId={myId} chatName={group?.name || 'Group'} />}
     {!chatApp && <ChatActivityIndicator activity={activity} isGroup className="shrink-0 border-b border-slate-100 bg-white" />}
     {searchOpen && <div data-testid="chat-search" className="flex shrink-0 items-center gap-1 border-b border-slate-200 bg-white px-2 py-1.5">
       <button type="button" onClick={() => { setSearchOpen(false); setSearchText(''); }} aria-label="Close search" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#54656F] hover:bg-[#F0F2F5]"><ArrowLeft size={19} /></button>
