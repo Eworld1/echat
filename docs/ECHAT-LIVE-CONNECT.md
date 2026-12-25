@@ -65,8 +65,32 @@ Scope: Echat Chat only (`/chat`). The main Echat app, Echat Live and Echat Confe
   - A group live is watched from the group's LIVE bar.
 - Real phones on real networks still need the user's check.
 
+## Stage 2 (live interaction)
+
+- **Comments:**
+  - Each comment shows name, photo, time ("now", "3m", then the clock), and a **Host** label on the broadcaster's comments.
+  - The newest comments are at the bottom, over the video. The broadcaster and everyone watching get them live.
+  - **Never twice:** every comment gets an id on the phone, reused on every retry, and the server keeps it once.
+  - **No internet:** the comment shows at once on my phone. If the network drops it stays as "Not sent · Tap to try again", and it is sent by itself when the network is back.
+  - **Missed comments:** after a drop (socket reconnect, LiveKit reconnect, back online, app back to the front) the phone asks the server for every comment since the last one it has. It also learns about deleted comments and the pin.
+  - **Limits:** up to 300 characters, and 6 comments per 10 seconds per person.
+- **Reactions:** six reactions (❤️ 👍 😂 😮 👏 🔥) float up the right side.
+  - The server gathers them for 0.4 s and sends one message per batch.
+  - My own taps float at once on my phone and aren't doubled.
+  - Very fast tapping is limited to 20 per 5 s.
+- **Pinned comment** (broadcaster): shown under the top bar for everyone; the broadcaster can unpin it.
+- **Moderation:** tap a comment for the options.
+  - The broadcaster can pin, delete any comment, remove the writer from this live, or remove and block them. Block is the normal Echat block, so they show in Settings > Blocked.
+  - A viewer can delete their own comment or report someone else's.
+  - The audience list has **Remove** next to each viewer.
+  - A removed person is taken out of the LiveKit room at once and sees "You can no longer watch this live".
+- **Report:** a viewer can report the live (⋮), and anyone can report a comment. Reasons: nudity, violence, hate, spam, something else. It goes to the Echat admins' bell like other reports, and the person reported isn't told who reported.
+- **Summary** now also shows the real number of comments and reactions.
+- **Tests:**
+  - Server: dedupe by id, catch-up, limits, pin/delete rights, reactions in batches, report reaching the admins, remove and block (in the Blocked list), real counts.
+  - Real browsers through local LiveKit: comments both ways with Host label and times, reactions floating on the other phone, pin and delete seen by the viewer, missed comments caught up, an offline comment shown at once and sent exactly once, report, and remove and block from the audience list (the viewer is out and the count drops to 0).
+
 ## Next stages
 
-2. Comments and reactions, pin/delete, remove/block a viewer, report.
 3. Notifications (once each, respecting mute), joining from a notification, share invitation.
 4. Guest live (invite a guest on camera), pause/resume, network-drop tests, final report.

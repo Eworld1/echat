@@ -42,6 +42,13 @@ async function openBrowser() {
     localStorage.setItem('echat_push_prompt_snooze', String(Date.now() + 86400000));
     localStorage.setItem('echat_install_dismissed_at', String(Date.now()));
     sessionStorage.setItem('echat_messenger_prompt_dismissed', '1');
+    // Test switch: window.__dropLiveComments = true makes this phone miss live comments (like a network hiccup).
+    const onmessage = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage');
+    Object.defineProperty(WebSocket.prototype, 'onmessage', {
+      configurable: true,
+      get() { return onmessage.get.call(this); },
+      set(handler) { onmessage.set.call(this, handler && (event => { if (window.__dropLiveComments && typeof event.data === 'string' && event.data.includes('"live_connect_comment"')) return; return handler.call(this, event); })); }
+    });
     // The microphone sends a steady tone made in the page (Chrome's fake mic is near silent), camera = Chrome's fake camera.
     const realGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async constraints => {
@@ -258,6 +265,104 @@ describe('Echat Live Connect with real video and sound (local LiveKit)', { skip:
       for (const side of [H, B]) assert.deepEqual(side.errors, [], 'no page errors');
     } finally {
       for (const side of [H, B]) await side.browser.close();
+    }
+  });
+
+  it('stage 2: comments both ways, reactions, pin, delete, missed comments caught up, offline comment sent once, report, remove + block', async () => {
+    const host = await newAccount('Efua Comments');
+    const ama = await newAccount('Ama Comments');
+    const stamp = Date.now().toString(36);
+    await call(ama, 'POST', `/api/dm/${host.uid}`, { text: `Ready ${stamp}` });
+    const H = await openBrowser(); const A = await openBrowser();
+    const comments = page => page.$$eval('[data-testid=live-comment]', items => items.map(item => item.innerText));
+    const countOf = async (page, words) => (await comments(page)).filter(text => text.includes(words)).length;
+    const say = async (page, words) => { await page.type('[data-testid=live-comment-input]', words); await page.keyboard.press('Enter'); };
+    const openComment = (page, words) => page.evaluate(text => [...document.querySelectorAll('[data-testid=live-comment]')].find(el => el.innerText.includes(text)).click(), words);
+    try {
+      await openDm(H.page, host, ama, `Ready ${stamp}`);
+      await openDm(A.page, ama, host, `Ready ${stamp}`);
+      await H.page.click('button[aria-label="Chat options"]');
+      await click(H.page, '[data-testid=chat-go-live]');
+      await H.page.waitForSelector('[data-testid=live-go]', { timeout: 8000 });
+      await click(H.page, '[data-testid=live-go]');
+      assert.ok(await waitFor(async () => (await screenState(H.page))?.state === 'connected', 25000), 'live');
+      assert.ok(await waitFor(async () => Boolean(await A.page.$('[data-testid=live-chat-bar]')), 10000));
+      await click(A.page, '[data-testid=live-watch]');
+      assert.ok(await waitFor(() => videoMoving(A.page), 25000), 'watching');
+
+      // 6-7. Comments both ways, with names, the Host mark and times.
+      await say(A.page, `Where are you ${stamp}`);
+      assert.ok(await waitFor(async () => (await countOf(H.page, `Where are you ${stamp}`)) === 1, 10000), 'the broadcaster gets the comment');
+      assert.match((await comments(H.page)).find(text => text.includes(`Where are you ${stamp}`)), /Ama Comments[\s\S]*now/);
+      await say(H.page, `At the beach ${stamp}`);
+      assert.ok(await waitFor(async () => (await countOf(A.page, `At the beach ${stamp}`)) === 1, 10000), 'the viewer gets the reply');
+      assert.match((await comments(A.page)).find(text => text.includes(`At the beach ${stamp}`)), /Efua Comments[\s\S]*Host/);
+
+      // 8. Reactions float on the other phone.
+      await click(A.page, '[data-testid=live-react]');
+      await A.page.waitForSelector('[data-testid=live-reaction]');
+      for (let i = 0; i < 3; i++) await A.page.$$eval('[data-testid=live-reaction]', items => items[0].click());
+      assert.ok(await waitFor(async () => (await H.page.$$('[data-testid=live-floater]')).length > 0, 5000), 'hearts float up on the broadcaster\'s screen');
+      await A.page.screenshot({ path: path.join(SHOTS, 'live-comments-viewer.png') });
+
+      // Pin, seen by the viewer; then delete: gone on both, the pin too.
+      await openComment(H.page, `Where are you ${stamp}`);
+      await H.page.waitForSelector('[data-testid=live-action-pin]');
+      await click(H.page, '[data-testid=live-action-pin]');
+      assert.ok(await waitFor(async () => (await A.page.$eval('[data-testid=live-pinned]', el => el.innerText).catch(() => '')).includes(`Where are you ${stamp}`), 8000), 'the viewer sees the pinned comment');
+      await H.page.screenshot({ path: path.join(SHOTS, 'live-comments-host.png') });
+      await openComment(H.page, `Where are you ${stamp}`);
+      await H.page.waitForSelector('[data-testid=live-action-delete]');
+      await click(H.page, '[data-testid=live-action-delete]');
+      assert.ok(await waitFor(async () => (await countOf(A.page, `Where are you ${stamp}`)) === 0 && !(await A.page.$('[data-testid=live-pinned]')), 8000), 'deleted for the viewer too, pin gone');
+
+      // 17. Missed comments (network hiccup): caught up when the phone is back, nothing twice.
+      await A.page.evaluate(() => { window.__dropLiveComments = true; });
+      await say(H.page, `While you were away ${stamp}`);
+      await sleep(1500);
+      assert.equal(await countOf(A.page, `While you were away ${stamp}`), 0, 'missed');
+      await A.page.evaluate(() => { window.__dropLiveComments = false; window.dispatchEvent(new Event('online')); });
+      assert.ok(await waitFor(async () => (await countOf(A.page, `While you were away ${stamp}`)) === 1, 8000), 'caught up after reconnecting');
+
+      // A comment written with no internet: shown at once, sent once when the internet is back.
+      await A.page.setOfflineMode(true);
+      await say(A.page, `Written offline ${stamp}`);
+      const pendingText = () => A.page.$$eval('[data-testid=live-comment-pending]', items => items.map(item => item.innerText).join('\n'));
+      assert.ok(await waitFor(async () => (await pendingText()).includes(`Written offline ${stamp}`), 3000), 'shows at once on my phone');
+      assert.ok(await waitFor(async () => (await A.page.$$('[data-testid=live-comment-pending][data-failed=true]')).length === 1, 8000), '"Not sent · Tap to try again"');
+      await A.page.setOfflineMode(false);
+      await A.page.evaluate(() => window.dispatchEvent(new Event('online')));
+      assert.ok(await waitFor(async () => (await countOf(H.page, `Written offline ${stamp}`)) === 1, 20000), 'the broadcaster gets it');
+      assert.ok(await waitFor(async () => (await countOf(A.page, `Written offline ${stamp}`)) === 1 && (await A.page.$$('[data-testid=live-comment-pending]')).length === 0, 10000), 'on my phone once, no longer pending');
+      await sleep(1500);
+      assert.equal(await countOf(H.page, `Written offline ${stamp}`), 1, 'never twice');
+
+      // Report the live (viewer).
+      await click(A.page, '[data-testid=live-more]');
+      await A.page.waitForSelector('[data-testid=live-report-live]');
+      await click(A.page, '[data-testid=live-report-live]');
+      await A.page.waitForSelector('[data-testid=live-report-reason]');
+      await A.page.$$eval('[data-testid=live-report-reason]', items => items[3].click());
+      assert.ok(await waitFor(async () => /The Echat team will look at it/.test(await A.page.$eval('[data-testid=live-toast]', el => el.innerText).catch(() => '')), 8000), 'report sent');
+
+      // Remove + block from the audience list: the viewer is out at once.
+      await click(H.page, '[data-testid=live-viewers]');
+      await H.page.waitForSelector('[data-testid=live-audience-remove]', { timeout: 8000 });
+      await click(H.page, '[data-testid=live-audience-remove]');
+      await H.page.waitForSelector('[data-testid=live-remove-block]');
+      await click(H.page, '[data-testid=live-remove-block]');
+      assert.ok(await waitFor(async () => /can no longer watch/.test(await A.page.$eval('[data-testid=live-ended]', el => el.innerText).catch(() => '')), 10000), 'Ama is out');
+      assert.ok(await waitFor(async () => (await viewers(H.page)) === 0, 15000), 'broadcaster: 0 watching');
+
+      await click(H.page, '[data-testid=live-end]');
+      await H.page.waitForSelector('[data-testid=live-end-confirm]');
+      await click(H.page, '[data-testid=live-end-confirm]');
+      await H.page.waitForSelector('[data-testid=live-summary]', { timeout: 10000 });
+      assert.equal(await H.page.$eval('[data-testid=summary-reactions]', el => el.innerText), '3', 'real reaction count');
+      assert.equal(await H.page.$eval('[data-testid=summary-comments]', el => el.innerText), '4', 'real comment count: 4 written (the deleted one included)');
+      for (const side of [H, A]) assert.deepEqual(side.errors, [], 'no page errors');
+    } finally {
+      for (const side of [H, A]) await side.browser.close();
     }
   });
 });

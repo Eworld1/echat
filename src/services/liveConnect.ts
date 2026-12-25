@@ -21,10 +21,15 @@ export interface LiveInfo {
   /** People watching now (the broadcaster not counted). */
   watchingCount: number;
 }
-export interface LiveEntry { live: LiveInfo; url: string; ticket: string; role: 'host' | 'viewer'; allowedViewers?: number; /** How often the broadcaster's app checks in. */ aliveEveryMs?: number }
-export interface LiveSummary { durationMs: number; viewersJoined: number; peakWatching: number; allowedViewers: number }
+export interface LiveComment { id: string; seq: number; clientId: string; userId: string; name: string; avatar: string; role: 'host' | 'viewer' | 'guest'; text: string; at: number }
+export interface LiveCommentsPage { comments: LiveComment[]; deletedIds: string[]; pinned: LiveComment | null; lastSeq: number }
+export interface LiveEntry extends Partial<LiveCommentsPage> { live: LiveInfo; url: string; ticket: string; role: 'host' | 'viewer'; allowedViewers?: number; /** How often the broadcaster's app checks in. */ aliveEveryMs?: number }
+export interface LiveSummary { durationMs: number; viewersJoined: number; peakWatching: number; allowedViewers: number; comments?: number; reactions?: number }
+export const LIVE_REACTIONS = ['❤️', '👍', '😂', '😮', '👏', '🔥'] as const;
+/** One id per comment, made on the phone and reused on every retry (the server keeps it once). */
+export const newCommentId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
-async function call<T>(path: string, method: 'GET' | 'POST', body: Record<string, unknown> | undefined, fallback: string): Promise<T> {
+async function call<T>(path: string, method: 'GET' | 'POST' | 'DELETE', body: Record<string, unknown> | undefined, fallback: string): Promise<T> {
   const res = await fetch(apiUrl(`/api/live-connect${path}`), { method, headers: await privateHeaders(), cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}) });
   return readResponse<T>(res, fallback);
 }
@@ -37,7 +42,14 @@ export const liveConnectApi = {
   join: (id: string) => call<LiveEntry>(at(id, '/join'), 'POST', {}, 'Could not open the live. Please try again.'),
   leave: (id: string) => call<{ ok: boolean }>(at(id, '/leave'), 'POST', {}, 'Could not leave'),
   alive: (id: string, peakWatching: number) => call<{ ok: boolean; live: LiveInfo }>(at(id, '/alive'), 'POST', { peakWatching }, 'Lost the live'),
-  end: (id: string, peakWatching: number) => call<{ ok: boolean; live: LiveInfo; summary: LiveSummary }>(at(id, '/end'), 'POST', { peakWatching }, 'Could not end the live. Please try again.')
+  end: (id: string, peakWatching: number) => call<{ ok: boolean; live: LiveInfo; summary: LiveSummary }>(at(id, '/end'), 'POST', { peakWatching }, 'Could not end the live. Please try again.'),
+  comments: (id: string, after: number) => call<LiveCommentsPage>(at(id, `/comments?after=${Math.max(0, after)}`), 'GET', undefined, 'Could not load comments'),
+  comment: (id: string, clientId: string, text: string) => call<{ comment: LiveComment; repeated?: boolean }>(at(id, '/comments'), 'POST', { clientId, text }, 'Comment not sent. Tap to try again.'),
+  deleteComment: (id: string, commentId: string) => call<{ ok: boolean }>(`${at(id, '/comments/')}${encodeURIComponent(commentId)}`, 'DELETE', undefined, 'Could not delete the comment.'),
+  pin: (id: string, commentId: string | null) => call<{ pinned: LiveComment | null }>(at(id, '/pin'), 'POST', { commentId }, 'Could not pin the comment.'),
+  react: (id: string, emoji: string) => call<{ ok: boolean }>(at(id, '/reactions'), 'POST', { emoji }, 'Reaction not sent'),
+  removeViewer: (id: string, userId: string, block: boolean) => call<{ ok: boolean; live: LiveInfo }>(at(id, `/viewers/${encodeURIComponent(userId)}/remove`), 'POST', { block }, 'Could not remove this person.'),
+  report: (id: string, input: { reason: string; commentId?: string; userId?: string }) => call<{ ok: boolean }>(at(id, '/report'), 'POST', input, 'Could not send the report. Please try again.')
 };
 
 /** Live news from the server (socket): a live I may watch started / changed / ended. */

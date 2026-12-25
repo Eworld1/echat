@@ -3407,6 +3407,14 @@ const liveConnectRoutes = registerLiveConnectRoutes(app, {
   sendToUser: (userId, data) => socketManager.sendToUser(userId, data),
   video: () => learningClasses.video,
   isBlockedBetween: (a, b) => db.isBlockedBetween(a, b),
+  // Block from a live = the normal Echat block (Settings > Blocked shows it; unblock there).
+  blockUser(blockerId, targetId) {
+    const blocker = db.getUserById(blockerId);
+    if (!blocker || !db.getUserById(targetId)) return;
+    db.updateUser(blockerId, { blockedUsers: Array.from(new Set([...(blocker.blockedUsers || []), targetId])).slice(0, 500) });
+    recordSettings(blockerId);
+  },
+  reportToAdmins: (reporterId, text) => notifyAdmins(reporterId, text, reporterId),
   // Tests use a shorter wait; the app is told how often to check in (aliveEveryMs).
   silenceMs: Number(process.env.LIVE_CONNECT_SILENCE_MS) || undefined
 });

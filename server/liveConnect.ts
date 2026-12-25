@@ -30,9 +30,19 @@ export interface LiveConnectDeps {
   sendToUser(userId: string, data: Record<string, unknown>): void;
   video(): LiveConnectVideo | null;
   isBlockedBetween(a: string, b: string): boolean;
+  /** The broadcaster blocks someone (the same block as everywhere in Echat). */
+  blockUser?(blockerId: string, targetId: string): void;
+  /** A report about a live, a comment or a viewer: to the Echat admins. */
+  reportToAdmins?(reporterId: string, text: string): void;
   /** Test hook: how long the broadcaster may stay silent (default 75 s). */
   silenceMs?: number;
+  /** Test hook: how long reactions are gathered before being sent out together (default 400 ms). */
+  reactionBatchMs?: number;
 }
+
+/** One comment. clientId comes from the phone (the same id on every retry, so a comment is never saved twice). */
+export interface LiveComment { id: string; seq: number; clientId: string; userId: string; text: string; at: number; deleted?: boolean }
+export const LIVE_REACTIONS = ['❤️', '👍', '😂', '😮', '👏', '🔥'] as const;
 
 export type LiveSource = { kind: 'dm'; partnerId: string } | { kind: 'group'; groupId: string };
 export interface LiveSeat { joinedAt: number; leftAt?: number; watching: boolean }
@@ -53,11 +63,22 @@ export interface LiveBroadcast {
   seats: Record<string, LiveSeat>;
   /** Most people watching at the same time (as reported by the broadcaster's LiveKit room, never more than joined). */
   peakWatching: number;
+  /** Live comments, oldest first (the last MAX_COMMENTS kept). seq goes up by one per comment. */
+  comments: LiveComment[];
+  seq: number;
+  commentsTotal: number;
+  reactionsTotal: number;
+  pinnedId?: string;
+  /** Removed by the broadcaster: can't watch this live again. */
+  removed: string[];
 }
 
 const ID = /^[\w-]{1,80}$/;
 const TICKET_MINUTES = 4 * 60;
 const MAX_INVITED = 200;
+const MAX_COMMENTS = 500;
+const COMMENT_MAX_LENGTH = 300;
+const CLIENT_ID = /^[\w-]{6,64}$/;
 
 export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
   const lives = new Map<string, LiveBroadcast>();
@@ -78,7 +99,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
       else for (const id of db.getChatGroup(live.source.groupId)?.members || []) ids.add(id);
     }
     ids.delete(live.hostId);
-    return [...ids].filter(id => !deps.isBlockedBetween(live.hostId, id));
+    return [...ids].filter(id => !deps.isBlockedBetween(live.hostId, id) && !live.removed.includes(id));
   };
   const mayWatch = (live: LiveBroadcast, userId: string) => userId === live.hostId || audienceOf(live).includes(userId);
   const watching = (live: LiveBroadcast) => Object.entries(live.seats).filter(([id, seat]) => seat.watching && id !== live.hostId).map(([id]) => id);
@@ -98,8 +119,52 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
       durationMs: Math.max(0, (live.endedAt || Date.now()) - live.startedAt),
       viewersJoined: joined.length,
       peakWatching: Math.min(live.peakWatching, joined.length),
-      allowedViewers: audienceOf(live).length
+      allowedViewers: audienceOf(live).length,
+      comments: live.commentsTotal,
+      reactions: live.reactionsTotal
     };
+  };
+  /** A comment as the apps see it: who wrote it (name, photo, broadcaster or not). */
+  const commentOut = (live: LiveBroadcast, comment: LiveComment) => {
+    const author = person(comment.userId);
+    return { id: comment.id, seq: comment.seq, clientId: comment.clientId, userId: comment.userId, name: author.name, avatar: author.avatar, role: comment.userId === live.hostId ? 'host' : 'viewer', text: comment.text, at: comment.at };
+  };
+  const pinnedOut = (live: LiveBroadcast) => {
+    const pinned = live.pinnedId ? live.comments.find(item => item.id === live.pinnedId && !item.deleted) : undefined;
+    return pinned ? commentOut(live, pinned) : null;
+  };
+  /** Comments since `after` (for a phone that reconnected), plus what was deleted meanwhile. */
+  const commentsSince = (live: LiveBroadcast, after: number) => ({
+    comments: live.comments.filter(item => item.seq > after && !item.deleted).slice(-100).map(item => commentOut(live, item)),
+    deletedIds: live.comments.filter(item => item.deleted).map(item => item.id),
+    pinned: pinnedOut(live),
+    lastSeq: live.seq
+  });
+  /** Comments, reactions and pins go to the broadcaster and the people watching now. */
+  const tellWatchers = (live: LiveBroadcast, data: Record<string, unknown>) => {
+    for (const id of new Set([live.hostId, ...Object.entries(live.seats).filter(([, seat]) => seat.watching).map(([id]) => id)])) {
+      if (mayWatch(live, id)) deps.sendToUser(id, data);
+    }
+  };
+  // Little speed limits (per person, per live): no flooding.
+  const recent = new Map<string, number[]>();
+  const allow = (key: string, max: number, windowMs: number) => {
+    const now = Date.now();
+    const list = (recent.get(key) || []).filter(at => now - at < windowMs);
+    if (list.length >= max) { recent.set(key, list); return false; }
+    list.push(now);
+    recent.set(key, list);
+    if (recent.size > 20_000) recent.clear();
+    return true;
+  };
+  // Reactions are gathered for a moment and sent out together (a burst of hearts is one message, not fifty).
+  const reactionBatches = new Map<string, Record<string, number>>();
+  const reactionTimers = new Map<string, NodeJS.Timeout>();
+  const flushReactions = (live: LiveBroadcast) => {
+    reactionTimers.delete(live.id);
+    const counts = reactionBatches.get(live.id);
+    reactionBatches.delete(live.id);
+    if (counts && !live.endedAt) tellWatchers(live, { type: 'live_connect_reactions', liveId: live.id, counts });
   };
   const tell = (live: LiveBroadcast, data: Record<string, unknown>) => {
     // Only people allowed to watch (someone removed from the group stops hearing about it).
@@ -113,6 +178,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     for (const seat of Object.values(live.seats)) if (seat.watching) { seat.watching = false; seat.leftAt = live.endedAt; }
     lives.delete(live.id);
     if (byHost.get(live.hostId) === live.id) byHost.delete(live.hostId);
+    clearTimeout(reactionTimers.get(live.id)); reactionTimers.delete(live.id); reactionBatches.delete(live.id);
     await deps.video()?.endRoom(live.room).catch(error => console.warn('[Live Connect] could not close the room', (error as Error)?.message));
     tell(live, { type: 'live_connect_ended', live: present(live), summary: summaryOf(live) });
   };
@@ -180,7 +246,8 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     const now = Date.now();
     const live: LiveBroadcast = {
       id, room: `echat-live-${id}`, hostId: user.id, title: String(body.title || '').trim().slice(0, 80), source, includeChat, invited,
-      startedAt: now, lastAlive: now, seats: { [user.id]: { joinedAt: now, watching: true } }, peakWatching: 0
+      startedAt: now, lastAlive: now, seats: { [user.id]: { joinedAt: now, watching: true } }, peakWatching: 0,
+      comments: [], seq: 0, commentsTotal: 0, reactionsTotal: 0, removed: []
     };
     let ticket: string;
     try { ticket = await ticketFor(video, live, user, true); }
@@ -213,7 +280,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     const seat = live.seats[user.id];
     live.seats[user.id] = { joinedAt: seat?.joinedAt || Date.now(), watching: true };
     tell(live, { type: 'live_connect_updated', live: present(live) });
-    res.json({ live: present(live), url: video.url, ticket, role: host ? 'host' : 'viewer', aliveEveryMs: Math.max(1000, Math.round(silenceMs / 3.5)) });
+    res.json({ live: present(live), url: video.url, ticket, role: host ? 'host' : 'viewer', aliveEveryMs: Math.max(1000, Math.round(silenceMs / 3.5)), ...commentsSince(live, 0) });
   });
 
   /** Stop watching (the live goes on). */
@@ -249,6 +316,117 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     if (Number.isFinite(peak) && peak > live.peakWatching) live.peakWatching = Math.min(peak, Object.keys(live.seats).length - 1);
     await finish(live, 'ended');
     res.json({ ok: true, live: present(live), summary: summaryOf(live) });
+  });
+
+  // ---------------- comments, reactions, pin, moderation (stage 2) ----------------
+
+  /** Comments since a number (a phone back from a network drop catches up; nothing lost, nothing twice). */
+  app.get('/api/live-connect/:id/comments', (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    const after = Math.max(0, Math.floor(Number(req.query.after) || 0));
+    res.json(commentsSince(live, after));
+  });
+
+  /** Comment. The same clientId again (a retry after a network drop) answers the comment already saved. */
+  app.post('/api/live-connect/:id/comments', (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    const clientId = String(req.body?.clientId || '');
+    if (!CLIENT_ID.test(clientId)) return res.status(400).json({ error: 'Please update Echat and try again.' });
+    const existing = live.comments.find(item => item.userId === user.id && item.clientId === clientId);
+    if (existing) return res.json({ comment: commentOut(live, existing), repeated: true });
+    const text = String(req.body?.text || '').replace(/\s+/g, ' ').trim().slice(0, COMMENT_MAX_LENGTH);
+    if (!text) return res.status(400).json({ error: 'Write a comment first.' });
+    if (!allow(`c:${live.id}:${user.id}`, 6, 10_000)) return res.status(429).json({ error: 'Slow down a little, then comment again.' });
+    const comment: LiveComment = { id: `lc_${crypto.randomBytes(8).toString('hex')}`, seq: ++live.seq, clientId, userId: user.id, text, at: Date.now() };
+    live.comments.push(comment);
+    live.commentsTotal += 1;
+    if (live.comments.length > MAX_COMMENTS) live.comments.splice(0, live.comments.length - MAX_COMMENTS);
+    const out = commentOut(live, comment);
+    tellWatchers(live, { type: 'live_connect_comment', liveId: live.id, comment: out });
+    res.status(201).json({ comment: out });
+  });
+
+  /** Delete a comment: the person who wrote it, or the broadcaster (moderation). */
+  app.delete('/api/live-connect/:id/comments/:commentId', (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    const comment = live.comments.find(item => item.id === String(req.params.commentId || ''));
+    if (!comment || comment.deleted) return res.json({ ok: true });
+    if (comment.userId !== user.id && user.id !== live.hostId) return res.status(403).json({ error: 'You can only delete your own comments.' });
+    comment.deleted = true;
+    comment.text = '';
+    if (live.pinnedId === comment.id) live.pinnedId = undefined;
+    tellWatchers(live, { type: 'live_connect_comment_deleted', liveId: live.id, commentId: comment.id, pinned: pinnedOut(live) });
+    res.json({ ok: true });
+  });
+
+  /** Pin a comment at the top for everyone (broadcaster only). null: unpin. */
+  app.post('/api/live-connect/:id/pin', (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    if (user.id !== live.hostId) return res.status(403).json({ error: 'Only the person who is live can pin comments.' });
+    const commentId = req.body?.commentId ? String(req.body.commentId) : '';
+    if (commentId && !live.comments.some(item => item.id === commentId && !item.deleted)) return res.status(404).json({ error: 'That comment is gone.' });
+    live.pinnedId = commentId || undefined;
+    tellWatchers(live, { type: 'live_connect_pinned', liveId: live.id, pinned: pinnedOut(live) });
+    res.json({ pinned: pinnedOut(live) });
+  });
+
+  /** A reaction (one of the six). Sent out to everyone watching in small batches. */
+  app.post('/api/live-connect/:id/reactions', (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    const emoji = String(req.body?.emoji || '');
+    if (!(LIVE_REACTIONS as readonly string[]).includes(emoji)) return res.status(400).json({ error: 'Choose a reaction.' });
+    if (!allow(`r:${live.id}:${user.id}`, 20, 5_000)) return res.json({ ok: true, counted: false }); // tapping very fast: extra taps dropped
+    live.reactionsTotal += 1;
+    const batch = reactionBatches.get(live.id) || {};
+    batch[emoji] = (batch[emoji] || 0) + 1;
+    reactionBatches.set(live.id, batch);
+    if (!reactionTimers.has(live.id)) {
+      const timer = setTimeout(() => flushReactions(live), deps.reactionBatchMs ?? 400);
+      timer.unref?.();
+      reactionTimers.set(live.id, timer);
+    }
+    res.json({ ok: true, counted: true });
+  });
+
+  /**
+   * Broadcaster: remove a viewer from this live (they can't come back to it), and optionally block them
+   * (the normal Echat block: they can't message or watch you any more).
+   */
+  app.post('/api/live-connect/:id/viewers/:userId/remove', async (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    if (user.id !== live.hostId) return res.status(403).json({ error: 'Only the person who is live can remove viewers.' });
+    const target = String(req.params.userId || '');
+    if (!ID.test(target) || target === live.hostId) return res.status(400).json({ error: 'Choose a viewer.' });
+    if (!live.removed.includes(target)) live.removed.push(target);
+    const block = req.body?.block === true;
+    if (block) deps.blockUser?.(live.hostId, target);
+    const seat = live.seats[target];
+    if (seat?.watching) { seat.watching = false; seat.leftAt = Date.now(); }
+    await deps.video()?.removePerson?.(live.room, target).catch(error => console.warn('[Live Connect] could not remove from the room', (error as Error)?.message));
+    deps.sendToUser(target, { type: 'live_connect_ended', live: present(live), removed: true });
+    tell(live, { type: 'live_connect_updated', live: present(live) });
+    res.json({ ok: true, blocked: block, live: present(live) });
+  });
+
+  /** Report the live, a comment or a viewer to the Echat team. */
+  app.post('/api/live-connect/:id/report', (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    if (!allow(`rep:${user.id}`, 10, 60 * 60_000)) return res.status(429).json({ error: 'You sent many reports this hour. Please wait a little.' });
+    const reason = String(req.body?.reason || '').trim().slice(0, 300);
+    if (reason.length < 3) return res.status(400).json({ error: 'Choose why you are reporting.' });
+    const comment = req.body?.commentId ? live.comments.find(item => item.id === String(req.body.commentId)) : undefined;
+    const aboutId = comment?.userId || (req.body?.userId ? String(req.body.userId) : live.hostId);
+    const about = person(aboutId);
+    const what = comment ? `comment "${comment.text || '(deleted)'}" by ${about.name}` : aboutId === live.hostId ? `the live "${live.title || 'Untitled'}" by ${about.name}` : `viewer ${about.name}`;
+    deps.reportToAdmins?.(user.id, `Echat Live Connect report from ${user.name}: ${what} (user ${aboutId}). Reason: ${reason}`);
+    res.status(201).json({ ok: true });
   });
 
   return {

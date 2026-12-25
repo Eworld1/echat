@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TokenVerifier } from 'livekit-server-sdk';
 import { FAKE_LIVEKIT_KEYS } from '../harness/fakeLiveKit.mjs';
-import { call, newAccount, openSocket, sleep, waitFor } from '../harness/client.mjs';
+import { call, newAccount, openSocket, platformAdmin, sleep, waitFor } from '../harness/client.mjs';
 
 const verifier = new TokenVerifier(FAKE_LIVEKIT_KEYS.LIVEKIT_API_KEY, FAKE_LIVEKIT_KEYS.LIVEKIT_API_SECRET);
 const befriend = async (a, b) => {
@@ -131,5 +131,95 @@ describe('Echat Live Connect (go live from a chat)', () => {
       assert.ok(await waitFor(async () => (await call(ama, 'GET', `/api/live-connect/${live.id}`)).status === 404, 20000), 'ended by itself');
       assert.equal((await call(host, 'POST', `/api/live-connect/${live.id}/alive`)).json?.code, 'ended');
     } finally { sb.close(); }
+  });
+
+  it('comments (never twice, catch-up after a drop), pin, delete, reactions in batches, remove + block, report, summary', async () => {
+    const admin = await platformAdmin();
+    const host = await newAccount('Chat Host');
+    const ama = await newAccount('Chat Ama');
+    const kofi = await newAccount('Chat Kofi');
+    const outsider = await newAccount('Chat Outsider');
+    await befriend(host, kofi);
+    const live = (await call(host, 'POST', '/api/live-connect', { source: { kind: 'dm', id: ama.uid }, title: 'Q and A', friendIds: [kofi.uid] })).json.live;
+    const base = `/api/live-connect/${live.id}`;
+    const sh = await openSocket(host);
+    const sk = await openSocket(kofi);
+    try {
+      const join = await call(ama, 'POST', `${base}/join`);
+      assert.deepEqual(join.json.comments, [], 'no comments yet');
+      assert.equal((await call(kofi, 'POST', `${base}/join`)).status, 200);
+
+      // One comment, sent twice with the same id (a retry after a network drop): kept once.
+      const first = await call(ama, 'POST', `${base}/comments`, { clientId: 'ama-comment-1', text: '  Hello   from Freetown  ' });
+      assert.equal(first.status, 201, JSON.stringify(first.json));
+      assert.equal(first.json.comment.text, 'Hello from Freetown');
+      assert.equal(first.json.comment.role, 'viewer');
+      assert.equal(first.json.comment.name, 'Chat Ama');
+      const again = await call(ama, 'POST', `${base}/comments`, { clientId: 'ama-comment-1', text: 'Hello from Freetown' });
+      assert.equal(again.json.comment.id, first.json.comment.id, 'the same comment, not a second one');
+      assert.equal(again.json.repeated, true);
+      assert.ok(await waitFor(() => sh.received.find(m => m.type === 'live_connect_comment' && m.comment.id === first.json.comment.id)), 'the broadcaster gets it live');
+      await sleep(300);
+      assert.equal(sh.received.filter(m => m.type === 'live_connect_comment' && m.comment.clientId === 'ama-comment-1').length, 1, 'told once');
+      const hostComment = (await call(host, 'POST', `${base}/comments`, { clientId: 'host-comment-1', text: 'Welcome everyone' })).json.comment;
+      assert.equal(hostComment.role, 'host', 'the broadcaster is marked');
+      assert.equal((await call(outsider, 'POST', `${base}/comments`, { clientId: 'out-comment-1', text: 'let me in' })).status, 404, 'outsiders can\'t comment');
+      assert.equal((await call(ama, 'POST', `${base}/comments`, { clientId: 'ama-empty', text: '   ' })).status, 400);
+      assert.equal((await call(ama, 'POST', `${base}/comments`, { clientId: 'x', text: 'short id' })).status, 400, 'needs a proper comment id');
+      assert.equal((await call(ama, 'POST', `${base}/comments`, { clientId: 'ama-long-1', text: 'a'.repeat(900) })).json.comment.text.length, 300, 'long comments are cut to 300');
+
+      // Catch-up: a phone that missed comments gets exactly the missing ones.
+      const all = (await call(kofi, 'GET', `${base}/comments?after=0`)).json;
+      assert.deepEqual(all.comments.map(c => c.text.slice(0, 20)), ['Hello from Freetown', 'Welcome everyone', 'aaaaaaaaaaaaaaaaaaaa']);
+      const later = (await call(kofi, 'GET', `${base}/comments?after=${all.comments[0].seq}`)).json;
+      assert.equal(later.comments.length, 2, 'only what came after');
+      assert.equal((await call(kofi, 'GET', `${base}/comments?after=${all.lastSeq}`)).json.comments.length, 0);
+
+      // Too many too fast: slowed down.
+      let refused = 0;
+      for (let i = 0; i < 8; i++) if ((await call(kofi, 'POST', `${base}/comments`, { clientId: `kofi-fast-${i}`, text: `fast ${i}` })).status === 429) refused += 1;
+      assert.ok(refused >= 2, 'flooding is slowed down');
+
+      // Pin (broadcaster only), then delete: the pin goes too.
+      assert.equal((await call(ama, 'POST', `${base}/pin`, { commentId: first.json.comment.id })).status, 403);
+      const pinned = await call(host, 'POST', `${base}/pin`, { commentId: first.json.comment.id });
+      assert.equal(pinned.json.pinned.id, first.json.comment.id);
+      assert.ok(await waitFor(() => sk.received.find(m => m.type === 'live_connect_pinned' && m.pinned?.id === first.json.comment.id)), 'viewers see the pin');
+      assert.equal((await call(ama, 'DELETE', `${base}/comments/${hostComment.id}`)).status, 403, 'viewers can\'t delete other people\'s comments');
+      assert.equal((await call(host, 'DELETE', `${base}/comments/${first.json.comment.id}`)).status, 200, 'the broadcaster deletes a comment');
+      const afterDelete = (await call(kofi, 'GET', `${base}/comments?after=0`)).json;
+      assert.ok(!afterDelete.comments.some(c => c.id === first.json.comment.id), 'gone');
+      assert.ok(afterDelete.deletedIds.includes(first.json.comment.id), 'phones that missed it learn it was deleted');
+      assert.equal(afterDelete.pinned, null, 'the pin went with it');
+
+      // Reactions: a burst of taps reaches the others in one or two messages; only the six reactions.
+      assert.equal((await call(ama, 'POST', `${base}/reactions`, { emoji: '💩' })).status, 400);
+      const before = sk.received.length;
+      await Promise.all(Array.from({ length: 5 }, () => call(ama, 'POST', `${base}/reactions`, { emoji: '❤️' })));
+      await call(ama, 'POST', `${base}/reactions`, { emoji: '👏' });
+      assert.ok(await waitFor(() => sk.received.slice(before).filter(m => m.type === 'live_connect_reactions').reduce((sum, m) => sum + (m.counts['❤️'] || 0), 0) === 5, 5000), '5 hearts arrive');
+      const batches = sk.received.slice(before).filter(m => m.type === 'live_connect_reactions');
+      assert.ok(batches.length <= 3, `sent together (${batches.length} messages for 6 taps)`);
+
+      // Report a comment: the Echat admins get it.
+      assert.equal((await call(kofi, 'POST', `${base}/report`, { commentId: hostComment.id, reason: 'Spam or scam' })).status, 201);
+      const notes = (await call(admin, 'GET', '/api/notifications')).json;
+      const list = Array.isArray(notes) ? notes : notes.notifications || [];
+      assert.ok(list.some(n => /Live Connect report/.test(n.message) && /Welcome everyone/.test(n.message)), 'the admins are told');
+
+      // Remove + block a viewer: out at once, can't come back, blocked like anywhere in Echat.
+      const removed = await call(host, 'POST', `${base}/viewers/${kofi.uid}/remove`, { block: true });
+      assert.equal(removed.status, 200, JSON.stringify(removed.json));
+      assert.ok(await waitFor(() => sk.received.find(m => m.type === 'live_connect_ended' && m.removed && m.live.id === live.id)), 'Kofi is told');
+      assert.equal((await call(kofi, 'POST', `${base}/join`)).status, 404, 'Kofi can\'t come back');
+      assert.equal((await call(kofi, 'POST', `${base}/comments`, { clientId: 'kofi-after', text: 'still here?' })).status, 404);
+      const blocked = await call(host, 'GET', '/api/security/blocked');
+      assert.ok((blocked.json.blocked || []).some(p => p.id === kofi.uid), 'in the broadcaster\'s Blocked list');
+      assert.equal((await call(ama, 'POST', `${base}/viewers/${host.uid}/remove`)).status, 403, 'only the broadcaster removes people');
+
+      const ended = await call(host, 'POST', `${base}/end`);
+      assert.equal(ended.json.summary.reactions, 6, 'real reaction count');
+      assert.ok(ended.json.summary.comments >= 4, 'real comment count');
+    } finally { sh.close(); sk.close(); }
   });
 });

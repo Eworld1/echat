@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Check, Clock, Eye, Radio, Search, Users, X } from 'lucide-react';
+import { Check, Clock, Eye, Heart, MessageCircle, Radio, Search, Users, X } from 'lucide-react';
 import {
   closeLiveSession, currentLiveSession, loadLiveScreen, newLiveKey, onLiveSession, setLiveSession, startLive,
   type LiveConnectSession, type LiveInfo, type LivePickPerson, type LiveSummary
@@ -139,7 +139,9 @@ const LiveSummaryScreen: React.FC<{ live: LiveInfo; summary: LiveSummary }> = ({
     [<Clock key="i" size={20} />, 'Duration', minutesText(summary.durationMs), 'summary-duration'],
     [<Users key="i" size={20} />, 'People who watched', String(summary.viewersJoined), 'summary-viewers'],
     [<Eye key="i" size={20} />, 'Most watching at once', String(summary.peakWatching), 'summary-peak'],
-    [<Radio key="i" size={20} />, 'People who could watch', String(summary.allowedViewers), 'summary-allowed']
+    [<Radio key="i" size={20} />, 'People who could watch', String(summary.allowedViewers), 'summary-allowed'],
+    ...(typeof summary.comments === 'number' ? [[<MessageCircle key="i" size={20} />, 'Comments', String(summary.comments), 'summary-comments'] as [React.ReactNode, string, string, string]] : []),
+    ...(typeof summary.reactions === 'number' ? [[<Heart key="i" size={20} />, 'Reactions', String(summary.reactions), 'summary-reactions'] as [React.ReactNode, string, string, string]] : [])
   ];
   return (
     <div className="fixed inset-0 z-[300] flex flex-col bg-white text-[#1A1A1A]" role="dialog" aria-modal="true" aria-label="Live ended" data-testid="live-summary">
