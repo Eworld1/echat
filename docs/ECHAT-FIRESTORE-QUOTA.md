@@ -83,3 +83,16 @@ Nothing deleted, no schema change, no feature removed, no design change apart fr
 - Blaze (pay as you go): no daily stop; you pay only above the free amounts. Enterprise edition, us-central1:
   ~$0.05 per million read units, ~$0.26 per million write units. Google budgets only send alerts; they do
   not cap spending. The decision is yours.
+
+## 6. Follow-ups (one page at a time)
+
+- **Reels page** (6c55bbc): Reels already seen stay (phone copy), plain note, never "No Reels yet" / endless
+  "Loading Reels…", listeners (reels, likes, saves, following) restart after the reset; likes/saves no longer
+  look cleared after a quota error.
+- **Marketplace** (this change): every phone used to listen to up to 500 listings in Firestore itself, and the
+  desktop column / search / guest page fetched 100–500 each time. Now the server keeps one copy
+  (`server/marketListings.ts`): each listing is read from Firestore once when the server starts, then only
+  changes. Phones get the list from `GET /api/market/feed` (everything except other sellers' hidden
+  listings), keep a copy, and reload when the server says something changed (a view counter going up is not
+  announced). Writes update the server copy at once. Firestore reads for browsing no longer grow with the
+  number of people. Saved items, offers, orders and seller profiles are unchanged.

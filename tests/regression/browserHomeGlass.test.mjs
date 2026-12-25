@@ -61,10 +61,8 @@ async function login(page, who, marker) {
 /** Where the green pill is (x of its left edge) and whether it's showing. */
 const pill = page => page.$eval('[data-testid=bottom-nav-pill]', el => ({ x: Math.round(el.getBoundingClientRect().left), width: Math.round(el.getBoundingClientRect().width), opacity: getComputedStyle(el).opacity, transition: getComputedStyle(el).transitionDuration }));
 const tabBoxes = page => page.$$eval('nav[aria-label="Mobile navigation"] button', items => items.map(b => ({ label: b.innerText.trim().split('\n').pop(), x: Math.round(b.getBoundingClientRect().left), green: getComputedStyle(b).color === 'rgb(11, 92, 63)' })));
-const settled = async (page, index) => {
-  const boxes = await tabBoxes(page);
-  return waitFor(async () => Math.abs((await pill(page)).x - boxes[index].x) <= 2, 8000);
-};
+// Tab positions are read on every check too (read once up front, they could be from mid-change and never match).
+const settled = (page, index) => waitFor(async () => Math.abs((await pill(page)).x - (await tabBoxes(page))[index].x) <= 2, 8000);
 
 describe('eChat Home glass redesign (real browser)', { skip: !CHROME && 'Chrome not found (set CHROME_PATH)' }, () => {
   it('glass header, composer, actions, stories and posts; floating bar with sliding pill and real unread count (iPhone size)', async () => {

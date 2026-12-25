@@ -223,6 +223,12 @@ interface DashboardResponse {
   reels?: Post[];
 }
 
+/** A listing was saved / changed / deleted on the server: Marketplace screens reload the list at once. */
+function marketChanged<T>(result: T): T {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('echat:market-changed', { detail: { local: true } }));
+  return result;
+}
+
 export async function readResponse<T>(res: Response, fallbackMessage = 'Request failed'): Promise<T> {
   const contentType = res.headers.get('content-type') || '';
   const isJson = contentType.includes('application/json');
@@ -1014,22 +1020,28 @@ export const api = {
     return post;
   },
 
-  // ----- Marketplace listings (saved through the Echat server; read live from Firestore) -----
+  // ----- Marketplace listings (saved through the Echat server, which also keeps the one copy phones read) -----
+  /** All listings this person may see, from the server's copy (no Firestore read per phone). */
+  async getMarketFeed(): Promise<{ listings: Record<string, unknown>[]; version: number }> {
+    const res = await fetch(apiUrl('/api/market/feed'), { headers: getHeaders(), cache: 'no-store' });
+    return readResponse(res, 'Marketplace is loading. Please try again in a moment.');
+  },
   async createListing(input: Record<string, unknown>): Promise<Record<string, unknown> & { id: string }> {
     const res = await fetch(apiUrl('/api/market/listings'), { method: 'POST', headers: getHeaders(), body: JSON.stringify(input) });
-    return readResponse(res, 'Could not publish your listing. Please try again.');
+    return marketChanged(await readResponse(res, 'Could not publish your listing. Please try again.'));
   },
   async updateListing(id: string, changes: Record<string, unknown>): Promise<Record<string, unknown>> {
     const res = await fetch(apiUrl(`/api/market/listings/${encodeURIComponent(id)}`), { method: 'PATCH', headers: getHeaders(), body: JSON.stringify(changes) });
-    return readResponse(res, 'Could not save your changes. Please try again.');
+    return marketChanged(await readResponse(res, 'Could not save your changes. Please try again.'));
   },
   async boostListing(id: string): Promise<{ bumpedAt: number }> {
     const res = await fetch(apiUrl(`/api/market/listings/${encodeURIComponent(id)}/boost`), { method: 'POST', headers: getHeaders() });
-    return readResponse(res, 'Could not boost right now. Please try again.');
+    return marketChanged(await readResponse(res, 'Could not boost right now. Please try again.'));
   },
   async deleteListing(id: string): Promise<void> {
     const res = await fetch(apiUrl(`/api/market/listings/${encodeURIComponent(id)}`), { method: 'DELETE', headers: getHeaders() });
     await readResponse(res, 'Could not delete right now. Please try again.');
+    marketChanged(null);
   },
   /** Message seller: sends the listing card once and returns the seller's id to open the chat. */
   async contactSeller(listingId: string): Promise<{ sellerId: string; sent: boolean }> {

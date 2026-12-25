@@ -14,6 +14,7 @@ import { firebaseProjectId, firestore, getFirebaseAdminAuth } from './server/fir
 import { cloudinaryDeleteConfigured, destroyCloudinaryImage, removeDuplicateProfilePhotoPostsIfDue } from './server/photoCleanup.js';
 import { deleteExpiredStoryViews } from './server/storyViewCleanup.js';
 import { firestoreGuard, isQuotaError, nextQuotaReset } from './server/firestoreGuard.js';
+import { startMarketListingsMirror, type MarketListingsMirror } from './server/marketListings.js';
 import { createCheckout, flutterwaveEnabled, isFlutterwaveWebhook, verifyFlutterwavePayment } from './server/flutterwave.js';
 import { verifyFirebaseIdToken } from './server/firebase-token.js';
 import { cleanNotificationText, formatLe, isStoryReactionText, marketCardOf, messagePreview } from './server/messagePreview.js';
@@ -4378,6 +4379,8 @@ const MARKET_CONDITIONS = ['New', 'Used - Like New', 'Used - Good', 'Used - Fair
 const MARKET_MAX_PHOTOS = 10;
 const listingRate = new Map<string, number[]>();
 const listingViews = new Map<string, number>();
+// One server-side copy of all listings (server/marketListings.ts): phones read this, not Firestore. Started below.
+let marketMirror: MarketListingsMirror | null = null;
 const safeMediaUrl = (url: unknown) => typeof url === 'string' && url.length <= 1200 && (/^https:\/\//i.test(url) || url.startsWith('/uploads/'));
 function cleanListingFields(body: Record<string, unknown>, partial: boolean): { fields: Record<string, unknown>; error?: string } {
   const fields: Record<string, unknown> = {};
@@ -4441,6 +4444,7 @@ app.post('/api/market/listings', async (req: Request, res: Response) => {
   try {
     const saved = await firestore.collection(LISTINGS_COLLECTION).add(listing);
     listingRate.set(authUser.id, [...recent, now]);
+    marketMirror?.apply(saved.id, listing);
     res.status(201).json({ id: saved.id, ...listing });
   } catch (err) {
     console.error('[Market] could not save listing:', err instanceof Error ? err.message : err);
@@ -4460,7 +4464,7 @@ app.patch('/api/market/listings/:id', async (req: Request, res: Response) => {
     if (status === 'sold') fields.soldAt = Date.now();
   }
   fields.updatedAt = Date.now();
-  try { await own.ref.update(fields); res.json({ id: own.ref.id, ...own.data, ...fields }); }
+  try { await own.ref.update(fields); marketMirror?.apply(own.ref.id, { ...own.data, ...fields }); res.json({ id: own.ref.id, ...own.data, ...fields }); }
   catch (err) { console.error('[Market] could not update listing:', err instanceof Error ? err.message : err); res.status(503).json({ error: 'Could not save your changes. Please try again.' }); }
 });
 
@@ -4472,15 +4476,28 @@ app.post('/api/market/listings/:id/boost', async (req: Request, res: Response) =
   const last = Number(own.data.bumpedAt || 0);
   if (Date.now() - last < 24 * 3600_000) return res.status(429).json({ error: 'You can boost this listing again tomorrow.' });
   const bumpedAt = Date.now();
-  try { await own.ref.update({ bumpedAt }); res.json({ id: own.ref.id, bumpedAt }); }
+  try { await own.ref.update({ bumpedAt }); marketMirror?.apply(own.ref.id, { ...own.data, bumpedAt }); res.json({ id: own.ref.id, bumpedAt }); }
   catch { res.status(503).json({ error: 'Could not boost right now. Please try again.' }); }
 });
 
 app.delete('/api/market/listings/:id', async (req: Request, res: Response) => {
   const own = await ownListing(req, res);
   if (!own) return;
-  try { await own.ref.delete(); res.json({ success: true }); }
+  try { await own.ref.delete(); marketMirror?.apply(own.ref.id, null); res.json({ success: true }); }
   catch { res.status(503).json({ error: 'Could not delete right now. Please try again.' }); }
+});
+
+// Listings for Marketplace, Search, the desktop column and the guest page, from the server's copy (no
+// Firestore read per phone). Everything except other sellers' hidden listings, newest / boosted first.
+app.get('/api/market/feed', (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!marketMirror?.ready()) {
+    return res.status(503).json({ error: 'Marketplace is loading. Please try again in a moment.', code: firestoreGuard.isPaused() ? 'quota-exhausted' : 'starting' });
+  }
+  // Only reads the header (never creates an account for an unknown id).
+  const viewer = String(req.headers['x-user-id'] || '');
+  const known = viewer ? db.getUserById(viewer) : undefined;
+  res.json({ listings: marketMirror.list([known?.id || '', known?.firebaseUid || '']), version: marketMirror.version() });
 });
 
 // One view per person per listing per day (the seller's own views don't count).
@@ -7501,6 +7518,9 @@ async function startServer() {
     .then(count => { if (count !== null) console.info(`[Photos] Removed ${count} old profile-picture posts. Cloudinary delete: ${cloudinaryDeleteConfigured() ? 'on' : 'off (set CLOUDINARY_API_KEY + CLOUDINARY_API_SECRET)'}`); });
   setTimeout(cleanPhotoPosts, 20 * 60 * 1000).unref?.();
   setInterval(cleanPhotoPosts, 24 * 60 * 60 * 1000).unref?.();
+
+  // Marketplace listings: one server copy for every phone (open apps are told when something changes).
+  marketMirror = startMarketListingsMirror({ firestore, guard: firestoreGuard, announce: version => socketManager.broadcast({ type: 'market_listings_changed', version }) });
 
   // Bind Render's port before starting the existing database initialization.
   void Promise.resolve(db.init()).then(() => {

@@ -9,7 +9,7 @@ import { RUN } from '../harness/stack.mjs';
 
 const bundle = path.join(RUN, `firestore-quota-${process.pid}.mjs`);
 await build({
-  stdin: { contents: "export * from './server/firestoreGuard.ts'; export { deleteExpiredStoryViews, resetStoryCleanupMemory } from './server/storyViewCleanup.ts'; export { removeDuplicateProfilePhotoPostsIfDue } from './server/photoCleanup.ts'; export { startLiveNotifier } from './server/liveNotifier.ts';", resolveDir: path.resolve('.'), loader: 'ts' },
+  stdin: { contents: "export * from './server/firestoreGuard.ts'; export { deleteExpiredStoryViews, resetStoryCleanupMemory } from './server/storyViewCleanup.ts'; export { removeDuplicateProfilePhotoPostsIfDue } from './server/photoCleanup.ts'; export { startLiveNotifier } from './server/liveNotifier.ts'; export { startMarketListingsMirror } from './server/marketListings.ts';", resolveDir: path.resolve('.'), loader: 'ts' },
   bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: bundle, logLevel: 'warning'
 });
 const server = await import(bundle);
@@ -266,5 +266,56 @@ describe('Firestore quota: on the phone (services/firestoreQuota)', () => {
       mock.timers.reset();
       delete globalThis.window; delete globalThis.document; delete globalThis.localStorage;
     }
+  });
+});
+
+describe('Marketplace listings: one server copy instead of a Firestore listener per phone', () => {
+  it('reads each listing once, serves any number of phones, announces real changes only, survives the daily limit', async () => {
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: NOW });
+    try {
+      // Stand-in for the admin SDK listener: we push snapshots / errors by hand and count documents read.
+      let listeners = 0; let push; let fail; let reads = 0;
+      const firestore = { collection: () => ({ onSnapshot(next, error) { listeners += 1; push = changes => { reads += changes.length; next({ docChanges: () => changes }); }; fail = error; return () => {}; } }) };
+      const change = (type, id, data) => ({ type, doc: { id, data: () => data } });
+      const announced = [];
+      const guard = new server.QuotaGuard(() => 0);
+      const mirror = server.startMarketListingsMirror({ firestore, guard, announce: v => announced.push(v), log: { info() {}, warn() {} }, announceDelayMs: 1000 });
+      assert.equal(mirror.ready(), false);
+      push([
+        change('added', 'a', { title: 'Old chair', sellerId: 's1', status: 'active', createdAt: 1 }),
+        change('added', 'b', { title: 'Boosted bike', sellerId: 's2', status: 'active', createdAt: 2, bumpedAt: 50 }),
+        change('added', 'c', { title: 'Hidden lamp', sellerId: 's3', status: 'hidden', createdAt: 3 }),
+        change('added', 'd', { title: 'Sold phone', sellerId: 's1', status: 'sold', createdAt: 4 })
+      ]);
+      assert.ok(mirror.ready());
+      for (let phone = 0; phone < 1000; phone++) mirror.list([`viewer${phone}`]);
+      assert.equal(reads, 4, '1000 phones opening Marketplace: still 4 Firestore reads in total');
+      assert.deepEqual(mirror.list(['someone']).map(item => item.id), ['b', 'd', 'a'], 'boosted first, others\' hidden left out, sold kept');
+      assert.deepEqual(mirror.list(['s3']).map(item => item.id), ['b', 'd', 'c', 'a'], 'the seller sees their hidden listing');
+
+      // A view counter going up: kept, but nobody is told to reload.
+      push([change('modified', 'a', { title: 'Old chair', sellerId: 's1', status: 'active', createdAt: 1, views: 9, updatedAt: 5 })]);
+      mock.timers.tick(5000);
+      assert.equal(announced.length, 0, 'views alone: no reload for everyone');
+      assert.equal(mirror.list(['x']).find(item => item.id === 'a').views, 9);
+      // A real change (sold): open apps are told, once, a moment later (several changes = one message).
+      push([change('modified', 'b', { title: 'Boosted bike', sellerId: 's2', status: 'sold', createdAt: 2, bumpedAt: 50 })]);
+      push([change('removed', 'd', {})]);
+      mock.timers.tick(1500);
+      assert.equal(announced.length, 1, 'one message for two changes');
+      // A write the server made itself is in the list at once.
+      mirror.apply('e', { title: 'New table', sellerId: 's4', status: 'active', createdAt: 60 });
+      assert.equal(mirror.list(['x'])[0].id, 'e', 'new listing at the top straight away');
+
+      // Daily limit used up: the list stays, the listener waits for the reset, then comes back.
+      fail(Object.assign(new Error('RESOURCE_EXHAUSTED: Quota limit exceeded'), { code: 8 }));
+      assert.ok(guard.isPaused());
+      assert.ok(mirror.ready() && mirror.list(['x']).length === 3, 'the last list is still served');
+      mock.timers.tick(6 * HOUR);
+      assert.equal(listeners, 1, 'no new listener before the reset');
+      mock.timers.tick(server.nextQuotaReset(NOW) - Date.now() + 20 * 60_000);
+      assert.equal(listeners, 2, 'listening again after the reset');
+      mirror.stop();
+    } finally { mock.timers.reset(); }
   });
 });

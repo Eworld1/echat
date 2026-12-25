@@ -31,16 +31,20 @@ async function openBrowser() {
     localStorage.setItem('echat_install_dismissed_at', String(Date.now()));
     sessionStorage.setItem('echat_messenger_prompt_dismissed', '1');
   });
+  // net.blockFeed: the Echat server's listing list can't be reached. net.firestoreBodies: what the page asked Firestore for.
+  const net = { blockFeed: false, feedCalls: 0, firestoreBodies: [] };
   await page.setRequestInterception(true);
   page.on('request', request => {
     const url = request.url();
+    if (url.includes(':8085/') && request.postData()) net.firestoreBodies.push(decodeURIComponent(request.postData()));
+    if (new URL(url).pathname === '/api/market/feed') { net.feedCalls += 1; if (net.blockFeed) return request.abort('internetdisconnected'); }
     if (url.startsWith('https://res.cloudinary.com/')) return request.respond({ status: 200, contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#888"/></svg>' });
     if (/^https?:/.test(url) && !/localhost|127\.0\.0\.1/.test(url)) return request.abort();
     const headers = { ...request.headers() };
     if (headers['x-firebase-id-token']) headers['x-firebase-id-token'] = resign(headers['x-firebase-id-token']);
     request.continue({ headers });
   });
-  return { browser, page, errors };
+  return { browser, page, errors, net };
 }
 const closePrompts = page => page.evaluate(() => [...document.querySelectorAll('button')].filter(b => /stay here|not now|remind me later/i.test(b.textContent || '') || /dismiss|close install/i.test(b.getAttribute('aria-label') || '')).forEach(b => b.click()));
 async function login(page, who) {
@@ -152,6 +156,47 @@ describe('Echat Reels page when the Firestore daily read limit is used up (real 
       await openReels();
       assert.ok(await waitFor(async () => !(await page.$('[data-testid=reels-quota-empty]')) && !(await page.$('[data-testid=reels-quota-notice]')), 10000), 'notes gone after the reset');
       assert.ok(await waitFor(async () => !(await reelsText()).includes(caption), 10000), 'deleted reel not shown once Firestore answers');
+      assert.deepEqual(errors, [], 'no page errors');
+    } finally {
+      await browser.close();
+    }
+  });
+});
+
+// Marketplace (main Echat): listings come from the Echat server's one copy, not a Firestore listener on every
+// phone. New listings still appear without a refresh; the list stays on the phone when the server can't answer.
+describe('Echat Marketplace listings from the server (real browser)', { skip: !CHROME && 'Chrome not found (set CHROME_PATH)' }, () => {
+  it('shows listings without reading them from Firestore, live new listing, kept when the server is unreachable', async () => {
+    const me = await newAccount('Market Browser');
+    const seller = await newAccount('Market Seller');
+    const photo = 'https://res.cloudinary.com/demo/image/upload/v1/echat/market/feed.jpg';
+    const first = `Feed radio ${Date.now()}`;
+    const made = await call(seller, 'POST', '/api/market/listings', { title: first, price: 25000, category: 'Electronics', location: 'Freetown', photos: [photo] });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const { browser, page, errors, net } = await openBrowser();
+    const text = () => page.evaluate(() => document.body.innerText);
+    try {
+      await login(page, me);
+      net.firestoreBodies.length = 0;
+      await page.goto(`${stack.webUrl}/marketplace`, { waitUntil: 'domcontentloaded' });
+      await closePrompts(page);
+      assert.ok(await waitFor(async () => (await text()).includes(first), 20000), 'the listing shows');
+      assert.ok(net.feedCalls >= 1, 'loaded from the Echat server');
+      await sleep(1500);
+      assert.ok(net.firestoreBodies.some(body => body.includes('marketFavorites')), 'the test sees the page\'s Firestore requests (saved items still come from there)');
+      assert.ok(!net.firestoreBodies.some(body => body.includes('echat_v2_market_listings')), 'the phone did not ask Firestore for the listings');
+
+      // Someone lists something while the page is open: it appears without a refresh.
+      const second = `Feed fan ${Date.now()}`;
+      assert.equal((await call(seller, 'POST', '/api/market/listings', { title: second, price: 9000, category: 'Electronics', location: 'Bo', photos: [photo] })).status, 201);
+      assert.ok(await waitFor(async () => (await text()).includes(second), 15000), 'the new listing appears by itself');
+      await page.screenshot({ path: path.join(SHOTS, 'marketplace-server-feed.png') });
+
+      // The server can't be reached: the listings already seen stay (saved on the phone), no empty page.
+      net.blockFeed = true;
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await closePrompts(page);
+      assert.ok(await waitFor(async () => (await text()).includes(first) && (await text()).includes(second), 15000), 'kept on the phone');
       assert.deepEqual(errors, [], 'no page errors');
     } finally {
       await browser.close();

@@ -22,6 +22,38 @@ describe('QA: marketplace, chat media, notifications', () => {
     assert.ok(chats.some(row => row.user.id === buyer.uid), 'the buyer\'s message reaches the seller\'s chats');
   });
 
+  it('Marketplace list comes from the server\'s one copy: new / hidden / sold / deleted at once, guests too', async t => {
+    const seller = await newAccount('Feed Seller');
+    const buyer = await newAccount('Feed Buyer');
+    const feed = async who => {
+      for (let i = 0; i < 30; i++) {
+        const res = who ? await call(who, 'GET', '/api/market/feed') : await fetch(`${stack.apiUrl}/api/market/feed`).then(async r => ({ status: r.status, json: await r.json() }));
+        if (res.status === 200) return res.json.listings;
+        await new Promise(resolve => setTimeout(resolve, 500)); // server copy still loading
+      }
+      throw new Error('feed never ready');
+    };
+    const made = await call(seller, 'POST', '/api/market/listings', { title: `Feed lamp ${Date.now()}`, price: 1000, category: 'Home & Garden', location: 'Bo', photos: ['https://res.cloudinary.com/demo/image/upload/v1/echat/market/lamp.jpg'] });
+    if (made.status === 503) { t.skip('this test stack has no Firestore admin'); return; }
+    const id = made.json.id;
+    const has = (list, status) => list.some(item => item.id === id && (!status || item.status === status));
+    assert.ok(has(await feed(buyer), 'active'), 'a new listing is in the list straight away');
+    assert.ok(has(await feed(null)), 'guests (not signed in) get the list too');
+    const first = (await feed(buyer))[0];
+    assert.equal(first.id, id, 'newest first');
+
+    assert.equal((await call(seller, 'PATCH', `/api/market/listings/${id}`, { status: 'hidden' })).status, 200);
+    assert.ok(!has(await feed(buyer)), 'a hidden listing is not sent to other people');
+    assert.ok(!has(await feed(null)), 'nor to guests');
+    assert.ok(has(await feed(seller), 'hidden'), 'the seller still sees it (My listings)');
+
+    assert.equal((await call(seller, 'PATCH', `/api/market/listings/${id}`, { status: 'sold' })).status, 200);
+    assert.ok(has(await feed(buyer), 'sold'), 'sold: still there, marked sold (saved items, links)');
+
+    assert.equal((await call(seller, 'DELETE', `/api/market/listings/${id}`)).status, 200);
+    assert.ok(!has(await feed(seller)), 'deleted: gone at once');
+  });
+
   it('chat photo: uploaded, sent, and downloaded back byte for byte by the other person', async () => {
     const a = await newAccount('QA Photo A');
     const b = await newAccount('QA Photo B');

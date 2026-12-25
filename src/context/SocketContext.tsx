@@ -835,6 +835,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           case 'conference_ended':
             window.dispatchEvent(new CustomEvent('echat:conference', { detail: data }));
             break;
+          // Marketplace listings changed (new / edited / sold / deleted): the Marketplace list reloads from the server.
+          case 'market_listings_changed':
+            window.dispatchEvent(new CustomEvent('echat:market-changed', { detail: data }));
+            break;
           case 'chat_group_message_updated':
           case 'chat_group_message_hidden':
           case 'chat_group_updated':
