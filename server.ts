@@ -5865,17 +5865,19 @@ app.delete('/api/live/:streamId/comments/:commentId', async (req: Request, res: 
   if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
   try {
     const streamId = String(req.params.streamId);
-    const live = await loadLiveStream(streamId);
-    if (!live) return res.status(404).json({ error: 'This live was not found.' });
+    // The live and its comments from the chat's memory (no database reads; works when the daily reads are used up).
+    const room = await liveChat.open(streamId).catch(error => { if (error instanceof LiveChatError && error.status === 404) return null; throw error; });
+    if (!room?.data) return res.status(404).json({ error: 'This live was not found.' });
+    const liveRef = firestore!.collection('liveStreams').doc(streamId);
     const commentId = String(req.params.commentId).slice(0, 128);
-    const ref = live.ref.collection('comments').doc(commentId);
-    const snap = await ref.get();
-    if (!snap.exists) return res.json({ success: true });
+    const ref = liveRef.collection('comments').doc(commentId);
+    let authorId = room.comments.get(commentId)?.userId;
+    if (!authorId) { const snap = await ref.get(); if (!snap.exists) return res.json({ success: true }); authorId = String(snap.get('userId') || ''); }
     const ids = await liveIdsOf(req, authUser);
-    if (!ids.includes(String(snap.get('userId') || '')) && !liveCanModerate(ids, live.data, authUser)) return res.status(403).json({ error: 'You can only delete your own comments.' });
+    if (!ids.includes(String(authorId)) && !liveCanModerate(ids, room.data, authUser)) return res.status(403).json({ error: 'You can only delete your own comments.' });
     await ref.delete();
     liveChat.forget(streamId, [commentId]);
-    if (live.data.room?.pinned?.id === commentId) await live.ref.update({ 'room.pinned': null }).catch(() => {});
+    if (room.data.room?.pinned?.id === commentId) await liveRef.update({ 'room.pinned': null }).catch(() => {});
     socketManager.broadcast({ type: 'live_comment_deleted', streamId, commentId });
     res.json({ success: true });
   } catch (error) {
@@ -5898,6 +5900,7 @@ app.post('/api/live/:streamId/block', async (req: Request, res: Response) => {
     const hostId = String(live.data.hostId || '');
     if (!target || target === hostId || ids.includes(target)) return res.status(400).json({ error: 'You cannot block this person.' });
     await firestore!.collection('blocks').doc(`${hostId}_${target}`).set({ blockerId: hostId, blockedId: target, createdAt: Date.now(), source: 'live' });
+    liveChat.noteBlocked(streamId, target);
     const theirs = await live.ref.collection('comments').where('userId', '==', target).limit(200).get();
     await Promise.all(theirs.docs.map(item => item.ref.delete()));
     theirs.docs.forEach(item => socketManager.broadcast({ type: 'live_comment_deleted', streamId, commentId: item.id }));

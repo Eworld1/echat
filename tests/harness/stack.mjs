@@ -89,9 +89,26 @@ async function buildWeb(apiUrl) {
   return outDir;
 }
 
-function serveStatic(dir, port) {
+/** The Go Live functions Vercel runs in production (api/live/[...route].ts), built for the test stand-in. */
+async function buildLiveFunctions() {
+  const { build } = await import('esbuild');
+  const outfile = path.join(RUN, 'live-functions.mjs');
+  await build({ entryPoints: [path.join(ROOT, 'api', 'live', '[...route].ts')], bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile, logLevel: 'warning' });
+  return outfile;
+}
+
+/** Production sends these /api/live/* calls to Vercel on the website's own address (src/services/apiBase.ts). */
+const VERCEL_LIVE = /^\/api\/live\/(auth|start|end|heartbeat|like|current|watch|publish|stream-key(?:\/reset)?|viewer\/(?:join|leave)|react|status|rtmp-details|rtmp-status|schedule|room|webhook)(?:\?|$)/;
+
+function serveStatic(dir, port, livePort = 0) {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
   const server = http.createServer((req, res) => {
+    if (livePort && VERCEL_LIVE.test(req.url || '')) {
+      const forward = http.request({ host: '127.0.0.1', port: livePort, path: req.url, method: req.method, headers: req.headers }, answer => { res.writeHead(answer.statusCode || 502, answer.headers); answer.pipe(res); });
+      forward.on('error', () => { res.writeHead(502, { 'content-type': 'application/json' }); res.end('{"error":"live functions not running"}'); });
+      req.pipe(forward);
+      return;
+    }
     const clean = decodeURIComponent((req.url || '/').split('?')[0]);
     let file = path.join(dir, clean);
     if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dir, clean === '/chat' || clean.startsWith('/chat/') ? 'chat.html' : clean.startsWith('/messenger') ? 'messenger.html' : 'index.html');
@@ -122,7 +139,24 @@ export async function startStack({ web = false, env = {} } = {}) {
   log('building server…');
   const serverFile = await buildServer();
   let staticServer = null;
-  if (web) { log('building website (about a minute)…'); await buildWeb(apiUrl); staticServer = await serveStatic(path.join(RUN, 'web'), webPort); }
+  const livePort = web ? await freePort() : 0;
+  if (web) { log('building website (about a minute)…'); await buildWeb(apiUrl); staticServer = await serveStatic(path.join(RUN, 'web'), webPort, livePort); }
+  const testEnv = {
+    FIREBASE_PROJECT_ID: 'demo-echat', FIREBASE_DATABASE_ID: '(default)',
+    FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099', FIRESTORE_EMULATOR_HOST: '127.0.0.1:8085',
+    FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(keys.serviceAccount),
+    MONGO_URI: '', ECHAT_TEST_CERT: keys.certFile, ECHAT_TEST_MAIL: mailFile
+  };
+  if (web) {
+    // The Go Live functions (Vercel in production), on the website's address like in production.
+    const liveFile = await buildLiveFunctions();
+    const liveLog = fs.openSync(path.join(RUN, 'live-functions.log'), 'w');
+    const liveFunctions = spawn(process.execPath, ['--import', path.join(ROOT, 'tests', 'harness', 'preload.mjs'), path.join(ROOT, 'tests', 'harness', 'liveFunctions.mjs'), liveFile, String(livePort)], {
+      cwd: path.join(RUN, 'app'), stdio: ['ignore', liveLog, liveLog],
+      env: { ...process.env, NODE_ENV: 'production', CORS_ORIGIN: webUrl, ...testEnv, ...env }
+    });
+    children.push(liveFunctions);
+  }
   const serverLog = fs.openSync(path.join(RUN, 'server.log'), 'w');
   const server = spawn(process.execPath, ['--import', path.join(ROOT, 'tests', 'harness', 'preload.mjs'), serverFile], {
     cwd: path.join(RUN, 'app'),

@@ -69,6 +69,9 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     return () => window.clearInterval(timer);
   }, [isSoftwareLive]);
   const streamId = currentStream?.liveKitRoom ? (hostLive.loaded ? hostLive.stream?.id || currentStream.id : '') : currentStream?.id || '';
+  // Comments need the live's id at once: the host's status (a Firestore listener) can take long or fail when the
+  // free daily reads are used up, and then comments were sent to no live at all.
+  const chatStreamId = streamId || (currentStream?.liveKitRoom && currentStream.liveKitRoom !== 'ended' ? currentStream.id : '');
   const hostProfile = useLiveProfile(currentStream?.hostId);
   const liveData = liveDataState ? withLive({ ...liveDataState, ...(hostLive.stream ? { title: hostLive.stream.title || liveDataState.title, category: hostLive.stream.category || liveDataState.category, id: hostLive.stream.id } : {}) }, hostProfile ? { id: hostProfile.id, name: hostProfile.name, avatar: hostProfile.avatar, isVerified: hostProfile.isVerified } : undefined) : null;
   const hostName = liveData ? ((liveData as { name?: string }).name || liveData.hostName) : '';
@@ -293,10 +296,10 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
 
   // Realtime comments (Firestore) for LiveKit lives.
   useEffect(() => {
-    if (!currentStream || !isLiveKitStream || liveEnded || !streamId) return;
+    if (!currentStream || !isLiveKitStream || liveEnded || !chatStreamId) return;
     setComments([]);
-    return listenLiveComments(streamId, items => setComments(items), error => console.warn('[Live] Could not load comments:', error.message));
-  }, [streamId, isLiveKitStream, liveEnded]);
+    return listenLiveComments(chatStreamId, items => setComments(items), error => console.warn('[Live] Could not load comments:', error.message));
+  }, [chatStreamId, isLiveKitStream, liveEnded]);
 
   useEffect(() => () => {
     if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current);
@@ -592,11 +595,12 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   const handleSendComment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!commentInput.trim() || !user) return;
+    if (!chatStreamId) { setToast('Still connecting to the live. Try again in a moment.'); return; } // text stays in the box
     if (slowWait > 0) { setToast(`Slow mode: wait ${slowWait}s`); return; }
     if (chatLocked) { setToast('Only subscribers can chat in this live'); return; }
     if (room?.emojiOnly && !isModerator && /[\p{L}\p{N}]/u.test(commentInput)) { setToast('Emoji-only chat: send emojis only'); return; }
     try {
-      await addLiveComment(streamId, {
+      await addLiveComment(chatStreamId, {
         userId: user.id, userName: user.name, userAvatar: shareableAvatar(user.avatar), text: commentInput.trim().slice(0, 500), createdAt: Date.now(),
         ...(replyTo ? { replyTo: { id: replyTo.id, userName: replyTo.userName, text: replyTo.text.slice(0, 80) } } : {})
       });
@@ -610,7 +614,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   };
   const askQuestion = async (text: string) => {
     if (!user) throw new Error('Sign in to ask a question');
-    await addLiveComment(streamId, { userId: user.id, userName: user.name, userAvatar: shareableAvatar(user.avatar), text: text.slice(0, 200), createdAt: Date.now(), kind: 'question' });
+    await addLiveComment(chatStreamId, { userId: user.id, userName: user.name, userAvatar: shareableAvatar(user.avatar), text: text.slice(0, 200), createdAt: Date.now(), kind: 'question' });
   };
   const roomAction = (action: string, data: Record<string, unknown> = {}, done = '') =>
     void api.liveRoomAction(streamId, action, data).then(() => { if (done) setToast(done); }).catch(error => setToast(friendlyError(error, 'Could not update the live')));
@@ -662,9 +666,9 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
 
   const moderateComment = async (comment: LiveComment, action: 'delete' | 'timeout' | 'block') => {
     try {
-      if (action === 'delete') await deleteLiveComment(streamId, comment.id);
-      if (action === 'timeout' && user) await timeoutLiveUser(streamId, user.id, comment.userId, 10);
-      if (action === 'block' && user) { await blockLiveViewer(streamId, comment.userId); setToast(`${comment.userName} is blocked`); }
+      if (action === 'delete') await deleteLiveComment(chatStreamId, comment.id);
+      if (action === 'timeout' && user) await timeoutLiveUser(chatStreamId, user.id, comment.userId, 10);
+      if (action === 'block' && user) { await blockLiveViewer(chatStreamId, comment.userId); setToast(`${comment.userName} is blocked`); }
       setCommentMenuId(null);
     } catch (error) { setModerationProblem(friendlyError(error, 'Could not moderate this comment.')); }
   };

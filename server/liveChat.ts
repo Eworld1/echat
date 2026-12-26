@@ -79,7 +79,23 @@ interface Room {
   broken: number;
   lastUsed: number;
   lastAt: number;
+  /** Who may not comment, kept current by listeners (no reads per comment). */
+  mod: Moderation;
 }
+
+/**
+ * The host's blocks (both ways) and this live's timeouts, from three listeners per live. Checking a comment
+ * then costs no database reads, so commenting keeps working when the free daily reads are used up.
+ * If a listener stops, the last known lists are kept (never forgotten).
+ */
+interface Moderation {
+  ready: boolean;
+  hostId: string;
+  blocked: Set<string>;
+  timeouts: Map<string, number>;
+  stop: () => void;
+}
+const newModeration = (): Moderation => ({ ready: false, hostId: '', blocked: new Set(), timeouts: new Map(), stop: () => {} });
 
 /** Control characters and "reverse the text" marks removed; one line; React escapes the rest on screen. */
 export function cleanCommentText(value: unknown): string {
@@ -113,9 +129,35 @@ export function createLiveChat(deps: LiveChatDeps) {
   function listen(streamId: string, previous?: Room): Room {
     const database = deps.firestore!;
     const ref = database.collection('liveStreams').doc(streamId);
-    const room: Room = { streamId, data: previous?.data || null, comments: previous?.comments || new Map(), ready: Promise.resolve(), stop: () => {}, broken: 0, lastUsed: now(), lastAt: previous?.lastAt || 0 };
+    const room: Room = { streamId, data: previous?.data || null, comments: previous?.comments || new Map(), ready: Promise.resolve(), stop: () => {}, broken: 0, lastUsed: now(), lastAt: previous?.lastAt || 0, mod: previous?.mod || newModeration() };
     const unsubscribers: (() => void)[] = [];
-    room.stop = () => { for (const stop of unsubscribers.splice(0)) stop(); };
+    room.stop = () => { for (const stop of unsubscribers.splice(0)) stop(); room.mod.stop(); room.mod.stop = () => {}; };
+    /** Start (once per listen) the block + timeout listeners for this live's host. */
+    const watchModeration = (hostId: string) => {
+      const mod = room.mod;
+      if (!hostId || mod.hostId === hostId && unsubscribers.includes(mod.stop)) return;
+      mod.stop();
+      mod.hostId = hostId;
+      const byBlocker = new Set<string>();
+      const byBlocked = new Set<string>();
+      const loaded = { blocker: false, blocked: false, timeouts: false };
+      const update = () => {
+        if (loaded.blocker && loaded.blocked) mod.blocked = new Set([...byBlocker, ...byBlocked]);
+        if (loaded.blocker && loaded.blocked && loaded.timeouts) mod.ready = true;
+      };
+      const failed = (what: string) => (error: unknown) => console.warn('[LiveChat] moderation listener stopped (last known list kept)', JSON.stringify({ streamId, what, ...describe(error) }));
+      const blocks = database.collection('blocks');
+      const stops = [
+        blocks.where('blockerId', '==', hostId).onSnapshot(snapshot => { byBlocker.clear(); snapshot.docs.forEach(item => byBlocker.add(String(item.get('blockedId') || ''))); loaded.blocker = true; update(); }, failed('blocks-by-host')),
+        blocks.where('blockedId', '==', hostId).onSnapshot(snapshot => { byBlocked.clear(); snapshot.docs.forEach(item => byBlocked.add(String(item.get('blockerId') || ''))); loaded.blocked = true; update(); }, failed('blocks-of-host')),
+        database.collection('liveTimeouts').where('streamId', '==', streamId).onSnapshot(snapshot => {
+          mod.timeouts = new Map(snapshot.docs.map(item => [String(item.get('userId') || ''), Number(item.get('expiresAt')) || 0]));
+          loaded.timeouts = true; update();
+        }, failed('timeouts'))
+      ];
+      mod.stop = () => stops.forEach(stop => stop());
+      unsubscribers.push(mod.stop);
+    };
     room.ready = new Promise<void>((resolve, reject) => {
       let gotLive = false;
       let gotComments = false;
@@ -130,6 +172,7 @@ export function createLiveChat(deps: LiveChatDeps) {
       };
       unsubscribers.push(ref.onSnapshot(snapshot => {
         room.data = snapshot.exists ? snapshot.data() || {} : null;
+        if (room.data) watchModeration(String(room.data.hostId || ''));
         gotLive = true;
         done();
       }, fail));
@@ -183,11 +226,18 @@ export function createLiveChat(deps: LiveChatDeps) {
   };
 
   /** Viewers only: blocked, timed out, or not a subscriber while the host limits chat to subscribers. */
-  async function viewerProblem(streamId: string, data: DocumentData, author: LiveChatAuthor): Promise<LiveChatError | null> {
+  async function viewerProblem(streamId: string, data: DocumentData, author: LiveChatAuthor, mod?: Moderation): Promise<LiveChatError | null> {
     const hostId = String(data.hostId || '');
     const denied = new LiveChatError(403, 'not-allowed', 'You cannot comment on this live.');
     if (author.ids.some(id => deps.isBlockedBetween(hostId, id))) return denied;
     const subscribersOnly = data.room?.subscribersOnly === true;
+    // Blocks and timeouts from memory (the listeners), not a database read per comment.
+    if (mod?.ready && mod.hostId === hostId) {
+      if (author.ids.some(id => mod.blocked.has(id))) return denied;
+      const until = Math.max(0, ...author.ids.map(id => mod.timeouts.get(id) || 0));
+      if (until > now()) return new LiveChatError(403, 'timed-out', `You can comment again in ${Math.max(1, Math.ceil((until - now()) / 60000))} min.`);
+      if (!subscribersOnly) return null;
+    }
     const key = `${streamId}:${author.ids[0]}:${subscribersOnly}`;
     const cached = checks.get(key);
     if (cached && now() - cached.at < CHECK_TTL_MS) return cached.problem;
@@ -255,7 +305,7 @@ export function createLiveChat(deps: LiveChatDeps) {
     const work = (async () => {
       const moderator = canModerate(author, data);
       if (!moderator) {
-        const problem = await viewerProblem(streamId, data, author);
+        const problem = await viewerProblem(streamId, data, author, room.mod);
         if (problem) throw problem;
         if (data.room?.emojiOnly === true && /[\p{L}\p{N}]/u.test(text)) throw new LiveChatError(403, 'emoji-only', 'Emoji-only chat: send emojis only.');
       }
@@ -305,6 +355,8 @@ export function createLiveChat(deps: LiveChatDeps) {
     forget(streamId: string, commentIds: string[]) { for (const id of commentIds) rooms.get(streamId)?.comments.delete(id); },
     /** A block / timeout just changed: check again on the next comment. */
     recheck(streamId: string) { for (const key of checks.keys()) if (key.startsWith(`${streamId}:`)) checks.delete(key); },
+    /** The host just blocked someone here: refused at once (the listener confirms it a moment later). */
+    noteBlocked(streamId: string, userId: string) { rooms.get(streamId)?.mod.blocked.add(userId); },
     close() { clearInterval(sweep); for (const room of rooms.values()) room.stop(); rooms.clear(); }
   };
 }
