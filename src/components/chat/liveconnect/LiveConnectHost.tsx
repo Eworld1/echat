@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Check, Clock, Eye, Heart, MessageCircle, Radio, Search, UserPlus, Users, X } from 'lucide-react';
+import { Check, Clock, Eye, Heart, MessageCircle, Pause, Radio, Search, UserPlus, Users, X } from 'lucide-react';
 import {
   closeLiveSession, currentLiveSession, LIVE_CONNECT_EVENT, loadLiveScreen, newLiveKey, onLiveSession, setLiveSession, startLive, watchLive,
   type LiveConnectNews, type LiveConnectSession, type LiveInfo, type LivePerson, type LivePickPerson, type LiveSummary
@@ -218,7 +218,9 @@ const LiveSummaryScreen: React.FC<{ live: LiveInfo; summary: LiveSummary }> = ({
     [<Eye key="i" size={20} />, 'Most watching at once', String(summary.peakWatching), 'summary-peak'],
     [<Radio key="i" size={20} />, 'People who could watch', String(summary.allowedViewers), 'summary-allowed'],
     ...(typeof summary.comments === 'number' ? [[<MessageCircle key="i" size={20} />, 'Comments', String(summary.comments), 'summary-comments'] as [React.ReactNode, string, string, string]] : []),
-    ...(typeof summary.reactions === 'number' ? [[<Heart key="i" size={20} />, 'Reactions', String(summary.reactions), 'summary-reactions'] as [React.ReactNode, string, string, string]] : [])
+    ...(typeof summary.reactions === 'number' ? [[<Heart key="i" size={20} />, 'Reactions', String(summary.reactions), 'summary-reactions'] as [React.ReactNode, string, string, string]] : []),
+    ...(summary.guests ? [[<UserPlus key="i" size={20} />, 'People on camera with you', String(summary.guests), 'summary-guests'] as [React.ReactNode, string, string, string]] : []),
+    ...(summary.pausedMs && summary.pausedMs >= 1000 ? [[<Pause key="i" size={20} />, 'Paused for', minutesText(summary.pausedMs), 'summary-paused'] as [React.ReactNode, string, string, string]] : [])
   ];
   return (
     <div className="fixed inset-0 z-[300] flex flex-col bg-white text-[#1A1A1A]" role="dialog" aria-modal="true" aria-label="Live ended" data-testid="live-summary">

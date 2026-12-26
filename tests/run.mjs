@@ -37,7 +37,7 @@ const files = ['regression', 'learning'].flatMap(folder => fs.readdirSync(path.j
   .filter(name => !process.env.TEST_ONLY || name.includes(process.env.TEST_ONLY))
   .map(name => path.join('tests', folder, name)));
 const code = await new Promise(resolve => {
-  const child = spawn(process.execPath, ['--test', '--test-concurrency=1', '--test-reporter=spec', ...files], { cwd: ROOT, stdio: 'inherit' });
+  const child = spawn(process.execPath, ['--test', '--test-concurrency=1', '--test-reporter=spec', ...(process.env.TEST_NAME ? [`--test-name-pattern=${process.env.TEST_NAME}`] : []), ...files], { cwd: ROOT, stdio: 'inherit' });
   child.on('exit', resolve);
 });
 await stack.stop();

@@ -9,6 +9,8 @@
  *  - friends the broadcaster picked;
  *  - never anyone who blocked the broadcaster, or whom the broadcaster blocked.
  * Viewers get a watch-only ticket (no camera, no microphone). Only the broadcaster can end it.
+ * The broadcaster can ask one viewer at a time on camera (they must say yes); LiveKit then lets that viewer
+ * send camera + microphone, and takes it back when they go back to watching or are taken off.
  * The broadcaster's app checks in every 20 s; if it goes quiet for 75 s the live ends by itself, so a
  * live is never left "on" when the phone died or lost the network for good.
  */
@@ -25,6 +27,8 @@ export interface LiveConnectVideo {
   ticket: (options: { identity: string; name: string; room: string; teacher: boolean; minutes: number; metadata?: string; watchOnly?: boolean }) => Promise<string>;
   endRoom: (room: string) => Promise<void>;
   removePerson?: (room: string, identity: string) => Promise<void>;
+  /** Guests (stage 4): allow / stop camera + microphone for someone already watching. */
+  setPublish?: (room: string, identity: string, allowed: boolean) => Promise<void>;
 }
 
 export interface LiveConnectDeps {
@@ -79,6 +83,15 @@ export interface LiveBroadcast {
   pinnedId?: string;
   /** Removed by the broadcaster: can't watch this live again. */
   removed: string[];
+  /** The viewer on camera with the broadcaster now (one at a time). */
+  guestId?: string;
+  /** The broadcaster asked this viewer to come on camera (waiting for yes / no). */
+  guestAsk?: { userId: string; at: number };
+  /** Everyone who was on camera as a guest (for the summary). */
+  guestsEver: string[];
+  /** Paused by the broadcaster since (camera + microphone off for everyone). */
+  pausedAt?: number;
+  pausedMs: number;
 }
 
 const ID = /^[\w-]{1,80}$/;
@@ -87,6 +100,8 @@ const MAX_INVITED = 200;
 const MAX_COMMENTS = 500;
 const COMMENT_MAX_LENGTH = 300;
 const CLIENT_ID = /^[\w-]{6,64}$/;
+/** A guest invitation is answered within a minute, or it lapses. */
+const GUEST_ASK_MS = 60_000;
 
 export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
   const lives = new Map<string, LiveBroadcast>();
@@ -120,23 +135,29 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     source: live.source.kind === 'group' ? { kind: 'group', groupId: live.source.groupId, groupName: db.getChatGroup(live.source.groupId)?.name || 'Group' } : { kind: 'dm', partnerId: live.source.partnerId },
     includeChat: live.includeChat,
     allowShare: live.allowShare,
-    watchingCount: watching(live).length
+    watchingCount: watching(live).length,
+    guest: live.guestId ? person(live.guestId) : null,
+    paused: Boolean(live.pausedAt)
   });
   const summaryOf = (live: LiveBroadcast) => {
     const joined = Object.keys(live.seats).filter(id => id !== live.hostId);
+    const end = live.endedAt || Date.now();
     return {
-      durationMs: Math.max(0, (live.endedAt || Date.now()) - live.startedAt),
+      durationMs: Math.max(0, end - live.startedAt),
       viewersJoined: joined.length,
       peakWatching: Math.min(live.peakWatching, joined.length),
       allowedViewers: audienceOf(live).length,
       comments: live.commentsTotal,
-      reactions: live.reactionsTotal
+      reactions: live.reactionsTotal,
+      guests: live.guestsEver.length,
+      pausedMs: live.pausedMs + (live.pausedAt ? Math.max(0, end - live.pausedAt) : 0)
     };
   };
-  /** A comment as the apps see it: who wrote it (name, photo, broadcaster or not). */
+  /** A comment as the apps see it: who wrote it (name, photo, broadcaster, guest or viewer). */
   const commentOut = (live: LiveBroadcast, comment: LiveComment) => {
     const author = person(comment.userId);
-    return { id: comment.id, seq: comment.seq, clientId: comment.clientId, userId: comment.userId, name: author.name, avatar: author.avatar, role: comment.userId === live.hostId ? 'host' : 'viewer', text: comment.text, at: comment.at };
+    const role = comment.userId === live.hostId ? 'host' : comment.userId === live.guestId ? 'guest' : 'viewer';
+    return { id: comment.id, seq: comment.seq, clientId: comment.clientId, userId: comment.userId, name: author.name, avatar: author.avatar, role, text: comment.text, at: comment.at };
   };
   const pinnedOut = (live: LiveBroadcast) => {
     const pinned = live.pinnedId ? live.comments.find(item => item.id === live.pinnedId && !item.deleted) : undefined;
@@ -221,6 +242,26 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     tell(live, { type: 'live_connect_ended', live: present(live), summary: summaryOf(live) });
   };
 
+  /**
+   * The guest is off camera (they went back to watching, the broadcaster took them off, they left or were
+   * removed). Their permission to send is taken back in LiveKit, so their camera stops for everyone.
+   */
+  const dropGuest = async (live: LiveBroadcast, why: 'left' | 'removed' | 'gone') => {
+    const guestId = live.guestId;
+    if (!guestId) return;
+    live.guestId = undefined;
+    if (why !== 'gone') await deps.video()?.setPublish?.(live.room, guestId, false).catch(error => console.warn('[Live Connect] could not stop the guest camera', (error as Error)?.message));
+    else void deps.video()?.setPublish?.(live.room, guestId, false).catch(() => {});
+    deps.sendToUser(guestId, { type: 'live_connect_guest', liveId: live.id, status: why === 'removed' ? 'removed' : 'off' });
+    deps.sendToUser(live.hostId, { type: 'live_connect_guest', liveId: live.id, status: 'left', guest: person(guestId) });
+    tell(live, { type: 'live_connect_updated', live: present(live) });
+  };
+  /** Someone stopped watching (left, removed, out of the group): not a guest or asked any more. */
+  const stoppedWatching = (live: LiveBroadcast, userId: string) => {
+    if (live.guestAsk?.userId === userId) live.guestAsk = undefined;
+    if (live.guestId === userId) void dropGuest(live, 'gone');
+  };
+
   // The broadcaster went quiet (phone off, network gone for good): end it.
   const sweep = setInterval(() => {
     const now = Date.now();
@@ -286,7 +327,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     const live: LiveBroadcast = {
       id, room: `echat-live-${id}`, hostId: user.id, title: String(body.title || '').trim().slice(0, 80), source, includeChat, invited,
       startedAt: now, lastAlive: now, seats: { [user.id]: { joinedAt: now, watching: true } }, peakWatching: 0,
-      comments: [], seq: 0, commentsTotal: 0, reactionsTotal: 0, removed: [], allowShare, notified: []
+      comments: [], seq: 0, commentsTotal: 0, reactionsTotal: 0, removed: [], allowShare, notified: [], guestsEver: [], pausedMs: 0
     };
     let ticket: string;
     try { ticket = await ticketFor(video, live, user, true); }
@@ -331,6 +372,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     const seat = live?.seats[user.id];
     if (live && seat?.watching && user.id !== live.hostId) {
       seat.watching = false; seat.leftAt = Date.now();
+      stoppedWatching(live, user.id);
       tell(live, { type: 'live_connect_updated', live: present(live) });
     }
     res.json({ ok: true });
@@ -356,6 +398,90 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     if (Number.isFinite(peak) && peak > live.peakWatching) live.peakWatching = Math.min(peak, Object.keys(live.seats).length - 1);
     await finish(live, 'ended');
     res.json({ ok: true, live: present(live), summary: summaryOf(live) });
+  });
+
+  // ---------------- guest on camera, pause (stage 4) ----------------
+
+  /**
+   * The broadcaster asks someone who is watching now to come on camera. Only one guest at a time. The
+   * viewer must say yes on their own phone; nobody is ever put on camera without saying yes.
+   */
+  app.post('/api/live-connect/:id/guest/ask', (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    if (user.id !== live.hostId) return res.status(403).json({ error: 'Only the person who is live can invite someone on camera.' });
+    const target = String(req.body?.userId || '');
+    if (!ID.test(target) || target === live.hostId || !live.seats[target]?.watching || !mayWatch(live, target)) return res.status(400).json({ error: 'They are not watching now.' });
+    if (live.guestId && live.guestId !== target) return res.status(409).json({ error: 'Someone is already on the live with you. Take them off first.' });
+    if (live.guestId === target) return res.json({ ok: true, live: present(live) });
+    if (!allow(`ga:${live.id}`, 6, 60_000)) return res.status(429).json({ error: 'Please wait a little before asking again.' });
+    live.guestAsk = { userId: target, at: Date.now() };
+    deps.sendToUser(target, { type: 'live_connect_guest', liveId: live.id, status: 'asked', host: person(live.hostId) });
+    res.json({ ok: true, live: present(live) });
+  });
+
+  /** The viewer answers: yes (they can send camera + microphone at once) or no (the broadcaster is told). */
+  app.post('/api/live-connect/:id/guest/answer', async (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    const ask = live.guestAsk;
+    if (!ask || ask.userId !== user.id || Date.now() - ask.at > GUEST_ASK_MS) return res.status(410).json({ error: 'This invitation has expired.', code: 'expired' });
+    live.guestAsk = undefined;
+    if (req.body?.accept !== true) {
+      deps.sendToUser(live.hostId, { type: 'live_connect_guest', liveId: live.id, status: 'declined', guest: person(user.id) });
+      return res.json({ ok: true, live: present(live) });
+    }
+    if (live.guestId && live.guestId !== user.id) return res.status(409).json({ error: 'Someone else is on the live now.' });
+    if (!live.seats[user.id]?.watching) return res.status(400).json({ error: 'Open the live first.' });
+    try { await deps.video()?.setPublish?.(live.room, user.id, true); }
+    catch (error) {
+      console.warn('[Live Connect] could not let the guest on camera', (error as Error)?.message);
+      return res.status(503).json({ error: 'Could not put you on the live. Please try again.' });
+    }
+    live.guestId = user.id;
+    if (!live.guestsEver.includes(user.id)) live.guestsEver.push(user.id);
+    deps.sendToUser(live.hostId, { type: 'live_connect_guest', liveId: live.id, status: 'joined', guest: person(user.id) });
+    tell(live, { type: 'live_connect_updated', live: present(live) });
+    res.json({ ok: true, live: present(live) });
+  });
+
+  /** The guest goes back to watching. */
+  app.post('/api/live-connect/:id/guest/leave', async (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    if (live.guestId === user.id) await dropGuest(live, 'left');
+    res.json({ ok: true, live: present(live) });
+  });
+
+  /** The broadcaster takes the guest off camera (they keep watching). */
+  app.post('/api/live-connect/:id/guest/remove', async (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    if (user.id !== live.hostId) return res.status(403).json({ error: 'Only the person who is live can do this.' });
+    await dropGuest(live, 'removed');
+    res.json({ ok: true, live: present(live) });
+  });
+
+  /** The guest's phone reconnected (a new connection starts watch-only): give back camera + microphone. */
+  app.post('/api/live-connect/:id/guest/restore', async (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    if (live.guestId !== user.id) return res.status(403).json({ error: 'You are not on camera in this live.', code: 'not-guest' });
+    try { await deps.video()?.setPublish?.(live.room, user.id, true); }
+    catch { return res.status(503).json({ error: 'Could not put you back on the live. Please try again.' }); }
+    res.json({ ok: true, live: present(live) });
+  });
+
+  /** Pause / continue (broadcaster): everyone sees "paused"; the broadcaster's phone turns camera + microphone off. */
+  app.post('/api/live-connect/:id/pause', (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    if (user.id !== live.hostId) return res.status(403).json({ error: 'Only the person who is live can pause it.' });
+    const paused = req.body?.paused === true;
+    if (paused && !live.pausedAt) live.pausedAt = Date.now();
+    if (!paused && live.pausedAt) { live.pausedMs += Math.max(0, Date.now() - live.pausedAt); live.pausedAt = undefined; }
+    tell(live, { type: 'live_connect_updated', live: present(live) });
+    res.json({ ok: true, live: present(live) });
   });
 
   // ---------------- invitations (stage 3) ----------------
@@ -473,6 +599,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     if (block) deps.blockUser?.(live.hostId, target);
     const seat = live.seats[target];
     if (seat?.watching) { seat.watching = false; seat.leftAt = Date.now(); }
+    stoppedWatching(live, target);
     await deps.video()?.removePerson?.(live.room, target).catch(error => console.warn('[Live Connect] could not remove from the room', (error as Error)?.message));
     deps.sendToUser(target, { type: 'live_connect_ended', live: present(live), removed: true });
     tell(live, { type: 'live_connect_updated', live: present(live) });
@@ -503,6 +630,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
         if (live.invited.includes(userId)) continue; // also invited as a friend: may still watch
         const seat = live.seats[userId];
         if (seat?.watching) { seat.watching = false; seat.leftAt = Date.now(); }
+        stoppedWatching(live, userId);
         void deps.video()?.removePerson?.(live.room, userId).catch(() => {});
         deps.sendToUser(userId, { type: 'live_connect_ended', live: present(live), removed: true });
         tell(live, { type: 'live_connect_updated', live: present(live) });

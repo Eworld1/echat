@@ -22,11 +22,17 @@ export interface LiveInfo {
   allowShare?: boolean;
   /** People watching now (the broadcaster not counted). */
   watchingCount: number;
+  /** The viewer on camera with the broadcaster now. */
+  guest?: LivePerson | null;
+  /** The broadcaster paused (camera + microphone off). */
+  paused?: boolean;
 }
 export interface LiveComment { id: string; seq: number; clientId: string; userId: string; name: string; avatar: string; role: 'host' | 'viewer' | 'guest'; text: string; at: number }
 export interface LiveCommentsPage { comments: LiveComment[]; deletedIds: string[]; pinned: LiveComment | null; lastSeq: number }
 export interface LiveEntry extends Partial<LiveCommentsPage> { live: LiveInfo; url: string; ticket: string; role: 'host' | 'viewer'; allowedViewers?: number; /** How often the broadcaster's app checks in. */ aliveEveryMs?: number }
-export interface LiveSummary { durationMs: number; viewersJoined: number; peakWatching: number; allowedViewers: number; comments?: number; reactions?: number }
+export interface LiveSummary { durationMs: number; viewersJoined: number; peakWatching: number; allowedViewers: number; comments?: number; reactions?: number; guests?: number; pausedMs?: number }
+/** Guest news: asked on camera, said no / joined / left (to the broadcaster), taken off / off (to the guest). */
+export interface LiveGuestNews { type: 'live_connect_guest'; liveId: string; status: 'asked' | 'declined' | 'joined' | 'left' | 'removed' | 'off'; host?: LivePerson; guest?: LivePerson }
 export const LIVE_REACTIONS = ['❤️', '👍', '😂', '😮', '👏', '🔥'] as const;
 /** One id per comment, made on the phone and reused on every retry (the server keeps it once). */
 export const newCommentId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
@@ -51,6 +57,12 @@ export const liveConnectApi = {
   pin: (id: string, commentId: string | null) => call<{ pinned: LiveComment | null }>(at(id, '/pin'), 'POST', { commentId }, 'Could not pin the comment.'),
   react: (id: string, emoji: string) => call<{ ok: boolean }>(at(id, '/reactions'), 'POST', { emoji }, 'Reaction not sent'),
   removeViewer: (id: string, userId: string, block: boolean) => call<{ ok: boolean; live: LiveInfo }>(at(id, `/viewers/${encodeURIComponent(userId)}/remove`), 'POST', { block }, 'Could not remove this person.'),
+  askGuest: (id: string, userId: string) => call<{ ok: boolean; live: LiveInfo }>(at(id, '/guest/ask'), 'POST', { userId }, 'Could not send the invitation.'),
+  answerGuest: (id: string, accept: boolean) => call<{ ok: boolean; live: LiveInfo }>(at(id, '/guest/answer'), 'POST', { accept }, 'Could not answer. Please try again.'),
+  leaveGuest: (id: string) => call<{ ok: boolean; live: LiveInfo }>(at(id, '/guest/leave'), 'POST', {}, 'Could not go back to watching.'),
+  removeGuest: (id: string) => call<{ ok: boolean; live: LiveInfo }>(at(id, '/guest/remove'), 'POST', {}, 'Could not take them off camera.'),
+  restoreGuest: (id: string) => call<{ ok: boolean; live: LiveInfo }>(at(id, '/guest/restore'), 'POST', {}, 'Could not put you back on the live.'),
+  pause: (id: string, paused: boolean) => call<{ ok: boolean; live: LiveInfo }>(at(id, '/pause'), 'POST', { paused }, paused ? 'Could not pause. Please try again.' : 'Could not continue. Please try again.'),
   invite: (id: string, userIds: string[]) => call<{ invited: string[]; live: LiveInfo }>(at(id, '/invite'), 'POST', { userIds }, 'Could not send the invitation. Please try again.'),
   report: (id: string, input: { reason: string; commentId?: string; userId?: string }) => call<{ ok: boolean }>(at(id, '/report'), 'POST', input, 'Could not send the report. Please try again.')
 };

@@ -112,7 +112,58 @@ Scope: Echat Chat only (`/chat`). The main Echat app, Echat Live and Echat Confe
   - Server: told once, muted chats get no phone alert, invite rules (broadcaster, viewers only when allowed, friends only, no repeats, removed people can't be invited back).
   - Real browsers through local LiveKit: banner and Watch, "Live now" in Chats, no banner for a muted chat, opening the live from the notification link, inviting a friend from the live (banner says who invited, they watch), and "Live now" gone after the end.
 
-## Next stage
+## Stage 4 (guest on camera, pause, reconnecting)
 
-4. Notifications (once each, respecting mute), joining from a notification, share invitation.
-4. Guest live (invite a guest on camera), pause/resume, network-drop tests, final report.
+- **Guest on camera:** in the audience list the broadcaster taps **On camera** next to someone watching now.
+  - That person gets "Join <Name>'s live?" with **Join with camera** / **Not now**. Nobody is ever put on camera without saying yes. "No" tells the broadcaster ("Ama said no."). The question lapses after a minute.
+  - On yes, the server asks LiveKit to let that person send camera + microphone (`updateParticipant` permission: camera and microphone only, no data). Their ticket stays watch-only, so a saved ticket can never be used to get on camera later.
+  - The screen splits: the broadcaster on top, the guest below with a "Guest" label. Everyone sees and hears both. Guest comments show "Guest".
+  - One guest at a time.
+  - **Back to watching** (the guest) or **Off camera** (the broadcaster, in the audience list): LiveKit takes the permission back, the camera and sound stop for everyone, and they keep watching.
+  - A guest who leaves, is removed, or is taken out of the group is off camera at once.
+  - A guest whose phone reconnects is put back on camera by the server (only the current guest).
+- **Pause / continue** (broadcaster): the camera and microphone are turned off first, then everyone is told.
+  - Viewers see "<Name> paused the live · Stay here. It will continue soon." and a grey PAUSED badge, and hear nothing. Comments keep working.
+  - A guest's camera and microphone also go off while paused.
+  - The summary shows how long it was paused.
+- **Reconnecting:**
+  - A short drop: LiveKit reconnects by itself ("Reconnecting…"), then missed comments are fetched.
+  - If LiveKit gives up (e.g. the video server restarted): the app gets a fresh ticket and goes back in by itself, for up to 90 s. The broadcaster's camera comes back as it was (still off while paused); a guest is put back on camera.
+  - If the live ended meanwhile, the viewer sees "ended". A broadcaster quiet for 75 s still ends the live by itself (stage 1).
+- **Summary:** now also "People on camera with you" and "Paused for", when they happened.
+- **Bugs found by the real tests and fixed:**
+  - When the broadcaster ended, LiveKit closed the room before the server answered, so the phone showed "Your live ended" instead of the summary. Now the phone waits for the summary.
+  - Several triggers could turn a guest's microphone on at the same time; now it is one at a time. Sound that stopped coming in is always removed.
+  - The test stand-in for LiveKit now passes the server's room calls to the real local LiveKit, so removing, ending and guest permission are proven against real LiveKit.
+- **Tests:**
+  - Server: only the broadcaster asks, only people watching; nobody can answer for someone else; "no" can't become "yes" later; one guest at a time; tickets stay watch-only; restore only for the current guest; back to watching, off camera, leaving the live; pause only by the broadcaster; guests and pause time in the summary.
+  - Real browsers through local LiveKit (the server's room calls go to that real LiveKit too):
+    - "no", then "yes";
+    - the guest's moving video and sound reach another viewer and the broadcaster;
+    - back to watching and off camera stop the guest's video and sound for everyone;
+    - pause really stops the broadcaster's camera, with no sound for viewers, then it continues;
+    - the video server is **killed and restarted** in the middle of the live: all three phones show "Reconnecting…", come back by themselves with moving video, the viewer count is right and comments still work.
+
+## The 18 required checks
+
+| # | Check | How it was proven |
+|---|---|---|
+| 1 | Go live from a 1-to-1 chat | real browsers, real LiveKit |
+| 2 | Go live from a group | real browsers, real LiveKit |
+| 3 | Chat people see LIVE at once | real browsers |
+| 4 | Viewers join | real browsers |
+| 5 | Real-time video + sound | real browsers: moving video, measured sound |
+| 6–7 | Comments both ways (name, Host, time) | real browsers |
+| 8 | Reactions | real browsers |
+| 9 | Guest on camera (yes / no, both on screen, remove, leave) | real browsers, real LiveKit permission |
+| 10 | Pin, delete | real browsers |
+| 11 | Remove / block a viewer | real browsers + server |
+| 12 | Pause / continue | real browsers (camera really off) + server |
+| 13 | Notifications once, mute respected | server (counts) + real browsers (banner); phone delivery needs a real phone |
+| 14 | Open from a notification | real browsers (the link) |
+| 15 | End + honest summary | real browsers + server |
+| 16 | Outsiders and blocked people can't see or watch | server + real browsers |
+| 17 | Network drops (comments caught up, offline comment once, video server restart) | real browsers |
+| 18 | Messaging still works | real browsers |
+
+**Not proven by the computer:** real phones on real mobile networks, phone notifications arriving, and phone cameras (the tests use Chrome's test camera and a test tone). Those need a check on real phones.

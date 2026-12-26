@@ -844,6 +844,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           case 'live_connect_comment_deleted':
           case 'live_connect_pinned':
           case 'live_connect_reactions':
+          case 'live_connect_guest':
             window.dispatchEvent(new CustomEvent('echat:live-connect', { detail: data }));
             break;
           // Marketplace listings changed (new / edited / sold / deleted): the Marketplace list reloads from the server.

@@ -275,4 +275,86 @@ describe('Echat Live Connect (go live from a chat)', () => {
       await call(host, 'POST', `/api/live-connect/${second.id}/end`);
     } finally { sy.close(); sz.close(); }
   });
+
+  it('stage 4: a viewer on camera only after saying yes (one at a time), back to watching, taken off; pause + continue; honest summary', async () => {
+    const host = await newAccount('Guest Host');
+    const ama = await newAccount('Guest Ama');     // chat partner, watching
+    const kofi = await newAccount('Guest Kofi');   // friend, watching
+    const yaw = await newAccount('Guest Yaw');     // friend, allowed but not watching
+    await befriend(host, kofi); await befriend(host, yaw);
+    const sa = await openSocket(ama);
+    const sh = await openSocket(host);
+    const sk = await openSocket(kofi);
+    try {
+      const live = (await call(host, 'POST', '/api/live-connect', { source: { kind: 'dm', id: ama.uid }, title: 'With guests', friendIds: [kofi.uid, yaw.uid] })).json.live;
+      assert.equal(live.guest, null);
+      assert.equal(live.paused, false);
+      const base = `/api/live-connect/${live.id}`;
+      for (const who of [ama, kofi]) {
+        const joined = await call(who, 'POST', `${base}/join`);
+        assert.equal(joined.status, 200);
+        assert.equal((await verifier.verify(joined.json.ticket)).video.canPublish, false, 'viewers always start watch-only');
+      }
+
+      // Only the broadcaster asks, only people watching now.
+      assert.equal((await call(ama, 'POST', `${base}/guest/ask`, { userId: kofi.uid })).status, 403, 'a viewer can\'t ask');
+      assert.equal((await call(host, 'POST', `${base}/guest/ask`, { userId: yaw.uid })).status, 400, 'Yaw is not watching');
+      assert.equal((await call(ama, 'POST', `${base}/guest/answer`, { accept: true })).status, 410, 'nobody asked Ama yet');
+
+      // Ask Ama: she says no. The broadcaster is told; nobody is on camera.
+      assert.equal((await call(host, 'POST', `${base}/guest/ask`, { userId: ama.uid })).status, 200);
+      assert.ok(await waitFor(() => sa.received.find(m => m.type === 'live_connect_guest' && m.status === 'asked' && m.liveId === live.id)), 'Ama is asked');
+      assert.equal((await call(kofi, 'POST', `${base}/guest/answer`, { accept: true })).status, 410, 'Kofi can\'t answer for Ama');
+      assert.equal((await call(ama, 'POST', `${base}/guest/answer`, { accept: false })).status, 200);
+      assert.ok(await waitFor(() => sh.received.find(m => m.type === 'live_connect_guest' && m.status === 'declined' && m.guest.id === ama.uid)), 'the broadcaster hears "no"');
+      assert.equal((await call(ama, 'POST', `${base}/guest/answer`, { accept: true })).status, 410, 'a "no" can\'t be turned into a yes later');
+      assert.equal((await call(host, 'GET', base)).json.live.guest, null);
+
+      // Ask again: yes. Everyone sees Ama on camera; comments show "guest".
+      await call(host, 'POST', `${base}/guest/ask`, { userId: ama.uid });
+      const yes = await call(ama, 'POST', `${base}/guest/answer`, { accept: true });
+      assert.equal(yes.status, 200, JSON.stringify(yes.json));
+      assert.equal(yes.json.live.guest.id, ama.uid);
+      assert.ok(await waitFor(() => sk.received.find(m => m.type === 'live_connect_updated' && m.live.guest?.id === ama.uid)), 'Kofi sees Ama on camera');
+      assert.ok(await waitFor(() => sh.received.find(m => m.type === 'live_connect_guest' && m.status === 'joined')), 'the broadcaster is told');
+      assert.equal((await call(ama, 'POST', `${base}/comments`, { clientId: 'ama-guest-1', text: 'Hello from the stage' })).json.comment.role, 'guest');
+      // One guest at a time; a reconnecting guest gets back on camera, nobody else can.
+      assert.equal((await call(host, 'POST', `${base}/guest/ask`, { userId: kofi.uid })).status, 409);
+      assert.equal((await call(ama, 'POST', `${base}/guest/restore`)).status, 200);
+      assert.equal((await call(kofi, 'POST', `${base}/guest/restore`)).status, 403);
+      // A new ticket (rejoin) is still watch-only: being on camera is given by LiveKit, not by the ticket.
+      assert.equal((await verifier.verify((await call(ama, 'POST', `${base}/join`)).json.ticket)).video.canPublish, false);
+
+      // Back to watching: off camera for everyone.
+      assert.equal((await call(ama, 'POST', `${base}/guest/leave`)).status, 200);
+      assert.equal((await call(host, 'GET', base)).json.live.guest, null);
+      assert.ok(await waitFor(() => sa.received.find(m => m.type === 'live_connect_guest' && m.status === 'off')));
+      assert.equal((await call(ama, 'POST', `${base}/guest/restore`)).status, 403, 'no way back on camera without being asked again');
+
+      // Kofi on camera, then taken off by the broadcaster (he keeps watching).
+      await call(host, 'POST', `${base}/guest/ask`, { userId: kofi.uid });
+      assert.equal((await call(kofi, 'POST', `${base}/guest/answer`, { accept: true })).status, 200);
+      assert.equal((await call(ama, 'POST', `${base}/guest/remove`)).status, 403, 'only the broadcaster takes someone off');
+      assert.equal((await call(host, 'POST', `${base}/guest/remove`)).status, 200);
+      assert.ok(await waitFor(() => sk.received.find(m => m.type === 'live_connect_guest' && m.status === 'removed')), 'Kofi is told');
+      assert.equal((await call(kofi, 'GET', base)).status, 200, 'Kofi still watching');
+      // A guest who leaves the live is off camera too.
+      await call(host, 'POST', `${base}/guest/ask`, { userId: kofi.uid });
+      await call(kofi, 'POST', `${base}/guest/answer`, { accept: true });
+      await call(kofi, 'POST', `${base}/leave`);
+      assert.equal((await call(host, 'GET', base)).json.live.guest, null, 'left the live: off camera');
+
+      // Pause + continue: everyone is told; only the broadcaster can.
+      assert.equal((await call(ama, 'POST', `${base}/pause`, { paused: true })).status, 403);
+      assert.equal((await call(host, 'POST', `${base}/pause`, { paused: true })).json.live.paused, true);
+      assert.ok(await waitFor(() => sa.received.find(m => m.type === 'live_connect_updated' && m.live.paused === true)), 'Ama sees "paused"');
+      await sleep(1100);
+      assert.equal((await call(host, 'POST', `${base}/pause`, { paused: false })).json.live.paused, false);
+      assert.ok(await waitFor(() => sa.received.find(m => m.type === 'live_connect_updated' && m.live.paused === false)), 'Ama sees it continue');
+
+      const ended = await call(host, 'POST', `${base}/end`);
+      assert.equal(ended.json.summary.guests, 2, 'Ama and Kofi were on camera');
+      assert.ok(ended.json.summary.pausedMs >= 1000 && ended.json.summary.pausedMs < 5000, `paused about a second (${ended.json.summary.pausedMs} ms)`);
+    } finally { sa.close(); sh.close(); sk.close(); }
+  });
 });

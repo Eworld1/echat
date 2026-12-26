@@ -15,6 +15,8 @@ export interface ClassVideo {
   endRoom: (room: string) => Promise<void>;
   removePerson: (room: string, identity: string) => Promise<void>;
   mute: (room: string, identity: string, trackSid: string) => Promise<void>;
+  /** Live Connect guests: let someone already in the room send camera + microphone (true), or take it back (false). */
+  setPublish: (room: string, identity: string, allowed: boolean) => Promise<void>;
   check: () => Promise<ClassVideoStatus>;
 }
 
@@ -47,6 +49,12 @@ export function createClassVideo(config: { url: string; apiKey: string; apiSecre
     async endRoom(room) { await rooms.deleteRoom(room).catch(ignoreMissing); },
     async removePerson(room, identity) { await rooms.removeParticipant(room, identity).catch(ignoreMissing); },
     async mute(room, identity, trackSid) { await rooms.mutePublishedTrack(room, identity, trackSid, true); },
+    async setPublish(room, identity, allowed) {
+      // All permissions are set together (LiveKit replaces them). Taking it back also stops what they were sending.
+      await rooms.updateParticipant(room, identity, {
+        permission: { canSubscribe: true, canPublish: allowed, canPublishData: false, canPublishSources: allowed ? [TrackSource.CAMERA, TrackSource.MICROPHONE] : [] }
+      });
+    },
     async check() {
       try { await rooms.listRooms(['echat-health-check']); return 'ok'; }
       catch (error) {

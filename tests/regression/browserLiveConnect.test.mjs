@@ -13,7 +13,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import puppeteer from 'puppeteer-core';
 import { RUN } from '../harness/stack.mjs';
-import { FAKE_LIVEKIT_KEYS } from '../harness/fakeLiveKit.mjs';
+import { FAKE_LIVEKIT_KEYS, FORWARD_FILE } from '../harness/fakeLiveKit.mjs';
 import { call, newAccount, resign, sleep, stack, waitFor } from '../harness/client.mjs';
 
 const CHROME = process.env.CHROME_PATH || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(file => fs.existsSync(file));
@@ -30,6 +30,8 @@ async function openBrowser() {
   const page = await browser.newPage();
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   const errors = [];
+  const logs = [];
+  page.on('console', message => { if (/warn|error/.test(message.type())) logs.push(`${message.type()}: ${message.text()}`.slice(0, 300)); });
   page.on('pageerror', error => { if (!/fetchDynamicConfig/.test(error.stack || '')) errors.push(error.stack || error.message); });
   await page.exposeFunction('__resign', token => (token ? resign(token) : token));
   await page.evaluateOnNewDocument(() => {
@@ -80,7 +82,7 @@ async function openBrowser() {
     }
     request.continue({ headers });
   });
-  return { browser, page, errors };
+  return { browser, page, errors, logs };
 }
 const bodyText = page => page.evaluate(() => document.body.innerText);
 const closePrompts = page => page.evaluate(() => [...document.querySelectorAll('button')].filter(b => /stay here|not now|remind me later/i.test(b.textContent || '') || /dismiss|close install/i.test(b.getAttribute('aria-label') || '')).forEach(b => b.click()));
@@ -130,15 +132,20 @@ const viewers = page => page.$eval('[data-testid=live-viewers]', el => Number(el
 
 describe('Echat Live Connect with real video and sound (local LiveKit)', { skip: SKIP }, () => {
   let livekit;
-  before(async () => {
-    assert.equal(await portOpen(PORT), false, `port ${PORT} is free`);
+  const startLiveKit = async () => {
     livekit = spawn(LIVEKIT, ['--dev', '--bind', '127.0.0.1', '--node-ip', '127.0.0.1', '--keys', `${FAKE_LIVEKIT_KEYS.LIVEKIT_API_KEY}: ${FAKE_LIVEKIT_KEYS.LIVEKIT_API_SECRET}`], { stdio: ['ignore', 'pipe', 'pipe'] });
     let log = '';
     livekit.stdout.on('data', chunk => { log += chunk; });
     livekit.stderr.on('data', chunk => { log += chunk; });
     assert.ok(await waitFor(() => portOpen(PORT), 20000), `local LiveKit started\n${log.slice(-800)}`);
+  };
+  before(async () => {
+    assert.equal(await portOpen(PORT), false, `port ${PORT} is free`);
+    await startLiveKit();
+    // The Echat server's room calls (guest on camera, remove, end) go to this real LiveKit.
+    fs.writeFileSync(FORWARD_FILE, `http://127.0.0.1:${PORT}`);
   });
-  after(() => { livekit?.kill('SIGTERM'); });
+  after(() => { fs.rmSync(FORWARD_FILE, { force: true }); livekit?.kill('SIGTERM'); });
 
   it('1-to-1 live: partner + invited friend watch real video and sound, outsider sees nothing, viewer leaves, end + summary', async () => {
     const host = await newAccount('Esi Live');
@@ -439,6 +446,134 @@ describe('Echat Live Connect with real video and sound (local LiveKit)', { skip:
       for (const side of [H, A, M, K, Y]) assert.deepEqual(side.errors, [], 'no page errors');
     } finally {
       for (const side of [H, A, M, K, Y]) await side.browser.close();
+    }
+  });
+
+  it('stage 4: guest on camera (no, then yes; seen + heard by others), back to watching, taken off, pause + continue, video server outage: everyone back', async () => {
+    const host = await newAccount('Esi Stage');
+    const ama = await newAccount('Ama Guest');    // the chat partner: invited on camera
+    const kofi = await newAccount('Kofi Watch');  // a friend who only watches
+    assert.ok((await call(host, 'POST', '/api/friends/request', { toUserId: kofi.uid })).status < 300);
+    assert.ok((await call(kofi, 'POST', '/api/friends/accept', { fromUserId: host.uid })).status < 300);
+    const stamp = Date.now().toString(36);
+    for (const who of [ama, kofi]) await call(who, 'POST', `/api/dm/${host.uid}`, { text: `Hi ${who.name} ${stamp}` });
+    const H = await openBrowser(); const A = await openBrowser(); const K = await openBrowser();
+    const guestOf = page => page.$eval('[data-testid=live-screen]', el => el.dataset.guest).catch(() => '');
+    const guestMoving = page => page.evaluate(async () => {
+      const video = document.querySelector('[data-testid=live-guest-video]');
+      if (!video || video.videoWidth === 0 || video.readyState < 2) return false;
+      const start = video.currentTime;
+      await new Promise(resolve => setTimeout(resolve, 700));
+      return video.currentTime > start;
+    });
+    const sounds = page => page.$$eval('[data-testid=live-screen] audio', items => items.length);
+    const toast = page => page.$eval('[data-testid=live-toast]', el => el.innerText).catch(() => '');
+    const askOnCamera = async name => {
+      await click(H.page, '[data-testid=live-viewers]');
+      assert.ok(await waitFor(async () => H.page.evaluate(who => Boolean([...document.querySelectorAll('[data-testid=live-audience-person]')].find(li => li.innerText.includes(who))?.querySelector('[data-testid=live-audience-guest]')), name), 8000), `"On camera" button for ${name}`);
+      await H.page.evaluate(who => [...document.querySelectorAll('[data-testid=live-audience-person]')].find(li => li.innerText.includes(who)).querySelector('[data-testid=live-audience-guest]').click(), name);
+    };
+    try {
+      await openDm(H.page, host, ama, `Hi Ama Guest ${stamp}`);
+      await openDm(A.page, ama, host, `Hi Ama Guest ${stamp}`);
+      await openDm(K.page, kofi, host, `Hi Kofi Watch ${stamp}`);
+      await H.page.click('button[aria-label="Chat options"]');
+      await click(H.page, '[data-testid=chat-go-live]');
+      await H.page.waitForSelector('[data-testid=live-setup]', { timeout: 8000 });
+      assert.ok(await waitFor(async () => (await H.page.$$('[data-testid=live-friend]')).length >= 1, 8000));
+      await H.page.evaluate(() => [...document.querySelectorAll('[data-testid=live-friend]')].find(b => b.innerText.includes('Kofi Watch'))?.click());
+      await click(H.page, '[data-testid=live-go]');
+      assert.ok(await waitFor(async () => (await screenState(H.page))?.state === 'connected', 25000), `live\n${await H.page.$eval('[data-testid=live-screen]', el => el.innerText).catch(() => 'no live screen')}\n${H.logs.slice(-10).join('\n')}`);
+      for (const side of [A, K]) {
+        assert.ok(await waitFor(async () => Boolean(await side.page.$('[data-testid=live-chat-bar]')), 10000));
+        await click(side.page, '[data-testid=live-watch]');
+        assert.ok(await waitFor(() => videoMoving(side.page), 25000), 'watching');
+      }
+      assert.ok(await waitFor(async () => (await viewers(H.page)) === 2, 10000), '2 watching');
+
+      // 9. The broadcaster asks Ama on camera; she says no first. Nobody is put on camera without saying yes.
+      await askOnCamera('Ama Guest');
+      assert.ok(await waitFor(async () => /Waiting for them to say yes/.test(await toast(H.page)), 8000));
+      await A.page.waitForSelector('[data-testid=live-guest-ask]', { timeout: 10000 });
+      assert.match(await A.page.$eval('[data-testid=live-guest-ask]', el => el.innerText), /Esi Stage wants you on camera/);
+      await A.page.screenshot({ path: path.join(SHOTS, 'live-guest-ask.png') });
+      await click(A.page, '[data-testid=live-guest-decline]');
+      assert.ok(await waitFor(async () => /Ama said no/.test(await toast(H.page)), 8000), 'the broadcaster hears "no"');
+      assert.equal(await guestOf(K.page), 'none');
+      assert.equal(await A.page.$('[data-testid=live-guest-leave]'), null, 'Ama has no camera controls');
+
+      // Yes: Ama's real camera + microphone reach Kofi and the broadcaster; the screen splits in two.
+      await askOnCamera('Ama Guest');
+      await A.page.waitForSelector('[data-testid=live-guest-accept]', { timeout: 10000 });
+      await click(A.page, '[data-testid=live-guest-accept]');
+      assert.ok(await waitFor(async () => (await guestOf(A.page)) === 'me', 10000), 'Ama is on camera');
+      assert.ok(await waitFor(() => guestMoving(A.page), 20000), `Ama sees her own camera\n${await A.page.$eval('[data-testid=live-screen]', el => el.innerText).catch(() => '')}\n${A.logs.slice(-15).join('\n')}`);
+      assert.ok(await waitFor(async () => (await guestOf(K.page)) === 'other' && await guestMoving(K.page), 20000), 'Kofi sees Ama\'s camera moving');
+      assert.ok(await videoMoving(K.page), 'and still the broadcaster');
+      assert.ok(await waitFor(async () => (await sounds(K.page)) === 2, 15000), 'Kofi hears both (two sound tracks)');
+      assert.ok(await waitFor(() => guestMoving(H.page), 20000), 'the broadcaster sees Ama');
+      assert.ok(await waitFor(async () => (await sounds(H.page)) === 1, 10000), 'the broadcaster hears Ama');
+      assert.match(await K.page.$eval('[data-testid=live-guest-name]', el => el.innerText), /Ama Guest[\s\S]*Guest/);
+      await K.page.screenshot({ path: path.join(SHOTS, 'live-guest-viewer.png') });
+      await A.page.screenshot({ path: path.join(SHOTS, 'live-guest-me.png') });
+
+      // Ama goes back to watching: her camera and sound stop for everyone.
+      await click(A.page, '[data-testid=live-guest-leave]');
+      assert.ok(await waitFor(async () => (await guestOf(K.page)) === 'none' && (await sounds(K.page)) === 1, 15000), `Kofi: Ama off camera, only the broadcaster's sound (guest=${await guestOf(K.page)}, sounds=${await sounds(K.page)}, Ama=${await guestOf(A.page)} ${await toast(A.page)})\n${A.logs.slice(-8).join('\n')}`);
+      assert.ok(await waitFor(async () => (await sounds(H.page)) === 0, 10000), 'the broadcaster no longer hears Ama');
+      assert.ok(await videoMoving(A.page), 'Ama keeps watching');
+
+      // On camera again, then the broadcaster takes her off (LiveKit takes the permission back).
+      await askOnCamera('Ama Guest');
+      await A.page.waitForSelector('[data-testid=live-guest-accept]', { timeout: 10000 });
+      await click(A.page, '[data-testid=live-guest-accept]');
+      assert.ok(await waitFor(() => guestMoving(K.page), 20000), 'Ama on camera again');
+      await click(H.page, '[data-testid=live-viewers]');
+      await H.page.waitForSelector('[data-testid=live-guest-remove]', { timeout: 8000 });
+      await click(H.page, '[data-testid=live-guest-remove]');
+      assert.ok(await waitFor(async () => /took you off camera/.test(await toast(A.page)), 10000), 'Ama is told');
+      assert.ok(await waitFor(async () => (await guestOf(K.page)) === 'none' && (await sounds(K.page)) === 1, 15000), 'off camera for Kofi');
+      assert.ok(await waitFor(async () => A.page.evaluate(() => !document.querySelector('[data-testid=live-guest-leave]')), 5000), 'Ama back to watching');
+      assert.ok(await waitFor(() => videoMoving(A.page), 10000));
+
+      // 12. Pause: the broadcaster's camera + microphone really stop; viewers see "paused" (and hear nothing). Continue.
+      await click(H.page, '[data-testid=live-pause]');
+      assert.ok(await waitFor(async () => Boolean(await K.page.$('[data-testid=live-paused]')), 10000), 'Kofi sees "paused"');
+      assert.match(await K.page.$eval('[data-testid=live-badge]', el => el.innerText), /PAUSED/);
+      assert.ok(await waitFor(async () => !(await K.page.$('[data-testid=live-video]')), 10000), 'the camera really stopped');
+      assert.ok(await K.page.$$eval('[data-testid=live-screen] audio', items => items.every(item => item.muted)), 'no sound while paused');
+      await K.page.screenshot({ path: path.join(SHOTS, 'live-paused.png') });
+      await sleep(1200);
+      await click(H.page, '[data-testid=live-pause]');
+      assert.ok(await waitFor(async () => !(await K.page.$('[data-testid=live-paused]')) && await videoMoving(K.page), 15000), 'Kofi sees the live again');
+      assert.ok(await waitFor(async () => (await loudness(K.page)) > 0.02, 15000), 'and hears it');
+
+      // 17. The video server goes down (a real outage, not a pretend one) and comes back: everyone is back without doing anything.
+      livekit.kill('SIGKILL');
+      assert.ok(await waitFor(async () => (await screenState(K.page))?.state === 'reconnecting', 20000), 'Kofi sees "Reconnecting…"');
+      assert.match(await K.page.$eval('[data-testid=live-notice]', el => el.innerText), /Reconnecting/);
+      await sleep(3000);
+      assert.ok(await waitFor(async () => !(await portOpen(PORT)), 5000));
+      await startLiveKit();
+      for (const [side, who] of [[H, 'the broadcaster'], [A, 'Ama'], [K, 'Kofi']]) assert.ok(await waitFor(async () => (await screenState(side.page))?.state === 'connected', 60000), `${who} reconnected`);
+      assert.ok(await waitFor(() => videoMoving(K.page), 30000), 'Kofi sees the live moving again');
+      assert.ok(await waitFor(() => videoMoving(A.page), 30000), 'Ama too');
+      assert.ok(await waitFor(async () => (await viewers(H.page)) === 2, 20000), 'the broadcaster sees both again');
+      await K.page.type('[data-testid=live-comment-input]', `Back again ${stamp}`);
+      await K.page.keyboard.press('Enter');
+      assert.ok(await waitFor(async () => (await H.page.$$eval('[data-testid=live-comment]', items => items.map(item => item.innerText).join('\n'))).includes(`Back again ${stamp}`), 10000), 'comments still work');
+
+      await click(H.page, '[data-testid=live-end]');
+      await H.page.waitForSelector('[data-testid=live-end-confirm]');
+      await click(H.page, '[data-testid=live-end-confirm]');
+      await H.page.waitForSelector('[data-testid=live-summary]', { timeout: 10000 });
+      assert.equal(await H.page.$eval('[data-testid=summary-guests]', el => el.innerText), '1', 'one person was on camera');
+      assert.match(await H.page.$eval('[data-testid=summary-paused]', el => el.innerText), /sec/);
+      await H.page.screenshot({ path: path.join(SHOTS, 'live-summary-stage4.png') });
+      assert.ok(await waitFor(async () => Boolean(await K.page.$('[data-testid=live-ended]')), 10000), 'Kofi: ended');
+      for (const side of [H, A, K]) assert.deepEqual(side.errors, [], 'no page errors');
+    } finally {
+      for (const side of [H, A, K]) await side.browser.close();
     }
   });
 });
