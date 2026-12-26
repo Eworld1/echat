@@ -1009,6 +1009,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           case 'live_reaction':
             liveReactionListeners.current.forEach(cb => cb(data));
             break;
+          // Echat Live (LiveKit lives): hearts gathered by the server and sent straight to screens (no database read
+          // per viewer), and "you were timed out" for a viewer's screen.
+          case 'live_stream_reaction':
+          case 'live_timeout':
+            if (data.streamId) window.dispatchEvent(new CustomEvent('echat:live-chat', { detail: data }));
+            break;
 
           case 'live_viewers_updated':
             liveViewersUpdatedListeners.current.forEach(cb => cb(data.viewersCount));

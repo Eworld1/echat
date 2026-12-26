@@ -58,6 +58,8 @@ export interface LiveChatAuthor {
   name: string;
   avatar: string;
   isAdmin: boolean;
+  /** Verified Echat account (shown as a check next to the name). */
+  verified?: boolean;
 }
 
 export interface LiveChatDeps {
@@ -66,6 +68,8 @@ export interface LiveChatDeps {
   /** Blocked in Echat itself (either direction). */
   isBlockedBetween: (a: string, b: string) => boolean;
   broadcast: (message: Record<string, unknown>) => void;
+  /** Only to these people (a comment held by the word filter: its writer and the moderators). */
+  sendToUsers?: (userIds: string[], message: Record<string, unknown>) => void;
   now?: () => number;
 }
 
@@ -218,7 +222,24 @@ export function createLiveChat(deps: LiveChatDeps) {
     return room;
   }
 
-  const list = async (streamId: string) => [...(await open(streamId)).comments.values()].sort(byTime).slice(-KEEP);
+  /**
+   * The chat as this person may see it: comments held by the host's word filter only for their writer and the
+   * moderators (never served to anyone else, whatever app asks).
+   */
+  const list = async (streamId: string, viewer?: LiveChatAuthor) => {
+    const room = await open(streamId);
+    const all = [...room.comments.values()].sort(byTime).slice(-KEEP);
+    if (!all.some(item => item.held)) return all;
+    const seesHeld = viewer && room.data ? canModerate(viewer, room.data) : false;
+    return all.filter(item => !item.held || seesHeld || Boolean(viewer?.ids.includes(String(item.userId))));
+  };
+  /** A comment with one of the host's blocked words (whole words or phrases, any case). */
+  const blockedWordIn = (text: string, data: DocumentData) => {
+    const words = Array.isArray(data.room?.blockedWords) ? (data.room.blockedWords as unknown[]).map(word => String(word).toLowerCase().trim()).filter(Boolean) : [];
+    const lower = text.toLowerCase();
+    return words.some(word => lower.includes(word));
+  };
+  const moderatorIds = (data: DocumentData) => [String(data.hostId || ''), ...(Array.isArray(data.room?.cohosts) ? data.room.cohosts as string[] : [])].filter(Boolean);
 
   const canModerate = (author: LiveChatAuthor, data: DocumentData) => {
     const cohosts = Array.isArray(data.room?.cohosts) ? data.room.cohosts as string[] : [];
@@ -324,6 +345,9 @@ export function createLiveChat(deps: LiveChatDeps) {
         createdAt: room.lastAt,
         ...(kind ? { kind } : {}),
         ...(author.ids.includes(String(data.hostId || '')) ? { isHost: true } : {}),
+        ...(author.verified ? { userVerified: true } : {}),
+        // The host's word filter: kept, but only its writer and the moderators see it.
+        ...(!moderator && blockedWordIn(text, data) ? { held: true } : {}),
         ...(quoted ? { replyTo: { id: quoted.id, userName: String(quoted.userName || ''), text: String(quoted.text || '').slice(0, 80) } } : {})
       };
       const ref = deps.firestore!.collection('liveStreams').doc(streamId).collection('comments').doc(id);
@@ -339,7 +363,10 @@ export function createLiveChat(deps: LiveChatDeps) {
       }
       rooms.get(streamId)?.comments.set(id, saved);
       // Saved is what counts: if telling the other screens fails, they pick it up on their next read.
-      try { deps.broadcast({ type: 'live_comment', streamId, comment: saved }); }
+      try {
+        if (saved.held) deps.sendToUsers?.([...new Set([userId, ...moderatorIds(data)])], { type: 'live_comment', streamId, comment: saved });
+        else deps.broadcast({ type: 'live_comment', streamId, comment: saved });
+      }
       catch (error) { console.warn('[LiveChat] broadcast failed', JSON.stringify({ streamId, commentId: id, ...describe(error) })); }
       return saved;
     })();
@@ -357,6 +384,8 @@ export function createLiveChat(deps: LiveChatDeps) {
     recheck(streamId: string) { for (const key of checks.keys()) if (key.startsWith(`${streamId}:`)) checks.delete(key); },
     /** The host just blocked someone here: refused at once (the listener confirms it a moment later). */
     noteBlocked(streamId: string, userId: string) { rooms.get(streamId)?.mod.blocked.add(userId); },
+    /** Someone was just timed out here: refused at once. */
+    noteTimeout(streamId: string, userId: string, expiresAt: number) { rooms.get(streamId)?.mod.timeouts.set(userId, expiresAt); },
     close() { clearInterval(sweep); for (const room of rooms.values()) room.stop(); rooms.clear(); }
   };
 }

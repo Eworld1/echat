@@ -3,6 +3,7 @@ import { AccessToken } from 'livekit-server-sdk';
 import type { ApiRequest, ApiResponse } from '../live.js';
 import { applyLiveCors, firestore, handleError, handleLiveOptions, liveKitUrl, lives, requireLiveKit, sendJson, verifyLiveUser } from '../live.js';
 import { LIVE_GIFTS, LIVE_STICKERS, MAX_LIVE_GUESTS, SLOW_MODE_OPTIONS, SUPER_CHAT_TIERS, superChatTier } from '../../src/config/liveMoney.js';
+import { cleanModPerms, liveModCan, type LiveModPerm } from '../../src/config/liveModeration.js';
 
 /**
  * POST /api/live/room  { streamId, action, ... }
@@ -23,6 +24,8 @@ type Room = {
   guests?: Array<{ uid: string; name: string; avatar: string }>;
   invites?: Array<{ uid: string; name: string; avatar: string; at: number }>;
   cohosts?: string[];
+  /** What each moderator may do (no entry: everything, for moderators added before permissions). */
+  modPerms?: Record<string, string[]>;
   paidIds?: string[];
   earnings?: number;
 };
@@ -65,27 +68,29 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const now = Date.now();
     const { FieldValue } = await import('firebase-admin/firestore');
     const mustModerate = () => { if (!canModerate) throw fail(403, 'Only the host or a co-host can do this.', 'not-moderator'); };
+    /** One moderator permission (the host chose which ones each moderator has). */
+    const mustAllow = (perm: LiveModPerm) => { if (!liveModCan({ userIds: [user.uid], hostId, cohosts: room.cohosts, modPerms: room.modPerms, isAdmin: Boolean(user.isAdmin) }, perm)) throw fail(403, 'The host has not given you this permission.', 'not-allowed'); };
     const mustHost = () => { if (!isHost && !user.isAdmin) throw fail(403, 'Only the host can do this.', 'not-host'); };
     const comments = ref.collection('comments');
 
     switch (action) {
       case 'pin': {
-        mustModerate();
+        mustAllow('pin');
         const comment = await comments.doc(text(body.commentId, 120)).get();
         if (!comment.exists) throw fail(404, 'That message was deleted.', 'not-found');
         const c = comment.data() || {};
         await ref.update({ 'room.pinned': { id: comment.id, userId: c.userId || '', userName: c.userName || '', userAvatar: c.userAvatar || '', text: String(c.text || '').slice(0, 300), by: user.name, at: now } });
         break;
       }
-      case 'unpin': mustModerate(); await ref.update({ 'room.pinned': null }); break;
+      case 'unpin': mustAllow('pin'); await ref.update({ 'room.pinned': null }); break;
       case 'slow-mode': {
-        mustModerate();
+        mustAllow('slowmode');
         const seconds = Number(body.seconds);
         if (!(SLOW_MODE_OPTIONS as readonly number[]).includes(seconds)) throw fail(400, 'Choose Off, 5, 10 or 30 seconds.', 'bad-request');
         await ref.update({ 'room.slowMode': seconds });
         break;
       }
-      case 'delete-comment': mustModerate(); await comments.doc(text(body.commentId, 120)).delete(); break;
+      case 'delete-comment': mustAllow('delete'); await comments.doc(text(body.commentId, 120)).delete(); break;
 
       case 'poll-create': {
         mustModerate();
@@ -167,7 +172,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
       case 'share': await ref.update({ sharesCount: FieldValue.increment(1) }); break;
       case 'chat-settings': {
-        mustModerate();
+        mustAllow('filter');
         const update: Record<string, unknown> = {};
         if (Array.isArray(body.blockedWords)) update['room.blockedWords'] = [...new Set((body.blockedWords as unknown[]).map(word => text(word, 30).toLowerCase()).filter(Boolean))].slice(0, 100);
         if (typeof body.subscribersOnly === 'boolean') update['room.subscribersOnly'] = body.subscribersOnly;
@@ -180,8 +185,17 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       case 'cohost-remove': {
         mustHost();
         const uid = text(body.userId, 128);
-        if (!uid || uid === hostId) throw fail(400, 'Choose someone watching.', 'bad-request');
-        await ref.update({ 'room.cohosts': action === 'cohost-add' ? FieldValue.arrayUnion(uid) : FieldValue.arrayRemove(uid) });
+        if (!/^[\w-]{1,128}$/.test(uid) || uid === hostId) throw fail(400, 'Choose someone watching.', 'bad-request');
+        await ref.update(action === 'cohost-add'
+          ? { 'room.cohosts': FieldValue.arrayUnion(uid), [`room.modPerms.${uid}`]: cleanModPerms(body.perms) }
+          : { 'room.cohosts': FieldValue.arrayRemove(uid), [`room.modPerms.${uid}`]: FieldValue.delete() });
+        break;
+      }
+      case 'mod-perms': {
+        mustHost();
+        const uid = text(body.userId, 128);
+        if (!/^[\w-]{1,128}$/.test(uid) || !(room.cohosts || []).includes(uid)) throw fail(400, 'Make them a moderator first.', 'bad-request');
+        await ref.update({ [`room.modPerms.${uid}`]: cleanModPerms(body.perms) });
         break;
       }
 

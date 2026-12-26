@@ -123,4 +123,71 @@ describe('Echat Live chat in real browsers (main Echat)', { skip: !CHROME && 'Ch
       for (const side of [V, W]) await side.browser.close();
     }
   });
+
+  it('stage 2: a moderator sees only allowed actions (server agrees), report a comment, hearts float on other screens, host comments highlighted', async () => {
+    const host = await newAccount('Studio Host');
+    const mod = await newAccount('Studio Mod');
+    const fan = await newAccount('Studio Fan');
+    await fsMerge('users', host.uid, { liveAccess: 'approved', name: host.name, email: host.email });
+    const started = await liveFn(host, 'start', { title: 'Moderation live', category: 'Other', location: 'Freetown' });
+    assert.equal(started.status, 200, JSON.stringify(started.json));
+    const streamId = started.json.live?.id || started.json.stream?.id || started.json.id;
+    const beat = setInterval(() => void liveFn(host, 'heartbeat', { streamId }).catch(() => {}), 5000);
+    const room = (who, action, data = {}) => liveFn(who, 'room', { streamId, action, ...data });
+    const M = await openBrowser(); const F = await openBrowser();
+    const openLive = async side => {
+      await side.page.goto(`${stack.webUrl}/live/${host.uid}`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => Boolean(await side.page.$('input[aria-label="Add a comment"], button[aria-label="Open comments"]')), 25000));
+      await sleep(2000);
+      if (!(await side.page.$('input[aria-label="Add a comment"]'))) await side.page.click('button[aria-label="Open comments"]');
+      await side.page.waitForSelector('input[aria-label="Add a comment"]', { timeout: 8000 });
+    };
+    const lineWith = (side, words) => side.page.evaluate(text => Boolean([...document.querySelectorAll('[data-testid=live-comment]')].find(el => el.innerText.includes(text))), words);
+    const clickIn = (side, words, testId) => side.page.evaluate((text, id) => { const line = [...document.querySelectorAll('[data-testid=live-comment]')].find(el => el.innerText.includes(text)); const button = line?.parentElement.querySelector(`[data-testid=${id}]`); button?.click(); return Boolean(button); }, words, testId);
+    try {
+      // The host makes a moderator who may only delete. The server refuses the rest.
+      assert.equal((await room(host, 'cohost-add', { userId: mod.uid, perms: ['delete'] })).status, 200);
+      assert.equal((await room(mod, 'pin', { commentId: 'x' })).status, 403, 'pin not allowed');
+      assert.equal((await room(mod, 'slow-mode', { seconds: 5 })).status, 403, 'slow mode not allowed');
+      assert.equal((await room(mod, 'chat-settings', { emojiOnly: true })).status, 403, 'filters not allowed');
+      assert.equal((await room(fan, 'cohost-add', { userId: fan.uid })).status, 403, 'only the host makes moderators');
+      assert.equal((await room(host, 'cohost-add', { userId: 'a.b' })).status, 400, 'odd ids refused');
+
+      await login(M.page, mod); await login(F.page, fan);
+      await openLive(M); await openLive(F);
+      assert.equal((await call(fan, 'POST', `/api/live/${streamId}/comments`, { text: 'Fan here 👋', clientId: 'stage2-fan-01' })).status, 200);
+      await call(host, 'POST', `/api/live/${streamId}/comments`, { text: 'Welcome from the host', clientId: 'stage2-host-1' });
+      assert.ok(await waitFor(() => lineWith(M, 'Fan here 👋'), 10000));
+      assert.ok(await waitFor(async () => M.page.evaluate(() => [...document.querySelectorAll('[data-testid=live-comment][data-host=true]')].some(el => el.innerText.includes('Welcome from the host'))), 10000), 'host comment highlighted');
+
+      // The moderator's menu on the fan's comment: Delete and Report only.
+      assert.ok(await clickIn(M, 'Fan here', 'live-mod-menu'), 'moderator menu button');
+      await M.page.waitForSelector('[data-testid=live-mod-delete]', { timeout: 5000 });
+      const menu = await M.page.evaluate(() => ['live-mod-pin', 'live-mod-delete', 'live-mod-timeout', 'live-mod-block', 'live-comment-report'].filter(id => document.querySelector(`[data-testid=${id}]`)));
+      assert.deepEqual(menu, ['live-mod-delete', 'live-comment-report'], 'only what the host allowed');
+      await M.page.screenshot({ path: path.join(SHOTS, 'live-mod-menu.png') });
+      // The host allows pinning too: the moderator gets Pin (live, no reload).
+      assert.equal((await room(host, 'mod-perms', { userId: mod.uid, perms: ['delete', 'pin'] })).status, 200);
+      assert.ok(await waitFor(async () => Boolean(await M.page.$('[data-testid=live-mod-pin]')), 10000), 'Pin appears');
+      await M.page.click('[data-testid=live-mod-delete]');
+      assert.ok(await waitFor(async () => !(await lineWith(F, 'Fan here 👋')), 10000), 'deleted for the fan too');
+
+      // The fan reports the moderator's comment (marked Mod).
+      await call(mod, 'POST', `/api/live/${streamId}/comments`, { text: 'Mod message', clientId: 'stage2-mod-01' });
+      assert.ok(await waitFor(() => lineWith(F, 'Mod message'), 10000));
+      assert.match(await F.page.$eval('[data-testid=live-comment-mod]', el => el.innerText), /Mod/i, 'the moderator is marked');
+      assert.ok(await clickIn(F, 'Mod message', 'live-comment-report'), 'report button');
+      await F.page.waitForSelector('[data-testid=live-report-reason]', { timeout: 5000 });
+      await F.page.$$eval('[data-testid=live-report-reason]', items => items[0].click());
+      assert.ok(await waitFor(async () => /The Echat team will look at it/.test(await bodyText(F.page)), 8000), 'report sent');
+
+      // Hearts: the fan double-taps the video; they float on the moderator's screen.
+      await F.page.evaluate(() => { const pane = document.querySelector('[data-testid=live-video-pane]'); pane.click(); pane.click(); });
+      assert.ok(await waitFor(async () => (await M.page.$$('[data-testid=live-floating-reaction]')).length > 0, 8000), 'hearts float on another screen');
+      for (const side of [M, F]) assert.deepEqual(side.errors, [], 'no page errors');
+    } finally {
+      clearInterval(beat);
+      for (const side of [M, F]) await side.browser.close();
+    }
+  });
 });

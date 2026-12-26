@@ -495,6 +495,18 @@ if (typeof window !== 'undefined') {
   });
 }
 
+/** Hearts from other people on this live (from the Echat server over the socket), and "you were timed out". */
+export function onLiveStreamNews(streamId: string, handlers: { reactions?: (items: Array<{ userId: string; emoji: string; count: number }>) => void; timedOut?: (expiresAt: number) => void }): () => void {
+  const listener = (event: Event) => {
+    const data = (event as CustomEvent<{ type?: string; streamId?: string; items?: Array<{ userId: string; emoji: string; count: number }>; expiresAt?: number }>).detail || {};
+    if (!streamId || data.streamId !== streamId) return;
+    if (data.type === 'live_stream_reaction' && Array.isArray(data.items)) handlers.reactions?.(data.items);
+    if (data.type === 'live_timeout' && data.expiresAt) handlers.timedOut?.(Number(data.expiresAt));
+  };
+  window.addEventListener('echat:live-chat', listener);
+  return () => window.removeEventListener('echat:live-chat', listener);
+}
+
 export function listenLiveComments(streamId: string, onComments: (comments: LiveComment[]) => void, onError?: (error: Error) => void): Unsubscribe {
   if (!streamId) { onComments([]); return () => {}; }
   const room = chatRoom(streamId);
@@ -571,9 +583,9 @@ export async function blockLiveViewer(streamId: string, userId: string): Promise
   emitChat(streamId);
 }
 
-export async function timeoutLiveUser(streamId: string, hostId: string, userId: string, minutes = 10): Promise<void> {
-  const expiresAt = Date.now() + Math.max(1, Math.min(minutes, 1440)) * 60_000;
-  await setDoc(doc(db, 'liveTimeouts', pairId(streamId, userId)), { streamId, hostId, userId, expiresAt, createdAt: Date.now() });
+/** Host / moderator with the timeout permission: through the server (it checks who may, and refuses their comments at once). */
+export async function timeoutLiveUser(streamId: string, _hostId: string, userId: string, minutes = 10): Promise<void> {
+  await api.timeoutLiveUser(streamId, userId, minutes);
 }
 
 export function listenLiveNotifications(userId: string, onCount: (count: number) => void): Unsubscribe {

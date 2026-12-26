@@ -11,6 +11,9 @@ import { RUN } from '../harness/stack.mjs';
 const bundle = path.join(RUN, `live-chat-${process.pid}.mjs`);
 await build({ entryPoints: [path.resolve('server/liveChat.ts')], bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: bundle, logLevel: 'warning' });
 const { createLiveChat } = await import(bundle);
+const reactionsBundle = path.join(RUN, `live-reactions-${process.pid}.mjs`);
+await build({ entryPoints: [path.resolve('server/liveReactions.ts')], bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: reactionsBundle, logLevel: 'warning' });
+const { createLiveReactions } = await import(reactionsBundle);
 
 const QUOTA = Object.assign(new Error('8 RESOURCE_EXHAUSTED: Quota limit exceeded. Free daily read units per project (free tier database)'), { code: 8 });
 
@@ -140,5 +143,25 @@ describe('Echat Live chat when the Firestore daily read limit is used up', () =>
       clock += 30_000;
       assert.equal((await quick.post('live4', author('fan'), { text: 'later', clientId: 'minute-fan-0100' })).text, 'later', 'fine once the minute moves on');
     } finally { chat.close(); }
+  });
+
+  it('hearts: one socket message per burst, never a database write per tap; the total is saved (and saved again after a failure)', async () => {
+    const sent = []; const saved = []; let failNext = true;
+    const reactions = createLiveReactions({
+      broadcast: message => sent.push(message), batchMs: 30, persistMs: 60_000,
+      persist: async (streamId, add) => { if (failNext) { failNext = false; throw new Error('quota'); } saved.push([streamId, add]); }
+    });
+    try {
+      for (let i = 0; i < 10; i++) reactions.add('liveR', `u${i % 3}`, '❤️', 2);
+      reactions.add('liveR', 'u0', 'not-an-emoji', 1);
+      await settle(); await new Promise(resolve => setTimeout(resolve, 50));
+      assert.equal(sent.length, 1, 'one message for the burst');
+      assert.equal(sent[0].items.reduce((sum, item) => sum + item.count, 0), 21);
+      assert.ok(sent[0].items.every(item => ['❤️'].includes(item.emoji)), 'unknown emoji becomes a heart');
+      await reactions.saveNow();
+      assert.deepEqual(saved, [], 'the first save failed');
+      await reactions.saveNow();
+      assert.deepEqual(saved, [['liveR', 21]], 'saved on the next try, nothing lost or doubled');
+    } finally { reactions.close(); }
   });
 });

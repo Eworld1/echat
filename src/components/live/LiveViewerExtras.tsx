@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, documentId, getDocs, query, where } from 'firebase/firestore';
-import { BarChart3, ExternalLink, Gift, HelpCircle, MessageSquareReply, Pin, ShoppingBag, X } from 'lucide-react';
+import { BarChart3, EyeOff, ExternalLink, Gift, HelpCircle, MessageSquareReply, Pin, Shield, ShoppingBag, X } from 'lucide-react';
 import { GiftMonimeSheet } from '../payments/PaymentPieces';
 import { MONIME_WALLET_LINK, openMonime } from '../../config/payments';
 import { auth, db } from '../../services/firebase';
 import { api } from '../../services/api';
 import { listenWallet } from '../../services/wallet';
 import { UserAvatar } from '../UserAvatar';
+import { VerifiedBadge } from '../VerifiedBadge';
 import { LIVE_GIFTS, LIVE_STICKERS, SUPER_CHAT_TIERS, formatLeones, superChatTier } from '../../config/liveMoney';
 import type { LiveComment, LiveRoomState } from '../../types';
 import { friendlyError } from '../../services/friendlyError';
@@ -31,7 +32,9 @@ const chatTime = (at: number) => {
   return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 };
 
-export const ChatLine: React.FC<{ comment: LiveComment; paid: boolean; onReply?: () => void; actions?: React.ReactNode; hostId?: string }> = ({ comment: c, paid, onReply, actions, hostId }) => {
+export const ChatLine: React.FC<{ comment: LiveComment; paid: boolean; onReply?: () => void; actions?: React.ReactNode; hostId?: string; modIds?: string[] }> = ({ comment: c, paid, onReply, actions, hostId, modIds }) => {
+  const fromHost = Boolean(c.isHost || (hostId && c.userId === hostId));
+  const fromMod = !fromHost && Boolean(modIds?.includes(c.userId));
   if (paid && c.kind === 'superchat') {
     const tier = superChatTier(c.amount || 0);
     return (
@@ -56,17 +59,21 @@ export const ChatLine: React.FC<{ comment: LiveComment; paid: boolean; onReply?:
     );
   }
   return (
-    <div data-testid="live-comment" className={`group relative flex items-start gap-3 text-sm ${c.pending ? 'opacity-60' : ''}`}>
+    <div data-testid="live-comment" data-host={fromHost ? 'true' : undefined} data-held={c.held ? 'true' : undefined}
+      className={`group relative flex items-start gap-3 text-sm ${c.pending || c.held ? 'opacity-60' : ''} ${fromHost ? '-mx-2 rounded-lg bg-[#E41E3F]/15 px-2 py-1.5' : ''}`}>
       <UserAvatar src={c.userAvatar} name={c.userName} size={32} />
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-center gap-1.5 text-xs">
-          <span className="truncate font-semibold text-neutral-300">{c.userName}</span>
-          {(c.isHost || (hostId && c.userId === hostId)) && <span className="shrink-0 rounded bg-[#E41E3F] px-1.5 py-px text-[10px] font-bold uppercase text-white">Host</span>}
+          <span className={`truncate font-semibold ${fromHost ? 'text-white' : 'text-neutral-300'}`}>{c.userName}</span>
+          {c.userVerified && <span className="shrink-0" data-testid="live-comment-verified"><VerifiedBadge size={13} /></span>}
+          {fromHost && <span className="shrink-0 rounded bg-[#E41E3F] px-1.5 py-px text-[10px] font-bold uppercase text-white">Host</span>}
+          {fromMod && <span className="flex shrink-0 items-center gap-0.5 rounded bg-[#0B5C3F] px-1.5 py-px text-[10px] font-bold uppercase text-white" data-testid="live-comment-mod"><Shield size={10} />Mod</span>}
           {c.kind === 'question' && <span className="shrink-0 rounded bg-white/15 px-1.5 py-px text-[10px] font-bold uppercase text-white">Question</span>}
           <span className="shrink-0 text-neutral-500">{c.pending ? 'Sending…' : chatTime(c.createdAt)}</span>
         </p>
         {c.replyTo && <p className="mt-0.5 truncate border-l-2 border-white/30 pl-2 text-xs text-neutral-400">{c.replyTo.userName}: {c.replyTo.text}</p>}
         <p className="break-words text-white">{withMentions(c.text)}</p>
+        {c.held && <p className="mt-0.5 flex items-center gap-1 text-[11px] text-neutral-400" data-testid="live-comment-held"><EyeOff size={11} />Hidden by the chat filter. Others can't see it.</p>}
       </div>
       {onReply && <button type="button" onClick={onReply} aria-label={`Reply to ${c.userName}`} className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-neutral-400 hover:bg-white/10"><MessageSquareReply size={14} /></button>}
       {actions}

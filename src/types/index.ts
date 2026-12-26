@@ -108,6 +108,10 @@ export interface LiveComment {
   isHost?: boolean;
   /** Shown at once on the sender's screen while it is being saved. */
   pending?: boolean;
+  /** A verified Echat account wrote it. */
+  userVerified?: boolean;
+  /** Held by the host's word filter: only its writer and the moderators see it. */
+  held?: boolean;
 }
 /** Interactive live state (liveStreams/{id}.room). Only the live server writes it. */
 export interface LiveRoomState {
@@ -119,6 +123,8 @@ export interface LiveRoomState {
   guests?: Array<{ uid: string; name: string; avatar: string }>;
   invites?: Array<{ uid: string; name: string; avatar: string; at: number }>;
   cohosts?: string[];
+  /** What each moderator may do (src/config/liveModeration.ts); no entry = everything. */
+  modPerms?: Record<string, string[]>;
   paidIds?: string[];
   earnings?: number;
   earningsSuperChat?: number;

@@ -7,7 +7,7 @@ import { liveRtcConfig } from '../utils/liveRtc';
 import { api } from '../services/api';
 import { auth } from '../services/firebase';
 import { LiveStream, LiveComment, LiveCategory, LiveLocation } from '../types';
-import { addLiveComment, blockLiveViewer, deleteLiveComment, listenLiveComments, LIVE_LOCATIONS, timeoutLiveUser } from '../services/liveDiscovery';
+import { addLiveComment, blockLiveViewer, deleteLiveComment, listenLiveComments, onLiveStreamNews, LIVE_LOCATIONS, timeoutLiveUser } from '../services/liveDiscovery';
 import { collection, query, where } from 'firebase/firestore';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../services/firebase';
@@ -978,10 +978,14 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       const reactions = Number(data?.reactionsCount || 0);
       const previous = lastReactionCountRef.current;
       lastReactionCountRef.current = reactions;
-      if (previous !== null && reactions > previous) burstReactions(String(data?.lastReaction?.emoji || '❤️'), reactions - previous);
+      // Only hearts from a phone still on the older app (they write the record themselves, with lastReaction.at).
+      const fresh = Boolean(data?.lastReaction?.at && Date.now() - Number(data.lastReaction.at) < 5000);
+      if (previous !== null && reactions > previous && fresh) burstReactions(String(data?.lastReaction?.emoji || '❤️'), Math.min(reactions - previous, 20));
     }, error => console.warn('[Go Live] Could not update live status:', error.code));
     const stopComments = listenLiveComments(currentSession.id, items => setComments(items), error => console.warn('[Go Live] Could not load live comments:', error.message));
-    return () => { stopDoc(); stopComments(); };
+    // Hearts from viewers, straight from the Echat server.
+    const stopHearts = onLiveStreamNews(currentSession.id, { reactions: items => { for (const item of items) burstReactions(item.emoji, item.count); } });
+    return () => { stopDoc(); stopComments(); stopHearts(); };
   }, [isBroadcasting, currentSession?.id]);
 
   // Facebook-style presence: tell the server every 10 s that this live is still on air (lives/{hostId}

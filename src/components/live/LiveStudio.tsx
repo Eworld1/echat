@@ -1,12 +1,14 @@
 import { shareableAvatar } from '../../services/myPrivacy';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
-import { Ban, Clock, HelpCircle, Mic, MicOff, Pin, Radio, Reply, Search, Send, Shield, SwitchCamera, Trash2, UserPlus, Users, Video, VideoOff, X } from 'lucide-react';
+import { Ban, Check, Clock, HelpCircle, Mic, MicOff, Pin, Radio, Reply, Search, Send, Shield, SwitchCamera, Trash2, UserPlus, Users, Video, VideoOff, X } from 'lucide-react';
 import type { LocalVideoTrack } from 'livekit-client';
 import { db } from '../../services/firebase';
 import { api } from '../../services/api';
 import { addLiveComment, blockLiveViewer, deleteLiveComment, listenFollowerCount, timeoutLiveUser } from '../../services/liveDiscovery';
 import { SLOW_MODE_OPTIONS, formatLeones, superChatTier } from '../../config/liveMoney';
+import { LIVE_MOD_PERMS, LIVE_MOD_PERM_LABELS, type LiveModPerm } from '../../config/liveModeration';
+import { VerifiedBadge } from '../VerifiedBadge';
 import type { LiveComment, User } from '../../types';
 import { UserAvatar } from '../UserAvatar';
 import { LiveHostTools, useLiveRoomDoc } from './LiveHostTools';
@@ -199,7 +201,9 @@ export const LiveStudio: React.FC<{
                     <span className="flex min-w-0 items-center gap-1.5 text-xs">
                       <span className="truncate font-semibold text-[#1A1A1A]">{c.userName}</span>
                       {(own || c.isHost) && <span className="shrink-0 rounded bg-[#E41E3F] px-1.5 py-px text-[10px] font-bold uppercase text-white">Host</span>}
+                      {c.userVerified && <VerifiedBadge size={13} />}
                       {isMod && <span className="shrink-0 text-[#65676B]">Moderator</span>}
+                      {c.held && <span className="shrink-0 rounded bg-[#F0F2F5] px-1.5 py-px text-[10px] font-bold uppercase text-[#65676B]">Held</span>}
                       <span className="shrink-0 text-[#8A8D91]">{c.pending ? 'Sending…' : timeOf(c.createdAt, now)}</span>
                     </span>
                     {c.replyTo && <span className="mt-0.5 block truncate border-l-2 border-[#BCC0C4] pl-2 text-xs text-[#65676B]">{c.replyTo.userName}: {c.replyTo.text}</span>}
@@ -247,7 +251,7 @@ export const LiveStudio: React.FC<{
         <Toggle on={Boolean(room?.emojiOnly)} label="Emoji-only chat" onChange={value => roomAction('chat-settings', { emojiOnly: value }, value ? 'Emoji-only chat on' : 'Emoji-only chat off')} />
         <div className="mt-3">
           <p className="text-sm">Blocked words</p>
-          <p className="text-xs text-[#65676B]">Messages with these words are hidden for viewers.</p>
+          <p className="text-xs text-[#65676B]">Comments with these words are held: only you, your moderators and the writer see them.</p>
           <form onSubmit={event => { event.preventDefault(); const word = wordDraft.trim().toLowerCase(); if (word && !blocked.includes(word)) setBlocked([...blocked, word]); setWordDraft(''); }} className="mt-1.5 flex gap-2">
             <input value={wordDraft} onChange={event => setWordDraft(event.target.value.slice(0, 30))} placeholder="Type a word" aria-label="Blocked word" className="h-9 min-w-0 flex-1 rounded-md bg-[#F0F2F5] px-3 text-sm outline-none" />
             <button type="submit" disabled={!wordDraft.trim()} className="h-9 rounded-md bg-[#E4E6EB] px-3 text-sm font-semibold disabled:opacity-50">Add</button>
@@ -256,8 +260,20 @@ export const LiveStudio: React.FC<{
         </div>
         <div className="mt-3">
           <p className="text-sm">Moderators</p>
-          <p className="text-xs text-[#65676B]">Tap a chat message → Make moderator. They can pin and hide messages, run polls and show questions.</p>
-          {cohosts.length === 0 ? <p className="mt-1.5 text-xs text-[#65676B]">No moderators yet.</p> : <ul className="mt-1.5 space-y-1">{cohosts.map(uid => <li key={uid} className="flex items-center justify-between rounded-md bg-[#F0F2F5] px-3 py-1.5 text-sm"><span className="flex items-center gap-1.5"><Shield size={13} />{nameOf(uid)}</span><button type="button" onClick={() => roomAction('cohost-remove', { userId: uid }, 'Moderator removed')} className="text-xs font-semibold text-[#0B5C3F]">Remove</button></li>)}</ul>}
+          <p className="text-xs text-[#65676B]">Tap a chat message → Make moderator. Choose what each moderator may do; they also run polls and show questions.</p>
+          {cohosts.length === 0 ? <p className="mt-1.5 text-xs text-[#65676B]">No moderators yet.</p> : <ul className="mt-1.5 space-y-1.5" data-testid="studio-moderators">{cohosts.map(uid => {
+            const perms = room?.modPerms?.[uid] ?? [...LIVE_MOD_PERMS];
+            const toggle = (perm: LiveModPerm) => roomAction('mod-perms', { userId: uid, perms: perms.includes(perm) ? perms.filter(item => item !== perm) : [...perms, perm] }, 'Moderator permissions saved');
+            return (
+              <li key={uid} className="rounded-md bg-[#F0F2F5] px-3 py-2 text-sm" data-testid="studio-moderator">
+                <div className="flex items-center justify-between"><span className="flex items-center gap-1.5 font-semibold"><Shield size={13} />{nameOf(uid)}</span><button type="button" onClick={() => roomAction('cohost-remove', { userId: uid }, 'Moderator removed')} className="text-xs font-semibold text-[#0B5C3F]">Remove</button></div>
+                <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label={`What ${nameOf(uid)} may do`}>{LIVE_MOD_PERMS.map(perm => (
+                  <button key={perm} type="button" role="checkbox" aria-checked={perms.includes(perm)} data-testid={`studio-mod-perm-${perm}`} onClick={() => toggle(perm)}
+                    className={`flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-semibold ${perms.includes(perm) ? 'bg-[#0B5C3F] text-white' : 'bg-white text-[#65676B]'}`}>{perms.includes(perm) && <Check size={12} />}{LIVE_MOD_PERM_LABELS[perm]}</button>
+                ))}</div>
+              </li>
+            );
+          })}</ul>}
         </div>
       </Card>
     </div>

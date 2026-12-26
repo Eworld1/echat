@@ -1672,6 +1672,17 @@ export const api = {
     await readResponse(res, 'Could not block this person. Please try again.');
   },
 
+  /** Host / moderator: time someone out of this live's chat (checked and saved by the server). */
+  async timeoutLiveUser(streamId: string, userId: string, minutes: number): Promise<{ expiresAt: number }> {
+    const res = await fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/timeout`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ userId, minutes }) });
+    return readResponse(res, 'Could not time out this person. Please try again.');
+  },
+  /** Report one live comment to the Echat team. */
+  async reportLiveComment(streamId: string, commentId: string, reason: string): Promise<void> {
+    const res = await fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/comments/${encodeURIComponent(commentId)}/report`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ reason }) });
+    await readResponse(res, 'Could not send the report. Please try again.');
+  },
+
   /** Live interactions (pin, slow mode, polls, Q&A, shop, guests, co-hosts, Super Chat / Gifts). */
   async liveRoomAction<T = { success: boolean }>(streamId: string, action: string, data: Record<string, unknown> = {}): Promise<T> {
     const res = await fetch(apiUrl('/api/live/room'), {
@@ -1733,7 +1744,8 @@ export const api = {
 
   /** Send a batch of hearts / reactions for a LiveKit live. */
   async sendLiveStreamReaction(streamId: string, emoji: string, count: number): Promise<void> {
-    const res = await fetch(apiUrl('/api/live/react'), { method: 'POST', headers: await getVercelLiveHeaders(), body: JSON.stringify({ streamId, emoji, count }) });
+    // The Echat server sends hearts straight to screens (no database read per viewer).
+    const res = await fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/reactions`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ emoji, count }) });
     await readResponse(res, 'Could not send reaction');
   },
 

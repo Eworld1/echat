@@ -14,13 +14,14 @@ import { api } from '../services/api';
 import { LiveStream, LiveComment, type LiveFeatures, type LiveRoomState, type User } from '../types';
 import { VerifiedBadge } from './VerifiedBadge';
 import { useBackButton } from '../hooks/useBackButton';
-import { addLiveComment, blockLiveViewer, deleteLiveComment, followCreator, listenFollowerCount, listenFollowingState, listenHostLive, listenLiveComments, timeoutLiveUser, unfollowCreator, type HostLiveState } from '../services/liveDiscovery';
+import { liveModCan, type LiveModPerm } from '../config/liveModeration';
+import { onLiveStreamNews, addLiveComment, blockLiveViewer, deleteLiveComment, followCreator, listenFollowerCount, listenFollowingState, listenHostLive, listenLiveComments, timeoutLiveUser, unfollowCreator, type HostLiveState } from '../services/liveDiscovery';
 import { useLiveProfile, withLive } from '../services/liveProfiles';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import { LiveUserActions } from './LiveUserActions';
 import { isLowDataMode } from '../services/lowData';
-import { Ban, Bookmark, ChevronDown, CircleDollarSign, Gift, HelpCircle, Maximize, MessageSquareOff, Minimize, MoreVertical, Pause, Pin, Play, RotateCw, Settings2, ShoppingBag, ThumbsDown, Trash2, Video as VideoIcon } from 'lucide-react';
+import { Ban, Bookmark, Clock, Flag, ChevronDown, CircleDollarSign, Gift, HelpCircle, Maximize, MessageSquareOff, Minimize, MoreVertical, Pause, Pin, Play, RotateCw, Settings2, ShoppingBag, ThumbsDown, Trash2, Video as VideoIcon } from 'lucide-react';
 import { Room, RoomEvent, Track, VideoQuality } from 'livekit-client';
 import {
   X,
@@ -86,6 +87,8 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   const [liveCaption, setLiveCaption] = useState('');
   const [commentMenuId, setCommentMenuId] = useState<string | null>(null);
   const [moderationProblem, setModerationProblem] = useState('');
+  const [reportComment, setReportComment] = useState<LiveComment | null>(null);
+  const [reporting, setReporting] = useState(false);
   // ---- Part 2: room (pinned, slow mode, poll, Q&A, shop, guests), paid chat, sheets ----
   const [room, setRoom] = useState<LiveRoomState | null>(null);
   const [liveMeta, setLiveMeta] = useState<{ features?: Partial<LiveFeatures>; productIds?: string[] }>({});
@@ -285,14 +288,24 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       setLiveData(prev => prev ? { ...prev, viewersCount: Number(data.viewersCount || 0), title: String(data.title || prev.title) } : prev);
       setRoom((data.room as LiveRoomState) || null);
       setLiveMeta({ features: data.features as Partial<LiveFeatures> | undefined, productIds: Array.isArray(data.productIds) ? data.productIds as string[] : [] });
+      // Hearts from a phone still on the older app (it writes them into this record). Newer phones send them
+      // through the Echat server: they arrive below, and saved totals (every 30 s) carry no lastReaction.
       const reactions = Number(data.reactionsCount || 0);
       const previous = lastReactionCountRef.current;
       lastReactionCountRef.current = reactions;
-      const last = data.lastReaction as { emoji?: string; userId?: string } | undefined;
-      // Our own taps already burst locally.
-      if (previous !== null && reactions > previous && last?.userId !== user?.id) burstReactions(String(last?.emoji || '❤️'), reactions - previous);
+      const last = data.lastReaction as { emoji?: string; userId?: string; at?: number } | undefined;
+      const fresh = Boolean(last?.at && Date.now() - Number(last.at) < 5000);
+      if (previous !== null && reactions > previous && fresh && last?.userId !== user?.id) burstReactions(String(last?.emoji || '❤️'), Math.min(reactions - previous, 20));
     }, error => console.warn('[Live] Could not follow live status:', error.message));
   }, [streamId, isLiveKitStream, user?.id]);
+  // Hearts from everyone else, straight from the Echat server (my own taps already burst on my screen).
+  useEffect(() => {
+    if (!chatStreamId) return;
+    return onLiveStreamNews(chatStreamId, {
+      reactions: items => { for (const item of items) if (item.userId !== user?.id) burstReactions(item.emoji, item.count); },
+      timedOut: expiresAt => setToast(`You can comment again in ${Math.max(1, Math.ceil((expiresAt - Date.now()) / 60000))} min.`)
+    });
+  }, [chatStreamId, user?.id]);
 
   // Realtime comments (Firestore) for LiveKit lives.
   useEffect(() => {
@@ -589,7 +602,10 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   const chatLocked = Boolean(room?.subscribersOnly) && !isModerator && !following;
   const blockedWords = room?.blockedWords || [];
   // The host's blocked words hide a message for everyone except the person who wrote it.
-  const visibleComments = blockedWords.length ? comments.filter(c => c.userId === user?.id || !blockedWords.some(word => c.text.toLowerCase().includes(word))) : comments;
+  // The server already keeps filtered comments from everyone else; moderators see them (marked), others never do.
+  const visibleComments = blockedWords.length && !isModerator ? comments.filter(c => c.userId === user?.id || !blockedWords.some(word => c.text.toLowerCase().includes(word))) : comments;
+  /** What I may do here as host / moderator (the server checks it again). */
+  const can = (perm: LiveModPerm) => Boolean(user?.id) && liveModCan({ userIds: [user!.id], hostId: currentStream.hostId, cohosts: room?.cohosts, modPerms: room?.modPerms }, perm);
   const slowWait = isModerator || nextSendAt <= now ? 0 : Math.max(0, Math.ceil((nextSendAt - Date.now()) / 1000));
 
   const handleSendComment = async (e: React.FormEvent) => {
@@ -756,19 +772,26 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     else showControls();
   };
 
-  const moderatorMenu = (c: LiveComment) => (
-    <>
-      <button type="button" aria-label="Moderate chat message" onClick={() => setCommentMenuId(id => id === c.id ? null : c.id)} className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-neutral-400 hover:bg-white/10"><MoreVertical size={15}/></button>
-      {commentMenuId === c.id && <div className="absolute right-2 top-8 z-20 w-52 rounded-lg border border-neutral-700 bg-neutral-900 p-1.5 shadow-xl">
-        {c.kind !== 'question' && !isPaid(c, room) && <button type="button" onClick={() => { setCommentMenuId(null); roomAction('pin', { commentId: c.id }, 'Message pinned'); }} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Pin size={14}/>Pin message</button>}
-        <button type="button" onClick={() => { setCommentMenuId(null); void moderateComment(c, 'delete'); }} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10"><Trash2 size={14}/>Delete message</button>
-        {isHost && <>
-          <button type="button" onClick={() => void moderateComment(c, 'timeout')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10">Timeout 10 minutes</button>
-          <button type="button" onClick={() => void moderateComment(c, 'block')} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-rose-300 hover:bg-white/10"><Ban size={14}/>Block user</button>
-        </>}
-      </div>}
-    </>
-  );
+  const menuItem = 'flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-white hover:bg-white/10';
+  // The host and moderators see only what they may do; the host and other moderators can't be timed out or blocked by a moderator.
+  const moderatorMenu = (c: LiveComment) => {
+    const mine = c.userId === user?.id;
+    const protectedPerson = c.userId === currentStream.hostId || (!isHost && Boolean(room?.cohosts?.includes(c.userId)));
+    const items = [
+      c.kind !== 'question' && !isPaid(c, room) && !c.held && can('pin') && <button key="pin" type="button" data-testid="live-mod-pin" onClick={() => { setCommentMenuId(null); roomAction('pin', { commentId: c.id }, 'Message pinned'); }} className={menuItem}><Pin size={14}/>Pin message</button>,
+      (mine || can('delete')) && <button key="delete" type="button" data-testid="live-mod-delete" onClick={() => { setCommentMenuId(null); void moderateComment(c, 'delete'); }} className={menuItem}><Trash2 size={14}/>Delete message</button>,
+      !mine && !protectedPerson && can('timeout') && <button key="timeout" type="button" data-testid="live-mod-timeout" onClick={() => void moderateComment(c, 'timeout')} className={menuItem}><Clock size={14}/>Time out 10 minutes</button>,
+      !mine && !protectedPerson && can('block') && <button key="block" type="button" data-testid="live-mod-block" onClick={() => void moderateComment(c, 'block')} className={`${menuItem} text-rose-300`}><Ban size={14}/>Block user</button>,
+      !mine && <button key="report" type="button" data-testid="live-comment-report" onClick={() => { setCommentMenuId(null); setReportComment(c); }} className={menuItem}><Flag size={14}/>Report comment</button>
+    ].filter(Boolean);
+    return (
+      <>
+        <button type="button" aria-label="Moderate chat message" data-testid="live-mod-menu" onClick={() => setCommentMenuId(id => id === c.id ? null : c.id)} className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-neutral-400 hover:bg-white/10"><MoreVertical size={15}/></button>
+        {commentMenuId === c.id && <div className="absolute right-2 top-8 z-20 w-52 rounded-lg border border-neutral-700 bg-neutral-900 p-1.5 shadow-xl">{items}</div>}
+      </>
+    );
+  };
+  const reportButton = (c: LiveComment) => <button type="button" onClick={() => setReportComment(c)} aria-label={`Report ${c.userName}'s comment`} data-testid="live-comment-report" className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-neutral-400 hover:bg-white/10"><Flag size={14}/></button>;
   const chatList = (
     <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
       {visibleComments.length === 0 && <p className="py-6 text-center text-sm text-neutral-400">No comments yet. Say hi 👋</p>}
@@ -777,7 +800,8 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
           <ChatLine comment={c} paid={isPaid(c, room)}
             onReply={user && !isPaid(c, room) ? () => setReplyTo(c) : undefined}
             hostId={currentStream.hostId}
-            actions={isModerator ? moderatorMenu(c) : c.userId === user?.id ? (c.pending ? null : <button type="button" onClick={() => void moderateComment(c, 'delete')} aria-label="Delete my comment" className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-neutral-400 hover:bg-white/10"><Trash2 size={14}/></button>) : <LiveUserActions targetUserId={c.userId} targetName={c.userName} streamId={streamId} compact actionsOnly onBlocked={() => setComments(items => items.filter(item => item.userId !== c.userId))}/>} />
+            modIds={room?.cohosts}
+            actions={isModerator ? moderatorMenu(c) : c.userId === user?.id ? (c.pending ? null : <button type="button" onClick={() => void moderateComment(c, 'delete')} aria-label="Delete my comment" className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-neutral-400 hover:bg-white/10"><Trash2 size={14}/></button>) : <>{user && reportButton(c)}<LiveUserActions targetUserId={c.userId} targetName={c.userName} streamId={streamId} compact actionsOnly onBlocked={() => setComments(items => items.filter(item => item.userId !== c.userId))}/></>} />
         </div>
       ))}
       <div ref={commentsEndRef} />
@@ -863,7 +887,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
 
             {/* Floating hearts from everyone */}
             <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
-              {floatingReactions.map(r => <span key={r.id} className="absolute bottom-14 text-3xl animate-bounce" style={{ left: `${r.left}%` }}>{r.emoji}</span>)}
+              {floatingReactions.map(r => <span key={r.id} data-testid="live-floating-reaction" className="absolute bottom-14 text-3xl animate-bounce" style={{ left: `${r.left}%` }}>{r.emoji}</span>)}
             </div>
 
             <GiftLayer comments={comments} room={room} />
@@ -996,6 +1020,20 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
         onClose={() => setMarketChat(null)} onExpand={() => setMarketChat(value => value ? { ...value, minimized: false } : value)}
         onWhatsApp={() => void openWhatsAppOrder(marketChat.listing, user, () => setToast('Seller has no WhatsApp. Use Echat chat.')).then(result => setToast(friendlyError(result))).catch(error => setToast(friendlyError(error, 'Could not open WhatsApp')))} /></div>}
       <LiveToast message={moderationProblem} onDone={() => setModerationProblem('')} />
+      {reportComment && <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/50 sm:items-center" onClick={() => setReportComment(null)}>
+        <div role="dialog" aria-modal="true" aria-label="Report comment" data-testid="live-report-sheet" onClick={event => event.stopPropagation()} className="w-full max-w-md rounded-t-xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#1A1A1A] sm:rounded-xl">
+          <h3 className="text-[17px] font-bold">Report comment</h3>
+          <p className="mt-1 line-clamp-2 text-sm text-[#65676B]">{reportComment.userName}: {reportComment.text}</p>
+          <div className="mt-3 space-y-1">{['Spam or scam', 'Hate or harassment', 'Nudity or sexual content', 'Violence or threats', 'Something else'].map(reason => (
+            <button key={reason} type="button" disabled={reporting} data-testid="live-report-reason" onClick={() => {
+              const target = reportComment; setReporting(true);
+              void api.reportLiveComment(chatStreamId, target.id, reason).then(() => { setReportComment(null); setToast('Thanks. The Echat team will look at it.'); })
+                .catch(error => setToast(friendlyError(error, 'Could not send the report. Please try again.'))).finally(() => setReporting(false));
+            }} className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-[15px] font-medium hover:bg-[#F0F2F5] disabled:opacity-50">{reason}</button>
+          ))}</div>
+          <button type="button" onClick={() => setReportComment(null)} className="mt-2 min-h-11 w-full rounded-lg bg-[#F0F2F5] text-[15px] font-semibold">Cancel</button>
+        </div>
+      </div>}
     </div>
   );
 };
