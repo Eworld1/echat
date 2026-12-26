@@ -17,6 +17,8 @@ import type { Express, Request, Response } from 'express';
 import { db } from './db.js';
 import { realAvatar } from './avatar.js';
 import type { User } from './types.js';
+import type { PushPayload } from './push.js';
+import { isChatMuted } from './chatSettings.js';
 
 export interface LiveConnectVideo {
   url: string;
@@ -26,6 +28,8 @@ export interface LiveConnectVideo {
 }
 
 export interface LiveConnectDeps {
+  /** Phone notifications (stage 3). */
+  pushTo?(userIds: string[], payload: Omit<PushPayload, 'badge'>): void;
   getAuthUser(req: Request): User | null | undefined;
   sendToUser(userId: string, data: Record<string, unknown>): void;
   video(): LiveConnectVideo | null;
@@ -54,6 +58,10 @@ export interface LiveBroadcast {
   source: LiveSource;
   /** People in the chat can watch. */
   includeChat: boolean;
+  /** Viewers may invite their own friends (the broadcaster chose it). */
+  allowShare: boolean;
+  /** Already told it started (once per person per live). */
+  notified: string[];
   /** Friends the broadcaster added. */
   invited: string[];
   startedAt: number;
@@ -111,6 +119,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     ...(live.endedAt ? { endedAt: live.endedAt, endReason: live.endReason } : {}),
     source: live.source.kind === 'group' ? { kind: 'group', groupId: live.source.groupId, groupName: db.getChatGroup(live.source.groupId)?.name || 'Group' } : { kind: 'dm', partnerId: live.source.partnerId },
     includeChat: live.includeChat,
+    allowShare: live.allowShare,
     watchingCount: watching(live).length
   });
   const summaryOf = (live: LiveBroadcast) => {
@@ -169,6 +178,35 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
   const tell = (live: LiveBroadcast, data: Record<string, unknown>) => {
     // Only people allowed to watch (someone removed from the group stops hearing about it).
     for (const id of new Set([live.hostId, ...audienceOf(live)])) deps.sendToUser(id, data);
+  };
+
+  /**
+   * Tell people a live started (once per person per live): a phone notification that opens the live,
+   * except for people who muted that chat (the group, or their chat with the broadcaster). The app
+   * shows its own banner from the live message, with the same mute rule.
+   */
+  const announce = (live: LiveBroadcast, ids: string[], by: User) => {
+    const fresh = ids.filter(id => id !== live.hostId && !live.notified.includes(id));
+    if (!fresh.length) return;
+    live.notified.push(...fresh);
+    const host = person(live.hostId);
+    const group = live.source.kind === 'group' ? db.getChatGroup(live.source.groupId) : undefined;
+    const muted = (id: string) => {
+      const settings = db.getUserById(id)?.chatSettings;
+      return isChatMuted(settings, live.hostId) || Boolean(group && group.members.includes(id) && isChatMuted(settings, group.id));
+    };
+    const toPush = fresh.filter(id => !muted(id));
+    // Counts only (no names): shows in the server log that people were told once, and muted chats skipped.
+    console.info(`[Live Connect] ${live.id}: told ${fresh.length}, phone alerts ${toPush.length}`);
+    if (!toPush.length || !deps.pushTo) return;
+    const invitedBy = by.id !== live.hostId ? ` · ${by.name} invited you` : '';
+    deps.pushTo(toPush, {
+      kind: 'message',
+      title: `${host.name} is live${group ? ` in ${group.name}` : ''}`,
+      body: `${live.title || 'Tap to watch'}${invitedBy}`,
+      url: `/chat?live=${encodeURIComponent(live.id)}`,
+      tag: `live-${live.id}`
+    });
   };
 
   const finish = async (live: LiveBroadcast, reason: NonNullable<LiveBroadcast['endReason']>) => {
@@ -233,6 +271,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     } else return res.status(400).json({ error: 'Go live from a chat.' });
 
     const includeChat = body.includeChat !== false;
+    const allowShare = body.allowShare === true;
     // Only friends or people in this chat can be added (never a stranger by id).
     const friends = new Set(db.getUserById(user.id)?.friends || []);
     const invited = Array.from(new Set((Array.isArray(body.friendIds) ? body.friendIds : []).map(String)))
@@ -247,7 +286,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     const live: LiveBroadcast = {
       id, room: `echat-live-${id}`, hostId: user.id, title: String(body.title || '').trim().slice(0, 80), source, includeChat, invited,
       startedAt: now, lastAlive: now, seats: { [user.id]: { joinedAt: now, watching: true } }, peakWatching: 0,
-      comments: [], seq: 0, commentsTotal: 0, reactionsTotal: 0, removed: []
+      comments: [], seq: 0, commentsTotal: 0, reactionsTotal: 0, removed: [], allowShare, notified: []
     };
     let ticket: string;
     try { ticket = await ticketFor(video, live, user, true); }
@@ -258,6 +297,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     lives.set(id, live);
     byHost.set(user.id, id);
     tell(live, { type: 'live_connect_started', live: present(live) });
+    announce(live, audienceOf(live), user);
     res.json({ live: present(live), url: video.url, ticket, role: 'host', allowedViewers: audienceOf(live).length, aliveEveryMs: Math.max(1000, Math.round(silenceMs / 3.5)) });
   });
 
@@ -316,6 +356,31 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     if (Number.isFinite(peak) && peak > live.peakWatching) live.peakWatching = Math.min(peak, Object.keys(live.seats).length - 1);
     await finish(live, 'ended');
     res.json({ ok: true, live: present(live), summary: summaryOf(live) });
+  });
+
+  // ---------------- invitations (stage 3) ----------------
+
+  /**
+   * Share the invitation with more friends. The broadcaster can always add their friends; viewers can add
+   * their own friends only when the broadcaster allowed it. Never strangers, never people in a block with
+   * the broadcaster, never someone the broadcaster removed. Each new person is told once.
+   */
+  app.post('/api/live-connect/:id/invite', (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    const isHost = user.id === live.hostId;
+    if (!isHost && !live.allowShare) return res.status(403).json({ error: 'Only the person who is live can invite people to this live.' });
+    if (!allow(`inv:${live.id}:${user.id}`, 10, 60_000)) return res.status(429).json({ error: 'You invited many people just now. Please wait a little.' });
+    const myFriends = new Set(db.getUserById(user.id)?.friends || []);
+    const already = new Set([live.hostId, ...audienceOf(live)]);
+    const asked: string[] = Array.from(new Set<string>((Array.isArray(req.body?.userIds) ? req.body.userIds as unknown[] : []).map(id => String(id)))).slice(0, 50);
+    const added = asked.filter(id => myFriends.has(id) && !already.has(id) && Boolean(db.getUserById(id)) && !live.removed.includes(id) && !deps.isBlockedBetween(live.hostId, id));
+    if (!added.length) return res.json({ invited: [], live: present(live) });
+    live.invited.push(...added);
+    for (const id of added) deps.sendToUser(id, { type: 'live_connect_started', live: present(live), invitedBy: person(user.id) });
+    announce(live, added, user);
+    tell(live, { type: 'live_connect_updated', live: present(live) });
+    res.json({ invited: added, live: present(live) });
   });
 
   // ---------------- comments, reactions, pin, moderation (stage 2) ----------------

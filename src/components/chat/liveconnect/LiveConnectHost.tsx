@@ -1,9 +1,11 @@
-import React, { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Check, Clock, Eye, Heart, MessageCircle, Radio, Search, Users, X } from 'lucide-react';
+import React, { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Check, Clock, Eye, Heart, MessageCircle, Radio, Search, UserPlus, Users, X } from 'lucide-react';
 import {
-  closeLiveSession, currentLiveSession, loadLiveScreen, newLiveKey, onLiveSession, setLiveSession, startLive,
-  type LiveConnectSession, type LiveInfo, type LivePickPerson, type LiveSummary
+  closeLiveSession, currentLiveSession, LIVE_CONNECT_EVENT, loadLiveScreen, newLiveKey, onLiveSession, setLiveSession, startLive, watchLive,
+  type LiveConnectNews, type LiveConnectSession, type LiveInfo, type LivePerson, type LivePickPerson, type LiveSummary
 } from '../../../services/liveConnect';
+import { useAuth } from '../../../context/AuthContext';
+import { isChatMuted, notifyOf, useChatSettings } from '../../../services/chatSettings';
 import { useBackButton } from '../../../hooks/useBackButton';
 import { UserAvatar } from '../../UserAvatar';
 
@@ -16,7 +18,75 @@ const GREEN = '#0B5C3F';
  */
 export const LiveConnectHost: React.FC = () => {
   const session = useSyncExternalStore(onLiveSession, currentLiveSession);
-  if (!session) return null;
+  return <><LiveAlerts busy={Boolean(session)} />{session && <LiveSessionView session={session} />}</>;
+};
+
+/**
+ * Someone I may watch went live: a banner at the top ("Esi is live · Watch"), once per live, not for my
+ * own live, not while I'm already in a live, and not when that chat is muted or pop-ups are off in
+ * Settings > Notifications. Opening the app from the phone notification (/chat?live=<id>) opens the live.
+ */
+const LiveAlerts: React.FC<{ busy: boolean }> = ({ busy }) => {
+  const { user } = useAuth();
+  const myId = user?.id || '';
+  const settings = useChatSettings(myId);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const [alert, setAlert] = useState<{ live: LiveInfo; invitedBy?: LivePerson } | null>(null);
+  const seen = useRef(new Set<string>());
+
+  // From the phone notification.
+  useEffect(() => {
+    if (!myId) return;
+    // Echat Chat cleans the address on start and keeps the live's id for us (MessengerApp); used once.
+    let id = '';
+    try {
+      id = new URLSearchParams(window.location.search).get('live') || sessionStorage.getItem('echat_open_live') || '';
+      sessionStorage.removeItem('echat_open_live');
+    } catch { /* ignore */ }
+    if (!/^live_[\w-]{1,80}$/.test(id)) return;
+    seen.current.add(id);
+    try { const url = new URL(window.location.href); if (url.searchParams.has('live')) { url.searchParams.delete('live'); window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash); } } catch { /* ignore */ }
+    watchLive(id, '');
+  }, [myId]);
+
+  useEffect(() => {
+    if (!myId) return;
+    const onNews = (event: Event) => {
+      const news = (event as CustomEvent<LiveConnectNews>).detail;
+      if (!news?.live) return;
+      if (news.type === 'live_connect_ended') { setAlert(current => (current?.live.id === news.live.id ? null : current)); return; }
+      if (news.type !== 'live_connect_started' || news.live.host.id === myId || seen.current.has(news.live.id)) return;
+      seen.current.add(news.live.id);
+      const current = settingsRef.current;
+      const chatKey = news.live.source.kind === 'group' ? news.live.source.groupId : news.live.host.id;
+      if (!notifyOf(current).popup || isChatMuted(current, chatKey) || isChatMuted(current, news.live.host.id)) return;
+      setAlert({ live: news.live, invitedBy: news.invitedBy });
+    };
+    window.addEventListener(LIVE_CONNECT_EVENT, onNews);
+    return () => window.removeEventListener(LIVE_CONNECT_EVENT, onNews);
+  }, [myId]);
+  useEffect(() => { if (!alert) return; const timer = window.setTimeout(() => setAlert(null), 12_000); return () => window.clearTimeout(timer); }, [alert]);
+  if (!alert || busy) return null;
+  const { live, invitedBy } = alert;
+  const where = live.source.kind === 'group' ? ` in ${live.source.groupName}` : '';
+  return (
+    <div role="status" aria-live="polite" data-testid="live-alert" className="fixed inset-x-2 top-[max(8px,env(safe-area-inset-top))] z-[290] mx-auto flex max-w-md items-center gap-3 rounded-xl border border-[#E4E6EB] bg-white px-3 py-2.5 shadow-md">
+      <span className="relative shrink-0">
+        <UserAvatar src={live.host.avatar} name={live.host.name} size={40} />
+        <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-[4px] bg-[#E41E3F] px-1 text-[9px] font-bold leading-[14px] text-white">LIVE</span>
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px] font-semibold text-[#1A1A1A]">{live.host.name} is live{where}</span>
+        <span className="block truncate text-[12.5px] text-[#65676B]">{invitedBy ? `${invitedBy.name} invited you` : live.title || 'Tap Watch to join'}</span>
+      </span>
+      <button type="button" onClick={() => { setAlert(null); watchLive(live.id, live.source.kind === 'group' ? live.source.groupName : live.host.name); }} data-testid="live-alert-watch" className="h-9 shrink-0 rounded-full px-4 text-[14px] font-semibold text-white" style={{ background: GREEN }}>Watch</button>
+      <button type="button" onClick={() => setAlert(null)} aria-label="Dismiss" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[#65676B] hover:bg-[#F0F2F5]"><X size={17} /></button>
+    </div>
+  );
+};
+
+const LiveSessionView: React.FC<{ session: LiveConnectSession }> = ({ session }) => {
   if (session.stage === 'setup') return <GoLiveSheet key={session.key} session={session} />;
   if (session.stage === 'summary') return <LiveSummaryScreen live={session.live} summary={session.summary} />;
   if (session.stage === 'ended') return <LiveEndedScreen live={session.live} reason={session.reason} />;
@@ -53,6 +123,7 @@ const OpeningLive: React.FC<{ role: 'host' | 'viewer'; error?: string }> = ({ ro
 const GoLiveSheet: React.FC<{ session: Extract<LiveConnectSession, { stage: 'setup' }> }> = ({ session }) => {
   const [title, setTitle] = useState('');
   const [includeChat, setIncludeChat] = useState(true);
+  const [allowShare, setAllowShare] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   useBackButton(true, closeLiveSession, 'live-setup');
@@ -81,7 +152,7 @@ const GoLiveSheet: React.FC<{ session: Extract<LiveConnectSession, { stage: 'set
     : `All ${session.chatPeople.length} ${session.chatPeople.length === 1 ? 'member' : 'members'} of ${session.chatName}`;
   const total = (includeChat ? session.chatPeople.length : 0) + picked.size;
   const toggle = (id: string) => setPicked(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
-  const go = () => startLive({ source: session.source, chatName: session.chatName, title: title.trim(), includeChat, friendIds: [...picked] });
+  const go = () => startLive({ source: session.source, chatName: session.chatName, title: title.trim(), includeChat, friendIds: [...picked], allowShare });
 
   return (
     <div className="fixed inset-0 z-[300] flex items-end justify-center bg-black/50 sm:items-center" onClick={closeLiveSession}>
@@ -115,9 +186,15 @@ const GoLiveSheet: React.FC<{ session: Extract<LiveConnectSession, { stage: 'set
                 </button>
               </li>
             ))}</ul>}
+
+          <button type="button" role="switch" aria-checked={allowShare} onClick={() => setAllowShare(on => !on)} data-testid="live-allow-share" className="mt-4 flex min-h-14 w-full items-center gap-3 rounded-lg px-1 text-left hover:bg-[#F0F2F5]">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#E7F1EC] text-[#0B5C3F]"><UserPlus size={19} /></span>
+            <span className="min-w-0 flex-1"><span className="block text-[15px] font-medium">Viewers can invite their friends</span><span className="block text-[13px] text-[#65676B]">Off: only you can add people</span></span>
+            <span className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors ${allowShare ? 'justify-end' : 'justify-start bg-[#CED0D4]'}`} style={allowShare ? { background: GREEN } : undefined}><span className="h-5 w-5 rounded-full bg-white" /></span>
+          </button>
         </div>
         <div className="border-t border-[#E4E6EB] px-4 pb-[max(14px,env(safe-area-inset-bottom))] pt-3">
-          <p className="mb-2 text-[13px] text-[#65676B]" data-testid="live-audience-line">{total ? `Only these ${total} ${total === 1 ? 'person' : 'people'} can watch. Your live is never public.` : 'Choose who can watch.'}</p>
+          <p className="mb-2 text-[13px] text-[#65676B]" data-testid="live-audience-line">{total ? `Only these ${total} ${total === 1 ? 'person' : 'people'}${allowShare ? ' and friends they invite' : ''} can watch. Your live is never public.` : 'Choose who can watch.'}</p>
           <button type="button" onClick={go} disabled={!total} data-testid="live-go" className="flex h-12 w-full items-center justify-center gap-2 rounded-lg text-[16px] font-semibold text-white disabled:opacity-50" style={{ background: GREEN }}><Radio size={19} />Go live</button>
         </div>
       </div>

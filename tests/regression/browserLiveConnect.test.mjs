@@ -365,4 +365,80 @@ describe('Echat Live Connect with real video and sound (local LiveKit)', { skip:
       for (const side of [H, A]) await side.browser.close();
     }
   });
+
+  it('stage 3: "is live" banner + Watch, "Live now" in Chats, muted chat no banner, open from a notification link, invite a friend from the live', async () => {
+    const host = await newAccount('Kwesi Notify');
+    const ama = await newAccount('Ama Banner');     // chat partner, on the Chats list
+    const muted = await newAccount('Mo Muted');     // friend picked, but muted the chat with the host
+    const kofi = await newAccount('Kofi Link');     // friend picked, opens the live from the notification link
+    const yaw = await newAccount('Yaw Invited');    // friend invited from the live screen
+    for (const friend of [muted, kofi, yaw]) {
+      assert.ok((await call(host, 'POST', '/api/friends/request', { toUserId: friend.uid })).status < 300);
+      assert.ok((await call(friend, 'POST', '/api/friends/accept', { fromUserId: host.uid })).status < 300);
+    }
+    const stamp = Date.now().toString(36);
+    for (const who of [ama, muted, kofi, yaw]) await call(who, 'POST', `/api/dm/${host.uid}`, { text: `Hello ${who.name} ${stamp}` });
+    assert.equal((await call(muted, 'PATCH', '/api/me/chat-settings', { mute: { partnerId: host.uid, until: 'always' } })).status, 200);
+    const H = await openBrowser(); const A = await openBrowser(); const M = await openBrowser(); const K = await openBrowser(); const Y = await openBrowser();
+    try {
+      await openDm(H.page, host, ama, `Hello Ama Banner ${stamp}`);
+      for (const [side, who] of [[A, ama], [M, muted], [Y, yaw]]) {
+        await login(side.page, who, '/chat');
+        assert.ok(await waitFor(async () => (await bodyText(side.page)).includes(`Hello ${who.name} ${stamp}`), 20000), `${who.name}: Chats list`);
+      }
+      await login(K.page, kofi, '/chat');
+
+      // Go live, picking Mo and Kofi.
+      await H.page.click('button[aria-label="Chat options"]');
+      await click(H.page, '[data-testid=chat-go-live]');
+      await H.page.waitForSelector('[data-testid=live-setup]', { timeout: 8000 });
+      await H.page.type('[data-testid=live-title]', 'Market day');
+      assert.ok(await waitFor(async () => (await H.page.$$('[data-testid=live-friend]')).length >= 3, 8000));
+      await H.page.evaluate(() => [...document.querySelectorAll('[data-testid=live-friend]')].filter(b => /Mo Muted|Kofi Link/.test(b.innerText)).forEach(b => b.click()));
+      await click(H.page, '[data-testid=live-go]');
+      assert.ok(await waitFor(async () => (await screenState(H.page))?.state === 'connected', 25000), 'live');
+      const liveId = (await call(host, 'GET', '/api/live-connect')).json.lives[0].id;
+
+      // Ama, on the Chats list: a banner at once, and "Live now" on the chat row.
+      assert.ok(await waitFor(async () => Boolean(await A.page.$('[data-testid=live-alert]')), 10000), 'Ama gets the "is live" banner');
+      assert.match(await A.page.$eval('[data-testid=live-alert]', el => el.innerText), /Kwesi Notify is live[\s\S]*Market day/);
+      assert.ok(await waitFor(async () => Boolean(await A.page.$('[data-testid=chat-row-live]')), 5000), '"Live now" on the chat row');
+      await A.page.screenshot({ path: path.join(SHOTS, 'live-alert.png') });
+      // Mo muted the chat: "Live now" in the list, but no banner.
+      assert.ok(await waitFor(async () => Boolean(await M.page.$('[data-testid=chat-row-live]')), 10000), 'Mo sees Live now in the list');
+      await sleep(2000);
+      assert.equal(await M.page.$('[data-testid=live-alert]'), null, 'muted: no banner');
+      // Ama taps Watch on the banner.
+      await click(A.page, '[data-testid=live-alert-watch]');
+      assert.ok(await waitFor(() => videoMoving(A.page), 25000), 'Ama watches from the banner');
+
+      // Kofi opens the phone notification's link: the live opens directly.
+      await K.page.goto(`${stack.webUrl}/chat?live=${liveId}`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(() => videoMoving(K.page), 30000), 'Kofi watches from the notification link');
+      assert.ok(!new URL(K.page.url()).searchParams.has('live'), 'the link is used once (not reopened on refresh)');
+
+      // The broadcaster invites Yaw from the live: Yaw gets the banner ("invited you") and watches.
+      await click(H.page, '[data-testid=live-share]');
+      assert.ok(await waitFor(async () => (await H.page.$$('[data-testid=live-invite-person]')).length >= 1, 10000), 'friends to invite');
+      await H.page.evaluate(() => [...document.querySelectorAll('[data-testid=live-invite-person]')].find(b => b.innerText.includes('Yaw Invited'))?.click());
+      await click(H.page, '[data-testid=live-invite-send]');
+      assert.ok(await waitFor(async () => /Invited 1 friend/.test(await H.page.$eval('[data-testid=live-toast]', el => el.innerText).catch(() => '')), 8000), 'invited');
+      assert.ok(await waitFor(async () => Boolean(await Y.page.$('[data-testid=live-alert]')), 10000), 'Yaw gets the banner');
+      assert.match(await Y.page.$eval('[data-testid=live-alert]', el => el.innerText), /Kwesi Notify invited you/);
+      await click(Y.page, '[data-testid=live-alert-watch]');
+      assert.ok(await waitFor(() => videoMoving(Y.page), 25000), 'Yaw watches');
+      assert.ok(await waitFor(async () => (await viewers(H.page)) === 3, 15000), 'broadcaster: 3 watching (Ama, Kofi, Yaw)');
+      // Viewers can't invite in this live (not allowed at the start).
+      assert.equal(await A.page.$('[data-testid=live-share]'), null, 'no invite button for viewers here');
+
+      await click(H.page, '[data-testid=live-end]');
+      await H.page.waitForSelector('[data-testid=live-end-confirm]');
+      await click(H.page, '[data-testid=live-end-confirm]');
+      await H.page.waitForSelector('[data-testid=live-summary]', { timeout: 10000 });
+      assert.ok(await waitFor(async () => !(await M.page.$('[data-testid=chat-row-live]')), 10000), '"Live now" goes when it ends');
+      for (const side of [H, A, M, K, Y]) assert.deepEqual(side.errors, [], 'no page errors');
+    } finally {
+      for (const side of [H, A, M, K, Y]) await side.browser.close();
+    }
+  });
 });

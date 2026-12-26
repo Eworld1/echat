@@ -4,6 +4,9 @@
 // ended when the broadcaster's app goes quiet, removed group members lose access. LiveKit is the local stand-in.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { RUN } from '../harness/stack.mjs';
 import { TokenVerifier } from 'livekit-server-sdk';
 import { FAKE_LIVEKIT_KEYS } from '../harness/fakeLiveKit.mjs';
 import { call, newAccount, openSocket, platformAdmin, sleep, waitFor } from '../harness/client.mjs';
@@ -221,5 +224,55 @@ describe('Echat Live Connect (go live from a chat)', () => {
       assert.equal(ended.json.summary.reactions, 6, 'real reaction count');
       assert.ok(ended.json.summary.comments >= 4, 'real comment count');
     } finally { sh.close(); sk.close(); }
+  });
+
+  it('stage 3: told once, muted chats get no phone alert, invitations (broadcaster; viewers only when allowed; friends only)', async () => {
+    const host = await newAccount('Notify Host');
+    const ama = await newAccount('Notify Ama');     // chat partner who muted the chat with the host
+    const kofi = await newAccount('Notify Kofi');   // friend picked at the start
+    const yaw = await newAccount('Notify Yaw');     // friend invited later by the host
+    const zainab = await newAccount('Notify Zainab'); // Kofi's friend (not the host's)
+    const stranger = await newAccount('Notify Stranger');
+    await befriend(host, kofi); await befriend(host, yaw); await befriend(kofi, zainab);
+    assert.equal((await call(ama, 'PATCH', '/api/me/chat-settings', { mute: { partnerId: host.uid, until: 'always' } })).status, 200);
+    const log = path.join(RUN, 'server.log');
+    const linesFor = id => fs.readFileSync(log, 'utf8').split('\n').filter(line => line.includes(`[Live Connect] ${id}:`));
+    const sy = await openSocket(yaw);
+    const sz = await openSocket(zainab);
+    try {
+      // Start: Ama (muted) and Kofi are told; only Kofi gets a phone alert.
+      const first = (await call(host, 'POST', '/api/live-connect', { source: { kind: 'dm', id: ama.uid }, title: 'Told once', friendIds: [kofi.uid] })).json.live;
+      assert.equal(first.allowShare, false, 'viewers can\'t invite unless the broadcaster allows it');
+      assert.ok(await waitFor(() => linesFor(first.id).length === 1, 5000), 'announced');
+      assert.match(linesFor(first.id)[0], /told 2, phone alerts 1/, 'the muted chat gets no phone alert');
+
+      // Viewers can't invite here; the broadcaster can add a friend (told once), never a stranger.
+      assert.equal((await call(kofi, 'POST', `/api/live-connect/${first.id}/invite`, { userIds: [zainab.uid] })).status, 403);
+      const added = await call(host, 'POST', `/api/live-connect/${first.id}/invite`, { userIds: [yaw.uid, stranger.uid, kofi.uid] });
+      assert.deepEqual(added.json.invited, [yaw.uid], 'only the new friend (stranger dropped, Kofi already in)');
+      const told = await waitFor(() => sy.received.find(m => m.type === 'live_connect_started' && m.live.id === first.id));
+      assert.equal(told.invitedBy.id, host.uid);
+      assert.equal((await call(yaw, 'POST', `/api/live-connect/${first.id}/join`)).status, 200, 'Yaw can watch now');
+      assert.deepEqual((await call(host, 'POST', `/api/live-connect/${first.id}/invite`, { userIds: [yaw.uid] })).json.invited, [], 'invited again: nothing new');
+      await sleep(300);
+      assert.equal(sy.received.filter(m => m.type === 'live_connect_started' && m.live.id === first.id).length, 1, 'Yaw told once');
+      assert.equal(linesFor(first.id).length, 2, 'two announcements: the start, and Yaw');
+      // Someone removed can't be invited back.
+      assert.equal((await call(host, 'POST', `/api/live-connect/${first.id}/viewers/${yaw.uid}/remove`)).status, 200);
+      assert.deepEqual((await call(host, 'POST', `/api/live-connect/${first.id}/invite`, { userIds: [yaw.uid] })).json.invited, []);
+      await call(host, 'POST', `/api/live-connect/${first.id}/end`);
+
+      // A live where viewers may invite: Kofi invites his own friend Zainab (not a stranger).
+      const second = (await call(host, 'POST', '/api/live-connect', { source: { kind: 'dm', id: kofi.uid }, title: 'Bring friends', allowShare: true })).json.live;
+      assert.equal(second.allowShare, true);
+      assert.equal((await call(zainab, 'POST', `/api/live-connect/${second.id}/join`)).status, 404, 'Zainab can\'t watch before being invited');
+      const byKofi = await call(kofi, 'POST', `/api/live-connect/${second.id}/invite`, { userIds: [zainab.uid, stranger.uid] });
+      assert.deepEqual(byKofi.json.invited, [zainab.uid], 'only Kofi\'s friend');
+      const zTold = await waitFor(() => sz.received.find(m => m.type === 'live_connect_started' && m.live.id === second.id));
+      assert.equal(zTold.invitedBy.name, 'Notify Kofi', 'Zainab sees who invited her');
+      assert.equal((await call(zainab, 'POST', `/api/live-connect/${second.id}/join`)).status, 200, 'Zainab can watch');
+      assert.equal((await call(stranger, 'POST', `/api/live-connect/${second.id}/join`)).status, 404, 'the stranger still can\'t');
+      await call(host, 'POST', `/api/live-connect/${second.id}/end`);
+    } finally { sy.close(); sz.close(); }
   });
 });

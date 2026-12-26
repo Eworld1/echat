@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Flag, Heart, Pin, PinOff, SendHorizontal, Trash2, UserMinus, UserX, X } from 'lucide-react';
+import { Check, Flag, Heart, Pin, PinOff, SendHorizontal, Trash2, UserMinus, UserX, X } from 'lucide-react';
 import { LIVE_CONNECT_EVENT, LIVE_REACTIONS, liveConnectApi, newCommentId, type LiveComment, type LiveCommentsPage } from '../../../services/liveConnect';
 import { RECONNECTED_EVENT } from '../../../services/connection';
 import { friendlyError } from '../../../services/friendlyError';
@@ -265,3 +265,43 @@ export const Sheet: React.FC<{ title: string; onClose: () => void; children: Rea
     </div>
   </div>
 );
+
+/** Invite friends to watch (the broadcaster, or a viewer when the broadcaster allowed it). */
+export const LiveInviteSheet: React.FC<{ liveId: string; friendIds: string[]; onClose: () => void; onDone: (count: number) => void }> = ({ liveId, friendIds, onClose, onDone }) => {
+  const [people, setPeople] = useState<{ id: string; name: string; avatar?: string }[] | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let alive = true;
+    const wanted = new Set(friendIds);
+    void import('../../../services/api').then(({ api }) => api.getUsers()).then(users => {
+      if (alive) setPeople(users.filter(user => wanted.has(user.id)).map(user => ({ id: user.id, name: user.name, avatar: user.avatar })).sort((a, b) => a.name.localeCompare(b.name)));
+    }).catch(() => { if (alive) setPeople([]); });
+    return () => { alive = false; };
+  }, [friendIds.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const send = async () => {
+    setBusy(true); setError('');
+    try { onDone((await liveConnectApi.invite(liveId, [...picked])).invited.length); }
+    catch (e) { setError(friendlyError(e, 'Could not send the invitation.')); setBusy(false); }
+  };
+  return (
+    <Sheet title="Invite friends to watch" onClose={onClose}>
+      {people === null
+        ? <p className="px-2 py-4 text-[14px] text-[#65676B]">Loading your friends…</p>
+        : people.length === 0
+          ? <p className="px-2 py-4 text-[14px] text-[#65676B]">Friends you add on Echat show here.</p>
+          : <ul data-testid="live-invite-list">{people.map(person => (
+            <li key={person.id}>
+              <button type="button" role="checkbox" aria-checked={picked.has(person.id)} onClick={() => setPicked(current => { const next = new Set(current); if (next.has(person.id)) next.delete(person.id); else next.add(person.id); return next; })} data-testid="live-invite-person" className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-[#F0F2F5]">
+                <UserAvatar src={person.avatar} name={person.name} size={36} />
+                <span className="min-w-0 flex-1 truncate text-[15px] text-[#1A1A1A]">{person.name}</span>
+                <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 ${picked.has(person.id) ? 'border-transparent bg-[#0B5C3F] text-white' : 'border-[#BCC0C4]'}`}>{picked.has(person.id) && <Check size={14} strokeWidth={3} />}</span>
+              </button>
+            </li>
+          ))}</ul>}
+      {error && <p className="px-2 pt-2 text-[14px] text-[#C62828]" role="alert">{error}</p>}
+      <button type="button" onClick={() => void send()} disabled={!picked.size || busy} data-testid="live-invite-send" className="mt-3 h-12 w-full rounded-lg bg-[#0B5C3F] text-[16px] font-semibold text-white disabled:opacity-50">{busy ? 'Sending…' : picked.size ? `Invite ${picked.size}` : 'Choose friends'}</button>
+    </Sheet>
+  );
+};

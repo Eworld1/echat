@@ -90,7 +90,29 @@ Scope: Echat Chat only (`/chat`). The main Echat app, Echat Live and Echat Confe
   - Server: dedupe by id, catch-up, limits, pin/delete rights, reactions in batches, report reaching the admins, remove and block (in the Blocked list), real counts.
   - Real browsers through local LiveKit: comments both ways with Host label and times, reactions floating on the other phone, pin and delete seen by the viewer, missed comments caught up, an offline comment shown at once and sent exactly once, report, and remove and block from the audience list (the viewer is out and the count drops to 0).
 
-## Next stages
+## Stage 3 (notifications and invitations)
 
-3. Notifications (once each, respecting mute), joining from a notification, share invitation.
+- **Phone notification:** "<Name> is live" (or "is live in <group>"), with the title. Tapping it opens the live directly (`/chat?live=<id>`).
+  - Each person is told **once per live**.
+  - People who muted that chat (the group, or their chat with the broadcaster) get no phone alert.
+  - The server logs only counts ("told 2, phone alerts 1"), never names.
+- **In-app banner:** "<Name> is live", with the title or "<Name> invited you", and **Watch** / dismiss.
+  - Shown once per live.
+  - Not for my own live, not while I'm already in a live, not for a muted chat, and not when pop-ups are off (Settings > Notifications).
+  - It hides itself after 12 s or when the live ends.
+- **Chats list:** a red "Live now" line replaces the last message on the chat with whoever is live (1-to-1 chat or group), and goes when the live ends.
+  - A group live also shows in a friend's chat with the broadcaster when that friend was invited without being in the group.
+- **Invite friends** (share button on the live screen):
+  - The broadcaster can always invite their friends.
+  - Viewers can invite their own friends only when the broadcaster turned on "Viewers can invite their friends" at setup (off by default).
+  - Never strangers, never people in a block, never someone removed.
+  - Each new person is told once, with who invited them.
+- **Notification-link fix:** Echat Chat clears the address bar on start, so the live id is kept for the tab (sessionStorage) and opened once.
+- **Tests:**
+  - Server: told once, muted chats get no phone alert, invite rules (broadcaster, viewers only when allowed, friends only, no repeats, removed people can't be invited back).
+  - Real browsers through local LiveKit: banner and Watch, "Live now" in Chats, no banner for a muted chat, opening the live from the notification link, inviting a friend from the live (banner says who invited, they watch), and "Live now" gone after the end.
+
+## Next stage
+
+4. Notifications (once each, respecting mute), joining from a notification, share invitation.
 4. Guest live (invite a guest on camera), pause/resume, network-drop tests, final report.

@@ -18,6 +18,8 @@ export interface LiveInfo {
   endReason?: 'ended' | 'host-lost' | 'host-left-group';
   source: { kind: 'group'; groupId: string; groupName: string } | { kind: 'dm'; partnerId: string };
   includeChat: boolean;
+  /** Viewers may invite their friends (the broadcaster allowed it). */
+  allowShare?: boolean;
   /** People watching now (the broadcaster not counted). */
   watchingCount: number;
 }
@@ -38,7 +40,7 @@ const at = (id: string, rest = '') => `/${encodeURIComponent(id)}${rest}`;
 export const liveConnectApi = {
   /** Lives I may watch now. */
   list: () => call<{ lives: LiveInfo[]; available: boolean }>('', 'GET', undefined, 'Could not check for lives'),
-  start: (input: { source: LiveSourceRef; title: string; includeChat: boolean; friendIds: string[] }) => call<LiveEntry>('', 'POST', input, 'Could not go live. Please try again.'),
+  start: (input: { source: LiveSourceRef; title: string; includeChat: boolean; friendIds: string[]; allowShare?: boolean }) => call<LiveEntry>('', 'POST', input, 'Could not go live. Please try again.'),
   join: (id: string) => call<LiveEntry>(at(id, '/join'), 'POST', {}, 'Could not open the live. Please try again.'),
   leave: (id: string) => call<{ ok: boolean }>(at(id, '/leave'), 'POST', {}, 'Could not leave'),
   alive: (id: string, peakWatching: number) => call<{ ok: boolean; live: LiveInfo }>(at(id, '/alive'), 'POST', { peakWatching }, 'Lost the live'),
@@ -49,18 +51,40 @@ export const liveConnectApi = {
   pin: (id: string, commentId: string | null) => call<{ pinned: LiveComment | null }>(at(id, '/pin'), 'POST', { commentId }, 'Could not pin the comment.'),
   react: (id: string, emoji: string) => call<{ ok: boolean }>(at(id, '/reactions'), 'POST', { emoji }, 'Reaction not sent'),
   removeViewer: (id: string, userId: string, block: boolean) => call<{ ok: boolean; live: LiveInfo }>(at(id, `/viewers/${encodeURIComponent(userId)}/remove`), 'POST', { block }, 'Could not remove this person.'),
+  invite: (id: string, userIds: string[]) => call<{ invited: string[]; live: LiveInfo }>(at(id, '/invite'), 'POST', { userIds }, 'Could not send the invitation. Please try again.'),
   report: (id: string, input: { reason: string; commentId?: string; userId?: string }) => call<{ ok: boolean }>(at(id, '/report'), 'POST', input, 'Could not send the report. Please try again.')
 };
 
 /** Live news from the server (socket): a live I may watch started / changed / ended. */
 export const LIVE_CONNECT_EVENT = 'echat:live-connect';
-export interface LiveConnectNews { type: 'live_connect_started' | 'live_connect_updated' | 'live_connect_ended'; live: LiveInfo; summary?: LiveSummary; removed?: boolean }
+export interface LiveConnectNews { type: 'live_connect_started' | 'live_connect_updated' | 'live_connect_ended'; live: LiveInfo; summary?: LiveSummary; removed?: boolean; invitedBy?: LivePerson }
 
 /** Which chat a live shows in, from my side: the group, or my 1-to-1 chat with the broadcaster (or partner, for my own). */
 export function liveBelongsTo(live: LiveInfo, chat: LiveSourceRef, myId: string): boolean {
   if (chat.kind === 'group') return live.source.kind === 'group' && live.source.groupId === chat.id;
-  if (live.source.kind !== 'dm') return false;
-  return live.host.id === myId ? live.source.partnerId === chat.id : live.host.id === chat.id;
+  // My chat with someone who is live (any live I may watch: also a group live I was invited to as a friend).
+  if (live.host.id !== myId) return live.host.id === chat.id;
+  return live.source.kind === 'dm' && live.source.partnerId === chat.id;
+}
+
+/** Every live I may watch now (for LIVE marks in the Chats list), kept current by the server's messages. */
+export function useLivesICanWatch(enabled: boolean): LiveInfo[] {
+  const [lives, setLives] = useState<LiveInfo[]>([]);
+  useEffect(() => {
+    if (!enabled) { setLives([]); return; }
+    let alive = true;
+    const load = () => void liveConnectApi.list().then(result => { if (alive) setLives(result.lives); }).catch(() => {});
+    load();
+    const onNews = (event: Event) => {
+      const news = (event as CustomEvent<LiveConnectNews>).detail;
+      if (!news?.live || !String(news.type).match(/^live_connect_(started|updated|ended)$/)) return;
+      setLives(current => news.type === 'live_connect_ended' ? current.filter(item => item.id !== news.live.id) : [news.live, ...current.filter(item => item.id !== news.live.id)]);
+    };
+    window.addEventListener(LIVE_CONNECT_EVENT, onNews);
+    window.addEventListener('online', load);
+    return () => { alive = false; window.removeEventListener(LIVE_CONNECT_EVENT, onNews); window.removeEventListener('online', load); };
+  }, [enabled]);
+  return lives;
 }
 
 /** The live on in this chat (for the LIVE bar), kept current by the server's messages. */
@@ -123,13 +147,13 @@ export function openGoLive(input: { source: LiveSourceRef; chatName: string; cha
 }
 
 /** Start broadcasting (from the setup sheet): the live screen opens at once, connecting behind it. */
-export function startLive(input: { source: LiveSourceRef; chatName: string; title: string; includeChat: boolean; friendIds: string[] }) {
+export function startLive(input: { source: LiveSourceRef; chatName: string; title: string; includeChat: boolean; friendIds: string[]; allowShare?: boolean }) {
   const key = newLiveKey();
   session = { stage: 'live', key, role: 'host', entry: null, chatName: input.chatName };
   changed();
   void (async () => {
     try {
-      const entry = await liveConnectApi.start({ source: input.source, title: input.title, includeChat: input.includeChat, friendIds: input.friendIds });
+      const entry = await liveConnectApi.start({ source: input.source, title: input.title, includeChat: input.includeChat, friendIds: input.friendIds, allowShare: input.allowShare === true });
       if (session?.key === key) { session = { ...session, entry } as LiveConnectSession; changed(); }
       else void liveConnectApi.end(entry.live.id, 0).catch(() => {}); // closed while connecting: don't leave it on
     } catch (error) {

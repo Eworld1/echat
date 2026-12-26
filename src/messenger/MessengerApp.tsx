@@ -253,7 +253,12 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
   // Live location I was sharing before the app closed: carry on (only while its time lasts, only if location is still allowed).
   useEffect(() => { void resumeLiveSharing(); }, [user.id]);
   // Clean the URL (?install=1, ?chat=…, ?from=echat) so a refresh doesn't repeat them.
-  useEffect(() => { if (window.location.search) window.history.replaceState(null, '', CHAT_BASE); }, []);
+  useEffect(() => {
+    if (!window.location.search) return;
+    // Opened from a "… is live" notification (?live=…): kept for Live Connect (loaded a moment later) to open it.
+    try { const live = new URLSearchParams(window.location.search).get('live'); if (live) sessionStorage.setItem('echat_open_live', live); } catch { /* ignore */ }
+    window.history.replaceState(null, '', CHAT_BASE);
+  }, []);
   // Phone Back / swipe-back like WhatsApp: each chat or sheet that opens adds one history entry and Back
   // closes the top one (chat -> chat list; Calls / Status / Settings -> Chats). On Chats, Back leaves as usual.
   useEffect(() => {

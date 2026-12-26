@@ -3415,6 +3415,7 @@ const liveConnectRoutes = registerLiveConnectRoutes(app, {
     recordSettings(blockerId);
   },
   reportToAdmins: (reporterId, text) => notifyAdmins(reporterId, text, reporterId),
+  pushTo,
   // Tests use a shorter wait; the app is told how often to check in (aliveEveryMs).
   silenceMs: Number(process.env.LIVE_CONNECT_SILENCE_MS) || undefined
 });

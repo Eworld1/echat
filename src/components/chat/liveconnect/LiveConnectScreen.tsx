@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DisconnectReason, Room, RoomEvent, Track, type LocalVideoTrack, type Participant, type RemoteTrack } from 'livekit-client';
-import { Eye, Flag, Mic, MicOff, MoreVertical, SwitchCamera, UserMinus, Video, VideoOff, Volume2, X } from 'lucide-react';
+import { Eye, Flag, Mic, MicOff, MoreVertical, Share2, SwitchCamera, UserMinus, Video, VideoOff, Volume2, X } from 'lucide-react';
 import { liveConnectApi, LIVE_CONNECT_EVENT, type LiveConnectNews, type LiveEntry, type LiveInfo, type LiveSummary } from '../../../services/liveConnect';
 import { friendlyError } from '../../../services/friendlyError';
 import { useBackButton } from '../../../hooks/useBackButton';
 import { UserAvatar } from '../../UserAvatar';
 import { useAuth } from '../../../context/AuthContext';
-import { LiveCommentActions, LiveCommentList, LiveComposer, LiveFloaters, LivePinned, LiveReportSheet, Sheet, useLiveComments } from './LiveChat';
+import { LiveCommentActions, LiveCommentList, LiveComposer, LiveFloaters, LiveInviteSheet, LivePinned, LiveReportSheet, Sheet, useLiveComments } from './LiveChat';
 import type { LiveComment } from '../../../services/liveConnect';
 
 /**
@@ -55,6 +55,8 @@ export const LiveConnectScreen: React.FC<LiveConnectScreenProps> = ({ entry, cha
   const [reportFor, setReportFor] = useState<{ title: string; commentId?: string; userId?: string } | null>(null);
   const [removeFor, setRemoveFor] = useState<{ id: string; name: string } | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const canShare = host || live.allowShare === true;
   const [toast, setToast] = useState('');
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 3500); return () => window.clearTimeout(timer); }, [toast]);
 
@@ -203,6 +205,7 @@ export const LiveConnectScreen: React.FC<LiveConnectScreenProps> = ({ entry, cha
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <span className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] font-bold tracking-wide" style={{ background: LIVE_RED }} data-testid="live-badge">LIVE<span className="font-semibold tabular-nums">{liveClock(now - live.startedAt)}</span></span>
           <button type="button" onClick={() => setAudienceOpen(true)} aria-label={`${audience.length} watching`} data-testid="live-viewers" className="flex h-7 items-center gap-1 rounded-md bg-black/55 px-2 text-[12px] font-semibold"><Eye size={14} />{audience.length}</button>
+          {canShare && <button type="button" onClick={() => setShareOpen(true)} aria-label="Invite friends" data-testid="live-share" className="grid h-9 w-9 place-items-center rounded-full bg-black/55"><Share2 size={18} /></button>}
           {!host && <button type="button" onClick={() => setMoreOpen(true)} aria-label="More" data-testid="live-more" className="grid h-9 w-9 place-items-center rounded-full bg-black/55"><MoreVertical size={19} /></button>}
           <button type="button" onClick={() => (host ? setConfirmEnd(true) : leaveAsViewer())} aria-label={host ? 'End live' : 'Leave live'} data-testid="live-close" className="grid h-9 w-9 place-items-center rounded-full bg-black/55"><X size={20} /></button>
         </div>
@@ -256,6 +259,7 @@ export const LiveConnectScreen: React.FC<LiveConnectScreenProps> = ({ entry, cha
           <button type="button" onClick={() => { const target = removeFor; setRemoveFor(null); void removeViewer(target.id, target.name, true); }} data-testid="live-remove-block" className="flex min-h-12 w-full items-center rounded-lg px-3 text-left text-[15px] font-semibold text-[#C62828] hover:bg-[#FDECEA]">Remove and block</button>
         </Sheet>
       )}
+      {shareOpen && <LiveInviteSheet liveId={live.id} friendIds={me?.friends || []} onClose={() => setShareOpen(false)} onDone={count => { setShareOpen(false); setToast(count ? `Invited ${count} ${count === 1 ? 'friend' : 'friends'}. They can watch now.` : 'They can already watch.'); }} />}
       {moreOpen && (
         <Sheet title="Live" onClose={() => setMoreOpen(false)}>
           <button type="button" onClick={() => { setMoreOpen(false); setReportFor({ title: 'Report this live' }); }} data-testid="live-report-live" className="flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><Flag size={19} />Report this live</button>
