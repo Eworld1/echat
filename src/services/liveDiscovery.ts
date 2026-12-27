@@ -41,13 +41,15 @@ export function invalidateLiveDiscoveryUserData(userId: string): void {
 
 /**
  * Facebook-style live discovery. ONE document per host: lives/{hostUserId} with status 'live' | 'ended',
- * the CURRENT streamId and a heartbeat (updatedAt, every 10 s from the host's app).
+ * the CURRENT streamId and a heartbeat (updatedAt: the host's app says "on air" every 10 s; the server saves it
+ * at most every 15 s, because every open app reads this document again after each write).
  * - Only status == 'live' is listened to, so an ended live disappears for everyone instantly.
- * - A camera live whose heartbeat is older than 30 s counts as ended (host's app closed / offline).
+ * - A camera live whose heartbeat is older than 90 s counts as away (host's app closed / offline); LiveKit tells
+ *   the server sooner when the host's phone leaves the room.
  * - One shared realtime listener for the whole app (feed banner, Live tab, sidebar…).
  * Until the lives/{hostId} read rule is published, it falls back to liveStreams with the same checks.
  */
-export const LIVE_STALE_MS = 30_000;
+export const LIVE_STALE_MS = 90_000;
 const hostLivesRef = collection(db, 'lives');
 
 type RawLive = LiveStream & { updatedAt: number };
@@ -179,7 +181,7 @@ function startLivesSource() {
     if ((error as { code?: string }).code === 'permission-denied') { stopLivesSource?.(); useLegacy(); }
     else fail(error);
   });
-  // Re-check heartbeats so a host who went silent drops off within ~30 s without any new snapshot.
+  // Re-check heartbeats so a host who went silent drops off without any new snapshot.
   livesTicker = window.setInterval(publishLives, 5000);
   // Server-confirmed list every 10 s (and when the app comes back to the foreground).
   void pollServerLives();

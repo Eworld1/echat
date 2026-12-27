@@ -1526,6 +1526,12 @@ export const api = {
     await readResponse(res, 'Live heartbeat failed');
   },
 
+  /** My live's video connection dropped: a fresh ticket for the same room. Error code 'live-ended' (410) when it is over. */
+  async rejoinLive(streamId: string): Promise<{ liveKitUrl: string; liveKitToken: string }> {
+    const res = await fetch(apiUrl('/api/live/rejoin'), { method: 'POST', headers: await getVercelLiveHeaders(), body: JSON.stringify({ streamId }), cache: 'no-store' });
+    return readResponse(res, 'Could not reconnect your live');
+  },
+
   /** End my live while the page is closing (keepalive, cached sign-in token). */
   async endLiveOnPageClose(streamId: string): Promise<void> {
     const idToken = await auth.currentUser?.getIdToken().catch(() => '') || '';

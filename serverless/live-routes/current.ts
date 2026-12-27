@@ -20,8 +20,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       .filter(item => !isHeartbeatStale(item.data))
       .sort((a, b) => Number(b.data.startedAt || 0) - Number(a.data.startedAt || 0));
     const match = id ? onAir.find(item => item.hostId === id || item.data.streamId === id) : onAir[0];
-    // ?all=1: every live on air (server-confirmed list the app merges with its realtime listener).
-    const all = req.query?.all ? onAir.map(item => hostLiveToStream(item.hostId, item.data)) : undefined;
+    // ?all=1: every live on air (server-confirmed list the app merges with its realtime listener). These were
+    // just judged fresh here, so they say "now": phones on the older app re-judge with 30 s, while the host's
+    // record is only written every 15 s (fewer database reads for every open app).
+    const now = Date.now();
+    const all = req.query?.all ? onAir.map(item => ({ ...hostLiveToStream(item.hostId, item.data), updatedAt: now })) : undefined;
     // ?id=: the player asks about ONE host. Report its exact state so it never guesses "ended":
     // status 'live' (even if the heartbeat is late), 'ended' (with endedAt), or 'missing'.
     let state: Record<string, unknown> = {};

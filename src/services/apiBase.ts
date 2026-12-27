@@ -11,7 +11,7 @@ export function apiUrl(path: string): string {
   // These Go Live control-plane endpoints now run inside this Vercel project.
   // Ask Echat (Claude) runs on Vercel too; its API key never leaves the server.
   if (import.meta.env.PROD && /^\/api\/ask-echat(?:\?|$)/.test(path)) return path;
-  if (import.meta.env.PROD && /^\/api\/live\/(auth|start|end|heartbeat|like|current|watch|publish|stream-key(?:\/reset)?|viewer\/(?:join|leave)|react|status|rtmp-details|rtmp-status|schedule|room)(?:\?|$)/.test(path)) return path;
+  if (import.meta.env.PROD && /^\/api\/live\/(auth|start|end|heartbeat|like|current|watch|publish|stream-key(?:\/reset)?|viewer\/(?:join|leave)|react|status|rtmp-details|rtmp-status|schedule|room|rejoin)(?:\?|$)/.test(path)) return path;
   return `${API_URL}${path}`;
 }
 

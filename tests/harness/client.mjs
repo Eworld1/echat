@@ -104,7 +104,8 @@ export async function platformAdmin() {
     // register the admin on this run's server before anything else uses it.
     const account = { uid: login.json.localId, id: login.json.localId, email: TEST_ADMIN.email, password: TEST_ADMIN.password, name: 'Learning Admin' };
     const known = await call(account, 'GET', '/api/auth/me');
-    if (known.json?.user?.role !== 'developer') {
+    // 'super_admin' too: the Echat server promotes the configured developer when they use Go Live (live sign-in).
+    if (!['developer', 'super_admin'].includes(known.json?.user?.role)) {
       const registered = await call(account, 'POST', '/api/auth/register', { name: account.name, email: account.email, password: account.password, dob: '1990-01-01', id: account.uid, termsAccepted: true });
       if (registered.status !== 200 || registered.json?.user?.role !== 'developer') throw new Error(`test admin not registered as admin: ${registered.status} ${JSON.stringify(registered.json)}`);
     }

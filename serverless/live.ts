@@ -136,10 +136,19 @@ export const LIVE_LOCATION_VALUES = ['Freetown', 'Bo', 'Kenema', 'Makeni', 'Othe
  * Each broadcast still has its own liveStreams/{streamId} record (comments, viewers, reports), so a
  * new live never mixes with an old one. Only the server (Admin SDK) writes either collection.
  */
-/** Viewers treat a camera live whose heartbeat is older than this as ended. */
-export const LIVE_HEARTBEAT_STALE_MS = 30_000;
-/** The server permanently ends a camera live with no heartbeat for this long (grace for a quick app switch). */
-export const LIVE_HEARTBEAT_EXPIRE_MS = 120_000;
+/**
+ * Viewers treat a camera live whose heartbeat is older than this as "host away". Every open Echat app listens
+ * to lives/{hostId}, so each write there is read again by every one of them: the host's phone still says
+ * "on air" every 10 s, but lives/{hostId} is written at most every LIVE_POINTER_WRITE_MS and the live's own
+ * record every LIVE_STREAM_BEAT_WRITE_MS (phones on the older app judge with 30 s, so the pointer stays < 30 s).
+ */
+export const LIVE_HEARTBEAT_STALE_MS = 90_000;
+/** The server permanently ends a camera live with no heartbeat for this long (grace for a network change). */
+export const LIVE_HEARTBEAT_EXPIRE_MS = 180_000;
+export const LIVE_POINTER_WRITE_MS = 15_000;
+export const LIVE_STREAM_BEAT_WRITE_MS = 60_000;
+/** The live's viewer count is saved at most this often (every viewer's screen re-reads the record). */
+export const LIVE_VIEWER_COUNT_WRITE_MS = 10_000;
 
 export function hostLiveRef(hostId: string) {
   return requireFirestore().collection('lives').doc(hostId);
@@ -195,23 +204,26 @@ export async function endHostLive(hostId: string, streamId: string | null, reaso
   await ref.update({ status: 'ended', isLive: false, endedAt: Date.now(), endedReason: reason });
 }
 
-/** Recount unique viewers (presence docs) and store the result on the live document. */
-export async function recountLiveViewers(streamId: string): Promise<number> {
+/**
+ * Recount unique viewers (presence docs). The live's record is written only when the number changed, and at most
+ * every LIVE_VIEWER_COUNT_WRITE_MS: a skipped change is saved by the host's next heartbeat (10 s), which also
+ * carries the count to lives/{hostId} in the write it makes anyway — viewers coming and going never write there.
+ */
+export async function recountLiveViewers(streamId: string, known?: Record<string, unknown>): Promise<number> {
   const ref = requireFirestore().collection('liveStreams').doc(streamId);
   const aggregate = await ref.collection('viewers').count().get();
   const count = aggregate.data().count;
-  const snapshot = await ref.get();
-  const peak = Math.max(Number(snapshot.data()?.peakViewers || 0), count);
-  if (snapshot.exists) {
-    await ref.update({ viewersCount: count, peakViewers: peak });
-    const hostId = String(snapshot.data()?.hostId || '');
-    if (hostId) {
-      const pointer = hostLiveRef(hostId);
-      const current = await pointer.get();
-      if (current.exists && current.data()?.streamId === streamId && current.data()?.status === 'live') await pointer.update({ viewerCount: count });
-    }
-  }
+  const data = known || (await ref.get()).data();
+  if (!data) return count;
+  const update = viewerCountUpdate(data, count);
+  if (update && Date.now() - Number(data.viewersCountAt || 0) >= LIVE_VIEWER_COUNT_WRITE_MS) await ref.update(update);
   return count;
+}
+
+/** The fields to save when the live's viewer count changed (null when nothing changed). */
+export function viewerCountUpdate(data: Record<string, unknown>, count: number): Record<string, number> | null {
+  if (Number(data.viewersCount || 0) === count) return null;
+  return { viewersCount: count, peakViewers: Math.max(Number(data.peakViewers || 0), count), viewersCountAt: Date.now() };
 }
 
 /** Mark a live stream as ended (idempotent), and its host's lives/{hostId} entry too. */
@@ -252,7 +264,8 @@ let lastSweepAt = 0;
  * including old lives from before heartbeats existed. Throttled per server instance.
  */
 export async function sweepStaleLives(): Promise<number> {
-  if (!firestoreInstance || Date.now() - lastSweepAt < 15_000) return 0;
+  // Lives expire after 3 minutes of silence, so checking once a minute per server instance is enough.
+  if (!firestoreInstance || Date.now() - lastSweepAt < 60_000) return 0;
   lastSweepAt = Date.now();
   let ended = 0;
   const [active, pointers] = await Promise.all([

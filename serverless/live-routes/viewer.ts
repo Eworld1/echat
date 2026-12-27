@@ -34,7 +34,7 @@ export function viewerPresence(action: 'join' | 'leave') {
         }
       }
       else await viewer.delete();
-      const viewersCount = await recountLiveViewers(streamId);
+      const viewersCount = await recountLiveViewers(streamId, live);
       return sendJson(res, 200, { success: true, viewersCount });
     } catch (error) {
       return handleError(res, error, `viewer-${action}`);

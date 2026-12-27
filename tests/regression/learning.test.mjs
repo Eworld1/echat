@@ -8,7 +8,8 @@ describe('eChat Learning (through the real server)', () => {
   before(async () => { admin = await platformAdmin(); teacher = await newAccount('Tia Teacher'); learner = await newAccount('Lee Learner'); outsider = await newAccount('Olu Outsider'); });
 
   it('the test admin really is a platform admin', async () => {
-    assert.equal((await call(admin, 'GET', '/api/auth/me')).json.user.role, 'developer');
+    // developer, or super_admin once the developer has used Go Live (the server promotes them then)
+    assert.ok(['developer', 'super_admin'].includes((await call(admin, 'GET', '/api/auth/me')).json.user.role));
   });
 
   it('open to signed-in people, not to visitors', async () => {

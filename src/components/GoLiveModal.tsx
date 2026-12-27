@@ -53,7 +53,7 @@ import {
 import confetti from 'canvas-confetti';
 import { useBackButton } from '../hooks/useBackButton';
 import { getGoLiveEligibility } from '../config/featureFlags';
-import { AudioPresets, ConnectionQuality, ParticipantEvent, Room, RoomEvent, Track, VideoPresets, type LocalTrackPublication, type LocalVideoTrack } from 'livekit-client';
+import { AudioPresets, ConnectionQuality, DisconnectReason, ParticipantEvent, Room, RoomEvent, Track, VideoPresets, type LocalTrackPublication, type LocalVideoTrack } from 'livekit-client';
 import { friendlyError } from '../services/friendlyError';
 
 type VideoQuality = 'auto' | '1080p' | '720p' | '480p' | 'saver';
@@ -79,6 +79,15 @@ const micConstraints = (musicMode: boolean, deviceId?: string): MediaTrackConstr
   channelCount: { ideal: 2 },
   sampleRate: { ideal: 48000 }
 });
+
+/** What went wrong with the camera / microphone, in words the host can act on. */
+function cameraProblem(error: unknown): string {
+  const name = (error as { name?: string } | null)?.name || '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'Camera and microphone are blocked. Allow them for Echat in your browser or phone settings, then try again.';
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No camera or microphone was found on this device.';
+  if (name === 'NotReadableError' || name === 'AbortError') return 'Your camera or microphone is being used by another app (a call or the camera app). Close it, then try again.';
+  return 'Camera or microphone access is unavailable.';
+}
 
 interface GoLiveModalProps {
   isOpen: boolean;
@@ -435,7 +444,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
         }
         if (isMounted) {
           setHasCameraPermission(false);
-          setSourceError('Camera or microphone access is unavailable.');
+          setSourceError(cameraProblem(err));
         }
       }
     }
@@ -716,6 +725,147 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     update();
   };
 
+  // ---- While live: the video connection, the internet, and the camera / microphone ----
+  // 'reconnecting': LiveKit is resuming by itself. 'rejoining': the connection was lost, a fresh ticket brings the
+  // host back into the SAME room (viewers see "Reconnecting", the live does not end). 'lost': not back after 3 min.
+  const [hostConn, setHostConn] = useState<'ok' | 'reconnecting' | 'rejoining' | 'lost'>('ok');
+  const [hostOffline, setHostOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
+  const [deviceLost, setDeviceLost] = useState<{ video: boolean; audio: boolean }>({ video: false, audio: false });
+  const [deviceBusy, setDeviceBusy] = useState(false);
+  const liveIdRef = useRef('');
+  const rejoiningRef = useRef(false);
+  useEffect(() => () => { liveIdRef.current = ''; }, []);
+  useEffect(() => {
+    const update = () => setHostOffline(navigator.onLine === false);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
+  }, []);
+
+  /** The camera or microphone stopped by itself (another app took it, a phone call, unplugged, permission removed). */
+  const watchDevices = () => {
+    for (const track of mediaStreamRef.current?.getTracks() || []) {
+      if (track.onended) continue; // screen share has its own "stopped sharing" handling
+      const kind = track.kind === 'video' ? 'video' : 'audio';
+      track.onended = () => { if (liveIdRef.current) setDeviceLost(lost => ({ ...lost, [kind]: true })); };
+    }
+  };
+
+  /** Open the lost camera / microphone again and send it in place of the dead one (viewers stay connected). */
+  const restoreDevices = async () => {
+    const stream = mediaStreamRef.current;
+    if (!stream || deviceBusy) return;
+    const lost = { video: deviceLost.video || stream.getVideoTracks().some(track => track.readyState === 'ended'), audio: deviceLost.audio || stream.getAudioTracks().some(track => track.readyState === 'ended') };
+    if (!lost.video && !lost.audio) { setDeviceLost({ video: false, audio: false }); return; }
+    setDeviceBusy(true);
+    try {
+      const fresh = await navigator.mediaDevices.getUserMedia({
+        video: lost.video ? (selectedCameraId ? { deviceId: { exact: selectedCameraId } } : { facingMode: { ideal: facingModeRef.current } }) : false,
+        audio: lost.audio ? micConstraints(musicModeRef.current, selectedMicrophoneId || undefined) : false
+      });
+      for (const track of fresh.getTracks()) {
+        const kind = track.kind === 'video' ? 'video' : 'audio';
+        const old = kind === 'video' ? stream.getVideoTracks()[0] : stream.getAudioTracks()[0];
+        const wanted = kind === 'video' ? !isVideoMuted : !isAudioMuted; // what the host chose (camera / mic on or off)
+        track.enabled = wanted;
+        const publication = liveKitRoomRef.current?.localParticipant.getTrackPublication(kind === 'video' ? Track.Source.Camera : Track.Source.Microphone) as LocalTrackPublication | undefined;
+        if (publication?.track) {
+          await publication.track.replaceTrack(track, { userProvidedTrack: true });
+          // LiveKit muted the publication when the old camera ended (and keeps the new one off while muted):
+          // send again, unless the host had turned it off themselves.
+          if (wanted) await publication.track.unmute().catch(() => {});
+          track.enabled = wanted;
+        }
+        if (old) { old.onended = null; stream.removeTrack(old); old.stop(); }
+        stream.addTrack(track);
+      }
+      if (videoPreviewRef.current && lost.video) { videoPreviewRef.current.srcObject = stream; void videoPreviewRef.current.play().catch(() => {}); }
+      watchDevices();
+      setDeviceLost({ video: false, audio: false });
+      setLiveToast(lost.video ? 'Camera is back' : 'Microphone is back');
+    } catch (error) {
+      console.warn('[Go Live] Could not get the camera / microphone back', error);
+      setLiveToast(cameraProblem(error));
+    } finally {
+      setDeviceBusy(false);
+    }
+  };
+  // Back from a phone call or another app: try to get the camera back by itself.
+  const restoreDevicesRef = useRef(restoreDevices); restoreDevicesRef.current = restoreDevices;
+  useEffect(() => {
+    if (!deviceLost.video && !deviceLost.audio) return;
+    const onVisible = () => { if (document.visibilityState === 'visible') void restoreDevicesRef.current(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [deviceLost.video, deviceLost.audio]);
+
+  /** Guests' video / sound, LiveKit's own reconnecting, and a lost connection → rejoin the same room. */
+  const wireHostRoom = (room: Room) => {
+    // Multi-guest: see and hear the guests the host invited (they publish as guest-<uid>).
+    room.on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
+      if (!participant.identity.startsWith('guest-')) return;
+      if (track.kind === Track.Kind.Video) setHostGuestTiles(tiles => [...tiles.filter(tile => tile.identity !== participant.identity), { identity: participant.identity, name: participant.name || 'Guest', track }]);
+      else { const audio = track.attach() as HTMLAudioElement; document.body.appendChild(audio); guestAudioRef.current.push(audio); void audio.play().catch(() => {}); }
+    });
+    room.on(RoomEvent.TrackUnsubscribed, (track, _publication, participant) => {
+      if (!participant.identity.startsWith('guest-')) return;
+      if (track.kind === Track.Kind.Video) setHostGuestTiles(tiles => tiles.filter(tile => tile.identity !== participant.identity));
+      else track.detach().forEach(element => element.remove());
+    });
+    room.on(RoomEvent.Reconnecting, () => { if (liveKitRoomRef.current === room) setHostConn('reconnecting'); });
+    room.on(RoomEvent.Reconnected, () => { if (liveKitRoomRef.current === room) setHostConn('ok'); });
+    room.on(RoomEvent.Disconnected, reason => {
+      // Ended by me (End Live) or replaced by a newer connection: nothing to do.
+      if (liveKitRoomRef.current !== room || reason === DisconnectReason.CLIENT_INITIATED || !liveIdRef.current) return;
+      setHostGuestTiles([]);
+      void rejoinHost(liveIdRef.current);
+    });
+  };
+
+  const publishMine = async (room: Room) => {
+    for (const track of mediaStreamRef.current?.getTracks() || []) {
+      if (track.readyState === 'ended') continue;
+      const publication = await room.localParticipant.publishTrack(track, track.kind === 'audio' ? audioPublishOptions() : videoPublishOptions());
+      if (!track.enabled) await publication.mute().catch(() => {});
+    }
+  };
+
+  /** Keep trying for 3 minutes (the server ends a silent live after that); an ended live shows the summary. */
+  const rejoinHost = async (streamId: string) => {
+    if (rejoiningRef.current) return;
+    rejoiningRef.current = true;
+    setHostConn('rejoining');
+    const started = Date.now();
+    try {
+      while (liveIdRef.current === streamId && Date.now() - started < 175_000) {
+        if (navigator.onLine === false) { await new Promise(resolve => window.setTimeout(resolve, 2000)); continue; }
+        let room: Room | null = null;
+        try {
+          const ticket = await api.rejoinLive(streamId);
+          if (liveIdRef.current !== streamId) return;
+          room = new Room({ adaptiveStream: true, dynacast: true });
+          wireHostRoom(room);
+          liveKitRoomRef.current = room;
+          await room.connect(ticket.liveKitUrl, ticket.liveKitToken);
+          await publishMine(room);
+          watchHostNetwork(room);
+          setHostConn('ok');
+          console.info('[Go Live] Back on air after a lost connection', { streamId });
+          return;
+        } catch (error) {
+          if (liveKitRoomRef.current === room) liveKitRoomRef.current = null;
+          room?.disconnect();
+          if ((error as { code?: string })?.code === 'live-ended') { endBroadcastRef.current(); return; }
+          console.warn('[Go Live] Rejoin failed, trying again', error);
+          await new Promise(resolve => window.setTimeout(resolve, 3000));
+        }
+      }
+      if (liveIdRef.current === streamId) setHostConn('lost');
+    } finally {
+      rejoiningRef.current = false;
+    }
+  };
+
   /** Music Mode on/off: re-open the microphone with music-friendly processing (also while live). */
   const toggleMusicMode = async () => {
     const next = !musicModeRef.current;
@@ -768,25 +918,16 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
         createdLiveId = res.live.id;
         // Dynacast pauses layers nobody watches; simulcast lets every viewer get the layer their internet allows.
         newRoom = new Room({ adaptiveStream: true, dynacast: true });
-        // Multi-guest: see and hear the guests the host invited (they publish as guest-<uid>).
-        newRoom.on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
-          if (!participant.identity.startsWith('guest-')) return;
-          if (track.kind === Track.Kind.Video) setHostGuestTiles(tiles => [...tiles.filter(tile => tile.identity !== participant.identity), { identity: participant.identity, name: participant.name || 'Guest', track }]);
-          else { const audio = track.attach() as HTMLAudioElement; document.body.appendChild(audio); guestAudioRef.current.push(audio); void audio.play().catch(() => {}); }
-        });
-        newRoom.on(RoomEvent.TrackUnsubscribed, (track, _publication, participant) => {
-          if (!participant.identity.startsWith('guest-')) return;
-          if (track.kind === Track.Kind.Video) setHostGuestTiles(tiles => tiles.filter(tile => tile.identity !== participant.identity));
-          else track.detach().forEach(element => element.remove());
-        });
+        wireHostRoom(newRoom);
         await newRoom.connect(liveKitInfo.liveKitUrl, liveKitInfo.liveKitToken);
-        const localTracks = mediaStreamRef.current?.getTracks() || [];
-        for (const track of localTracks) {
-          await newRoom.localParticipant.publishTrack(track, track.kind === 'audio' ? audioPublishOptions() : videoPublishOptions());
-        }
+        await publishMine(newRoom);
         watchHostNetwork(newRoom);
 
         liveKitRoomRef.current = newRoom;
+        liveIdRef.current = res.live.id;
+        setHostConn('ok');
+        setDeviceLost({ video: false, audio: false });
+        watchDevices();
         setCurrentSession(res.live);
         setComments([]);
         setPeakViewers(0);
@@ -815,6 +956,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       const isNetwork = err instanceof TypeError && /fetch|network/i.test(err.message);
       setLiveStartError(isNetwork ? 'Could not connect. Check your internet and try Go Live again.' : /[.!?]$/.test(message) ? message : `${message}.`);
       if (!isNetwork) void api.getLiveConfigStatus().then(setLiveConfig).catch(() => {});
+      liveIdRef.current = '';
       newRoom?.disconnect();
       liveKitRoomRef.current?.disconnect();
       liveKitRoomRef.current = null;
@@ -858,6 +1000,9 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     setEndingLive(true);
     setEndConfirmationOpen(false);
     const endedId = currentSession.id;
+    liveIdRef.current = ''; // stops any reconnect attempt; the room's "disconnected" below is expected
+    setHostConn('ok');
+    setDeviceLost({ video: false, audio: false });
     const summary = { streamId: endedId, durationSec: streamDuration, comments: comments.length, newFollowers: newFollowersRef.current, obs: false };
     // Finish the replay recording BEFORE the camera stops.
     const recorder = recorderRef.current;
@@ -988,8 +1133,9 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     return () => { stopDoc(); stopComments(); stopHearts(); };
   }, [isBroadcasting, currentSession?.id]);
 
-  // Facebook-style presence: tell the server every 10 s that this live is still on air (lives/{hostId}
-  // updatedAt). Viewers drop a live whose heartbeat is 30 s old, so a closed app never leaves a ghost live.
+  // Facebook-style presence: tell the server every 10 s that this live is still on air (the server saves it to
+  // lives/{hostId} at most every 15 s). Viewers drop a live whose heartbeat is 90 s old (sooner when LiveKit says
+  // the host's phone left), and the server ends it after 3 minutes, so a closed app never leaves a ghost live.
   const endBroadcastRef = useRef<() => void>(() => {});
   endBroadcastRef.current = () => { void confirmEndBroadcast(); };
   useEffect(() => {
@@ -1133,6 +1279,18 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                 <video ref={videoPreviewRef} autoPlay playsInline muted className="absolute inset-0 h-full w-full object-cover" />
                 {isVideoMuted && <div className="absolute inset-0 grid place-items-center bg-[#1A1A1A] text-sm text-white/70">Camera is off</div>}
                 <GuestTiles tiles={hostGuestTiles} />
+                {(hostOffline || hostConn !== 'ok') && <div data-testid="live-host-conn" data-state={hostOffline ? 'offline' : hostConn} role="status" className="absolute inset-x-2 top-2 z-20 flex items-center justify-center gap-2 rounded-md bg-black/80 px-3 py-2 text-center text-xs font-semibold text-white">
+                  {hostConn !== 'lost' && <span aria-hidden="true" className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-[#E41E3F] border-t-transparent" />}
+                  <span>{hostOffline ? 'No internet. Your live stays on for 3 minutes and continues when you are back online.'
+                    : hostConn === 'reconnecting' ? 'Weak connection. Reconnecting… viewers see “Reconnecting”.'
+                    : hostConn === 'rejoining' ? 'Connection lost. Getting your live back…'
+                    : 'Your live could not reconnect.'}</span>
+                  {hostConn === 'lost' && !hostOffline && <button type="button" onClick={() => void rejoinHost(liveIdRef.current)} className="shrink-0 rounded-md bg-[#E41E3F] px-2 py-1 font-bold">Try again</button>}
+                </div>}
+                {(deviceLost.video || deviceLost.audio) && <div data-testid="live-device-lost" role="alert" className="absolute inset-x-2 bottom-2 z-20 flex flex-wrap items-center justify-center gap-2 rounded-md bg-black/85 px-3 py-2 text-center text-xs font-semibold text-white">
+                  <span>{deviceLost.video ? 'Your camera stopped' : 'Your microphone stopped'} — another app may be using it.</span>
+                  <button type="button" data-testid="live-device-restore" disabled={deviceBusy} onClick={() => void restoreDevices()} className="rounded-md bg-[#0B5C3F] px-2 py-1 font-bold disabled:opacity-60">{deviceBusy ? 'Turning on…' : deviceLost.video ? 'Turn camera back on' : 'Turn microphone back on'}</button>
+                </div>}
               </>}
           comments={obs ? softwareComments : comments}
           controls={obs ? undefined : { micOn: !isAudioMuted, camOn: !isVideoMuted, onToggleMic: () => void setTrackMuted('audio', !isAudioMuted), onToggleCam: () => void setTrackMuted('video', !isVideoMuted), onFlip: () => void switchCamera() }}

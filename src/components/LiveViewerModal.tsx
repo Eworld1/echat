@@ -22,7 +22,7 @@ import { db } from '../services/firebase';
 import { LiveUserActions } from './LiveUserActions';
 import { isLowDataMode } from '../services/lowData';
 import { Ban, Bookmark, Clock, Flag, ChevronDown, CircleDollarSign, Gift, HelpCircle, Maximize, MessageSquareOff, Minimize, MoreVertical, Pause, Pin, Play, RotateCw, Settings2, ShoppingBag, ThumbsDown, Trash2, Video as VideoIcon } from 'lucide-react';
-import { Room, RoomEvent, Track, VideoQuality } from 'livekit-client';
+import { ConnectionQuality, ParticipantEvent, Room, RoomEvent, Track, VideoQuality } from 'livekit-client';
 import {
   X,
   Users,
@@ -34,7 +34,9 @@ import {
   Smile,
   Volume2,
   VolumeX,
-  Share2
+  Share2,
+  PictureInPicture2,
+  WifiOff
 } from 'lucide-react';
 import { friendlyError } from '../services/friendlyError';
 
@@ -121,6 +123,26 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   const [connectAttempt, setConnectAttempt] = useState(0);
   const [retryNonce, setRetryNonce] = useState(0);
   const retryNow = () => { setConnectAttempt(0); setConnectState('connecting'); setRetryNonce(value => value + 1); };
+  // No internet / weak internet / video buffering, and picture-in-picture.
+  const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
+  const [weakNetwork, setWeakNetwork] = useState(false);
+  const [buffering, setBuffering] = useState(false);
+  const [inPip, setInPip] = useState(false);
+  const connectStateRef = useRef(connectState); connectStateRef.current = connectState;
+  useEffect(() => {
+    const onOffline = () => setOffline(true);
+    // Back online: join again at once instead of waiting for the next try.
+    const onOnline = () => { setOffline(false); if (connectStateRef.current === 'failed' || connectStateRef.current === 'retrying') retryNow(); };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => { window.removeEventListener('offline', onOffline); window.removeEventListener('online', onOnline); };
+  }, []);
+  // After the 3 quick tries, keep trying every 15 s while the screen is open (a live can come back), not only on a tap.
+  useEffect(() => {
+    if (connectState !== 'failed') return;
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine !== false) retryNow(); }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [connectState]);
 
   // ---- Premium playback: quality menu, stats, reconnecting, portrait / landscape / fullscreen ----
   type QualityPref = 'auto' | '1080' | '720' | '480' | '360' | 'audio';
@@ -177,6 +199,47 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     }, 2000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // Buffering (the video waits for data) and picture-in-picture, from the video element itself.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !remoteVideo) { setBuffering(false); return; }
+    let timer: number | null = null;
+    const waiting = () => { if (timer === null) timer = window.setTimeout(() => setBuffering(true), 800); };
+    const playing = () => { if (timer !== null) window.clearTimeout(timer); timer = null; setBuffering(false); };
+    const enterPip = () => setInPip(true);
+    const leavePip = () => setInPip(false);
+    video.addEventListener('waiting', waiting);
+    video.addEventListener('stalled', waiting);
+    video.addEventListener('playing', playing);
+    video.addEventListener('timeupdate', playing);
+    video.addEventListener('enterpictureinpicture', enterPip);
+    video.addEventListener('leavepictureinpicture', leavePip);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      video.removeEventListener('waiting', waiting);
+      video.removeEventListener('stalled', waiting);
+      video.removeEventListener('playing', playing);
+      video.removeEventListener('timeupdate', playing);
+      video.removeEventListener('enterpictureinpicture', enterPip);
+      video.removeEventListener('leavepictureinpicture', leavePip);
+    };
+  }, [remoteVideo]);
+  const pipVideo = videoRef.current as (HTMLVideoElement & { webkitSupportsPresentationMode?: (mode: string) => boolean; webkitSetPresentationMode?: (mode: string) => void; webkitPresentationMode?: string }) | null;
+  const canPip = typeof document !== 'undefined' && (Boolean(document.pictureInPictureEnabled) || Boolean(pipVideo?.webkitSupportsPresentationMode?.('picture-in-picture')));
+  /** Keep watching in a small window over other apps (Android / computer: Picture-in-Picture, iPhone: Safari's own). */
+  const togglePip = async () => {
+    const video = pipVideo;
+    if (!video) return;
+    try {
+      if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return; }
+      if (video.requestPictureInPicture && document.pictureInPictureEnabled) { await video.requestPictureInPicture(); return; }
+      if (video.webkitSetPresentationMode) video.webkitSetPresentationMode(video.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
+    } catch (error) {
+      console.warn('[Live] Picture-in-picture unavailable', error);
+      setToast('This browser cannot show the live in a small window.');
+    }
+  };
 
   // Portrait (phone): video full width, chat below. Landscape (phone): full-screen video, chat overlay.
   // Computer: 16:9 video with chat at the side.
@@ -357,6 +420,8 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
           liveKitRoom = new Room({ adaptiveStream: { pixelDensity: 'screen', pauseVideoInBackground: true }, dynacast: true });
           liveKitRoom.on(RoomEvent.Reconnecting, () => setReconnecting(true));
           liveKitRoom.on(RoomEvent.Reconnected, () => setReconnecting(false));
+          // LiveKit rates this phone's connection; on a weak one the adaptive stream already sends a lower quality.
+          liveKitRoom.localParticipant.on(ParticipantEvent.ConnectionQualityChanged, (quality: ConnectionQuality) => setWeakNetwork(quality === ConnectionQuality.Poor));
           liveKitRoom.on(RoomEvent.TrackSubscribed, (track: any, publication: any, participant?: { identity?: string; name?: string }) => {
             // Small jitter buffer (100 ms) smooths network bumps without noticeable delay.
             try { track.setPlayoutDelay?.(0.1); } catch { /* older browsers */ }
@@ -422,6 +487,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
         audioElsRef.current = audioElsRef.current.filter(audio => !liveKitAudio.includes(audio));
         setRemoteVideo(null);
         setGuestTiles([]);
+        setWeakNetwork(false);
       };
     }
     void api.getCallIceConfig().catch(() => liveRtcConfig).then(iceConfig => {
@@ -872,6 +938,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
               <UserAvatar src={hostAvatar} name={hostName} size={56} className="ring-4 ring-rose-500/80" />
               <p className="mt-2 text-xs font-bold uppercase tracking-wider text-rose-400">
                 {!videoJoined ? 'Low Data Mode is ON'
+                  : offline ? 'No internet connection'
                   : hostLive.stale ? 'Reconnecting to the host…'
                   : connectState === 'retrying' ? `Retrying… (${Math.min(connectAttempt + 1, 3)}/3)`
                   : connectState === 'failed' ? 'Could not load the live video'
@@ -882,8 +949,13 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
               {videoJoined && (connectState === 'failed' || connectState === 'waiting-video') && <button type="button" onClick={event => { event.stopPropagation(); retryNow(); }} className="mt-3 min-h-10 rounded-full bg-rose-600 px-5 text-sm font-extrabold">Tap to Retry</button>}
               {!videoJoined && <button type="button" onClick={event => { event.stopPropagation(); setVideoJoined(true); }} className="mt-3 min-h-11 rounded-full bg-rose-600 px-5 text-sm font-extrabold">Tap to Join Live</button>}
               {connectError && connectState === 'failed' && <p role="alert" className="mt-1 max-w-sm text-xs text-rose-200">{connectError}</p>}
+              {videoJoined && connectState === 'failed' && <p className="mt-1 text-[11px] text-neutral-400">{offline ? 'It joins again as soon as you are back online.' : 'Trying again automatically…'}</p>}
             </div>}
             {remoteVideo && (hostLive.stale || reconnecting) && <div role="status" className="absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold"><span className="h-3 w-3 animate-spin rounded-full border-2 border-rose-500 border-t-transparent" />Reconnecting to the host…</div>}
+            {remoteVideo && buffering && !hostLive.stale && !reconnecting && !paused && <div data-testid="live-buffering" role="status" className="absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold"><span className="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent" />Buffering…</div>}
+            {(offline || (weakNetwork && remoteVideo && !reconnecting)) && <div data-testid={offline ? 'live-viewer-offline' : 'live-net-weak'} role="status" className="absolute left-1/2 top-11 z-30 flex max-w-[90%] -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/75 px-3 py-1 text-[11px] font-bold">
+              <WifiOff size={13} aria-hidden="true" />{offline ? 'No internet. The live continues when you are back online.' : 'Weak connection — playing a lower quality'}
+            </div>}
 
             {/* Floating hearts from everyone */}
             <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
@@ -934,6 +1006,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
                   </div>
                   {layout === 'landscape' && !isHost && (features.gifts || features.superChat) && <button type="button" onClick={() => openPay(features.gifts ? 'gift' : 'superchat')} aria-label="Send a gift" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><Gift size={17} /></button>}
                   {layout === 'landscape' && <button type="button" onClick={() => setCommentsOpen(open => !open)} aria-label={commentsOpen ? 'Hide chat' : 'Show chat'} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10">💬</button>}
+                  {canPip && remoteVideo && qualityPref !== 'audio' && <button type="button" data-testid="live-pip" onClick={() => void togglePip()} aria-label={inPip ? 'Back to the full player' : 'Picture in picture'} aria-pressed={inPip} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><PictureInPicture2 size={17} /></button>}
                   {layout !== 'desktop' && <button type="button" onClick={() => void toggleRotate()} aria-label="Rotate" className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><RotateCw size={17} /></button>}
                   <button type="button" onClick={() => void toggleFullscreen()} aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10">{isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}</button>
                 </div>

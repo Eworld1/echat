@@ -1,6 +1,6 @@
 import { TokenVerifier, WebhookReceiver } from 'livekit-server-sdk';
 import type { ApiRequest, ApiResponse } from '../live.js';
-import { handleError, lives, markLiveEnded, recountLiveViewers, requireLiveKit, sendJson } from '../live.js';
+import { handleError, hostLiveRef, lives, LIVE_HEARTBEAT_STALE_MS, markLiveEnded, recountLiveViewers, requireLiveKit, sendJson } from '../live.js';
 import { RTMP_IDENTITY_PREFIX, RTMP_ROOM_PREFIX, syncRtmpLives, uidFromIngress } from '../rtmp-sync.js';
 
 /**
@@ -84,7 +84,17 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
 async function removeViewer(roomName: string, identity: string) {
   for (const doc of (await lives.where('liveKitRoom', '==', roomName).where('isActive', '==', true).get()).docs) {
+    const data = doc.data();
+    if (data.hostId === identity) {
+      // The host's phone left the room (app killed, no signal). Heartbeats are only saved every 15 s, so mark the
+      // live "host away" now: lists hide it at once and viewers see "Reconnecting". Their next heartbeat (or
+      // the 3-minute timeout) settles it; nothing is ended here, a quick network change must not end a live.
+      const pointer = hostLiveRef(identity);
+      const current = (await pointer.get()).data();
+      if (current?.status === 'live' && current.streamId === doc.id) await pointer.update({ updatedAt: Date.now() - LIVE_HEARTBEAT_STALE_MS - 1 });
+      continue;
+    }
     await doc.ref.collection('viewers').doc(identity).delete();
-    await recountLiveViewers(doc.id);
+    await recountLiveViewers(doc.id, data);
   }
 }
