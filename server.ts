@@ -2499,6 +2499,8 @@ app.get('/api/dm/conversations', async (req: Request, res: Response) => {
       const lastMessage = presentDmFor(authUser.id, full.get(head._id) || head);
       return {
         user: db.sanitizeUser(partner, authUser.id),
+        // "You (Message yourself)": only Echat Chat shows it (the app leaves it out of every other list).
+        ...(partnerId === authUser.id ? { self: true } : {}),
         lastMessage,
         ...(marketByPartner.has(partnerId) ? { market: (({ at: _at, ...rest }) => rest)(marketByPartner.get(partnerId)!) } : {}),
         unreadCount: unreadByPartner.get(partnerId) || 0
@@ -2791,11 +2793,14 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
   if (text && !text.startsWith('data:') && !text.startsWith('[') && text.length > 2000) return res.status(400).json({ error: 'Message must be 2000 characters or fewer' });
   if (mediaUrl.length > 15000000) return res.status(413).json({ error: 'File is too large' });
   if (!db.getUserById(receiverId)) return res.status(404).json({ error: 'Recipient not found' });
-  if (receiverId === authUser.id) return res.status(400).json({ error: 'You cannot message yourself' });
+  // Echat Chat "You (Message yourself)": my own private chat (sender and receiver are both me, so nobody else
+  // can ever read it). No block / privacy checks, no timers or view once (saved things stay), no alerts.
+  const toSelf = receiverId === authUser.id;
+  if (toSelf && location?.live) return res.status(400).json({ error: 'Share a live location in a chat with someone.' });
   // Blocked (either way): the message is never sent, like WhatsApp.
-  if (db.isBlockedBetween(authUser.id, receiverId)) return res.status(403).json({ error: 'You can\'t message this person.', code: 'blocked' });
+  if (!toSelf && db.isBlockedBetween(authUser.id, receiverId)) return res.status(403).json({ error: 'You can\'t message this person.', code: 'blocked' });
   // Security & Privacy > Messages: who can message this person (Everyone / Friends / No one). Admins always can.
-  {
+  if (!toSelf) {
     const target = db.getUserById(receiverId)!;
     const who = target.privacySettings?.whoCanMessage || 'everyone';
     const friendsWithThem = target.friends.includes(authUser.id);
@@ -2807,11 +2812,18 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
   // A timer chosen for this chat (even "Off") wins. No choice for this chat: the default timer (Advanced
   // Security) applies to what this person sends, and stops the moment the default is turned Off.
   const chosen = authUser.chatSettings?.disappearing?.[receiverId];
-  const lifetime = chosen !== undefined ? Number(chosen) || 0 : Number(authUser.security?.advanced?.defaultTimer || 0);
+  const lifetime = toSelf ? 0 : chosen !== undefined ? Number(chosen) || 0 : Number(authUser.security?.advanced?.defaultTimer || 0);
   // View once (Advanced Security): photos and voice notes from this person can be opened once.
   const isVoice = text.startsWith('[VOICE]') || mediaType === 'audio';
   const isPhoto = text.startsWith('[IMAGE]') || mediaType === 'image' || (attachments.length > 0 && attachments.every(item => item.mimeType.startsWith('image/')));
-  const viewOnce: 'photo' | 'voice' | undefined = authUser.security?.advanced?.viewOnce ? (isVoice ? 'voice' : isPhoto ? 'photo' : undefined) : undefined;
+  const viewOnce: 'photo' | 'voice' | undefined = !toSelf && authUser.security?.advanced?.viewOnce ? (isVoice ? 'voice' : isPhoto ? 'photo' : undefined) : undefined;
+  // Forwarded into "Message yourself": who wrote the original, from the server's own copy (only if I can see it).
+  let forwardedFrom: DirectMessageRecord['forwardedFrom'];
+  if (toSelf && req.body?.forwarded === true && typeof req.body?.forwardOf === 'string' && req.body.forwardOf) {
+    const original = await findVisibleChatMessage(authUser.id, req.body.forwardOf).catch(() => null);
+    const author = original && original.senderId !== authUser.id ? db.getUserById(original.senderId) : undefined;
+    if (author) forwardedFrom = { name: author.name || 'Echat user' };
+  }
   // Swipe-to-reply: quote must be a message in THIS chat that the sender can still see.
   let replyTo: DirectMessageRecord['replyTo'];
   if (typeof req.body?.replyToId === 'string' && req.body.replyToId) {
@@ -2838,8 +2850,11 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
     readAt: null,
     ...(lifetime > 0 ? { expiresAt: Date.now() + lifetime * 1000 } : {}),
     ...(viewOnce ? { viewOnce } : {}),
-    ...(req.body?.forwarded === true ? { forwarded: true } : {})
+    ...(req.body?.forwarded === true ? { forwarded: true } : {}),
+    ...(forwardedFrom ? { forwardedFrom } : {})
   } as DirectMessageRecord;
+  // My own notes are never "unread".
+  if (toSelf) message.readAt = message.createdAt;
   try {
     try {
       await db.insertDirectMessage(message);
@@ -2848,6 +2863,12 @@ app.post('/api/dm/:userId', async (req: Request, res: Response) => {
       const existing = await alreadySent();
       if (existing) return res.status(200).json(presentDmFor(authUser.id, existing));
       throw error;
+    }
+    if (toSelf) {
+      // My other phones / computers get it once (no notification, no push, no assistant).
+      socketManager.sendToUser(authUser.id, { type: 'direct_message', message: presentDmFor(authUser.id, message), partner: db.sanitizeUser(authUser, authUser.id) });
+      if (event) chatCards.eventCreated('dm', message);
+      return res.status(201).json(presentDmFor(authUser.id, message));
     }
     const receiver = db.getUserById(receiverId);
     if (receiver) {
@@ -3060,7 +3081,8 @@ registerChatMediaRoutes(app, {
       const newestFirst = rows.slice(hasMore ? 1 : 0).reverse().filter(m => groupMessageVisible(viewerId, group, m));
       return { messages: newestFirst, hasMore };
     }
-    if (chat.id === viewerId || !db.getUserById(chat.id)) return null;
+    // My own "Message yourself" chat is a chat too (its links, photos and documents).
+    if (!db.getUserById(chat.id)) return null;
     const page = await db.listDirectMessagesPage(viewerId, chat.id, limit + 1, before);
     const legacy = db.getConversation(viewerId, chat.id).map(legacyAsDirect).filter(m => !before || Number(m.createdAt) < before);
     const newestFirst = [...page, ...legacy].sort((a, b) => Number(b.createdAt) - Number(a.createdAt));

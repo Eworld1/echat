@@ -189,8 +189,8 @@ export const ReactionChips: React.FC<{ reactions?: Record<string, string>; myId?
 };
 
 /** "Forwarded" line on a forwarded message. */
-export const ForwardedLabel: React.FC<{ isMine: boolean }> = ({ isMine }) => (
-  <span data-testid="forwarded-label" className={`flex items-center gap-1 px-1 pb-0.5 text-[12px] italic text-[#667781] ${isMine ? 'justify-end' : 'justify-start'}`}><Forward size={12} />Forwarded</span>
+export const ForwardedLabel: React.FC<{ isMine: boolean; from?: string }> = ({ isMine, from }) => (
+  <span data-testid="forwarded-label" className={`flex min-w-0 items-center gap-1 px-1 pb-0.5 text-[12px] italic text-[#667781] ${isMine ? 'justify-end' : 'justify-start'}`}><Forward size={12} className="shrink-0" /><span className="truncate">Forwarded{from ? ` · from ${from}` : ''}</span></span>
 );
 
 const REPORT_REASONS = ['Spam or scam', 'Harassment or bullying', 'Hate speech', 'Nudity or sexual content', 'Violence or threats', 'Something else'];

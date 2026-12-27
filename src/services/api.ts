@@ -127,6 +127,8 @@ export interface DirectMessage {
   reactions?: Record<string, string>;
   /** Sent with Forward. */
   forwarded?: boolean;
+  /** Forwarded into "Message yourself": who wrote the original (set by the server). */
+  forwardedFrom?: { name: string };
   /** Disappearing messages: deleted for both people at this time. */
   expiresAt?: number;
   /** View once: the photo / voice note is opened once with api.openViewOnce, then removed. */
@@ -191,6 +193,8 @@ export interface DirectConversation {
   user: User;
   lastMessage: DirectMessage;
   unreadCount: number;
+  /** Echat Chat "You (Message yourself)": my own chat (only Echat Chat's list shows it). */
+  self?: boolean;
   /** Marketplace chat: the product it is about (for the photo in the Messages list). */
   market?: { listingId: string; title: string; photo: string; price: number };
 }
@@ -768,13 +772,15 @@ export const api = {
     const data = await readResponse<{ results?: Record<string, string> }>(res, 'Could not save the call');
     return data.results || {};
   },
-  async getDmConversations(authUserId?: string): Promise<DirectConversation[]> {
-    return cachedApiRead('dm:conversations', async () => {
+  /** My chats. The "Message yourself" chat only when asked for (Echat Chat's list, backup): never in other lists. */
+  async getDmConversations(authUserId?: string, options: { includeSelf?: boolean } = {}): Promise<DirectConversation[]> {
+    const all = await cachedApiRead('dm:conversations', async () => {
       const headers = authUserId ? await privateHeaders({ 'x-user-id': authUserId }) : await privateHeaders();
       const res = await fetchDmRequest('/api/dm/conversations', { headers, cache: 'no-store' });
       const data = await readResponse<{ conversations: DirectConversation[] }>(res, 'Could not load direct messages');
       return Array.isArray(data.conversations) ? data.conversations : [];
     }, authUserId);
+    return options.includeSelf ? all : all.filter(item => !item.self && (!authUserId || item.user?.id !== authUserId));
   },
   async getDmConversation(userId: string, authUserId?: string): Promise<DirectMessage[]> {
     return cachedApiRead(`dm:conversation:${userId}`, async () => {
@@ -797,12 +803,13 @@ export const api = {
     return { messages: withoutStoryReactions(data.messages || []), hasMore: Boolean(data.hasMore) };
   },
   /** `clientId` names this message once: sending it again (offline queue, retry) never makes a second copy. */
-  async sendDm(userId: string, text: string, attachments?: MessageAttachment[], authUserId?: string, replyToId?: string, clientId?: string, forwarded?: boolean): Promise<DirectMessage> {
+  /** `forwardOf`: the message being forwarded (into "Message yourself" the server notes who wrote it). */
+  async sendDm(userId: string, text: string, attachments?: MessageAttachment[], authUserId?: string, replyToId?: string, clientId?: string, forwarded?: boolean, forwardOf?: string): Promise<DirectMessage> {
     const headers = authUserId ? await privateHeaders({ 'x-user-id': authUserId }) : await privateHeaders();
     const res = await fetchDmRequest(`/api/dm/${encodeURIComponent(userId)}`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ text, attachments, ...(replyToId ? { replyToId } : {}), ...(clientId ? { clientId } : {}), ...(forwarded ? { forwarded: true } : {}) })
+      body: JSON.stringify({ text, attachments, ...(replyToId ? { replyToId } : {}), ...(clientId ? { clientId } : {}), ...(forwarded ? { forwarded: true } : {}), ...(forwarded && forwardOf ? { forwardOf } : {}) })
     });
     const message = await readResponse<DirectMessage>(res, 'Could not send this message');
     invalidateApiReadCache('dm:conversations', authUserId);

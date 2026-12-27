@@ -663,17 +663,17 @@ export const GroupChatView: React.FC<{
     if (m.contact) {
       const contact = contactAsDraft(m.contact);
       if (!contact) throw new Error('This contact can\'t be forwarded.');
-      await sendChatCard({ kind: 'dm', id: person.id }, { contact }, { forwarded: true });
+      await sendChatCard({ kind: 'dm', id: person.id }, { contact }, { forwarded: true, forwardOf: m._id });
       return;
     }
     if (m.poll || m.location) {
       const card = m.poll ? { poll: pollAsDraft(m.poll) } : { location: { lat: m.location!.lat!, lng: m.location!.lng!, source: m.location!.source === 'live' ? 'pin' : m.location!.source, ...(m.location!.name ? { name: m.location!.name } : {}), ...(m.location!.address ? { address: m.location!.address } : {}) } as LocationDraft };
-      await sendChatCard({ kind: 'dm', id: person.id }, card, { forwarded: true });
+      await sendChatCard({ kind: 'dm', id: person.id }, card, { forwarded: true, forwardOf: m._id });
       return;
     }
     const full = m.text === '[VOICE]' || m.text === '[IMAGE]' ? (await readInlineMedia(m._id)) || m.text : m.text;
     if (full === '[VOICE]' || full === '[IMAGE]') throw new Error('This voice note or photo is not on this phone.');
-    await api.sendDm(person.id, full || '', m.attachments, myId, undefined, newClientId(), true);
+    await api.sendDm(person.id, full || '', m.attachments, myId, undefined, newClientId(), true, m._id);
   };
   const confirmDelete = async (scope: 'everyone' | 'me') => {
     const target = deleteFor; if (!target) return;
@@ -852,7 +852,7 @@ export const GroupChatView: React.FC<{
       onReply={() => startReply(actionFor)} onCopy={() => { const text = actionFor.text; setActionFor(null); void navigator.clipboard?.writeText(text).then(() => setNotice('Copied')).catch(() => setNotice('Could not copy')); }}
       onEdit={() => { const target = actionFor; setReplyTo(null); setEditing(target); setDraft(target.text); setActionFor(null); setFocusSignal(n => n + 1); }}
       onDelete={() => { const target = actionFor; setActionFor(null); setDeleteError(''); setDeleteFor(target); }} onClose={() => setActionFor(null)} />}
-    {forwardFor && <ForwardSheet preview={messagePreview(forwardFor)} people={people as User[]} onSend={person => forwardTo(forwardFor, person)} onClose={() => setForwardFor(null)} />}
+    {forwardFor && <ForwardSheet preview={messagePreview(forwardFor)} people={people as User[]} self={chatApp && me ? me : undefined} onSend={person => forwardTo(forwardFor, person)} onClose={() => setForwardFor(null)} />}
     {reportFor && <ReportMessageSheet name={reportFor.senderName} onSend={reason => api.reportGroupMessage(groupId, reportFor._id, reason)} onClose={() => setReportFor(null)} />}
     {infoFor && group && <ReadInfoSheet message={infoFor} group={group} myId={myId} onClose={() => setInfoFor(null)} />}
     {deleteFor && <DeleteMessageModal canDeleteForEveryone={!deleteFor.deletedForEveryone && (deleteFor.senderId === myId || amAdmin)} busy={deleteBusy} error={deleteError} onEveryone={() => void confirmDelete('everyone')} onMe={() => void confirmDelete('me')} onCancel={() => setDeleteFor(null)} />}

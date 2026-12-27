@@ -90,6 +90,8 @@ export interface DirectMessageRecord {
   reactions?: Record<string, string>;
   /** Sent with Forward (shows "Forwarded"). */
   forwarded?: boolean;
+  /** Forwarded into my own "Message yourself" chat: who wrote the original (looked up by the server, never sent by the app). */
+  forwardedFrom?: { name: string };
   /** Echat Chat: a shared place or live location (server/chatCards.ts). */
   location?: StoredLocation;
   /** Echat Chat: a poll, with its votes (server/chatCards.ts). */

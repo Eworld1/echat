@@ -66,14 +66,14 @@ const toBackupMessage = (message: DirectMessage | GroupMessage, names: Record<st
 
 /** Read every chat and group from the account (progress 0-100), ready to lock. */
 export async function collectBackup(me: { id: string; name: string }, onProgress: (percent: number) => void = () => {}): Promise<BackupData> {
-  const [conversations, groups] = await Promise.all([api.getDmConversations(me.id), api.getChatGroups().catch(() => [])]);
+  const [conversations, groups] = await Promise.all([api.getDmConversations(me.id, { includeSelf: true }), api.getChatGroups().catch(() => [])]);
   const total = Math.max(1, conversations.length + groups.length);
   const chats: BackupChat[] = [];
   let done = 0;
   for (const row of conversations) {
     const messages = await api.getDmConversation(row.user.id, me.id);
     const names = { [me.id]: me.name, [row.user.id]: row.user.name };
-    chats.push({ kind: 'chat', id: row.user.id, name: row.user.name, messages: messages.filter(m => !m.deletedForEveryone).map(m => toBackupMessage(m, names)) });
+    chats.push({ kind: 'chat', id: row.user.id, name: row.user.id === me.id ? 'You (Message yourself)' : row.user.name, messages: messages.filter(m => !m.deletedForEveryone).map(m => toBackupMessage(m, names)) });
     onProgress(Math.round((++done / total) * 100));
   }
   for (const row of groups) {
