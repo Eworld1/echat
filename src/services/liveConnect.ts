@@ -72,6 +72,19 @@ export const liveConnectApi = {
   report: (id: string, input: { reason: string; commentId?: string; userId?: string }) => call<{ ok: boolean }>(at(id, '/report'), 'POST', input, 'Could not send the report. Please try again.')
 };
 
+/** A live's share link: Echat Chat's own address. The id is long and random; the server checks every viewer. */
+export const liveLink = (id: string) => `${window.location.origin}/chat/live/${encodeURIComponent(id)}`;
+/** A live link inside a message or an address (…/chat/live/live_…). */
+export const LIVE_LINK_PATTERN = /\/chat\/live\/(live_[0-9a-f]{20})(?![0-9a-z_-])/i;
+/** What the link's page shows (also signed out, for Link access lives): never account ids. */
+export interface PublicLive { title: string; host: { name: string; avatar: string }; startedAt: number; watchingCount: number; paused: boolean; audience: 'friends' | 'link' | 'chat' }
+export async function publicLive(id: string): Promise<{ live: PublicLive; signedIn: boolean }> {
+  let headers: HeadersInit = {};
+  try { headers = await privateHeaders(); } catch { /* signed out */ }
+  const res = await fetch(apiUrl(`/api/live-connect/public/${encodeURIComponent(id)}`), { headers, cache: 'no-store' });
+  return readResponse(res, 'This live has ended or is not available.');
+}
+
 /** Live news from the server (socket): a live I may watch started / changed / ended. */
 export const LIVE_CONNECT_EVENT = 'echat:live-connect';
 export interface LiveConnectNews { type: 'live_connect_started' | 'live_connect_updated' | 'live_connect_ended'; live: LiveInfo; summary?: LiveSummary; removed?: boolean; invitedBy?: LivePerson }

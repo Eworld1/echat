@@ -1,6 +1,7 @@
 import { PreviewLine } from '../components/chat/ChatIcons';
 import React, { useEffect, useRef, useState } from 'react';
 import { openMenuGoLive } from '../services/liveConnect';
+import { LiveLinkLanding, liveIdInPath } from './LiveLinkLanding';
 import { ArrowLeft, CalendarDays, CheckCheck, CirclePlus, Download, Home, Lock, LogOut, Megaphone, MonitorSmartphone, MoreHorizontal, Plus, QrCode, Radio, RadioTower, SendHorizontal, Settings as SettingsIcon, Star, Users } from 'lucide-react';
 import { useBackButton } from '../hooks/useBackButton';
 import { useUnreadCounts } from '../services/unread';
@@ -75,6 +76,10 @@ const MessengerLogin: React.FC = () => {
   const cached = readCachedProfile();
   // Linked devices: log in here by scanning a QR code with the phone that is already logged in (no password).
   const [linking, setLinking] = useState(false);
+  // A live's share link, signed out: who is live first, then the login (the live opens after it).
+  const [liveId] = useState(liveIdInPath);
+  const [toLogin, setToLogin] = useState(false);
+  if (liveId && !toLogin) return <LiveLinkLanding liveId={liveId} onLogin={() => setToLogin(true)} />;
   return (
     <React.Suspense fallback={<Boot />}>
       <AuthScreen isOpen brand="chat" welcomeName={cached?.name?.split(' ')[0] || undefined} extraLogin={
@@ -255,9 +260,11 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
   useEffect(() => { void resumeLiveSharing(); }, [user.id]);
   // Clean the URL (?install=1, ?chat=…, ?from=echat) so a refresh doesn't repeat them.
   useEffect(() => {
-    if (!window.location.search) return;
-    // Opened from a "… is live" notification (?live=…): kept for Live Connect (loaded a moment later) to open it.
-    try { const live = new URLSearchParams(window.location.search).get('live'); if (live) sessionStorage.setItem('echat_open_live', live); } catch { /* ignore */ }
+    // A live's share link (/chat/live/<id>) or a "… is live" notification (?live=…): kept for Live Connect
+    // (loaded a moment later) to open it.
+    const linked = liveIdInPath();
+    if (!window.location.search && !linked) return;
+    try { const live = linked || new URLSearchParams(window.location.search).get('live'); if (live) sessionStorage.setItem('echat_open_live', live); } catch { /* ignore */ }
     window.history.replaceState(null, '', CHAT_BASE);
   }, []);
   // Phone Back / swipe-back like WhatsApp: each chat or sheet that opens adds one history entry and Back

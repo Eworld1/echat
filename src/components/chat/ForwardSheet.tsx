@@ -26,7 +26,11 @@ export const ForwardSheet: React.FC<{
   onClose: () => void;
   /** Echat Chat: me, shown first as "You (Message yourself)". */
   self?: User;
-}> = ({ preview, people, onSend, onClose, self }) => {
+  /** Over a full-screen live: above it. */
+  onTop?: boolean;
+  /** The sheet's title (default "Forward to…"). */
+  title?: string;
+}> = ({ preview, people, onSend, onClose, self, onTop, title = 'Forward to…' }) => {
   useBackButton(true, onClose);
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<User[]>([]);
@@ -55,10 +59,10 @@ export const ForwardSheet: React.FC<{
     if (!failed.length) window.setTimeout(onClose, 900);
   };
   return (
-    <div className="fixed inset-0 z-[125] flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose} role="presentation">
+    <div className={`fixed inset-0 ${onTop ? 'z-[340]' : 'z-[125]'} flex items-end justify-center bg-black/40 sm:items-center`} onClick={onClose} role="presentation">
       <section role="dialog" aria-modal="true" aria-label="Forward message" data-testid="forward-sheet" onClick={event => event.stopPropagation()} className="flex max-h-[85dvh] w-full max-w-md flex-col rounded-t-xl bg-white pb-[env(safe-area-inset-bottom)] sm:rounded-xl">
         <header className="flex items-center gap-2 border-b border-[#E4E6EB] px-4 py-3">
-          <h2 className="flex-1 text-[17px] font-bold text-[#1A1A1A]">Forward to…</h2>
+          <h2 className="flex-1 text-[17px] font-bold text-[#1A1A1A]">{title}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full hover:bg-[#F0F2F5]"><X size={20} /></button>
         </header>
         <p className="truncate px-4 pt-2 text-[13px] text-[#65676B]">{preview}</p>

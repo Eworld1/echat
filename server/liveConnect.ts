@@ -299,6 +299,25 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     return live;
   };
 
+  /**
+   * The share link's page (/chat/live/<id>): who is live, the title and the state, before or without signing in.
+   * Only what the page shows: no account ids. Signed out: only a Link access live (a Friends or chat live is
+   * "not available", never confirmed); signed in: only if I may watch. Ended or unknown looks the same.
+   */
+  app.get('/api/live-connect/public/:id', (req, res) => {
+    if (!allow(`pub:${req.ip || ''}`, 60, 60_000)) return res.status(429).json({ error: 'Please wait a little and try again.' });
+    res.set('Cache-Control', 'no-store');
+    const id = String(req.params.id || '');
+    const live = ID.test(id) ? lives.get(id) : undefined;
+    // Signed in only when the token was checked (server.ts sets it); otherwise signed out.
+    const viewerId = String(res.locals.liveViewerId || '');
+    const user = viewerId ? db.getUserById(viewerId) : undefined;
+    const visible = live && (user ? mayWatch(live, user.id) : live.audience === 'link');
+    if (!live || !visible) return res.status(404).json({ error: 'This live has ended or is not available.', code: 'ended' });
+    const host = person(live.hostId);
+    res.json({ live: { title: live.title, host: { name: host.name, avatar: host.avatar }, startedAt: live.startedAt, watchingCount: watching(live).length, paused: Boolean(live.pausedAt), audience: live.audience || 'chat' }, signedIn: Boolean(user) });
+  });
+
   /** Lives I may watch now (for the LIVE bar in my chats). */
   app.get('/api/live-connect', (req, res) => {
     const user = authed(req, res); if (!user) return;

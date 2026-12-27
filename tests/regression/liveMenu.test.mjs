@@ -96,4 +96,36 @@ describe('Echat Chat: Go live from the Chats menu', () => {
       assert.equal((await call(friend, 'POST', `/api/live-connect/${live.id}/join`)).status, 404, 'ended: the link stops working');
     } finally { sf.close(); sg.close(); }
   });
+
+  it('the share link page: who is live (no account ids) for Link access, signed out too; Friends lives never confirmed to outsiders or to a faked sign-in; ended = not available', async () => {
+    const host = await newAccount('Share Page Host');
+    const friend = await newAccount('Share Page Friend');
+    const stranger = await newAccount('Share Page Stranger');
+    await befriend(host, friend);
+    const linkLive = (await goLive(host, 'link', 'Choir practice')).json.live;
+    const page = id => `/api/live-connect/public/${id}`;
+
+    const signedOut = await call(null, 'GET', page(linkLive.id));
+    assert.equal(signedOut.status, 200, JSON.stringify(signedOut.json));
+    assert.equal(signedOut.json.live.title, 'Choir practice');
+    assert.equal(signedOut.json.live.host.name, 'Share Page Host');
+    assert.equal(signedOut.json.live.audience, 'link');
+    assert.equal(signedOut.json.signedIn, false);
+    assert.ok(!JSON.stringify(signedOut.json).includes(host.uid), 'no account ids on the page');
+    assert.equal((await call(stranger, 'GET', page(linkLive.id))).json.signedIn, true);
+    assert.equal((await call(null, 'GET', page('live_00000000000000000000'))).status, 404, 'a made-up id: nothing');
+    assert.equal((await call(null, 'GET', page('not-a-live'))).status, 404);
+
+    // A Friends live: the same "not available" for signed-out people, strangers, and a faked sign-in; a friend sees it.
+    assert.equal((await call(host, 'POST', `/api/live-connect/${linkLive.id}/end`, {})).status, 200);
+    assert.equal((await call(null, 'GET', page(linkLive.id))).status, 404, 'ended: not available');
+    const friendsLive = (await goLive(host, 'friends', 'Family only')).json.live;
+    assert.equal((await call(null, 'GET', page(friendsLive.id))).status, 404, 'signed out: not confirmed');
+    assert.equal((await call(stranger, 'GET', page(friendsLive.id))).status, 404, 'a stranger: not confirmed');
+    assert.equal((await call(friend, 'GET', page(friendsLive.id), undefined, { token: 'faked' })).status, 404, 'a faked sign-in counts as signed out');
+    const forFriend = await call(friend, 'GET', page(friendsLive.id));
+    assert.equal(forFriend.status, 200);
+    assert.equal(forFriend.json.live.title, 'Family only');
+    assert.equal((await call(host, 'POST', `/api/live-connect/${friendsLive.id}/end`, {})).status, 200);
+  });
 });

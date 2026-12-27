@@ -136,7 +136,7 @@ describe('Echat Chat: Go live from the Chats menu (real video, local LiveKit)', 
 
       // The preview: camera on screen; front / back; microphone and camera buttons; Private sends nothing.
       await openMenuGoLive(H.page);
-      assert.ok(await H.page.$eval('[data-testid=menu-live-preview]', el => el.videoWidth > 0), 'camera picture');
+      assert.ok(await waitFor(() => H.page.$eval('[data-testid=menu-live-preview]', el => el.videoWidth > 0), 10000), 'camera picture');
       await click(H.page, '[data-testid=menu-live-flip]');
       assert.ok(await waitFor(async () => (await H.page.$eval('[data-testid=menu-live-preview]', el => el.dataset.ready)) === 'true', 10000), 'the other camera (or the same, on a computer)');
       await click(H.page, '[data-testid=menu-live-mic]');
@@ -170,7 +170,7 @@ describe('Echat Chat: Go live from the Chats menu (real video, local LiveKit)', 
       assert.ok(await waitFor(async () => (await bodyText(H.page)).includes('Hello from Ama 👋'), 10000), 'the broadcaster gets the comment');
       await H.page.screenshot({ path: path.join(SHOTS, 'menu-live-host-phone.png') });
       // Ben has the link but isn't a friend: nothing to watch.
-      await B.page.goto(`${stack.webUrl}/chat?live=${friendsLive}`, { waitUntil: 'domcontentloaded' });
+      await B.page.goto(`${stack.webUrl}/chat/live/${friendsLive}`, { waitUntil: 'domcontentloaded' });
       assert.ok(await waitFor(async () => /has ended|not available|can't/i.test(await bodyText(B.page)), 20000), 'a stranger with a Friends link gets nothing');
       assert.equal(await B.page.$('[data-testid=live-video]'), null);
       // Ama leaves: the broadcaster sees it.
@@ -181,21 +181,66 @@ describe('Echat Chat: Go live from the Chats menu (real video, local LiveKit)', 
       assert.equal(await H.page.$eval('[data-testid=summary-viewers]', el => el.innerText), '1');
       await click(H.page, '[data-testid=live-summary-done]');
 
-      // Link access: Ben (not a friend) opens the link and watches.
+      // Link access + Share live.
+      const cora = await newAccount('Menu UI Cora'); // not signed in yet, no account link to the host
       await B.page.goto(`${stack.webUrl}/chat`, { waitUntil: 'domcontentloaded' });
       await openMenuGoLive(H.page);
+      await H.page.type('[data-testid=menu-live-title]', 'Open rehearsal');
       await click(H.page, '[data-testid=menu-live-audience-link]');
       await click(H.page, '[data-testid=menu-live-go]');
       assert.ok(await waitFor(() => videoMoving(H.page), 30000));
       const linkLive = await myLiveId(host);
       assert.ok(linkLive && linkLive !== friendsLive, 'a new live, a new id');
       assert.ok(!(await call(ben, 'GET', '/api/live-connect')).json.lives.some(item => item.id === linkLive), 'not advertised to Ben');
-      await B.page.goto(`${stack.webUrl}/chat?live=${linkLive}`, { waitUntil: 'domcontentloaded' });
+      const link = `${stack.webUrl}/chat/live/${linkLive}`;
+
+      // The share sheet: the link, who can open it, Copy, and Send in Echat Chat (to Ama).
+      await click(H.page, '[data-testid=live-share]');
+      await H.page.waitForSelector('[data-testid=live-share-sheet]', { timeout: 5000 });
+      assert.equal(await H.page.$eval('[data-testid=live-share-link]', el => el.value), link);
+      assert.match(await H.page.$eval('[data-testid=live-share-who]', el => el.innerText), /Anyone on Echat with this link/);
+      await H.page.screenshot({ path: path.join(SHOTS, 'menu-live-share-phone.png') });
+      await click(H.page, '[data-testid=live-share-copy]');
+      assert.ok(await waitFor(async () => /Link copied|Copy the link/.test(await toast(H.page)), 5000), 'Copy answers');
+      await click(H.page, '[data-testid=live-share-chat]');
+      assert.ok(await waitFor(() => H.page.evaluate(() => { const row = [...document.querySelectorAll('[data-testid=forward-person]')].find(el => /Menu UI Ama/.test(el.innerText)); row?.click(); return Boolean(row); }), 15000), 'Ama in the list');
+      await click(H.page, '[data-testid=forward-send]');
+      assert.ok(await waitFor(async () => { const data = (await call(ama, 'GET', `/api/dm/${host.uid}`)).json; return (Array.isArray(data) ? data : data.messages).some(m => m.text.includes(link)); }, 10000), 'the link reached Ama in Echat Chat');
+      await waitFor(async () => !(await H.page.$('[data-testid=forward-sheet]')), 5000);
+
+      // Ama taps "Watch live" under the link in her chat.
+      await A.page.goto(`${stack.webUrl}/chat?chat=${host.uid}`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => Boolean(await A.page.$('[data-testid=live-link-watch]')), 20000), '"Watch live" under the link');
+      await A.page.screenshot({ path: path.join(SHOTS, 'menu-live-link-in-chat-phone.png') });
+      await A.page.evaluate(() => [...document.querySelectorAll('[data-testid=live-link-watch]')].pop().click());
+      assert.ok(await waitFor(() => videoMoving(A.page), 30000), `Ama watches from the chat\n${A.logs.slice(-6).join('\n')}`);
+
+      // Ben (not a friend) opens the link itself and watches.
+      await B.page.goto(link, { waitUntil: 'domcontentloaded' });
       assert.ok(await waitFor(() => videoMoving(B.page), 30000), `Ben watches from the link\n${B.logs.slice(-6).join('\n')}`);
-      assert.ok(await waitFor(async () => (await viewers(H.page)) === 1, 10000));
+      assert.ok(await waitFor(async () => (await viewers(H.page)) === 2, 10000), '2 watching');
       await B.page.screenshot({ path: path.join(SHOTS, 'menu-live-link-viewer-desktop.png') });
+
+      // Cora, signed out: an ended link says so; the live link shows who is live, then Log in, and the live opens.
+      const C = await openBrowser(PHONE);
+      sides.push(C);
+      await C.page.goto(`${stack.webUrl}/chat/live/${friendsLive}`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => (await C.page.$eval('[data-testid=live-link-landing]', el => el.dataset.state).catch(() => '')) === 'gone', 20000), 'ended: not available');
+      await C.page.goto(link, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => (await C.page.$eval('[data-testid=live-link-landing]', el => el.dataset.state).catch(() => '')) === 'live', 20000), 'the landing card');
+      assert.equal(await C.page.$eval('[data-testid=live-link-host]', el => el.innerText), 'Menu UI Host is live');
+      assert.equal(await C.page.$eval('[data-testid=live-link-title]', el => el.innerText), 'Open rehearsal');
+      await C.page.screenshot({ path: path.join(SHOTS, 'menu-live-landing-phone.png') });
+      await click(C.page, '[data-testid=live-link-login]');
+      await C.page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await C.page.type('#echat-login-email', cora.email);
+      await C.page.type('#echat-current-password', cora.password);
+      await C.page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      assert.ok(await waitFor(() => videoMoving(C.page), 40000), `after logging in, the live opens by itself\n${C.logs.slice(-6).join('\n')}`);
+      assert.ok(await waitFor(async () => (await viewers(H.page)) === 3, 10000), '3 watching');
+
       await endLive(H.page);
-      assert.ok(await waitFor(async () => Boolean(await B.page.$('[data-testid=live-ended]')), 15000), 'Ben sees the live ended');
+      for (const side of [A, B, C]) assert.ok(await waitFor(async () => Boolean(await side.page.$('[data-testid=live-ended]')), 15000), 'viewers see the live ended');
       for (const side of sides) assert.deepEqual(side.errors, [], 'no page errors');
     } finally {
       for (const side of sides) await side.browser.close();

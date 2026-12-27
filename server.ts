@@ -945,6 +945,13 @@ const REAUTH_ERROR = { error: 'Please confirm it\'s you first.', code: 'reauth-r
 const PRIVATE_PREFIXES = ['/api/dm', '/api/messages', '/api/conversations', '/api/notifications', '/api/unread', '/api/verification', '/api/admin/verification-requests', '/api/admin/place-verification', '/api/admin/place-moderation', '/api/admin/place-trash', '/api/admin/place-reports', '/api/upload-relay', '/api/stories', '/api/calls', '/api/support', '/api/chat-groups', '/api/channels', '/api/admin/channels', '/api/translate', '/api/chat-cards', '/api/places', '/api/me/quick-replies', '/api/chat-media', '/api/chat-stars', '/api/status-privacy', '/api/status-audience', '/api/statuses', '/api/chat-events', '/api/chats', '/api/broadcasts', '/api/link-device', '/api/live-connect'];
 app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.NextFunction) => {
   if (req.method === 'OPTIONS') return next();
+  // An Echat Chat live's share-link page works signed out too (server/liveConnect.ts decides what it shows).
+  // A signed-in viewer only counts when the sign-in token really is theirs.
+  if (req.baseUrl === '/api/live-connect' && req.path.startsWith('/public/')) {
+    const viewer = getAuthUser(req);
+    res.locals.liveViewerId = viewer && await tokenOwnsUser(viewer.id, String(req.get('x-firebase-id-token') || '')) ? viewer.id : '';
+    return next();
+  }
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
   if (await tokenOwnsUser(authUser.id, String(req.get('x-firebase-id-token') || ''))) return next();

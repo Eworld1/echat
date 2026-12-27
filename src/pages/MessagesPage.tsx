@@ -18,6 +18,7 @@ import { ChatActivityIndicator } from '../components/ChatActivityIndicator';
 import { DraftTranslatePanel, useMessageTranslation, useTranslateAction, useTranslateState, wordsOf } from '../components/chat/MessageTranslation';
 import { ConfirmDialog, DeleteMessageModal, ForwardedLabel, MessageActionSheet, ReactionChips, ReplyQuote, ReportMessageSheet, SwipeableMessage } from '../components/chat/ChatActions';
 import { ForwardSheet, SELF_CHAT_NAME, SelfChatAvatar } from '../components/chat/ForwardSheet';
+import { LiveLinkButton } from '../components/chat/liveconnect/LiveLinkButton';
 import { VoiceNoteBubble, VoiceNotePreview, VoiceRecordingBar } from '../components/chat/VoiceNote';
 import { useLiveProfiles, withLive } from '../services/liveProfiles';
 import { readCachedConversations, readCachedGroups, readCachedMessages, saveCachedConversations, saveCachedGroups, saveCachedMessages } from '../services/chatCache';
@@ -283,6 +284,7 @@ export const MessageBubble: React.FC<{
       // Translated (Echat Chat): the small line, then the words in their own direction (Arabic right to left).
       ? <><span className="block" dir="ltr">{translation.line}</span><span className="block text-start" dir="auto" data-testid="translated-text">{translation.text}{spacer}</span></>
       : <>{text === '[FILE]' ? <PreviewLine text="📎 File" /> : displayText}{spacer}</>}</p>}
+    {displayText && <LiveLinkButton text={displayText} isMine={isMine} />}
     {!onlyMedia && <span className="absolute bottom-1 right-2">{meta}</span>}
     {!displayText && files.length > 0 && !media.length && <div className="h-3" aria-hidden="true" />}
   </div>;

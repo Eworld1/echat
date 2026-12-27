@@ -426,6 +426,8 @@ describe('Echat Live Connect with real video and sound (local LiveKit)', { skip:
 
       // The broadcaster invites Yaw from the live: Yaw gets the banner ("invited you") and watches.
       await click(H.page, '[data-testid=live-share]');
+      await H.page.waitForSelector('[data-testid=live-share-invite]', { timeout: 5000 });
+      await click(H.page, '[data-testid=live-share-invite]');
       assert.ok(await waitFor(async () => (await H.page.$$('[data-testid=live-invite-person]')).length >= 1, 10000), 'friends to invite');
       await H.page.evaluate(() => [...document.querySelectorAll('[data-testid=live-invite-person]')].find(b => b.innerText.includes('Yaw Invited'))?.click());
       await click(H.page, '[data-testid=live-invite-send]');
