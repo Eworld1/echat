@@ -282,8 +282,11 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     lives.delete(live.id);
     if (byHost.get(live.hostId) === live.id) byHost.delete(live.hostId);
     clearTimeout(reactionTimers.get(live.id)); reactionTimers.delete(live.id); reactionBatches.delete(live.id);
-    await deps.video()?.endRoom(live.room).catch(error => console.warn('[Live Connect] could not close the room', (error as Error)?.message));
+    // Everyone hears "ended" (the broadcaster gets the summary) at once. The summary is counted here, from the live
+    // itself, so it never depends on LiveKit. The video room is closed in the background: on a busy server LiveKit can
+    // take a while to answer, and nobody should wait for it. Watching is already over (seats and the live are gone).
     tell(live, { type: 'live_connect_ended', live: present(live), summary: summaryOf(live) });
+    void deps.video()?.endRoom(live.room).catch(error => console.warn('[Live Connect] could not close the room', (error as Error)?.message));
   };
 
   /**
