@@ -46,6 +46,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       viewersCount: 0,
       peakViewers: 0,
       reactionsCount: 0,
+      // Watch time is recorded for this live (host analytics); older lives show none rather than a guess.
+      watchTracked: true,
       source: 'camera',
       startedAt: Date.now(),
       heartbeatAt: Date.now(),

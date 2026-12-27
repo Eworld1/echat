@@ -8,6 +8,7 @@ import like from '../../serverless/live-routes/like.js';
 import publish from '../../serverless/live-routes/publish.js';
 import react from '../../serverless/live-routes/react.js';
 import rejoin from '../../serverless/live-routes/rejoin.js';
+import stats from '../../serverless/live-routes/stats.js';
 import room from '../../serverless/live-routes/room.js';
 import rtmpDetails from '../../serverless/live-routes/rtmp-details.js';
 import rtmpStatus from '../../serverless/live-routes/rtmp-status.js';
@@ -47,6 +48,7 @@ const handlers: Record<string, (req: ApiRequest, res: ApiResponse) => Promise<vo
   publish,
   react,
   rejoin,
+  stats,
   room,
   'rtmp-details': rtmpDetails,
   'rtmp-status': rtmpStatus,

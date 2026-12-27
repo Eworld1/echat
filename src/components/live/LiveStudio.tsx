@@ -16,6 +16,7 @@ import { GiftLayer, QuestionOverlay, isPaid } from './LiveViewerExtras';
 import { LiveConfirm } from './LiveConfirm';
 import { LiveFloatingComments } from './LiveFloatingComments';
 import { friendlyError } from '../../services/friendlyError';
+import { LiveDetailsCard, LivePeopleCard, LiveStatsGrid, useLiveStats } from './LiveHostPanel';
 
 export interface StreamHealth { quality: string; kbps: number; fps?: number; dropped?: number; resolution?: string }
 
@@ -92,7 +93,17 @@ export const LiveStudio: React.FC<{
     return () => window.clearInterval(timer);
   }, []);
   useEffect(() => listenFollowerCount(host.id, count => setFollowers(value => ({ start: value.start ?? count, now: count }))), [host.id]);
-  const newFollowers = Math.max(0, followers.now - (followers.start ?? followers.now));
+  // The live's real numbers, counted on the server every 30 s while the Analytics column is on screen.
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia?.('(min-width: 1024px)');
+    if (!query) return;
+    const change = () => setWide(query.matches);
+    query.addEventListener?.('change', change);
+    return () => query.removeEventListener?.('change', change);
+  }, []);
+  const { stats, error: statsError } = useLiveStats(streamId, wide || tab === 'analytics');
+  const newFollowers = stats?.newFollowers ?? Math.max(0, followers.now - (followers.start ?? followers.now));
   useEffect(() => { onNewFollowers?.(newFollowers); }, [newFollowers, onNewFollowers]);
   // Top products sold: Marketplace orders for this live's items since it started (checked every minute).
   const productKey = productIds.join(',');
@@ -172,6 +183,7 @@ export const LiveStudio: React.FC<{
           <LiveHostTools streamId={streamId} comments={comments} room={room} features={features} productIds={productIds} getCameraTrack={getCameraTrack} previewEl={previewEl} onMessage={onMessage} />
         </div>
       </section>
+      <LiveDetailsCard streamId={streamId} hostId={host.id} title={live?.title || title} description={live?.description || ''} onMessage={onMessage} />
     </div>
   );
 
@@ -276,20 +288,17 @@ export const LiveStudio: React.FC<{
           })}</ul>}
         </div>
       </Card>
+      <LivePeopleCard streamId={streamId} hostId={host.id} cohosts={cohosts} onMessage={onMessage} />
     </div>
   );
 
   const analyticsColumn = (
     <div className="space-y-3">
-      <Card title="Live viewers now" right={<span className="flex items-center gap-1 text-xs text-[#65676B]"><Users size={13} />Peak {compact(Math.max(Number(live?.peakViewers || 0), viewersNow))}</span>}>
+      <Card title="Live viewers now" right={<span className="flex items-center gap-1 text-xs text-[#65676B]"><Users size={13} />Peak {compact(Math.max(Number(live?.peakViewers || 0), stats?.peakViewers || 0, viewersNow))}</span>}>
         <p className="text-4xl font-bold text-[#1A1A1A]" aria-label="Live viewers now">{compact(viewersNow)}</p>
         <Sparkline points={samples} />
       </Card>
-      <section className="grid grid-cols-2 gap-3">
-        {([['Total views', live?.totalViews || 0], ['New followers', newFollowers], ['Likes', live?.likesCount || 0], ['Shares', live?.sharesCount || 0]] as const).map(([label, value]) => (
-          <div key={label} className="rounded-lg border border-[#DADDE1] bg-white p-3"><p className="text-xs text-[#65676B]">{label}</p><p className="mt-0.5 text-xl font-bold">{compact(Number(value))}</p></div>
-        ))}
-      </section>
+      <LiveStatsGrid stats={stats} error={statsError} live />
       <Card title="Earnings this live">
         <dl className="grid grid-cols-[1fr_auto] gap-y-1.5 text-sm">
           <dt className="text-[#65676B]">Super Chat &amp; Stickers</dt><dd className="font-semibold">{formatLeones(room?.earningsSuperChat || 0)}</dd>
@@ -320,7 +329,7 @@ export const LiveStudio: React.FC<{
       <header className="flex items-center gap-3 border-b border-[#DADDE1] bg-white px-3 py-2.5 sm:px-4">
         <UserAvatar src={host.avatar} name={host.name} size={36} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{title || `${host.name} is live`}</p>
+          <p className="truncate text-sm font-semibold">{live?.title || title || `${host.name} is live`}</p>
           <p className="flex items-center gap-2 text-xs text-[#65676B]"><span className="flex items-center gap-1 rounded bg-[#E41E3F] px-1.5 py-0.5 text-[10px] font-bold uppercase text-white"><Radio size={10} />Live</span><span className="font-mono">{clockOf(now - startedAt)}</span><span>· {compact(viewersNow)} watching</span>{isObs && <span>· OBS</span>}</p>
         </div>
         <button type="button" onClick={() => setConfirmEnd(true)} className="hidden h-9 rounded-lg bg-[#E41E3F] px-4 text-sm font-semibold text-white sm:block">End Live</button>

@@ -17,6 +17,8 @@ import type {
   LiveComment,
   LiveAccessRequest,
   LiveAccessMode,
+  LivePeople,
+  LiveStats,
   ReactionType,
   Page,
   PagePost,
@@ -1687,6 +1689,12 @@ export const api = {
   async reportLiveComment(streamId: string, commentId: string, reason: string): Promise<void> {
     const res = await fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/comments/${encodeURIComponent(commentId)}/report`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ reason }) });
     await readResponse(res, 'Could not send the report. Please try again.');
+  },
+
+  /** Host only: the live's real numbers (and, with people, who is watching / banned / timed out). */
+  async liveStats(streamId: string, people = false): Promise<{ stats: LiveStats; people?: LivePeople }> {
+    const res = await fetch(apiUrl(`/api/live/stats?streamId=${encodeURIComponent(streamId)}${people ? '&people=1' : ''}`), { headers: await getVercelLiveHeaders(), cache: 'no-store' });
+    return readResponse(res, 'Could not load the live numbers');
   },
 
   /** Live interactions (pin, slow mode, polls, Q&A, shop, guests, co-hosts, Super Chat / Gifts). */

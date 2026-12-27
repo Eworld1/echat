@@ -10,6 +10,7 @@ import { formatLeones } from '../../config/liveMoney';
 import type { LiveRecord, LiveReplay, User } from '../../types';
 import { LiveConfirm } from './LiveConfirm';
 import { friendlyError } from '../../services/friendlyError';
+import { LiveStatsGrid, useLiveStats, watchText } from './LiveHostPanel';
 
 const durationText = (ms: number) => {
   const total = Math.max(0, Math.round(ms / 1000));
@@ -82,7 +83,10 @@ export const LiveEndSummary: React.FC<{
   const [busy, setBusy] = useState(false);
   const replay: LiveReplay | undefined = live?.replay;
   const saving = progress?.phase === 'saving';
-  const durationSec = live?.summary?.durationSec || fallback?.durationSec || (live?.endedAt && live.startedAt ? Math.round((live.endedAt - live.startedAt) / 1000) : 0);
+  // The server's final numbers (saved when the live ended; counted on request for lives before that existed).
+  const counted = useLiveStats(streamId, Boolean(live) && live?.isActive !== true && !live?.stats, 0);
+  const finalStats = live?.stats || counted.stats;
+  const durationSec = finalStats?.durationSec || live?.summary?.durationSec || fallback?.durationSec || (live?.endedAt && live.startedAt ? Math.round((live.endedAt - live.startedAt) / 1000) : 0);
   const stats: Array<[string, string]> = [
     ['Total views', compact(Number(live?.totalViews || 0))],
     ['Peak viewers', compact(Number(live?.peakViewers || 0))],
@@ -136,9 +140,12 @@ export const LiveEndSummary: React.FC<{
           <button type="button" onClick={close} aria-label="Close summary" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white"><X size={20} /></button>
         </header>
 
-        <section className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Live results">
-          {stats.map(([label, value]) => <div key={label} className="rounded-lg border border-[#DADDE1] bg-white p-3"><p className="text-xs text-[#65676B]">{label}</p><p className="mt-0.5 text-xl font-bold">{value}</p></div>)}
+        {finalStats ? <section className="mt-4" aria-label="Live results">
+          <LiveStatsGrid stats={finalStats} wide extra={[['Duration', durationText(durationSec * 1000)], ['Total earnings', formatLeones(Number(live?.room?.earnings || 0))]]} />
         </section>
+        : <section className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Live results">
+          {stats.map(([label, value]) => <div key={label} className="rounded-lg border border-[#DADDE1] bg-white p-3"><p className="text-xs text-[#65676B]">{label}</p><p className="mt-0.5 text-xl font-bold">{value}</p></div>)}
+        </section>}
 
         <section className="mt-4 rounded-lg border border-[#DADDE1] bg-white p-4" aria-label="Replay">
           <h3 className="flex items-center gap-2 text-sm font-semibold"><Film size={16} />Replay</h3>
@@ -233,14 +240,15 @@ export const LiveAnalyticsTable: React.FC<{ host: Pick<User, 'id' | 'name' | 'av
       <h2 className="flex items-center gap-2 text-base font-semibold"><BarChart3 size={18} />Your lives</h2>
       {lives === null ? <p className="mt-3 text-sm text-[#65676B]">Loading…</p> : lives.length === 0 ? <p className="mt-3 text-sm text-[#65676B]">No past lives yet. Your lives show here after they end.</p> : (
         <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[560px] text-left text-sm">
-            <thead><tr className="border-b border-[#E4E6EB] text-xs text-[#65676B]"><th className="py-2 pr-3 font-semibold">Date</th><th className="py-2 pr-3 font-semibold">Title</th><th className="py-2 pr-3 text-right font-semibold">Views</th><th className="py-2 pr-3 text-right font-semibold">Peak</th><th className="py-2 pr-3 text-right font-semibold">Earnings</th><th className="py-2" /></tr></thead>
+          <table className="w-full min-w-[640px] text-left text-sm">
+            <thead><tr className="border-b border-[#E4E6EB] text-xs text-[#65676B]"><th className="py-2 pr-3 font-semibold">Date</th><th className="py-2 pr-3 font-semibold">Title</th><th className="py-2 pr-3 text-right font-semibold">Views</th><th className="py-2 pr-3 text-right font-semibold">Peak</th><th className="py-2 pr-3 text-right font-semibold">Watch time</th><th className="py-2 pr-3 text-right font-semibold">Earnings</th><th className="py-2" /></tr></thead>
             <tbody>
               {lives.map(live => <tr key={live.id} className="border-b border-[#F0F2F5] last:border-0">
                 <td className="whitespace-nowrap py-2.5 pr-3 text-[#65676B]">{new Date(live.startedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</td>
                 <td className="max-w-[220px] truncate py-2.5 pr-3 font-semibold">{live.title || 'Untitled live'}{live.replay?.status === 'ready' && <span className="ml-1.5 rounded bg-[#E7F1EC] px-1.5 py-0.5 text-[10px] font-bold text-[#0B5C3F]">Replay</span>}</td>
                 <td className="py-2.5 pr-3 text-right">{compact(Number(live.totalViews || 0))}</td>
                 <td className="py-2.5 pr-3 text-right">{compact(Number(live.peakViewers || 0))}</td>
+                <td className="whitespace-nowrap py-2.5 pr-3 text-right">{typeof live.stats?.watchMs === 'number' ? watchText(live.stats.watchMs) : '—'}</td>
                 <td className="whitespace-nowrap py-2.5 pr-3 text-right">{formatLeones(Number(live.room?.earnings || 0))}</td>
                 <td className="py-2.5 text-right"><button type="button" onClick={() => setOpenId(live.id)} className="h-8 whitespace-nowrap rounded-md bg-[#E4E6EB] px-3 text-xs font-semibold">View Analytics</button></td>
               </tr>)}

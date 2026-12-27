@@ -85,6 +85,7 @@ export async function startSoftwareLive(ingressId: string, roomName: string, ide
     viewersCount: 0,
     peakViewers: 0,
     reactionsCount: 0,
+    watchTracked: true,
     startedAt: now,
     heartbeatAt: now,
     isActive: true,

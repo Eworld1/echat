@@ -142,6 +142,22 @@ export interface LiveRecord {
   startedAt: number; endedAt?: number; isActive?: boolean;
   viewersCount?: number; peakViewers?: number; totalViews?: number; likesCount?: number; sharesCount?: number;
   room?: LiveRoomState; replay?: LiveReplay; summary?: { newFollowers?: number; durationSec?: number; comments?: number };
+  description?: string; reactionsCount?: number;
+  /** Final numbers counted by the server when the live ended (see LiveStats). */
+  stats?: LiveStats;
+}
+/** A live's real numbers, counted on the server (GET /api/live/stats). null = not recorded / not countable. */
+export interface LiveStats {
+  isActive: boolean; viewersNow: number; peakViewers: number; totalViews: number;
+  watchMs: number | null; avgWatchMs: number | null;
+  comments: number; heldComments: number; reactions: number; likes: number; shares: number;
+  newFollowers: number | null; durationSec: number; at: number;
+}
+export interface LivePeople {
+  watching: Array<{ uid: string; name: string; joinedAt: number }>;
+  banned: Array<{ uid: string; name: string; at: number }>;
+  timedOut: Array<{ uid: string; name: string; until: number }>;
+  moderators: Array<{ uid: string; name: string }>;
 }
 export type LiveCategory = 'Music' | 'Gaming' | 'News' | 'Sports' | 'Education' | 'Comedy' | 'Religion' | 'Business' | 'Talk Show' | 'Other' | 'Just Chatting' | 'Church' | 'Market / Selling';
 /** Engagement features a host turns on in Go Live setup (step 3). */

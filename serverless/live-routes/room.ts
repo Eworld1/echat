@@ -171,6 +171,26 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         break;
       }
       case 'share': await ref.update({ sharesCount: FieldValue.increment(1) }); break;
+      case 'details': {
+        // The host changes the title / description while live (lists and the viewer screen update at once).
+        mustHost();
+        const title = text(body.title, 120);
+        const description = typeof body.description === 'string' ? body.description.trim().slice(0, 2000) : String(live.description || '');
+        if (!title) throw fail(400, 'Add a title.', 'bad-request');
+        await ref.update({ title, description });
+        const pointer = firestore.collection('lives').doc(hostId);
+        const current = (await pointer.get()).data();
+        if (current?.status === 'live' && current.streamId === streamId && current.title !== title) await pointer.update({ title });
+        break;
+      }
+      case 'timeout-clear': {
+        mustAllow('timeout');
+        const uid = text(body.userId, 128);
+        if (!/^[\w-]{1,128}$/.test(uid)) throw fail(400, 'Choose someone.', 'bad-request');
+        // The chat server's listener on liveTimeouts sees this at once and lets them chat again.
+        await firestore.collection('liveTimeouts').doc(`${streamId}_${uid}`).delete();
+        break;
+      }
       case 'chat-settings': {
         mustAllow('filter');
         const update: Record<string, unknown> = {};
@@ -297,6 +317,16 @@ async function handleAfterLive(action: string, body: Record<string, unknown>, re
   if (action === 'replay-delete') {
     if (!isHost) throw fail(403, 'Only the host can do this.', 'not-host');
     await ref.update({ 'replay.status': 'deleted', 'replay.pieces': [], 'replay.deletedAt': Date.now() });
+    return { success: true };
+  }
+  if (action === 'unban') {
+    // Lift a ban made from a live (blocks/{hostId}_{userId}, source 'live'). Other blocks are managed in Settings.
+    if (!isHost) throw fail(403, 'Only the host can do this.', 'not-host');
+    const uid = text(body.userId, 128);
+    if (!/^[\w-]{1,128}$/.test(uid)) throw fail(400, 'Choose someone.', 'bad-request');
+    const block = firestore.collection('blocks').doc(`${String(live.hostId)}_${uid}`);
+    const snap = await block.get();
+    if (snap.exists && snap.get('source') === 'live' && snap.get('blockerId') === live.hostId) await block.delete();
     return { success: true };
   }
   if (action === 'summary-save') {

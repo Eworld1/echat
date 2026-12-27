@@ -1,6 +1,6 @@
 import { TokenVerifier, WebhookReceiver } from 'livekit-server-sdk';
 import type { ApiRequest, ApiResponse } from '../live.js';
-import { handleError, hostLiveRef, lives, LIVE_HEARTBEAT_STALE_MS, markLiveEnded, recountLiveViewers, requireLiveKit, sendJson } from '../live.js';
+import { creditWatchTime, handleError, hostLiveRef, lives, LIVE_HEARTBEAT_STALE_MS, markLiveEnded, recountLiveViewers, requireLiveKit, sendJson } from '../live.js';
 import { RTMP_IDENTITY_PREFIX, RTMP_ROOM_PREFIX, syncRtmpLives, uidFromIngress } from '../rtmp-sync.js';
 
 /**
@@ -94,7 +94,7 @@ async function removeViewer(roomName: string, identity: string) {
       if (current?.status === 'live' && current.streamId === doc.id) await pointer.update({ updatedAt: Date.now() - LIVE_HEARTBEAT_STALE_MS - 1 });
       continue;
     }
-    await doc.ref.collection('viewers').doc(identity).delete();
+    await creditWatchTime(doc.id, identity, data, { remove: true });
     await recountLiveViewers(doc.id, data);
   }
 }

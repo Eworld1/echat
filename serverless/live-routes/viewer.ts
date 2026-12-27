@@ -1,5 +1,5 @@
 import type { ApiRequest, ApiResponse } from '../live.js';
-import { applyLiveCors, handleError, handleLiveOptions, lives, recountLiveViewers, sendJson, verifyLiveUser } from '../live.js';
+import { applyLiveCors, creditWatchTime, handleError, handleLiveOptions, lives, recountLiveViewers, sendJson, verifyLiveUser } from '../live.js';
 
 /**
  * POST /api/live/viewer/join and /api/live/viewer/leave  { streamId }
@@ -23,6 +23,8 @@ export function viewerPresence(action: 'join' | 'leave') {
       if (action === 'join' && live.isActive !== true) return sendJson(res, 410, { error: 'This live has ended.', code: 'live-ended' });
       if (live.hostId === user.uid) return sendJson(res, 200, { success: true, viewersCount: Number(live.viewersCount || 0) });
       const viewer = ref.collection('viewers').doc(user.uid);
+      // Watch time: a refresh (join while still "watching") or a leave adds the time since joinedAt.
+      await creditWatchTime(streamId, user.uid, live, { remove: action === 'leave' });
       if (action === 'join') {
         await viewer.set({ uid: user.uid, name: user.name, joinedAt: Date.now() });
         // Total views = different people who watched (a refresh is not a new view).
@@ -33,7 +35,6 @@ export function viewerPresence(action: 'join' | 'leave') {
           await ref.update({ totalViews: FieldValue.increment(1) });
         }
       }
-      else await viewer.delete();
       const viewersCount = await recountLiveViewers(streamId, live);
       return sendJson(res, 200, { success: true, viewersCount });
     } catch (error) {

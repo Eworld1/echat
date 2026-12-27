@@ -2,7 +2,7 @@ import { getGoLiveEligibility } from '../src/config/featureFlags.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import type { App } from 'firebase-admin/app';
-import type { CollectionReference, Firestore } from 'firebase-admin/firestore';
+import type { CollectionReference, DocumentData, Firestore } from 'firebase-admin/firestore';
 import { AccessToken, RoomServiceClient, TwirpError } from 'livekit-server-sdk';
 import { importX509, jwtVerify, type JWTPayload } from 'jose';
 import { resolveLiveCreatedAt } from './live-age.js';
@@ -217,6 +217,14 @@ export async function recountLiveViewers(streamId: string, known?: Record<string
   if (!data) return count;
   const update = viewerCountUpdate(data, count);
   if (update && Date.now() - Number(data.viewersCountAt || 0) >= LIVE_VIEWER_COUNT_WRITE_MS) await ref.update(update);
+  // The exact peak, kept in a small record no screen listens to (the live's own record may skip a short peak).
+  if (count > Number(data.peakViewers || 0)) {
+    const peakRef = ref.collection('meta').doc('peak');
+    await requireFirestore().runTransaction(async tx => {
+      const stored = Number((await tx.get(peakRef)).get('peakViewers') || 0);
+      if (count > stored) tx.set(peakRef, { peakViewers: count, at: Date.now() }, { merge: true });
+    }).catch(error => console.warn('[Vercel Live API] peak not saved', error instanceof Error ? error.message : error));
+  }
   return count;
 }
 
@@ -232,8 +240,121 @@ export async function markLiveEnded(streamId: string, reason: string): Promise<v
   const snapshot = await ref.get();
   if (!snapshot.exists) return;
   const data = snapshot.data() || {};
-  if (data.isActive === true) await ref.update({ isActive: false, endedAt: Date.now(), endedReason: reason });
+  if (data.isActive === true) {
+    const endedAt = Date.now();
+    await ref.update({ isActive: false, endedAt, endedReason: reason });
+    // Watch time of people still watching ends with the live; the final numbers are kept on the live.
+    await finishLiveStats(streamId, { ...data, isActive: false, endedAt }).catch(error => console.warn('[Vercel Live API] final live numbers failed', error instanceof Error ? error.message : error));
+  }
   await endHostLive(String(data.hostId || ''), streamId, reason);
+}
+
+/* ------------------------------------------------------------------ live numbers (host analytics) */
+/**
+ * Watch time: each viewer's presence doc (viewers/{uid}) holds when the current watching started (joinedAt).
+ * When they leave (or LiveKit says they left, or the live ends) that time is added to seen/{uid}.watchMs.
+ * Only those small docs are written: no viewer listens to them, so this costs no extra reads for anyone.
+ * Lives started before this was built have no `watchTracked` and show no watch time (never a guess).
+ */
+export async function creditWatchTime(streamId: string, uid: string, live: Record<string, unknown>, opts: { remove?: boolean; restart?: boolean } = {}): Promise<number> {
+  const ref = requireFirestore().collection('liveStreams').doc(streamId);
+  const viewer = ref.collection('viewers').doc(uid);
+  const snap = await viewer.get();
+  if (!snap.exists) return 0;
+  const now = Date.now();
+  const until = live.isActive === true ? now : Math.min(now, Number(live.endedAt || now));
+  const watched = Math.max(0, until - Number(snap.get('joinedAt') || until));
+  if (watched && live.watchTracked === true) {
+    const { FieldValue } = await import('firebase-admin/firestore');
+    await ref.collection('seen').doc(uid).set({ watchMs: FieldValue.increment(watched) }, { merge: true });
+  }
+  if (opts.remove) await viewer.delete();
+  else if (opts.restart) await viewer.update({ joinedAt: now });
+  return watched;
+}
+
+export interface LiveStats {
+  isActive: boolean;
+  viewersNow: number;
+  peakViewers: number;
+  totalViews: number;
+  /** null: this live started before watch time was recorded. */
+  watchMs: number | null;
+  avgWatchMs: number | null;
+  comments: number;
+  heldComments: number;
+  reactions: number;
+  likes: number;
+  shares: number;
+  /** People who started following during the live and still follow. null: could not be counted. */
+  newFollowers: number | null;
+  durationSec: number;
+  at: number;
+}
+
+/** The host's numbers for one live, counted on the server from the real records (aggregation reads only). */
+export async function computeLiveStats(streamId: string, live: DocumentData): Promise<LiveStats> {
+  const database = requireFirestore();
+  const { AggregateField } = await import('firebase-admin/firestore');
+  const ref = database.collection('liveStreams').doc(streamId);
+  const now = Date.now();
+  const startedAt = Number(live.startedAt || now);
+  const until = live.isActive === true ? now : Number(live.endedAt || now);
+  const tracked = live.watchTracked === true;
+  const [present, seen, comments, held, followers, peak] = await Promise.all([
+    ref.collection('viewers').aggregate({ count: AggregateField.count(), joined: AggregateField.sum('joinedAt') }).get(),
+    tracked ? ref.collection('seen').aggregate({ watch: AggregateField.sum('watchMs') }).get() : Promise.resolve(null),
+    ref.collection('comments').count().get(),
+    ref.collection('comments').where('held', '==', true).count().get(),
+    live.hostId
+      ? database.collection('followers').where('followingId', '==', String(live.hostId)).where('createdAt', '>=', startedAt).where('createdAt', '<=', until).count().get()
+        .then(result => result.data().count as number)
+        .catch(error => { console.warn('[Vercel Live API] new followers count failed (index missing?)', error instanceof Error ? error.message : error); return null; })
+      : Promise.resolve(0),
+    ref.collection('meta').doc('peak').get().then(snap => Number(snap.get('peakViewers') || 0)).catch(() => 0)
+  ]);
+  const viewersNow = live.isActive === true ? Number(present.data().count || 0) : 0;
+  // People still watching: their time so far (count × now − sum of their start times).
+  const open = live.isActive === true ? Math.max(0, viewersNow * now - Number(present.data().joined || 0)) : 0;
+  const totalViews = Number(live.totalViews || 0);
+  const watchMs = tracked ? Math.round(Number(seen?.data().watch || 0) + open) : null;
+  return {
+    isActive: live.isActive === true,
+    viewersNow,
+    peakViewers: Math.max(Number(live.peakViewers || 0), peak, viewersNow),
+    totalViews,
+    watchMs,
+    avgWatchMs: watchMs === null ? null : totalViews ? Math.round(watchMs / totalViews) : 0,
+    comments: Number(comments.data().count || 0),
+    heldComments: Number(held.data().count || 0),
+    reactions: Number(live.reactionsCount || 0),
+    likes: Number(live.likesCount || 0),
+    shares: Number(live.sharesCount || 0),
+    newFollowers: followers,
+    durationSec: Math.max(0, Math.round((until - startedAt) / 1000)),
+    at: now
+  };
+}
+
+/** The live ended: add the watch time of everyone still watching (up to the end) and keep the final numbers. */
+export async function finishLiveStats(streamId: string, live: DocumentData): Promise<void> {
+  const ref = requireFirestore().collection('liveStreams').doc(streamId);
+  const endedAt = Number(live.endedAt || Date.now());
+  const watching = await ref.collection('viewers').get();
+  if (live.watchTracked === true && watching.size) {
+    const { FieldValue } = await import('firebase-admin/firestore');
+    for (let start = 0; start < watching.docs.length; start += 200) { // a batch holds at most 500 writes
+      const batch = requireFirestore().batch();
+      for (const item of watching.docs.slice(start, start + 200)) {
+        const watched = Math.max(0, endedAt - Number(item.get('joinedAt') || endedAt));
+        if (watched) batch.set(ref.collection('seen').doc(item.id), { watchMs: FieldValue.increment(watched) }, { merge: true });
+        batch.update(item.ref, { joinedAt: endedAt }); // counted: a late "leave" adds nothing more
+      }
+      await batch.commit();
+    }
+  }
+  const stats = await computeLiveStats(streamId, live);
+  await ref.update({ stats });
 }
 
 /** End one broadcast everywhere: LiveKit room closed (viewers disconnect), liveStreams + lives/{hostId} ended. */

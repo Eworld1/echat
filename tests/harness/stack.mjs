@@ -98,7 +98,7 @@ async function buildLiveFunctions() {
 }
 
 /** Production sends these /api/live/* calls to Vercel on the website's own address (src/services/apiBase.ts). */
-const VERCEL_LIVE = /^\/api\/live\/(auth|start|end|heartbeat|like|current|watch|publish|stream-key(?:\/reset)?|viewer\/(?:join|leave)|react|status|rtmp-details|rtmp-status|schedule|room|rejoin|webhook)(?:\?|$)/;
+const VERCEL_LIVE = /^\/api\/live\/(auth|start|end|heartbeat|like|current|watch|publish|stream-key(?:\/reset)?|viewer\/(?:join|leave)|react|status|rtmp-details|rtmp-status|schedule|room|rejoin|stats|webhook)(?:\?|$)/;
 
 function serveStatic(dir, port, livePort = 0) {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
