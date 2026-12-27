@@ -81,7 +81,11 @@ describe('Echat Live final check: phone + computer, real video (local LiveKit)',
       for (const side of [P, D]) assert.ok(await waitFor(async () => (await shownCount(side.page)) === 2, 8000), `count 2 (got ${await shownCount(side.page)})`);
       assert.equal((await saved()).filter(text => text === phoneText).length, 1, 'saved once');
 
-      // 11. Too fast (under 2 s): refused by the server, told why, words kept; a little later it goes once.
+      // 11. Too fast (under 2 s): two comments back to back. The first goes; the second is refused by the server,
+      // told why, words kept; a little later it goes once. (Back to back, so a slow computer can't make it "not fast".)
+      await sleep(2300);
+      await say(D, 'Burst one');
+      assert.ok(await waitFor(async () => (await D.page.$eval(`${pane} input[aria-label="Add a comment"]`, el => el.value)) === '', 8000), 'the first one is sent');
       await say(D, 'Second one quickly');
       assert.ok(await waitFor(async () => /too fast|wait \d+s/i.test(await bodyText(D.page)), 8000), `told it was too fast\n${(await bodyText(D.page)).slice(-300)}`);
       assert.equal(await D.page.$eval(`${pane} input[aria-label="Add a comment"]`, el => el.value), 'Second one quickly', 'the words stay in the box');
@@ -89,7 +93,7 @@ describe('Echat Live final check: phone + computer, real video (local LiveKit)',
       await sleep(2300);
       await D.page.click(`${pane} button[aria-label="Send comment"]`);
       assert.ok(await waitFor(async () => (await saved()).filter(text => text === 'Second one quickly').length === 1, 10000), 'sent once after waiting');
-      for (const side of [P, D]) assert.ok(await waitFor(async () => (await shownCount(side.page)) === 3, 8000), 'count 3');
+      for (const side of [P, D]) assert.ok(await waitFor(async () => (await shownCount(side.page)) === 4, 8000), 'count 4');
 
       // 9. The host pins the phone viewer's comment from the studio; both viewers see it pinned.
       assert.ok(await H.page.evaluate(text => { const line = [...document.querySelectorAll('[data-testid=studio-comment]')].find(el => el.innerText.includes(text)); line?.closest('button')?.click(); return Boolean(line); }, phoneText), 'open the comment in the studio');
@@ -107,7 +111,7 @@ describe('Echat Live final check: phone + computer, real video (local LiveKit)',
       assert.ok(await waitFor(async () => !(await saved()).includes(phoneText), 10000), 'removed on the server');
       assert.ok(await waitFor(async () => !(await lineWith(P.page, phoneText)), 10000), 'gone from the phone');
       assert.ok(await waitFor(async () => !(await studioHas(H.page, phoneText)), 10000), 'gone from the host studio');
-      for (const side of [P, D]) assert.ok(await waitFor(async () => (await shownCount(side.page)) === 2, 8000), 'count back to 2');
+      for (const side of [P, D]) assert.ok(await waitFor(async () => (await shownCount(side.page)) === 3, 8000), 'count back to 3');
 
       // 14. Full screen on the phone: tap the video for the controls, Full screen, then back.
       await P.page.click('button[aria-label="Close comments"]');
@@ -139,7 +143,7 @@ describe('Echat Live final check: phone + computer, real video (local LiveKit)',
       // 16. The host's numbers are the saved ones: 2 people watched, comments = what is saved now.
       const statValue = label => H.page.$eval(`[data-testid=live-stat][data-label="${label}"] [data-testid=live-stat-value]`, el => el.textContent).catch(() => '');
       const savedCount = (await saved()).length;
-      assert.equal(savedCount, 3);
+      assert.equal(savedCount, 4);
       const server = (await liveFn(host, `stats?streamId=${streamId}`)).json?.stats;
       assert.equal(server?.totalViews, 2, `server: 2 viewers (${JSON.stringify(server)})`);
       assert.equal(server?.comments, savedCount, 'server comment count = saved comments');

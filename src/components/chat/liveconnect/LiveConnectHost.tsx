@@ -10,6 +10,7 @@ import { useBackButton } from '../../../hooks/useBackButton';
 import { UserAvatar } from '../../UserAvatar';
 
 const LiveConnectScreen = React.lazy(() => loadLiveScreen().then(module => ({ default: module.LiveConnectScreen })));
+const MenuGoLive = React.lazy(() => import('./MenuGoLive').then(module => ({ default: module.MenuGoLive })));
 const GREEN = '#0B5C3F';
 
 /**
@@ -88,13 +89,14 @@ const LiveAlerts: React.FC<{ busy: boolean }> = ({ busy }) => {
 
 const LiveSessionView: React.FC<{ session: LiveConnectSession }> = ({ session }) => {
   if (session.stage === 'setup') return <GoLiveSheet key={session.key} session={session} />;
+  if (session.stage === 'menu-setup') return <Suspense fallback={null}><MenuGoLive key={session.key} /></Suspense>;
   if (session.stage === 'summary') return <LiveSummaryScreen live={session.live} summary={session.summary} />;
   if (session.stage === 'ended') return <LiveEndedScreen live={session.live} reason={session.reason} />;
   if (!session.entry) return <OpeningLive key={session.key} role={session.role} error={session.error} />;
   const entry = session.entry;
   return (
     <Suspense fallback={<OpeningLive role={session.role} />}>
-      <LiveConnectScreen key={entry.live.id} entry={entry} chatName={session.chatName} onEnded={result => {
+      <LiveConnectScreen key={entry.live.id} entry={entry} chatName={session.chatName} start={session.start} onEnded={result => {
         if (result.summary) setLiveSession({ stage: 'summary', key: newLiveKey(), live: result.live, summary: result.summary });
         else if (session.role === 'viewer' && result.note) setLiveSession({ stage: 'ended', key: newLiveKey(), live: result.live, reason: result.note });
         else closeLiveSession();
@@ -216,7 +218,7 @@ const LiveSummaryScreen: React.FC<{ live: LiveInfo; summary: LiveSummary }> = ({
     [<Clock key="i" size={20} />, 'Duration', minutesText(summary.durationMs), 'summary-duration'],
     [<Users key="i" size={20} />, 'People who watched', String(summary.viewersJoined), 'summary-viewers'],
     [<Eye key="i" size={20} />, 'Most watching at once', String(summary.peakWatching), 'summary-peak'],
-    [<Radio key="i" size={20} />, 'People who could watch', String(summary.allowedViewers), 'summary-allowed'],
+    [<Radio key="i" size={20} />, live.audience === 'link' ? 'Friends told it started' : 'People who could watch', String(summary.allowedViewers), 'summary-allowed'],
     ...(typeof summary.comments === 'number' ? [[<MessageCircle key="i" size={20} />, 'Comments', String(summary.comments), 'summary-comments'] as [React.ReactNode, string, string, string]] : []),
     ...(typeof summary.reactions === 'number' ? [[<Heart key="i" size={20} />, 'Reactions', String(summary.reactions), 'summary-reactions'] as [React.ReactNode, string, string, string]] : []),
     ...(summary.guests ? [[<UserPlus key="i" size={20} />, 'People on camera with you', String(summary.guests), 'summary-guests'] as [React.ReactNode, string, string, string]] : []),

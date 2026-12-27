@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DisconnectReason, Room, RoomEvent, Track, type LocalVideoTrack, type Participant, type RemoteTrack } from 'livekit-client';
 import { Eye, Flag, Mic, MicOff, MoreVertical, Pause, Play, Share2, SwitchCamera, UserMinus, UserPlus, Video, VideoOff, Volume2, X } from 'lucide-react';
-import { liveConnectApi, LIVE_CONNECT_EVENT, type LiveConnectNews, type LiveEntry, type LiveGuestNews, type LiveInfo, type LivePerson, type LiveSummary } from '../../../services/liveConnect';
+import { liveConnectApi, LIVE_CONNECT_EVENT, type LiveConnectNews, type LiveEntry, type LiveGuestNews, type LiveInfo, type LivePerson, type LiveStartChoice, type LiveSummary } from '../../../services/liveConnect';
 import { friendlyError } from '../../../services/friendlyError';
 import { useBackButton } from '../../../hooks/useBackButton';
 import { UserAvatar } from '../../UserAvatar';
@@ -21,6 +21,8 @@ export interface LiveConnectScreenProps {
   chatName: string;
   /** Broadcaster ended: the summary. Viewer: closed (note = why). */
   onEnded: (result: { summary?: LiveSummary; live: LiveInfo; note?: string }) => void;
+  /** Broadcaster from the ⋮ menu preview: camera side and microphone / camera as chosen there. */
+  start?: LiveStartChoice;
 }
 
 type LinkState = 'connecting' | 'connected' | 'reconnecting';
@@ -37,7 +39,7 @@ const cameraOf = (participant?: Participant) => {
   return { publication: camera, track: camera?.track && !camera.isMuted ? camera.track : null };
 };
 
-export const LiveConnectScreen: React.FC<LiveConnectScreenProps> = ({ entry, chatName, onEnded }) => {
+export const LiveConnectScreen: React.FC<LiveConnectScreenProps> = ({ entry, chatName, onEnded, start }) => {
   const host = entry.role === 'host';
   const [info, setInfo] = useState<LiveInfo>(entry.live);
   const live = info;
@@ -54,7 +56,7 @@ export const LiveConnectScreen: React.FC<LiveConnectScreenProps> = ({ entry, cha
   const [audienceOpen, setAudienceOpen] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [ending, setEnding] = useState(false);
-  const [facing, setFacing] = useState<'user' | 'environment'>('user');
+  const [facing, setFacing] = useState<'user' | 'environment'>(start?.facing || 'user');
   const facingRef = useRef(facing);
   facingRef.current = facing;
   const [now, setNow] = useState(Date.now());
@@ -78,7 +80,7 @@ export const LiveConnectScreen: React.FC<LiveConnectScreenProps> = ({ entry, cha
   const [answering, setAnswering] = useState(false);
   const amGuest = !host && Boolean(myId) && info.guest?.id === myId;
   const onCameraRef = useRef(host);
-  const wantRef = useRef({ cam: true, mic: true });
+  const wantRef = useRef({ cam: start?.cam ?? true, mic: start?.mic ?? true });
   const [pausing, setPausing] = useState(false);
 
   const finish = useCallback((result: { summary?: LiveSummary; live: LiveInfo; note?: string }) => {
@@ -168,6 +170,8 @@ export const LiveConnectScreen: React.FC<LiveConnectScreenProps> = ({ entry, cha
     roomRef.current = room;
     let cancelled = false;
     const count = () => { if (host) peakRef.current = Math.max(peakRef.current, room.remoteParticipants.size); refresh(); };
+    // The broadcaster sees people come and go ("Ama joined", "Ama left").
+    const cameAndWent = (verb: 'joined' | 'left') => (person: Participant) => { if (host && person.identity !== myId) setToast(`${person.name || 'Someone'} ${verb}`); };
     // Only sound that is really still coming in keeps playing (a guest off camera, someone gone: their sound goes).
     const tidySound = () => {
       const current = new Set<string>();
@@ -178,7 +182,7 @@ export const LiveConnectScreen: React.FC<LiveConnectScreenProps> = ({ entry, cha
       });
     };
     room
-      .on(RoomEvent.ParticipantConnected, count).on(RoomEvent.ParticipantDisconnected, () => { tidySound(); count(); })
+      .on(RoomEvent.ParticipantConnected, person => { cameAndWent('joined')(person); count(); }).on(RoomEvent.ParticipantDisconnected, person => { cameAndWent('left')(person); tidySound(); count(); })
       .on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
         if (track.kind === Track.Kind.Audio && audioBox.current) { const element = track.attach(); element.muted = Boolean(infoRef.current.paused); audioBox.current.appendChild(element); }
         refresh();

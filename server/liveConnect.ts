@@ -52,7 +52,10 @@ export interface LiveConnectDeps {
 export interface LiveComment { id: string; seq: number; clientId: string; userId: string; text: string; at: number; deleted?: boolean }
 export const LIVE_REACTIONS = ['❤️', '👍', '😂', '😮', '👏', '🔥'] as const;
 
-export type LiveSource = { kind: 'dm'; partnerId: string } | { kind: 'group'; groupId: string };
+/** dm / group: from a chat. menu: from Chats ⋮ > Go live, not tied to a chat (who can watch: `audience`). */
+export type LiveSource = { kind: 'dm'; partnerId: string } | { kind: 'group'; groupId: string } | { kind: 'menu' };
+/** A ⋮ menu live: my accepted friends, or also anyone signed in who has the link. (Private never reaches the server.) */
+export type LiveAudience = 'friends' | 'link';
 export interface LiveSeat { joinedAt: number; leftAt?: number; watching: boolean }
 export interface LiveBroadcast {
   id: string;
@@ -60,6 +63,8 @@ export interface LiveBroadcast {
   hostId: string;
   title: string;
   source: LiveSource;
+  /** ⋮ menu lives only. */
+  audience?: LiveAudience;
   /** People in the chat can watch. */
   includeChat: boolean;
   /** Viewers may invite their own friends (the broadcaster chose it). */
@@ -117,14 +122,23 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
   /** Everyone allowed to watch (the broadcaster not included). */
   const audienceOf = (live: LiveBroadcast): string[] => {
     const ids = new Set<string>(live.invited);
-    if (live.includeChat) {
+    // ⋮ menu live: all my accepted friends (Friends and Link access alike; they are the ones told it started).
+    if (live.source.kind === 'menu') for (const id of db.getUserById(live.hostId)?.friends || []) ids.add(id);
+    if (live.includeChat && live.source.kind !== 'menu') {
       if (live.source.kind === 'dm') ids.add(live.source.partnerId);
       else for (const id of db.getChatGroup(live.source.groupId)?.members || []) ids.add(id);
     }
     ids.delete(live.hostId);
     return [...ids].filter(id => !deps.isBlockedBetween(live.hostId, id) && !live.removed.includes(id));
   };
-  const mayWatch = (live: LiveBroadcast, userId: string) => userId === live.hostId || audienceOf(live).includes(userId);
+  /**
+   * Who may watch. Link access: also anyone signed in who has the link (never someone in a block with the
+   * broadcaster, never someone they removed). Having a Friends-only live's link gives nothing.
+   */
+  const mayWatch = (live: LiveBroadcast, userId: string) => userId === live.hostId || audienceOf(live).includes(userId)
+    || (live.audience === 'link' && Boolean(db.getUserById(userId)) && !deps.isBlockedBetween(live.hostId, userId) && !live.removed.includes(userId));
+  /** Lives shown to me (Live now, banners): only lives meant for me; a link live is never advertised to strangers. */
+  const listedFor = (live: LiveBroadcast, userId: string) => userId === live.hostId || audienceOf(live).includes(userId);
   const watching = (live: LiveBroadcast) => Object.entries(live.seats).filter(([id, seat]) => seat.watching && id !== live.hostId).map(([id]) => id);
 
   const person = (id: string) => { const user = db.getUserById(id); return { id, name: user?.name || 'Echat member', avatar: realAvatar(user?.avatar) || '' }; };
@@ -132,7 +146,8 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
   const present = (live: LiveBroadcast) => ({
     id: live.id, title: live.title, host: person(live.hostId), startedAt: live.startedAt,
     ...(live.endedAt ? { endedAt: live.endedAt, endReason: live.endReason } : {}),
-    source: live.source.kind === 'group' ? { kind: 'group', groupId: live.source.groupId, groupName: db.getChatGroup(live.source.groupId)?.name || 'Group' } : { kind: 'dm', partnerId: live.source.partnerId },
+    source: live.source.kind === 'group' ? { kind: 'group', groupId: live.source.groupId, groupName: db.getChatGroup(live.source.groupId)?.name || 'Group' } : live.source.kind === 'menu' ? { kind: 'menu' } : { kind: 'dm', partnerId: live.source.partnerId },
+    ...(live.audience ? { audience: live.audience } : {}),
     includeChat: live.includeChat,
     allowShare: live.allowShare,
     watchingCount: watching(live).length,
@@ -197,8 +212,10 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     if (counts && !live.endedAt) tellWatchers(live, { type: 'live_connect_reactions', liveId: live.id, counts });
   };
   const tell = (live: LiveBroadcast, data: Record<string, unknown>) => {
-    // Only people allowed to watch (someone removed from the group stops hearing about it).
-    for (const id of new Set([live.hostId, ...audienceOf(live)])) deps.sendToUser(id, data);
+    // Only people allowed to watch (someone removed from the group stops hearing about it), and whoever is
+    // watching now through a link (so they see changes and the end too).
+    const watchingNow = Object.entries(live.seats).filter(([id, seat]) => seat.watching && mayWatch(live, id)).map(([id]) => id);
+    for (const id of new Set([live.hostId, ...audienceOf(live), ...watchingNow])) deps.sendToUser(id, data);
   };
 
   /**
@@ -285,7 +302,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
   /** Lives I may watch now (for the LIVE bar in my chats). */
   app.get('/api/live-connect', (req, res) => {
     const user = authed(req, res); if (!user) return;
-    res.json({ lives: [...lives.values()].filter(live => mayWatch(live, user.id)).map(present), available: Boolean(deps.video()) });
+    res.json({ lives: [...lives.values()].filter(live => listedFor(live, user.id)).map(present), available: Boolean(deps.video()) });
   });
 
   /** Start a live from a chat. */
@@ -297,8 +314,14 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     const kind = (body.source as { kind?: unknown })?.kind;
     const sourceId = String((body.source as { id?: unknown })?.id || '');
     let source: LiveSource;
+    let audience: LiveAudience | undefined;
     const chatPeople = new Set<string>();
-    if (kind === 'group') {
+    if (kind === 'menu') {
+      // Chats ⋮ > Go live: not from a chat. Friends, or Link access (Private stays on the phone: never sent).
+      if (body.audience !== 'friends' && body.audience !== 'link') return res.status(400).json({ error: 'Choose who can watch.' });
+      source = { kind: 'menu' };
+      audience = body.audience;
+    } else if (kind === 'group') {
       const group = ID.test(sourceId) ? db.getChatGroup(sourceId) : undefined;
       if (!group || !group.members.includes(user.id)) return res.status(404).json({ error: 'Group not found' });
       source = { kind: 'group', groupId: group.id };
@@ -311,21 +334,21 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
       chatPeople.add(partner.id);
     } else return res.status(400).json({ error: 'Go live from a chat.' });
 
-    const includeChat = body.includeChat !== false;
+    const includeChat = kind !== 'menu' && body.includeChat !== false;
     const allowShare = body.allowShare === true;
     // Only friends or people in this chat can be added (never a stranger by id).
     const friends = new Set(db.getUserById(user.id)?.friends || []);
     const invited = Array.from(new Set((Array.isArray(body.friendIds) ? body.friendIds : []).map(String)))
       .filter(id => id !== user.id && (friends.has(id) || chatPeople.has(id)) && Boolean(db.getUserById(id)))
       .slice(0, MAX_INVITED);
-    if (!includeChat && !invited.length) return res.status(400).json({ error: 'Choose who can watch.' });
+    if (kind !== 'menu' && !includeChat && !invited.length) return res.status(400).json({ error: 'Choose who can watch.' });
 
     const previous = byHost.get(user.id);
     if (previous && lives.get(previous)) await finish(lives.get(previous)!, 'ended'); // one live at a time
     const id = `live_${crypto.randomBytes(10).toString('hex')}`;
     const now = Date.now();
     const live: LiveBroadcast = {
-      id, room: `echat-live-${id}`, hostId: user.id, title: String(body.title || '').trim().slice(0, 80), source, includeChat, invited,
+      id, room: `echat-live-${id}`, hostId: user.id, title: String(body.title || '').trim().slice(0, 80), source, ...(audience ? { audience } : {}), includeChat, invited,
       startedAt: now, lastAlive: now, seats: { [user.id]: { joinedAt: now, watching: true } }, peakWatching: 0,
       comments: [], seq: 0, commentsTotal: 0, reactionsTotal: 0, removed: [], allowShare, notified: [], guestsEver: [], pausedMs: 0
     };

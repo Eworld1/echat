@@ -1,6 +1,7 @@
 import { PreviewLine } from '../components/chat/ChatIcons';
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CalendarDays, CheckCheck, CirclePlus, Download, Home, Lock, LogOut, Megaphone, MonitorSmartphone, MoreHorizontal, Plus, QrCode, Radio, SendHorizontal, Settings as SettingsIcon, Star, Users } from 'lucide-react';
+import { openMenuGoLive } from '../services/liveConnect';
+import { ArrowLeft, CalendarDays, CheckCheck, CirclePlus, Download, Home, Lock, LogOut, Megaphone, MonitorSmartphone, MoreHorizontal, Plus, QrCode, Radio, RadioTower, SendHorizontal, Settings as SettingsIcon, Star, Users } from 'lucide-react';
 import { useBackButton } from '../hooks/useBackButton';
 import { useUnreadCounts } from '../services/unread';
 import { useStatusCollapse } from './updates/statusCollapse';
@@ -287,6 +288,7 @@ const MessengerHome: React.FC<{ user: User }> = ({ user }) => {
         {tab === 'chats' && <div className="border-b border-slate-200 pb-1.5" data-testid="chats-menu">
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); window.dispatchEvent(new Event(OPEN_NEW_GROUP_EVENT)); }} data-testid="menu-new-group" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Users size={18} /> New group</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('broadcasts'); }} data-testid="menu-broadcast" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Megaphone size={18} /> Broadcast lists</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); openMenuGoLive(); }} data-testid="menu-go-live" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><RadioTower size={18} /> Go live</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('linked-devices'); }} data-testid="menu-linked-devices" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><MonitorSmartphone size={18} /> Linked devices</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setScreen('starred'); }} data-testid="menu-chats-starred" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><Star size={18} /> Starred</button>
           <button type="button" role="menuitem" onClick={readAll} data-testid="menu-read-all" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[#F0F2F5]"><CheckCheck size={18} /> Read all</button>

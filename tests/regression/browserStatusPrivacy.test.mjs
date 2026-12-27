@@ -323,7 +323,7 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
     } finally { await desk.browser.close(); }
   });
 
-  it('Chats ⋮ menu: 7 items; New group, Linked devices (log out the other device), Starred, Events, Read all (both devices clear), Broadcast lists, Settings work (phone + desktop)', async () => {
+  it('Chats ⋮ menu: 8 items; New group, Linked devices (log out the other device), Starred, Events, Read all (both devices clear), Broadcast lists, Settings work (phone + desktop)', async () => {
     const ama = await newAccount('Ama Chats Menu');
     const bai = await newAccount('Bai Chats Menu');
     await befriend(ama, bai);
@@ -339,7 +339,7 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
       await login(page, ama, '/chat?from=echat', 'Chats');
       await openMenu(page);
       assert.deepEqual(await page.$$eval('[data-testid=chats-menu] [role=menuitem]', items => items.filter(item => item.offsetParent).map(item => item.innerText.replace(/\s+/g, ' ').trim())),
-        ['New group', 'Broadcast lists', 'Linked devices', 'Starred', 'Read all', 'Events', 'Settings']);
+        ['New group', 'Broadcast lists', 'Go live', 'Linked devices', 'Starred', 'Read all', 'Events', 'Settings']);
       assert.equal(await page.evaluate(() => [...document.querySelectorAll('[data-testid=updates-menu]')].some(el => el.offsetParent)), false, 'Updates items are not on the Chats menu');
       // The whole menu on every tab: nothing twice (Settings once), Open Echat / Install / Log out once.
       const wholeMenu = () => page.$$eval('[data-testid=header-menu] [role=menuitem]', items => items.filter(item => item.offsetParent).map(item => item.innerText.replace(/\s+/g, ' ').trim()));
@@ -349,7 +349,7 @@ describe('Echat Chat Updates: status privacy and sharing (real browser)', { skip
         assert.equal(new Set(items).size, items.length, `${tabName}: nothing appears twice`);
       };
       const bottomItems = ['Open Echat', 'Install Echat Chat', 'Log out'];
-      await expectMenu('Chats', ['New group', 'Broadcast lists', 'Linked devices', 'Starred', 'Read all', 'Events', 'Settings', ...bottomItems]);
+      await expectMenu('Chats', ['New group', 'Broadcast lists', 'Go live', 'Linked devices', 'Starred', 'Read all', 'Events', 'Settings', ...bottomItems]);
       await page.screenshot({ path: path.join(SHOTS, 'chats-menu-clean-phone.png') });
       for (const [tabId, expected] of [
         ['updates', ['New status', 'Create channel', 'Status privacy', 'Starred', 'Events', 'Settings', ...bottomItems]],

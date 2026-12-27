@@ -7,7 +7,10 @@ import { apiUrl } from './apiBase';
  * and gives each person a ticket for the live's LiveKit room: the broadcaster can send camera and
  * microphone, viewers can only watch (server/liveConnect.ts). Not a call: see services/conference for calls.
  */
-export type LiveSourceRef = { kind: 'dm'; id: string } | { kind: 'group'; id: string };
+/** menu: Chats ⋮ > Go live (not tied to a chat). */
+export type LiveSourceRef = { kind: 'dm'; id: string } | { kind: 'group'; id: string } | { kind: 'menu'; id: '' };
+/** Who can watch a ⋮ menu live. Private never reaches the server (a preview on this phone only). */
+export type LiveAudience = 'friends' | 'link' | 'private';
 export interface LivePerson { id: string; name: string; avatar: string }
 export interface LiveInfo {
   id: string;
@@ -16,7 +19,9 @@ export interface LiveInfo {
   startedAt: number;
   endedAt?: number;
   endReason?: 'ended' | 'host-lost' | 'host-left-group';
-  source: { kind: 'group'; groupId: string; groupName: string } | { kind: 'dm'; partnerId: string };
+  source: { kind: 'group'; groupId: string; groupName: string } | { kind: 'dm'; partnerId: string } | { kind: 'menu' };
+  /** ⋮ menu lives: friends, or link access. */
+  audience?: 'friends' | 'link';
   includeChat: boolean;
   /** Viewers may invite their friends (the broadcaster allowed it). */
   allowShare?: boolean;
@@ -46,7 +51,7 @@ const at = (id: string, rest = '') => `/${encodeURIComponent(id)}${rest}`;
 export const liveConnectApi = {
   /** Lives I may watch now. */
   list: () => call<{ lives: LiveInfo[]; available: boolean }>('', 'GET', undefined, 'Could not check for lives'),
-  start: (input: { source: LiveSourceRef; title: string; includeChat: boolean; friendIds: string[]; allowShare?: boolean }) => call<LiveEntry>('', 'POST', input, 'Could not go live. Please try again.'),
+  start: (input: { source: LiveSourceRef; title: string; includeChat: boolean; friendIds: string[]; allowShare?: boolean; audience?: 'friends' | 'link' }) => call<LiveEntry>('', 'POST', input, 'Could not go live. Please try again.'),
   join: (id: string) => call<LiveEntry>(at(id, '/join'), 'POST', {}, 'Could not open the live. Please try again.'),
   leave: (id: string) => call<{ ok: boolean }>(at(id, '/leave'), 'POST', {}, 'Could not leave'),
   alive: (id: string, peakWatching: number) => call<{ ok: boolean; live: LiveInfo }>(at(id, '/alive'), 'POST', { peakWatching }, 'Lost the live'),
@@ -124,8 +129,10 @@ export interface LivePickPerson { id: string; name: string; avatar?: string }
 export type LiveConnectSession =
   /** Choosing title + who can watch. */
   | { stage: 'setup'; key: number; source: LiveSourceRef; chatName: string; chatPeople: LivePickPerson[]; friends: LivePickPerson[]; friendIds: string[] }
-  /** Live (as broadcaster or viewer). entry null while connecting. */
-  | { stage: 'live'; key: number; role: 'host' | 'viewer'; entry: LiveEntry | null; error?: string; chatName: string }
+  /** Chats ⋮ > Go live: camera preview, title, Friends / Link access / Private. */
+  | { stage: 'menu-setup'; key: number }
+  /** Live (as broadcaster or viewer). entry null while connecting. start: the camera and microphone as chosen in the preview. */
+  | { stage: 'live'; key: number; role: 'host' | 'viewer'; entry: LiveEntry | null; error?: string; chatName: string; start?: LiveStartChoice }
   /** The broadcaster's summary after ending. */
   | { stage: 'summary'; key: number; live: LiveInfo; summary: LiveSummary }
   /** A viewer's "live ended" screen. */
@@ -148,6 +155,18 @@ export function loadLiveScreen() {
   return screenCode;
 }
 
+/** The camera and microphone the broadcaster chose in the preview (carried into the live). */
+export interface LiveStartChoice { facing: 'user' | 'environment'; mic: boolean; cam: boolean }
+
+/** Chats ⋮ > Go live: the preview screen. false when a live is already open on this phone. */
+export function openMenuGoLive(): boolean {
+  if (session && session.stage === 'live') return false;
+  session = { stage: 'menu-setup', key: newLiveKey() };
+  changed();
+  void loadLiveScreen().catch(() => {});
+  return true;
+}
+
 /** "Go live" from a chat: opens the setup sheet. false when a live is already open on this phone. */
 /** friends: the ones already known on this phone; friendIds: all my friends (names looked up by the sheet when missing). */
 export function openGoLive(input: { source: LiveSourceRef; chatName: string; chatPeople: LivePickPerson[]; friends: LivePickPerson[]; friendIds: string[] }): boolean {
@@ -159,13 +178,13 @@ export function openGoLive(input: { source: LiveSourceRef; chatName: string; cha
 }
 
 /** Start broadcasting (from the setup sheet): the live screen opens at once, connecting behind it. */
-export function startLive(input: { source: LiveSourceRef; chatName: string; title: string; includeChat: boolean; friendIds: string[]; allowShare?: boolean }) {
+export function startLive(input: { source: LiveSourceRef; chatName: string; title: string; includeChat: boolean; friendIds: string[]; allowShare?: boolean; audience?: 'friends' | 'link'; start?: LiveStartChoice }) {
   const key = newLiveKey();
-  session = { stage: 'live', key, role: 'host', entry: null, chatName: input.chatName };
+  session = { stage: 'live', key, role: 'host', entry: null, chatName: input.chatName, ...(input.start ? { start: input.start } : {}) };
   changed();
   void (async () => {
     try {
-      const entry = await liveConnectApi.start({ source: input.source, title: input.title, includeChat: input.includeChat, friendIds: input.friendIds, allowShare: input.allowShare === true });
+      const entry = await liveConnectApi.start({ source: input.source, title: input.title, includeChat: input.includeChat, friendIds: input.friendIds, allowShare: input.allowShare === true, ...(input.audience ? { audience: input.audience } : {}) });
       if (session?.key === key) { session = { ...session, entry } as LiveConnectSession; changed(); }
       else void liveConnectApi.end(entry.live.id, 0).catch(() => {}); // closed while connecting: don't leave it on
     } catch (error) {
