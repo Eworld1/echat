@@ -1,0 +1,149 @@
+# Echat Live: comment fix and upgrade, final report
+
+Scope: the main Echat app's Go Live only. Echat Chat (`src/messenger/`, Live Connect) was not changed.
+Built in 6 stages, each tested and published on its own.
+
+| Stage | What | Commit |
+|---|---|---|
+| 1 | Comment fix | be46e33 |
+| 2 | Chat tools (moderators, filter, report, verified, hearts) | e237959 |
+| 3 | Reliability (fewer reads, rejoin, offline/weak network, picture-in-picture) | 638ec7f |
+| 4 | Host control panel and honest live numbers | e719b79 |
+| 5 | Scheduled lives, Notify me, notifications once, replay info | def4076 |
+| 6 | Final checks on phone and computer, one bug fix, this report | (this commit) |
+
+## 1. Root cause of the comment failure
+
+Comments are sent to the Echat server (`server/liveChat.ts`). For **every comment**, the server read from
+Firestore to check whether the person was blocked by the host or timed out: about 4 reads per comment.
+Firestore's free plan allows 50,000 reads a day. That runs out regularly (it ran out on 7 and 25 December),
+mostly because of the live screens themselves: each viewer listens to `liveStreams/{id}` and `lives/{hostId}`,
+and the host's heartbeat and the viewer counts rewrote those documents every few seconds.
+
+Once the daily reads were used up, the check failed and the server refused the comment with
+"Live chat is temporarily unavailable" (503). The viewer's screen showed the comment briefly, then removed it,
+and the count did not change. This is the behaviour reported.
+
+It was not the Firestore security rules, sign-in, or a wrong comment path. All viewers were already writing to the
+same `liveStreams/{streamId}/comments`.
+
+## 2. Files changed
+
+Server (Render): `server.ts`, `server/liveChat.ts`, `server/liveReactions.ts` (new), `server/liveNotifier.ts`.
+
+Go Live functions (Vercel): `api/live/[...route].ts`, `serverless/live.ts`, `serverless/rtmp-sync.ts`,
+`serverless/live-routes/` `current.ts`, `heartbeat.ts`, `rejoin.ts` (new), `room.ts`, `schedule.ts`, `start.ts`,
+`stats.ts` (new), `viewer.ts`, `webhook.ts`.
+
+App: `src/App.tsx`, `src/components/GoLiveModal.tsx`, `src/components/LiveViewerModal.tsx`,
+`src/components/LiveDiscoveryFeed.tsx`, `src/components/PushNotifications.tsx`,
+`src/components/live/` `LiveHostPanel.tsx` (new), `LiveReplay.tsx`, `LiveStudio.tsx`, `LiveViewerExtras.tsx`,
+`ScheduledLiveCard.tsx`, `src/config/liveModeration.ts` (new), `src/context/SocketContext.tsx`,
+`src/services/api.ts`, `src/services/apiBase.ts`, `src/services/liveDiscovery.ts`, `src/types/index.ts`.
+
+Tests: `tests/harness/` `liveBrowser.mjs` (new), `liveFunctions.mjs` (new), `stack.mjs`, `client.mjs`;
+`tests/regression/` `liveChat`, `liveChatQuota`, `browserLiveChat`, `browserLiveReliability`,
+`browserLiveHostPanel`, `liveScheduleNotify`, `browserLiveFinal` (all new).
+
+## 3. The exact fix
+
+- The server no longer reads Firestore per comment. For each live that has people chatting, it keeps one
+  set of listeners on that live's blocks, timeouts and settings (`room.mod` in `server/liveChat.ts`) and
+  checks comments against that in memory. A comment costs no reads.
+- The live screens cause far fewer reads: the heartbeat writes `lives/{hostId}` at most every 15 s
+  (was 10 s) and the live's record every 60 s; viewer counts are saved at most every 10 s and never to
+  `lives/{hostId}`. New per-viewer data (watch time, peak) lives in sub-collections nobody listens to.
+- The viewer's screen sends to the live's own id at once (it no longer waits for the host listener), shows
+  the comment as "sending", keeps the words in the box if the server says no, and never shows a refused
+  comment as sent. Each comment carries a client id so a retry is never saved twice.
+- Limits are on the server: 1 comment every 2 s and 30 a minute per person. One fast person never slows others.
+
+## 4. New features
+
+- **Chat:** pin, delete, report, time out, block, moderators with only the powers the host gives them,
+  slow mode, word filter (held on the server, seen only by the writer and moderators), host comments
+  highlighted, verified mark, emoji row, floating hearts sent over the socket (no database write per tap).
+- **Broadcasting:** the host can rejoin the same live after a refresh or crash; the camera comes back
+  when another app took it; clear "No internet" / "Reconnecting" messages for the host.
+- **Watching:** "No internet", "Weak connection" and "Buffering" messages, automatic retry,
+  picture-in-picture, full screen, clear "Live Ended" screen.
+- **Host control panel:** live numbers, People list (watching / banned / timed out) with ban, unban,
+  end timeout and make moderator, edit the title and description while live, share link.
+- **Numbers (only what is really recorded):** total views, watching now, peak, total and average
+  watch time, comments, reactions, likes, shares, new followers, engagement. Final numbers are saved
+  when the live ends. Lives from before this change show "Not recorded" for watch time instead of a guess.
+- **Scheduling:** "Notify me" on scheduled lives, reminder count for the host, Share, an "Upcoming lives"
+  list on the Live tab; going live tells the people who asked.
+- **Notifications once:** followers are told once per live and not again after a quick restart (30 minutes);
+  blocked people are never told; unlisted lives tell only people who tapped Notify me.
+- **Replays:** the replay page shows the host, date, views, peak, comments and description.
+- **Fix found in the final check (stage 6):** the "Turn on notifications?" card covered the live chat's
+  emoji row and comment box on phones. It now waits until the live is closed.
+
+## 5. Firebase changes
+
+- **Security rules: not changed.** Nothing was loosened to make comments work.
+- **No billing change**, no paid service turned on, no data deleted or rewritten.
+- New documents, all written only by the server: `liveStreams/{id}/seen/{uid}` (watch time),
+  `liveStreams/{id}/meta/peak`, `liveStreams/{id}.stats` (final numbers), `liveNotices/{hostId}`
+  (when followers were last told), `scheduledLives/{id}/reminders/{uid}`.
+- **Index not added yet:** "New followers" needs a Firestore index on `followers` (followingId + createdAt).
+  Until it is added it shows "Not available" rather than a wrong number.
+
+## 6. Tests performed
+
+The 18 required checks, and where each one is proven. "Browser" means real Chrome with real video
+through a LiveKit server on this computer; "phone" is a 390×844 screen, "computer" 1366×900.
+
+| # | Check | Proven by | Phone | Computer |
+|---|---|---|---|---|
+| 1 | Host starts a live | browserLiveFinal, browserLiveReliability, browserLiveHostPanel (real Go Live screen) | ✓ | ✓ |
+| 2 | Viewer joins | browserLiveFinal (moving video on both) | ✓ | ✓ |
+| 3 | Viewer sends a comment | browserLiveFinal, browserLiveChat, liveChat | ✓ | ✓ |
+| 4 | Host receives it | browserLiveFinal (host's studio) | | ✓ |
+| 5 | Other viewers receive it | browserLiveFinal, browserLiveChat | ✓ | ✓ |
+| 6 | Comment count updates | browserLiveFinal (2 → 3 → 2 after a delete) | ✓ | ✓ |
+| 7 | Several viewers at once | browserLiveFinal (both at the same moment), liveChat, liveChatQuota | ✓ | ✓ |
+| 8 | Emojis | browserLiveFinal (emoji row and typed: 🔥 👋 🇸🇱 😂 🙌), liveChat | ✓ | ✓ |
+| 9 | Pinned comments | browserLiveFinal (host pins, both viewers see it) | ✓ | ✓ |
+| 10 | Moderators remove comments | browserLiveFinal, browserLiveChat (only allowed powers) | ✓ | ✓ |
+| 11 | Rate limiting | browserLiveFinal ("too fast", words kept, then sent once), liveChat, liveChatQuota | | ✓ |
+| 12 | Internet loss handled | browserLiveFinal, browserLiveReliability (viewer and host) | ✓ | ✓ |
+| 13 | Viewer reconnects | browserLiveFinal (video moves again, comment sent once), browserLiveReliability | ✓ | |
+| 14 | Full screen on a phone | browserLiveFinal (player fills the screen, video still moving, back) | ✓ | |
+| 15 | Existing broadcast features | browserLiveReliability (camera lost and back, LiveKit restart), Live Connect and older Go Live tests | ✓ | ✓ |
+| 16 | Numbers are accurate | browserLiveFinal (screen = server = saved comments), browserLiveHostPanel (exact watch time, peak, followers) | ✓ | ✓ |
+| 17 | Live ends correctly | browserLiveFinal (host summary, "Live Ended" for both viewers, saved as ended with final numbers) | ✓ | ✓ |
+| 18 | Rest of the app unaffected | the full automated suite (all Echat and Echat Chat tests) | | |
+
+Also checked on the published site after each stage: the new Vercel routes answer (401 without sign-in),
+the new screens are in the published app, and the Render server restarted healthy.
+
+## 7. Results
+
+- **Final live check** (`browserLiveFinal`): passed, all 18 checks in one run on a phone and a computer.
+  The first runs found one real bug (the notification card covering the live chat on phones; fixed) and
+  three mistakes in the new test itself (fixed).
+- **Full suite (27 December 2026):** 327 tests, 322 passed and 5 failed on the first run. All 5 failures were
+  Echat Chat browser tests that timed out while the computer was overloaded (none use the changed files).
+  That file run on its own: **45 of 45 passed**, the 5 included. So **all 327 pass**.
+- **Each stage's full suite:** stage 1 and 2: 314/314; stage 3: 319/319; stage 4: 321/323 and stage 5: 324/326,
+  where the failures were overload and passed when run alone.
+- Type check: 0 errors. Lint: 0 errors (warning count unchanged at 263).
+- **Not tested:** a physical phone (the checks use Chrome at phone size), the real production database
+  (never touched by tests), and real follower notifications going to phones in production.
+
+## 8. Limits that remain
+
+- **Replays** exist only when the host's phone recorded the live (it records in pieces and uploads after
+  End Live). Lives from OBS or screen share are not recorded. Automatic recording needs LiveKit
+  cloud recording plus paid storage. Not turned on.
+- **New followers** shows "Not available" until the Firestore index above is added.
+- **Firestore free daily reads** are still 50,000. Comments no longer depend on them, but other parts of the
+  app do. Upgrading the plan is the owner's decision.
+- **iPhone full screen** uses the video player's own full screen (Safari does not allow it for the whole page).
+  Tested in Chrome at phone size; not on a physical iPhone.
+- **Older app versions** still expect `lives/{hostId}` to refresh within 30 s, so it is written every 15 s.
+  It can move to every 60 s once those versions are gone.
+- Tests run on this computer's test servers (Firestore emulator, a local LiveKit). They do not touch the real
+  database or services.

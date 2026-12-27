@@ -3,6 +3,8 @@ import { Bell, BellOff, BellRing, Loader2, X } from 'lucide-react';
 import { PUSH_CHANGED_EVENT, disablePush, enablePush, getPushState, isInstalledApp, shouldAskForPush, snoozePushPrompt, syncPushAfterLogin, type PushState } from '../services/push';
 import { friendlyError } from '../services/friendlyError';
 
+/** The live viewer and the host's Live Studio. */
+const LIVE_SCREEN = '[data-testid=live-video-pane], [aria-label="Live Studio"]';
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 
 function usePushState(): [PushState | null, () => void] {
@@ -34,7 +36,18 @@ export const PushPermissionPrompt: React.FC<{ userId: string | null }> = ({ user
     return () => window.clearTimeout(timer);
   }, [userId]);
 
-  if (!visible || !userId) return null;
+  // Never over a live (watching or hosting): on phones the card covered the live chat's emoji row and box.
+  // It waits and shows once the live screen is closed.
+  const [liveOpen, setLiveOpen] = useState(false);
+  useEffect(() => {
+    if (!visible) return;
+    const check = () => setLiveOpen(Boolean(document.querySelector(LIVE_SCREEN)));
+    check();
+    const timer = window.setInterval(check, 1500);
+    return () => window.clearInterval(timer);
+  }, [visible]);
+
+  if (!visible || !userId || liveOpen) return null;
   const later = () => { snoozePushPrompt(); setVisible(false); };
   const turnOn = async () => {
     setBusy(true); setError('');
