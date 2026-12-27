@@ -26,6 +26,8 @@ export const MenuGoLive: React.FC = () => {
   const [cam, setCam] = useState(true);
   const [title, setTitle] = useState('');
   const [audience, setAudience] = useState<LiveAudience>('friends');
+  // Link access only: people without an Echat account may watch too (off unless turned on here).
+  const [guests, setGuests] = useState(false);
   const [problem, setProblem] = useState('');
   const [ready, setReady] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -66,12 +68,12 @@ export const MenuGoLive: React.FC = () => {
   const note = audience === 'private' ? 'Private: this is a preview only. Nobody can watch.'
     : noFriends ? 'You have no friends on Echat Chat yet. Add friends, or choose Link access.'
     : audience === 'friends' ? `Your ${friendCount} ${friendCount === 1 ? 'friend' : 'friends'} can watch. They get a notification.`
+    : guests ? 'Your friends get a notification. Anyone with the link can watch, even without Echat (they can\'t comment).'
     : 'Your friends get a notification. Share the link with anyone else on Echat.';
   const go = () => {
     if (!canGo) return; // Private never goes live
-
     stopPreview();
-    startLive({ source: { kind: 'menu', id: '' }, chatName: title.trim() || 'Live', title: title.trim(), includeChat: false, friendIds: [], audience, start: { facing, mic, cam } });
+    startLive({ source: { kind: 'menu', id: '' }, chatName: title.trim() || 'Live', title: title.trim(), includeChat: false, friendIds: [], audience, guests: audience === 'link' && guests, start: { facing, mic, cam } });
   };
 
   return (
@@ -109,6 +111,7 @@ export const MenuGoLive: React.FC = () => {
             </button>
           ))}
         </div>
+        {audience === 'link' && <GuestSwitch on={guests} onChange={setGuests} />}
         <p className="mt-3 text-[13px] text-[#65676B]" data-testid="menu-live-note">{note}</p>
         <button type="button" onClick={go} disabled={!canGo || !ready} data-testid="menu-live-go" className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-lg text-[16px] font-semibold text-white disabled:opacity-50" style={{ background: GREEN }}>
           <Radio size={19} />{audience === 'private' ? 'Preview only' : 'Go live'}
@@ -117,6 +120,14 @@ export const MenuGoLive: React.FC = () => {
     </div>
   );
 };
+
+/** Link access: "Let people without Echat watch" (watch and read comments only; up to 50 at a time). */
+export const GuestSwitch: React.FC<{ on: boolean; onChange: (on: boolean) => void; disabled?: boolean }> = ({ on, onChange, disabled }) => (
+  <button type="button" role="switch" aria-checked={on} disabled={disabled} onClick={() => onChange(!on)} data-testid="live-guests-switch" className="mt-2 flex min-h-14 w-full items-center gap-3 rounded-lg px-1 text-left hover:bg-[#F0F7F3] disabled:opacity-60">
+    <span className="min-w-0 flex-1"><span className="block text-[15px] font-medium text-[#1A1A1A]">Let people without Echat watch</span><span className="block text-[13px] text-[#65676B]">They watch and read comments, but can't comment. Up to 50 at a time.</span></span>
+    <span className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors ${on ? 'justify-end' : 'justify-start bg-[#CED0D4]'}`} style={on ? { background: GREEN } : undefined}><span className="h-5 w-5 rounded-full bg-white" /></span>
+  </button>
+);
 
 const PreviewButton: React.FC<{ label: string; testId: string; onClick: () => void; disabled?: boolean; off?: boolean; children: React.ReactNode }> = ({ label, testId, onClick, disabled, off, children }) => (
   <button type="button" onClick={onClick} disabled={disabled} aria-label={label} aria-pressed={off} data-testid={testId} title={label}

@@ -222,6 +222,7 @@ const LiveSummaryScreen: React.FC<{ live: LiveInfo; summary: LiveSummary }> = ({
     ...(typeof summary.comments === 'number' ? [[<MessageCircle key="i" size={20} />, 'Comments', String(summary.comments), 'summary-comments'] as [React.ReactNode, string, string, string]] : []),
     ...(typeof summary.reactions === 'number' ? [[<Heart key="i" size={20} />, 'Reactions', String(summary.reactions), 'summary-reactions'] as [React.ReactNode, string, string, string]] : []),
     ...(summary.guests ? [[<UserPlus key="i" size={20} />, 'People on camera with you', String(summary.guests), 'summary-guests'] as [React.ReactNode, string, string, string]] : []),
+    ...(summary.guestViewers ? [[<Eye key="i" size={20} />, 'Watched without an account', String(summary.guestViewers), 'summary-guest-viewers'] as [React.ReactNode, string, string, string]] : []),
     ...(summary.pausedMs && summary.pausedMs >= 1000 ? [[<Pause key="i" size={20} />, 'Paused for', minutesText(summary.pausedMs), 'summary-paused'] as [React.ReactNode, string, string, string]] : [])
   ];
   return (

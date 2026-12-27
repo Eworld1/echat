@@ -57,6 +57,8 @@ export type LiveSource = { kind: 'dm'; partnerId: string } | { kind: 'group'; gr
 /** A ⋮ menu live: my accepted friends, or also anyone signed in who has the link. (Private never reaches the server.) */
 export type LiveAudience = 'friends' | 'link';
 export interface LiveSeat { joinedAt: number; leftAt?: number; watching: boolean }
+/** Someone watching a Link access live without an account. The id is random (never linked to anyone). */
+export interface LiveVisitor { key: string; joinedAt: number; lastSeen: number }
 export interface LiveBroadcast {
   id: string;
   room: string;
@@ -65,6 +67,12 @@ export interface LiveBroadcast {
   source: LiveSource;
   /** ⋮ menu lives only. */
   audience?: LiveAudience;
+  /** Link access: people without an account may watch (watch and read comments only). */
+  guestsAllowed?: boolean;
+  /** Watching without an account now: visitor id -> private key (for this visit only) and when last heard from. */
+  visitors?: Record<string, LiveVisitor>;
+  /** How many watched without an account (for the summary). */
+  visitorsEver?: number;
   /** People in the chat can watch. */
   includeChat: boolean;
   /** Viewers may invite their own friends (the broadcaster chose it). */
@@ -107,6 +115,11 @@ const COMMENT_MAX_LENGTH = 300;
 const CLIENT_ID = /^[\w-]{6,64}$/;
 /** A guest invitation is answered within a minute, or it lapses. */
 const GUEST_ASK_MS = 60_000;
+/** Watching without an account: at most this many at once per live (LiveKit minutes cost money). */
+const MAX_VISITORS = 50;
+/** A visitor's page reads comments every few seconds; silent this long = gone. */
+const VISITOR_IDLE_MS = 30_000;
+const VISITOR_ID = /^visitor_[0-9a-f]{16}$/;
 
 export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
   const lives = new Map<string, LiveBroadcast>();
@@ -140,6 +153,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
   /** Lives shown to me (Live now, banners): only lives meant for me; a link live is never advertised to strangers. */
   const listedFor = (live: LiveBroadcast, userId: string) => userId === live.hostId || audienceOf(live).includes(userId);
   const watching = (live: LiveBroadcast) => Object.entries(live.seats).filter(([id, seat]) => seat.watching && id !== live.hostId).map(([id]) => id);
+  const visitorCount = (live: LiveBroadcast) => Object.keys(live.visitors || {}).length;
 
   const person = (id: string) => { const user = db.getUserById(id); return { id, name: user?.name || 'Echat member', avatar: realAvatar(user?.avatar) || '' }; };
   /** What the app sees. The chat it belongs to is given from this viewer's side (for a 1-to-1 live: the broadcaster). */
@@ -150,7 +164,8 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     ...(live.audience ? { audience: live.audience } : {}),
     includeChat: live.includeChat,
     allowShare: live.allowShare,
-    watchingCount: watching(live).length,
+    watchingCount: watching(live).length + visitorCount(live),
+    ...(live.audience === 'link' ? { guestsAllowed: Boolean(live.guestsAllowed), guestsWatching: visitorCount(live) } : {}),
     guest: live.guestId ? person(live.guestId) : null,
     paused: Boolean(live.pausedAt)
   });
@@ -160,11 +175,12 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     return {
       durationMs: Math.max(0, end - live.startedAt),
       viewersJoined: joined.length,
-      peakWatching: Math.min(live.peakWatching, joined.length),
+      peakWatching: Math.min(live.peakWatching, joined.length + (live.visitorsEver || 0)),
       allowedViewers: audienceOf(live).length,
       comments: live.commentsTotal,
       reactions: live.reactionsTotal,
       guests: live.guestsEver.length,
+      guestViewers: live.visitorsEver || 0,
       pausedMs: live.pausedMs + (live.pausedAt ? Math.max(0, end - live.pausedAt) : 0)
     };
   };
@@ -185,6 +201,17 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     pinned: pinnedOut(live),
     lastSeq: live.seq
   });
+  /** What the share link's page and visitors see: no account ids anywhere. */
+  const publicOf = (live: LiveBroadcast) => {
+    const host = person(live.hostId);
+    return { title: live.title, host: { name: host.name, avatar: host.avatar }, startedAt: live.startedAt, watchingCount: watching(live).length + visitorCount(live), paused: Boolean(live.pausedAt), audience: live.audience || 'chat', ...(live.audience === 'link' ? { guestsAllowed: Boolean(live.guestsAllowed) } : {}) };
+  };
+  /** Comments for visitors: names and words only (no account ids). */
+  const visitorComments = (live: LiveBroadcast, after: number) => {
+    const page = commentsSince(live, after);
+    const strip = (item: ReturnType<typeof commentOut>) => ({ id: item.id, seq: item.seq, name: item.name, avatar: item.avatar, role: item.role, text: item.text, at: item.at });
+    return { comments: page.comments.map(strip), deletedIds: page.deletedIds, pinned: page.pinned ? strip(page.pinned) : null, lastSeq: page.lastSeq };
+  };
   /** Comments, reactions and pins go to the broadcaster and the people watching now. */
   const tellWatchers = (live: LiveBroadcast, data: Record<string, unknown>) => {
     for (const id of new Set([live.hostId, ...Object.entries(live.seats).filter(([, seat]) => seat.watching).map(([id]) => id)])) {
@@ -282,7 +309,12 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
   // The broadcaster went quiet (phone off, network gone for good): end it.
   const sweep = setInterval(() => {
     const now = Date.now();
-    for (const live of [...lives.values()]) if (now - live.lastAlive > silenceMs) void finish(live, 'host-lost');
+    for (const live of [...lives.values()]) {
+      if (now - live.lastAlive > silenceMs) { void finish(live, 'host-lost'); continue; }
+      // Visitors whose page went quiet (closed without saying goodbye): their place is given back.
+      const idle = Object.entries(live.visitors || {}).filter(([, visitor]) => now - visitor.lastSeen > VISITOR_IDLE_MS).map(([id]) => id);
+      if (idle.length) { for (const id of idle) delete live.visitors![id]; tell(live, { type: 'live_connect_updated', live: present(live) }); }
+    }
   }, Math.min(15_000, Math.max(250, Math.round(silenceMs / 3))));
   sweep.unref?.();
 
@@ -314,8 +346,77 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     const user = viewerId ? db.getUserById(viewerId) : undefined;
     const visible = live && (user ? mayWatch(live, user.id) : live.audience === 'link');
     if (!live || !visible) return res.status(404).json({ error: 'This live has ended or is not available.', code: 'ended' });
-    const host = person(live.hostId);
-    res.json({ live: { title: live.title, host: { name: host.name, avatar: host.avatar }, startedAt: live.startedAt, watchingCount: watching(live).length, paused: Boolean(live.pausedAt), audience: live.audience || 'chat' }, signedIn: Boolean(user) });
+    res.json({ live: publicOf(live), signedIn: Boolean(user) });
+  });
+
+  // ---------------- watching without an account (Link access lives where the broadcaster allowed it) ----------------
+  const visitorOf = (req: Request, live: LiveBroadcast) => {
+    const key = String(req.get('x-live-guest-key') || '');
+    if (!/^[0-9a-f]{32}$/.test(key)) return null;
+    const entry = Object.entries(live.visitors || {}).find(([, visitor]) => visitor.key === key);
+    return entry ? { id: entry[0], visitor: entry[1] } : null;
+  };
+  const openLink = (req: Request, res: Response): LiveBroadcast | null => {
+    const id = String(req.params.id || '');
+    const live = ID.test(id) ? lives.get(id) : undefined;
+    if (!live || live.audience !== 'link') { res.status(404).json({ error: 'This live has ended or is not available.', code: 'ended' }); return null; }
+    return live;
+  };
+
+  /** A watch-only ticket under a random visitor name, and a private key for this visit. Limited per address and per live. */
+  app.post('/api/live-connect/public/:id/watch', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const live = openLink(req, res); if (!live) return;
+    if (!live.guestsAllowed) return res.status(403).json({ error: 'Log in to Echat to watch this live.', code: 'guests-off' });
+    if (!allow(`gw:${req.ip || ''}`, 6, 10 * 60_000)) return res.status(429).json({ error: 'Please wait a little and try again.' });
+    if (visitorCount(live) >= MAX_VISITORS) return res.status(429).json({ error: 'This live is full for people without an account. Log in to Echat to watch.', code: 'full' });
+    const video = deps.video();
+    if (!video) return res.status(503).json({ error: 'This live is not available right now. Please try again later.', code: 'not-configured' });
+    const id = `visitor_${crypto.randomBytes(8).toString('hex')}`;
+    let ticket: string;
+    try { ticket = await video.ticket({ identity: id, name: 'Guest', room: live.room, teacher: false, minutes: TICKET_MINUTES, metadata: JSON.stringify({ avatar: '', role: 'visitor' }), watchOnly: true }); }
+    catch { return res.status(503).json({ error: 'Could not open the live. Please try again.', code: 'ticket' }); }
+    const now = Date.now();
+    const key = crypto.randomBytes(16).toString('hex');
+    live.visitors = { ...(live.visitors || {}), [id]: { key, joinedAt: now, lastSeen: now } };
+    live.visitorsEver = (live.visitorsEver || 0) + 1;
+    tell(live, { type: 'live_connect_updated', live: present(live) });
+    res.json({ url: video.url, ticket, key, live: publicOf(live), ...visitorComments(live, 0) });
+  });
+
+  /** A visitor's page: new comments (names only), the count and whether it is still on. Also says "still here". */
+  app.get('/api/live-connect/public/:id/comments', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const live = openLink(req, res); if (!live) return;
+    const me = visitorOf(req, live);
+    if (!me || !live.guestsAllowed) return res.status(403).json({ error: 'You can no longer watch this live.', code: 'removed' });
+    me.visitor.lastSeen = Date.now();
+    res.json({ live: publicOf(live), ...visitorComments(live, Math.max(0, Math.floor(Number(req.query.after) || 0))) });
+  });
+
+  /** A visitor leaves (their place is given back at once). */
+  app.post('/api/live-connect/public/:id/leave', (req, res) => {
+    const id = String(req.params.id || '');
+    const live = ID.test(id) ? lives.get(id) : undefined;
+    const me = live ? visitorOf(req, live) : null;
+    if (live && me) { delete live.visitors![me.id]; tell(live, { type: 'live_connect_updated', live: present(live) }); }
+    res.json({ ok: true });
+  });
+
+  /** The broadcaster lets people without an account watch, or not (off: everyone watching that way is out at once). */
+  app.post('/api/live-connect/:id/guests', async (req, res) => {
+    const user = authed(req, res); if (!user) return;
+    const live = findLive(req, res, user); if (!live) return;
+    if (user.id !== live.hostId) return res.status(403).json({ error: 'Only the person who is live can change this.' });
+    if (live.audience !== 'link') return res.status(400).json({ error: 'Only a Link access live can let people without Echat watch.' });
+    live.guestsAllowed = req.body?.allowed === true;
+    if (!live.guestsAllowed) {
+      const out = Object.keys(live.visitors || {});
+      live.visitors = {};
+      await Promise.all(out.map(id => deps.video()?.removePerson?.(live.room, id).catch(() => undefined)));
+    } else live.visitors = live.visitors || {};
+    tell(live, { type: 'live_connect_updated', live: present(live) });
+    res.json({ ok: true, live: present(live) });
   });
 
   /** Lives I may watch now (for the LIVE bar in my chats). */
@@ -334,12 +435,14 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     const sourceId = String((body.source as { id?: unknown })?.id || '');
     let source: LiveSource;
     let audience: LiveAudience | undefined;
+    let guestsAllowed = false;
     const chatPeople = new Set<string>();
     if (kind === 'menu') {
       // Chats ⋮ > Go live: not from a chat. Friends, or Link access (Private stays on the phone: never sent).
       if (body.audience !== 'friends' && body.audience !== 'link') return res.status(400).json({ error: 'Choose who can watch.' });
       source = { kind: 'menu' };
       audience = body.audience;
+      guestsAllowed = audience === 'link' && body.guests === true;
     } else if (kind === 'group') {
       const group = ID.test(sourceId) ? db.getChatGroup(sourceId) : undefined;
       if (!group || !group.members.includes(user.id)) return res.status(404).json({ error: 'Group not found' });
@@ -367,7 +470,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     const id = `live_${crypto.randomBytes(10).toString('hex')}`;
     const now = Date.now();
     const live: LiveBroadcast = {
-      id, room: `echat-live-${id}`, hostId: user.id, title: String(body.title || '').trim().slice(0, 80), source, ...(audience ? { audience } : {}), includeChat, invited,
+      id, room: `echat-live-${id}`, hostId: user.id, title: String(body.title || '').trim().slice(0, 80), source, ...(audience ? { audience } : {}), ...(guestsAllowed ? { guestsAllowed: true, visitors: {}, visitorsEver: 0 } : {}), includeChat, invited,
       startedAt: now, lastAlive: now, seats: { [user.id]: { joinedAt: now, watching: true } }, peakWatching: 0,
       comments: [], seq: 0, commentsTotal: 0, reactionsTotal: 0, removed: [], allowShare, notified: [], guestsEver: [], pausedMs: 0
     };
@@ -427,7 +530,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     if (user.id !== live.hostId) return res.status(403).json({ error: 'Only the broadcaster.' });
     live.lastAlive = Date.now();
     const peak = Math.round(Number(req.body?.peakWatching));
-    if (Number.isFinite(peak) && peak > live.peakWatching) live.peakWatching = Math.min(peak, Object.keys(live.seats).length - 1);
+    if (Number.isFinite(peak) && peak > live.peakWatching) live.peakWatching = Math.min(peak, Object.keys(live.seats).length - 1 + (live.visitorsEver || 0));
     res.json({ ok: true, live: present(live) });
   });
 
@@ -437,7 +540,7 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     const live = findLive(req, res, user); if (!live) return;
     if (user.id !== live.hostId) return res.status(403).json({ error: 'Only the person who went live can end it.' });
     const peak = Math.round(Number(req.body?.peakWatching));
-    if (Number.isFinite(peak) && peak > live.peakWatching) live.peakWatching = Math.min(peak, Object.keys(live.seats).length - 1);
+    if (Number.isFinite(peak) && peak > live.peakWatching) live.peakWatching = Math.min(peak, Object.keys(live.seats).length - 1 + (live.visitorsEver || 0));
     await finish(live, 'ended');
     res.json({ ok: true, live: present(live), summary: summaryOf(live) });
   });
@@ -636,6 +739,13 @@ export function registerLiveConnectRoutes(app: Express, deps: LiveConnectDeps) {
     if (user.id !== live.hostId) return res.status(403).json({ error: 'Only the person who is live can remove viewers.' });
     const target = String(req.params.userId || '');
     if (!ID.test(target) || target === live.hostId) return res.status(400).json({ error: 'Choose a viewer.' });
+    // Someone watching without an account: out at once (their key stops working).
+    if (VISITOR_ID.test(target)) {
+      if (live.visitors) delete live.visitors[target];
+      await deps.video()?.removePerson?.(live.room, target).catch(() => undefined);
+      tell(live, { type: 'live_connect_updated', live: present(live) });
+      return res.json({ ok: true, blocked: false, live: present(live) });
+    }
     if (!live.removed.includes(target)) live.removed.push(target);
     const block = req.body?.block === true;
     if (block) deps.blockUser?.(live.hostId, target);

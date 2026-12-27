@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Copy, MessageCircle, Share2, UserPlus } from 'lucide-react';
-import { liveLink, type LiveInfo } from '../../../services/liveConnect';
+import { liveConnectApi, liveLink, type LiveInfo } from '../../../services/liveConnect';
+import { friendlyError } from '../../../services/friendlyError';
+import { GuestSwitch } from './MenuGoLive';
 import { useAuth } from '../../../context/AuthContext';
 import { ForwardSheet } from '../ForwardSheet';
 import { LiveInviteSheet, Sheet } from './LiveChat';
@@ -8,7 +10,7 @@ import type { User } from '../../../types';
 
 /** Who the link works for, in plain words (the server checks it for every viewer). */
 const whoCanOpen = (live: LiveInfo) => live.audience === 'link'
-  ? 'Anyone on Echat with this link can watch. It stops working when the live ends.'
+  ? live.guestsAllowed ? 'Anyone with this link can watch, even without Echat. It stops working when the live ends.' : 'Anyone on Echat with this link can watch. It stops working when the live ends.'
   : live.audience === 'friends'
     ? 'Only your friends can open this link. Others see that it is not available.'
     : 'Only people who can watch this live can open the link.';
@@ -17,13 +19,20 @@ const whoCanOpen = (live: LiveInfo) => live.audience === 'link'
  * Share live: the link (copy it), the phone's share menu (WhatsApp, SMS, any app), send it in Echat Chat
  * chats, and invite friends by name (the broadcaster, or viewers when allowed).
  */
-export const LiveShareSheet: React.FC<{ live: LiveInfo; canInvite: boolean; onClose: () => void; onNote: (text: string) => void }> = ({ live, canInvite, onClose, onNote }) => {
+export const LiveShareSheet: React.FC<{ live: LiveInfo; canInvite: boolean; isHost?: boolean; onClose: () => void; onNote: (text: string) => void }> = ({ live, canInvite, isHost, onClose, onNote }) => {
   const { user: me } = useAuth();
   const [mode, setMode] = useState<'menu' | 'chats' | 'invite'>('menu');
   const [people, setPeople] = useState<User[]>([]);
   const link = liveLink(live.id);
   const message = `${live.host.name} is live on Echat Chat${live.title ? `: ${live.title}` : ''}\n${link}`;
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const [guestBusy, setGuestBusy] = useState(false);
+  const setGuests = async (on: boolean) => {
+    setGuestBusy(true);
+    try { await liveConnectApi.setGuests(live.id, on); onNote(on ? 'People without Echat can watch now.' : 'Only people on Echat can watch now.'); }
+    catch (error) { onNote(friendlyError(error, 'Could not change this. Please try again.')); }
+    setGuestBusy(false);
+  };
 
   // Chats and friends for "Send in Echat Chat" (only when opened).
   useEffect(() => {
@@ -66,6 +75,7 @@ export const LiveShareSheet: React.FC<{ live: LiveInfo; canInvite: boolean; onCl
           <button type="button" onClick={() => void copy()} data-testid="live-share-copy" className="flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-[#0B5C3F] px-3 text-[13px] font-semibold text-white"><Copy size={14} />Copy</button>
         </div>
         <p className="mt-2 text-[12.5px] text-[#65676B]" data-testid="live-share-who">{whoCanOpen(live)}</p>
+        {isHost && live.audience === 'link' && <GuestSwitch on={Boolean(live.guestsAllowed)} onChange={on => void setGuests(on)} disabled={guestBusy} />}
       </div>
       <div className="mt-2">
         {canNativeShare && <button type="button" onClick={() => void shareOut()} data-testid="live-share-native" className={row}><Share2 size={19} className="text-[#0B5C3F]" />Share to other apps</button>}

@@ -497,7 +497,7 @@ export const LiveConnectScreen: React.FC<LiveConnectScreenProps> = ({ entry, cha
           <button type="button" onClick={() => { const target = removeFor; setRemoveFor(null); void removeViewer(target.id, target.name, true); }} data-testid="live-remove-block" className="flex min-h-12 w-full items-center rounded-lg px-3 text-left text-[15px] font-semibold text-[#C62828] hover:bg-[#FDECEA]">Remove and block</button>
         </Sheet>
       )}
-      {shareOpen && <LiveShareSheet live={live} canInvite={canInvite} onClose={() => setShareOpen(false)} onNote={setToast} />}
+      {shareOpen && <LiveShareSheet live={live} canInvite={canInvite} isHost={host} onClose={() => setShareOpen(false)} onNote={setToast} />}
       {moreOpen && (
         <Sheet title="Live" onClose={() => setMoreOpen(false)}>
           <button type="button" onClick={() => { setMoreOpen(false); setReportFor({ title: 'Report this live' }); }} data-testid="live-report-live" className="flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><Flag size={19} />Report this live</button>
@@ -526,7 +526,7 @@ export const LiveConnectScreen: React.FC<LiveConnectScreenProps> = ({ entry, cha
                   </span>
                   {host && (isGuest
                     ? <button type="button" onClick={() => void takeOffCamera()} data-testid="live-guest-remove" className="flex h-8 items-center gap-1.5 rounded-full bg-[#F0F2F5] px-3 text-[13px] font-semibold text-[#1A1A1A]"><VideoOff size={14} />Off camera</button>
-                    : !info.guest && <button type="button" onClick={() => void askOnCamera(person)} aria-label={`Invite ${person.name || 'viewer'} on camera`} data-testid="live-audience-guest" className="flex h-8 items-center gap-1.5 rounded-full bg-[#E7F3EE] px-3 text-[13px] font-semibold text-[#0B5C3F]"><UserPlus size={14} />On camera</button>)}
+                    : !info.guest && !person.identity.startsWith('visitor_') && <button type="button" onClick={() => void askOnCamera(person)} aria-label={`Invite ${person.name || 'viewer'} on camera`} data-testid="live-audience-guest" className="flex h-8 items-center gap-1.5 rounded-full bg-[#E7F3EE] px-3 text-[13px] font-semibold text-[#0B5C3F]"><UserPlus size={14} />On camera</button>)}
                   {host && <button type="button" onClick={() => { setAudienceOpen(false); setRemoveFor({ id: person.identity, name: person.name || 'this person' }); }} aria-label={`Remove ${person.name || 'viewer'}`} data-testid="live-audience-remove" className="flex h-8 items-center gap-1.5 rounded-full bg-[#F0F2F5] px-3 text-[13px] font-semibold text-[#1A1A1A]"><UserMinus size={14} />Remove</button>}
                 </li>
               );

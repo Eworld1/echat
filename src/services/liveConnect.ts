@@ -22,6 +22,10 @@ export interface LiveInfo {
   source: { kind: 'group'; groupId: string; groupName: string } | { kind: 'dm'; partnerId: string } | { kind: 'menu' };
   /** ⋮ menu lives: friends, or link access. */
   audience?: 'friends' | 'link';
+  /** Link access: people without an Echat account may watch too (watch and read comments only). */
+  guestsAllowed?: boolean;
+  /** Guests (no account) watching now. */
+  guestsWatching?: number;
   includeChat: boolean;
   /** Viewers may invite their friends (the broadcaster allowed it). */
   allowShare?: boolean;
@@ -35,7 +39,7 @@ export interface LiveInfo {
 export interface LiveComment { id: string; seq: number; clientId: string; userId: string; name: string; avatar: string; role: 'host' | 'viewer' | 'guest'; text: string; at: number }
 export interface LiveCommentsPage { comments: LiveComment[]; deletedIds: string[]; pinned: LiveComment | null; lastSeq: number }
 export interface LiveEntry extends Partial<LiveCommentsPage> { live: LiveInfo; url: string; ticket: string; role: 'host' | 'viewer'; allowedViewers?: number; /** How often the broadcaster's app checks in. */ aliveEveryMs?: number }
-export interface LiveSummary { durationMs: number; viewersJoined: number; peakWatching: number; allowedViewers: number; comments?: number; reactions?: number; guests?: number; pausedMs?: number }
+export interface LiveSummary { durationMs: number; viewersJoined: number; peakWatching: number; allowedViewers: number; comments?: number; reactions?: number; guests?: number; pausedMs?: number; /** Watched without an account. */ guestViewers?: number }
 /** Guest news: asked on camera, said no / joined / left (to the broadcaster), taken off / off (to the guest). */
 export interface LiveGuestNews { type: 'live_connect_guest'; liveId: string; status: 'asked' | 'declined' | 'joined' | 'left' | 'removed' | 'off'; host?: LivePerson; guest?: LivePerson }
 export const LIVE_REACTIONS = ['❤️', '👍', '😂', '😮', '👏', '🔥'] as const;
@@ -51,7 +55,7 @@ const at = (id: string, rest = '') => `/${encodeURIComponent(id)}${rest}`;
 export const liveConnectApi = {
   /** Lives I may watch now. */
   list: () => call<{ lives: LiveInfo[]; available: boolean }>('', 'GET', undefined, 'Could not check for lives'),
-  start: (input: { source: LiveSourceRef; title: string; includeChat: boolean; friendIds: string[]; allowShare?: boolean; audience?: 'friends' | 'link' }) => call<LiveEntry>('', 'POST', input, 'Could not go live. Please try again.'),
+  start: (input: { source: LiveSourceRef; title: string; includeChat: boolean; friendIds: string[]; allowShare?: boolean; audience?: 'friends' | 'link'; guests?: boolean }) => call<LiveEntry>('', 'POST', input, 'Could not go live. Please try again.'),
   join: (id: string) => call<LiveEntry>(at(id, '/join'), 'POST', {}, 'Could not open the live. Please try again.'),
   leave: (id: string) => call<{ ok: boolean }>(at(id, '/leave'), 'POST', {}, 'Could not leave'),
   alive: (id: string, peakWatching: number) => call<{ ok: boolean; live: LiveInfo }>(at(id, '/alive'), 'POST', { peakWatching }, 'Lost the live'),
@@ -69,6 +73,8 @@ export const liveConnectApi = {
   restoreGuest: (id: string) => call<{ ok: boolean; live: LiveInfo }>(at(id, '/guest/restore'), 'POST', {}, 'Could not put you back on the live.'),
   pause: (id: string, paused: boolean) => call<{ ok: boolean; live: LiveInfo }>(at(id, '/pause'), 'POST', { paused }, paused ? 'Could not pause. Please try again.' : 'Could not continue. Please try again.'),
   invite: (id: string, userIds: string[]) => call<{ invited: string[]; live: LiveInfo }>(at(id, '/invite'), 'POST', { userIds }, 'Could not send the invitation. Please try again.'),
+  /** Link access: let people without an account watch, or not (off removes the guests watching now). */
+  setGuests: (id: string, allowed: boolean) => call<{ ok: boolean; live: LiveInfo }>(at(id, '/guests'), 'POST', { allowed }, 'Could not change this. Please try again.'),
   report: (id: string, input: { reason: string; commentId?: string; userId?: string }) => call<{ ok: boolean }>(at(id, '/report'), 'POST', input, 'Could not send the report. Please try again.')
 };
 
@@ -77,7 +83,7 @@ export const liveLink = (id: string) => `${window.location.origin}/chat/live/${e
 /** A live link inside a message or an address (…/chat/live/live_…). */
 export const LIVE_LINK_PATTERN = /\/chat\/live\/(live_[0-9a-f]{20})(?![0-9a-z_-])/i;
 /** What the link's page shows (also signed out, for Link access lives): never account ids. */
-export interface PublicLive { title: string; host: { name: string; avatar: string }; startedAt: number; watchingCount: number; paused: boolean; audience: 'friends' | 'link' | 'chat' }
+export interface PublicLive { title: string; host: { name: string; avatar: string }; startedAt: number; watchingCount: number; paused: boolean; audience: 'friends' | 'link' | 'chat'; /** People without an account may watch (the broadcaster allowed it). */ guestsAllowed?: boolean }
 export async function publicLive(id: string): Promise<{ live: PublicLive; signedIn: boolean }> {
   let headers: HeadersInit = {};
   try { headers = await privateHeaders(); } catch { /* signed out */ }
@@ -191,13 +197,13 @@ export function openGoLive(input: { source: LiveSourceRef; chatName: string; cha
 }
 
 /** Start broadcasting (from the setup sheet): the live screen opens at once, connecting behind it. */
-export function startLive(input: { source: LiveSourceRef; chatName: string; title: string; includeChat: boolean; friendIds: string[]; allowShare?: boolean; audience?: 'friends' | 'link'; start?: LiveStartChoice }) {
+export function startLive(input: { source: LiveSourceRef; chatName: string; title: string; includeChat: boolean; friendIds: string[]; allowShare?: boolean; audience?: 'friends' | 'link'; guests?: boolean; start?: LiveStartChoice }) {
   const key = newLiveKey();
   session = { stage: 'live', key, role: 'host', entry: null, chatName: input.chatName, ...(input.start ? { start: input.start } : {}) };
   changed();
   void (async () => {
     try {
-      const entry = await liveConnectApi.start({ source: input.source, title: input.title, includeChat: input.includeChat, friendIds: input.friendIds, allowShare: input.allowShare === true, ...(input.audience ? { audience: input.audience } : {}) });
+      const entry = await liveConnectApi.start({ source: input.source, title: input.title, includeChat: input.includeChat, friendIds: input.friendIds, allowShare: input.allowShare === true, ...(input.audience ? { audience: input.audience } : {}), ...(input.guests ? { guests: true } : {}) });
       if (session?.key === key) { session = { ...session, entry } as LiveConnectSession; changed(); }
       else void liveConnectApi.end(entry.live.id, 0).catch(() => {}); // closed while connecting: don't leave it on
     } catch (error) {
