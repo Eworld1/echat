@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ApiRequest, ApiResponse } from '../live.js';
-import { applyLiveCors, livePinProblem, canStartLive, createRoomToken, endOtherLivesOfHost, firestore, handleError, handleLiveOptions, liveKitUrl, lives, publishHostLive, readLiveSetup, requireLiveKit, sendJson, verifyLiveUser, LIVE_CATEGORY_VALUES, LIVE_LOCATION_VALUES } from '../live.js';
+import { applyLiveCors, livePinProblem, canStartLive, createRoomToken, endOtherLivesOfHost, handleError, linkScheduledLive, notifyLiveAudience, handleLiveOptions, liveKitUrl, lives, publishHostLive, readLiveSetup, requireLiveKit, sendJson, verifyLiveUser, LIVE_CATEGORY_VALUES, LIVE_LOCATION_VALUES } from '../live.js';
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   console.info('[Vercel Live API] invocation', { route: '/api/live/start', method: req.method, origin: req.headers.origin || null });
@@ -55,33 +55,20 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       comments: [],
       liveKitRoom: roomName
     };
+    let reminderIds: string[] = [];
     try {
       await lives.doc(id).create(live);
+      // Before lives/{host} says "live": the Echat server's notifier then finds this live's "Notify me" list.
+      reminderIds = await linkScheduledLive(user.uid, id).catch(error => { console.warn('[Vercel Live API] scheduled live not linked', error instanceof Error ? error.message : error); return []; });
       await publishHostLive(live);
     } catch (error) {
       await lives.doc(id).update({ isActive: false, endedAt: Date.now(), endedReason: 'start-failed' }).catch(() => {});
       await liveKit.rooms.deleteRoom(roomName).catch(() => {});
       throw error;
     }
-    // Unlisted lives are only for people with the link: no follower notifications.
-    if (setup.visibility !== 'unlisted') try {
-      const [followers, blocksByHost, blocksAgainstHost] = await Promise.all([
-        firestore.collection('followers').where('followingId', '==', user.uid).limit(450).get(),
-        firestore.collection('blocks').where('blockerId', '==', user.uid).get(),
-        firestore.collection('blocks').where('blockedId', '==', user.uid).get()
-      ]);
-      const blockedIds = new Set([...blocksByHost.docs, ...blocksAgainstHost.docs].flatMap(item => {
-        const data = item.data();
-        return data.blockerId === user.uid ? [String(data.blockedId || '')] : data.blockedId === user.uid ? [String(data.blockerId || '')] : [];
-      }));
-      const batch = firestore.batch();
-      for (const follower of followers.docs) {
-        const followerId = String(follower.data().followerId || '');
-        if (!followerId || blockedIds.has(followerId)) continue;
-        const notification = firestore.collection('notifications').doc();
-        batch.set(notification, { userId: followerId, actorId: user.uid, type: 'live_stream', targetId: id, message: `${user.name} is live: ${live.title}`, read: false, createdAt: Date.now() });
-      }
-      await batch.commit();
+    // Followers once per broadcast (not again after a restart); unlisted lives only tell people who asked.
+    try {
+      await notifyLiveAudience({ uid: user.uid, name: user.name }, id, live.title, setup.visibility, reminderIds);
     } catch (error) {
       console.warn('[Vercel Live API] Follower notifications could not be delivered', error instanceof Error ? error.message : 'unknown error');
     }

@@ -630,7 +630,7 @@ export function MainApp() {
 
           {currentView === 'messages' && <MessagesPage initialUserId={activeDmUserId} onViewProfile={uid => handleNavigate('profile', uid)} />}
 
-          {currentView === 'live' && <LiveDiscoveryFeed onBack={() => handleNavigate('feed')} onOpenGoLive={() => setIsGoLiveOpen(true)} onWatchLive={stream => setActiveViewerStream(stream)} />}
+          {currentView === 'live' && <LiveDiscoveryFeed onBack={() => handleNavigate('feed')} onOpenGoLive={() => setIsGoLiveOpen(true)} onWatchLive={stream => setActiveViewerStream(stream)} onViewProfile={uid => handleNavigate('profile', uid)} />}
 
           {currentView === 'reels' && <Reels onViewProfile={uid => handleNavigate('profile', uid)} onBack={() => handleNavigate('feed')} />}
 

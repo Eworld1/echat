@@ -9,6 +9,7 @@ import { createReel, DEFAULT_EDIT, MAX_REEL_SECONDS } from '../../services/reels
 import { formatLeones } from '../../config/liveMoney';
 import type { LiveRecord, LiveReplay, User } from '../../types';
 import { LiveConfirm } from './LiveConfirm';
+import { UserAvatar } from '../UserAvatar';
 import { friendlyError } from '../../services/friendlyError';
 import { LiveStatsGrid, useLiveStats, watchText } from './LiveHostPanel';
 
@@ -48,9 +49,19 @@ export const ReplayPlayer: React.FC<{ live: LiveRecord; onClose: () => void }> =
   return (
     <div className="fixed inset-0 z-[10003] flex flex-col bg-black text-white" role="dialog" aria-label="Live replay">
       <header className="flex items-center gap-3 p-3">
-        <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{live.title}</p><p className="text-xs text-white/70">Live replay · {durationText(live.replay?.durationMs || 0)}{pieces.length > 1 ? ` · Part ${index + 1} of ${pieces.length}` : ''}</p></div>
+        <UserAvatar src={live.hostAvatar} name={live.hostName || 'Host'} size={36} />
+        <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{live.title}</p><p className="truncate text-xs text-white/70">{live.hostName ? `${live.hostName} · ` : ''}Live replay · {durationText(live.replay?.durationMs || 0)}{pieces.length > 1 ? ` · Part ${index + 1} of ${pieces.length}` : ''}</p></div>
         <button type="button" onClick={onClose} aria-label="Close replay" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10"><X size={20} /></button>
       </header>
+      {/* What happened in the live (the server's final numbers when it has them) and its description. */}
+      <div className="px-3 pb-2 text-xs text-white/70" data-testid="replay-info">
+        <p>
+          {live.startedAt ? `Live on ${new Date(live.startedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}` : 'Past live'}
+          {` · ${compact(Number(live.stats?.totalViews ?? live.totalViews ?? 0))} watched live · ${compact(Number(live.replay?.views || 0))} replay views`}
+          {live.stats ? ` · peak ${compact(live.stats.peakViewers)} · ${compact(live.stats.comments)} comments` : ''}
+        </p>
+        {live.description && <p className="mt-1 line-clamp-3 whitespace-pre-line text-white/80">{live.description}</p>}
+      </div>
       <div className="flex min-h-0 flex-1 items-center justify-center">
         {pieces.length ? <video ref={videoRef} key={pieces[index].url} src={pieces[index].url} poster={index === 0 ? replayThumb(live) : undefined} controls autoPlay playsInline className="max-h-full w-full max-w-5xl bg-black" onEnded={() => setIndex(value => value + 1 < pieces.length ? value + 1 : value)} />
           : <p className="text-sm text-white/70">This replay is not available.</p>}

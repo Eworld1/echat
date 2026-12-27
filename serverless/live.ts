@@ -234,6 +234,64 @@ export function viewerCountUpdate(data: Record<string, unknown>, count: number):
   return { viewersCount: count, peakViewers: Math.max(Number(data.peakViewers || 0), count), viewersCountAt: Date.now() };
 }
 
+/* ------------------------------------------------------------------ scheduled lives + "is live" notices */
+/** A restart of the same broadcast (crash, network, Go Live again) within this time notifies nobody again. */
+export const LIVE_NOTICE_REPEAT_MS = 30 * 60_000;
+/** A live started this long before / after a scheduled time is that scheduled live. */
+const SCHEDULE_EARLY_MS = 30 * 60_000;
+const SCHEDULE_LATE_MS = 3 * 60 * 60_000;
+
+/**
+ * The host goes live: their scheduled live for about now (30 min early to 3 h late) becomes this live
+ * (status 'started', streamId), so its countdown disappears. Returns who tapped "Notify me" on it.
+ */
+export async function linkScheduledLive(hostId: string, streamId: string): Promise<string[]> {
+  const database = requireFirestore();
+  const now = Date.now();
+  const mine = await database.collection('scheduledLives').where('hostId', '==', hostId).limit(40).get();
+  const due = mine.docs
+    .filter(item => item.get('status') === 'scheduled' && Number(item.get('scheduledFor')) <= now + SCHEDULE_EARLY_MS && Number(item.get('scheduledFor')) >= now - SCHEDULE_LATE_MS)
+    .sort((a, b) => Math.abs(Number(a.get('scheduledFor')) - now) - Math.abs(Number(b.get('scheduledFor')) - now))[0];
+  if (!due) return [];
+  await due.ref.update({ status: 'started', streamId, startedAt: now });
+  const reminders = await due.ref.collection('reminders').limit(1000).get();
+  return reminders.docs.map(item => item.id);
+}
+
+/**
+ * "{host} is live" in the Live tab (Firestore notifications), sent ONCE per broadcast: followers are told only
+ * if the host was not announced in the last 30 minutes (a transaction, so two start requests can't both send);
+ * people who tapped "Notify me" on the scheduled live are always told (they asked about this one). Blocked
+ * people (either way) are never told. Each person gets at most one notice.
+ */
+export async function notifyLiveAudience(host: { uid: string; name: string }, streamId: string, title: string, visibility: string, reminderIds: string[] = []): Promise<number> {
+  const database = requireFirestore();
+  const noticeRef = database.collection('liveNotices').doc(host.uid);
+  const now = Date.now();
+  const announceFollowers = visibility !== 'unlisted' && await database.runTransaction(async tx => {
+    const last = (await tx.get(noticeRef)).data();
+    if (last && now - Number(last.at || 0) < LIVE_NOTICE_REPEAT_MS) return false;
+    tx.set(noticeRef, { at: now, streamId });
+    return true;
+  });
+  const [followers, blocksByHost, blocksAgainstHost] = await Promise.all([
+    announceFollowers ? database.collection('followers').where('followingId', '==', host.uid).limit(1000).get().then(result => result.docs.map(item => String(item.get('followerId') || ''))) : Promise.resolve([] as string[]),
+    database.collection('blocks').where('blockerId', '==', host.uid).get(),
+    database.collection('blocks').where('blockedId', '==', host.uid).get()
+  ]);
+  const blocked = new Set([...blocksByHost.docs.map(item => String(item.get('blockedId') || '')), ...blocksAgainstHost.docs.map(item => String(item.get('blockerId') || ''))]);
+  const audience = [...new Set([...followers, ...reminderIds])].filter(id => id && id !== host.uid && !blocked.has(id));
+  for (let start = 0; start < audience.length; start += 400) {
+    const batch = database.batch();
+    for (const userId of audience.slice(start, start + 400)) {
+      // One id per person per live: a retried request overwrites instead of adding a second notice.
+      batch.set(database.collection('notifications').doc(`live_${streamId}_${userId}`.slice(0, 1400)), { userId, actorId: host.uid, type: 'live_stream', targetId: streamId, message: `${host.name} is live: ${title}`, read: false, createdAt: now });
+    }
+    await batch.commit();
+  }
+  return audience.length;
+}
+
 /** Mark a live stream as ended (idempotent), and its host's lives/{hostId} entry too. */
 export async function markLiveEnded(streamId: string, reason: string): Promise<void> {
   const ref = requireFirestore().collection('liveStreams').doc(streamId);

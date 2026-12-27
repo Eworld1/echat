@@ -9,12 +9,13 @@ import { LiveUserActions } from './LiveUserActions';
 import { getGoLiveEligibility } from '../config/featureFlags';
 import { useLiveProfiles } from '../services/liveProfiles';
 import { friendlyError } from '../services/friendlyError';
+import { UpcomingLives } from './live/ScheduledLiveCard';
 
-interface Props { onWatchLive: (stream: LiveStream) => void; onOpenGoLive: () => void; onBack: () => void; }
+interface Props { onWatchLive: (stream: LiveStream) => void; onOpenGoLive: () => void; onBack: () => void; onViewProfile?: (userId: string) => void; }
 type CategoryFilter = 'All' | LiveCategory;
 type LocationFilter = 'All Locations' | 'Near Me' | LiveLocation;
 
-export const LiveDiscoveryFeed: React.FC<Props> = ({ onWatchLive, onOpenGoLive, onBack }) => {
+export const LiveDiscoveryFeed: React.FC<Props> = ({ onWatchLive, onOpenGoLive, onBack, onViewProfile }) => {
   const { user, isDeveloper } = useAuth();
   const { onNotification } = useSocket();
   // Not-yet-approved people still open Go Live: it shows "Request Live Access" there (and an
@@ -123,5 +124,6 @@ export const LiveDiscoveryFeed: React.FC<Props> = ({ onWatchLive, onOpenGoLive, 
         </div>
       </article>)}
     </div>}
+    <UpcomingLives hiddenHostIds={[...blockedIds, ...blockedByIds]} onOpenProfile={onViewProfile} />
   </main>;
 };

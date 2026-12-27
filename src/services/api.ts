@@ -80,7 +80,7 @@ export interface LiveSetupPayload {
   features: { superChat: boolean; superStickers: boolean; gifts: boolean; membersOnlyChat: boolean; pollsQa: boolean; shopping: boolean };
   productIds: string[];
 }
-export interface ScheduledLive extends LiveSetupPayload { id: string; hostId: string; hostName: string; hostAvatar: string; title: string; category: string; location: string; scheduledFor: number; status: 'scheduled' | 'cancelled' | 'started'; createdAt: number }
+export interface ScheduledLive extends LiveSetupPayload { id: string; hostId: string; hostName: string; hostAvatar: string; title: string; category: string; location: string; scheduledFor: number; status: 'scheduled' | 'cancelled' | 'started'; createdAt: number; /** Host only: how many tapped Notify me. */ reminders?: number; /** Signed-in viewer: they tapped Notify me. */ reminded?: boolean }
 
 /** One call in Echat Chat > Calls (as seen by me). */
 export interface CallHistoryItem {
@@ -1780,6 +1780,17 @@ export const api = {
     const res = await fetch(apiUrl(`/api/live/schedule?hostId=${encodeURIComponent(hostId)}`), { headers, cache: 'no-store' });
     const data = await readResponse<{ scheduled: ScheduledLive[] }>(res, 'Could not load scheduled lives');
     return Array.isArray(data.scheduled) ? data.scheduled : [];
+  },
+  /** Live page: public scheduled lives of the next 14 days. */
+  async getUpcomingLives(): Promise<ScheduledLive[]> {
+    const res = await fetch(apiUrl('/api/live/schedule?upcoming=1'));
+    const data = await readResponse<{ scheduled: ScheduledLive[] }>(res, 'Could not load upcoming lives');
+    return Array.isArray(data.scheduled) ? data.scheduled : [];
+  },
+  /** "Notify me" when this scheduled live starts (or turn it off). */
+  async remindScheduledLive(id: string, on: boolean): Promise<void> {
+    const res = await fetch(apiUrl('/api/live/schedule'), { method: 'POST', headers: await getVercelLiveHeaders(), body: JSON.stringify({ action: on ? 'remind' : 'unremind', id }) });
+    await readResponse(res, 'Could not update your reminder');
   },
   async cancelScheduledLive(id: string): Promise<void> {
     const res = await fetch(apiUrl(`/api/live/schedule?id=${encodeURIComponent(id)}`), { method: 'DELETE', headers: await getVercelLiveHeaders() });

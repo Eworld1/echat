@@ -9,7 +9,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { IngressClient } from 'livekit-server-sdk';
-import { canStartLive, endBroadcast, endOtherLivesOfHost, firestore, hostLiveRef, lives, publishHostLive, readLiveSetup, requireLiveKit, type LiveUser } from './live.js';
+import { canStartLive, endBroadcast, endOtherLivesOfHost, firestore, hostLiveRef, linkScheduledLive, lives, notifyLiveAudience, publishHostLive, readLiveSetup, requireLiveKit, type LiveUser } from './live.js';
 
 export const RTMP_IDENTITY_PREFIX = 'obs-';
 export const RTMP_ROOM_PREFIX = 'echat-obs-';
@@ -95,21 +95,11 @@ export async function startSoftwareLive(ingressId: string, roomName: string, ide
     ingressId
   };
   await lives.doc(id).create(live);
+  const reminderIds = await linkScheduledLive(uid, id).catch(() => [] as string[]);
   await publishHostLive(live);
-  if (live.visibility !== 'unlisted') await notifyFollowers(uid, liveUser.name, id, live.title).catch(() => {});
+  // Followers once per broadcast (OBS reconnects don't notify again); blocked people never.
+  await notifyLiveAudience({ uid, name: liveUser.name }, id, live.title, live.visibility, reminderIds).catch(() => {});
   return `ok: created ${id}`;
-}
-
-async function notifyFollowers(uid: string, name: string, streamId: string, title: string) {
-  const followers = await firestore.collection('followers').where('followingId', '==', uid).limit(450).get();
-  if (!followers.docs.length) return;
-  const batch = firestore.batch();
-  for (const follower of followers.docs) {
-    const followerId = String(follower.data().followerId || '');
-    if (!followerId) continue;
-    batch.set(firestore.collection('notifications').doc(), { userId: followerId, actorId: uid, type: 'live_stream', targetId: streamId, message: `${name} is live: ${title}`, read: false, createdAt: Date.now() });
-  }
-  await batch.commit();
 }
 
 /** End the software live in this room (OBS stopped). */

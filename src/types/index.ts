@@ -138,7 +138,7 @@ export interface LiveRoomState {
 export interface LiveReplay { status: 'recording' | 'uploading' | 'ready' | 'failed' | 'unavailable' | 'deleted'; pieces?: Array<{ url: string; durationMs: number }>; durationMs?: number; thumbnailUrl?: string; views?: number; reason?: string; savedAt?: number }
 /** A finished (or running) live as stored in liveStreams/{id}, for analytics and Past Lives. */
 export interface LiveRecord {
-  id: string; hostId: string; hostName?: string; title: string; category?: string; thumbnailUrl?: string; visibility?: string; source?: string;
+  id: string; hostId: string; hostName?: string; hostAvatar?: string; title: string; category?: string; thumbnailUrl?: string; visibility?: string; source?: string;
   startedAt: number; endedAt?: number; isActive?: boolean;
   viewersCount?: number; peakViewers?: number; totalViews?: number; likesCount?: number; sharesCount?: number;
   room?: LiveRoomState; replay?: LiveReplay; summary?: { newFollowers?: number; durationSec?: number; comments?: number };

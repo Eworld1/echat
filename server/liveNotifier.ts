@@ -22,17 +22,30 @@ export interface LiveNotifierDeps {
 
 /** Only announce lives that started recently (a server restart must not re-announce old lives). */
 const ANNOUNCE_WINDOW_MS = 15 * 60 * 1000;
+/** A host who goes live again within this time (crash, restart) does not notify the same people again. */
+const REPEAT_MS = 30 * 60 * 1000;
 
 export function startLiveNotifier(deps: LiveNotifierDeps): () => void {
   const { firestore } = deps;
   if (!firestore) return () => {};
   const handled = new Map<string, string>(); // hostId -> "streamId:status"
 
-  const audienceOf = async (hostUid: string, host: User | undefined): Promise<string[]> => {
-    const ids = new Set<string>();
-    const followers = await firestore.collection('followers').where('followingId', '==', hostUid).limit(1000).get().catch(() => null);
-    for (const doc of followers?.docs || []) ids.add(String(doc.data().followerId || ''));
-    for (const friendId of host?.friends || []) ids.add(friendId);
+  /** People who tapped "Notify me" on the scheduled live that became this live (the Go Live functions link it). */
+  const remindersOf = async (hostUid: string, streamId: string): Promise<string[]> => {
+    const scheduled = await firestore.collection('scheduledLives').where('hostId', '==', hostUid).limit(40).get().catch(() => null);
+    const linked = scheduled?.docs.find(item => item.get('streamId') === streamId);
+    if (!linked) return [];
+    const reminders = await linked.ref.collection('reminders').limit(1000).get().catch(() => null);
+    return reminders?.docs.map(item => item.id) || [];
+  };
+
+  const audienceOf = async (hostUid: string, host: User | undefined, extra: string[], withFollowers: boolean): Promise<string[]> => {
+    const ids = new Set<string>(extra);
+    if (withFollowers) {
+      const followers = await firestore.collection('followers').where('followingId', '==', hostUid).limit(1000).get().catch(() => null);
+      for (const doc of followers?.docs || []) ids.add(String(doc.data().followerId || ''));
+      for (const friendId of host?.friends || []) ids.add(friendId);
+    }
     const out = new Set<string>();
     for (const id of ids) {
       const user = id ? deps.lookupUser(id) : undefined;
@@ -46,12 +59,18 @@ export function startLiveNotifier(deps: LiveNotifierDeps): () => void {
   const announce = async (hostUid: string, data: Record<string, any>) => {
     const streamId = String(data.streamId || '');
     if (!streamId || Date.now() - Number(data.startedAt || 0) > ANNOUNCE_WINDOW_MS) return;
-    const already = new Set(deps.getAllNotifications().filter(n => n.type === 'live_stream' && n.targetId === streamId).map(n => n.userId));
+    const lives = deps.getAllNotifications().filter(n => n.type === 'live_stream');
+    const already = new Set(lives.filter(n => n.targetId === streamId).map(n => n.userId));
+    // Told about this host in the last 30 minutes (the same broadcast restarted): not again.
+    const recently = new Set(lives.filter(n => n.actorId === hostUid && Date.now() - Number(n.createdAt || 0) < REPEAT_MS).map(n => n.userId));
     const host = deps.lookupUser(hostUid);
     const name = host?.name || String(data.hostName || 'Someone');
     const title = String(data.title || `${name} is Live on Echat!`);
-    for (const userId of await audienceOf(hostUid, host)) {
+    const reminded = await remindersOf(hostUid, streamId);
+    // Unlisted lives: only people who asked to be notified.
+    for (const userId of await audienceOf(hostUid, host, reminded, data.visibility !== 'unlisted')) {
       if (already.has(userId)) continue; // never twice for the same live
+      if (recently.has(userId) && !reminded.includes(userId)) continue;
       const notification = deps.addNotification({
         userId,
         actorId: host?.id || hostUid,
