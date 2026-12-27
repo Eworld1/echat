@@ -37,7 +37,8 @@ Built in 4 stages, each tested, published and checked live:
 - Inside the live's video room (LiveKit), the app of someone watching without an account could technically
   read the Echat account ids and names of people in that room (the same ids used in public profile links;
   no emails or phone numbers). Echat itself never sends visitors any ids. Fully hiding them needs the
-  room to use separate per-live names for everyone. This is a possible next step if you want it.
+  room to use separate per-live names for everyone. Decided on 27 December: leave it for now; it is
+  planned as its own later stage (see section 11).
 
 ## 1. Files and components created
 
@@ -150,4 +151,16 @@ browserLiveConnect, browserLiveMenu).
 
 - Try it on real phones: go live from ⋮, share the link to someone by WhatsApp, open it signed out.
 - Keep an eye on LiveKit minutes in its dashboard if you turn on watching without an account often.
-- Decide whether visitors should be fully hidden from account ids inside the video room (see above).
+
+## 11. Later stage (not started): hide account ids inside the video room
+
+Decided on 27 December to leave this for later. Nothing has been changed for it.
+
+- What: inside a live's LiveKit room, everyone (host, viewers, people on camera, visitors) would join under
+  a separate name made just for that live, instead of their Echat account id. The server would keep the
+  link between the two and never send it to the room.
+- Why: today, the app of someone watching without an account could technically read account ids (not
+  emails or phone numbers) of the people in that room.
+- Touches: server/liveConnect.ts (tickets, viewers, seats, removing people, the summary) and the Live
+  Connect screens that find the host and guests by their room name. Echat Chat only.
+- Needs: no new service, key or cost. It would need its own tests and a full run before publishing.
