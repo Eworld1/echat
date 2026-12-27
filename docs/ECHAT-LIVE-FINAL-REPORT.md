@@ -87,8 +87,9 @@ Tests: `tests/harness/` `liveBrowser.mjs` (new), `liveFunctions.mjs` (new), `sta
 - New documents, all written only by the server: `liveStreams/{id}/seen/{uid}` (watch time),
   `liveStreams/{id}/meta/peak`, `liveStreams/{id}.stats` (final numbers), `liveNotices/{hostId}`
   (when followers were last told), `scheduledLives/{id}/reminders/{uid}`.
-- **Index not added yet:** "New followers" needs a Firestore index on `followers` (followingId + createdAt).
-  Until it is added it shows "Not available" rather than a wrong number.
+- **New index (in `firestore.indexes.json`, to be deployed by the owner):** `followers` on followingId +
+  createdAt, for "New followers". Deploy with `firebase deploy --only firestore:indexes`. Until it is built,
+  "New followers" shows "Not available" rather than a wrong number. Indexes need no billing; they use a little of the free storage.
 
 ## 6. Tests performed
 
@@ -138,7 +139,7 @@ the new screens are in the published app, and the Render server restarted health
 - **Replays** exist only when the host's phone recorded the live (it records in pieces and uploads after
   End Live). Lives from OBS or screen share are not recorded. Automatic recording needs LiveKit
   cloud recording plus paid storage. Not turned on.
-- **New followers** shows "Not available" until the Firestore index above is added.
+- **New followers** shows "Not available" until the Firestore index above is deployed.
 - **Firestore free daily reads** are still 50,000. Comments no longer depend on them, but other parts of the
   app do. Upgrading the plan is the owner's decision.
 - **iPhone full screen** uses the video player's own full screen (Safari does not allow it for the whole page).
