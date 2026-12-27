@@ -4,6 +4,7 @@ import { LIVE_CONNECT_EVENT, LIVE_REACTIONS, liveConnectApi, newCommentId, type 
 import { RECONNECTED_EVENT } from '../../../services/connection';
 import { friendlyError } from '../../../services/friendlyError';
 import { UserAvatar } from '../../UserAvatar';
+import { fadeStyle, recentComments, useCommentFade } from './commentFade';
 
 /**
  * Echat Live Connect: live comments and reactions.
@@ -134,18 +135,24 @@ const ago = (at: number, now: number) => {
   return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 };
 
-/** The comments over the video (newest at the bottom), with the pending ones of this phone. */
+/**
+ * The comments over the video (newest at the bottom), with the pending ones of this phone.
+ * They fade away after 8 quiet seconds and come back with the next comment (display only, see commentFade.ts).
+ */
 export const LiveCommentList: React.FC<{
   comments: LiveComment[]; pending: Pending[]; myId: string; myName: string; myAvatar: string; now: number;
   onOpen: (comment: LiveComment) => void; onRetry: (item: Pending) => void;
 }> = ({ comments, pending, myId, myName, myAvatar, now, onOpen, onRetry }) => {
   const box = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
-  useEffect(() => { const el = box.current; if (el && atBottom.current) el.scrollTop = el.scrollHeight; }, [comments.length, pending.length]);
+  const fade = useCommentFade(comments.length ? comments[comments.length - 1].seq : 0, pending.length, pending.some(item => item.failed));
+  const shown = recentComments(comments, fade.fromSeq);
+  useEffect(() => { const el = box.current; if (el && atBottom.current) el.scrollTop = el.scrollHeight; }, [shown.length, pending.length]);
   return (
     <div ref={box} onScroll={event => { const el = event.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
+      {...fade.handlers} style={fadeStyle(fade.faded)} data-faded={fade.faded ? 'true' : 'false'}
       className="pointer-events-auto max-h-[34dvh] space-y-1.5 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:none]" data-testid="live-comments" aria-live="polite">
-      {comments.map(comment => (
+      {shown.map(comment => (
         <button key={comment.id} type="button" onClick={() => onOpen(comment)} data-testid="live-comment" data-comment-id={comment.id} className="flex w-fit max-w-full items-start gap-2 rounded-lg bg-black/45 px-2.5 py-1.5 text-left">
           <UserAvatar src={comment.avatar} name={comment.name} size={26} />
           <span className="min-w-0">

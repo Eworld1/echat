@@ -4,6 +4,7 @@ import { Eye, LogIn, Volume2, WifiOff, X } from 'lucide-react';
 import { liveGuestApi, type GuestComment, type GuestEntry } from '../services/liveGuest';
 import type { PublicLive } from '../services/liveConnect';
 import { UserAvatar } from '../components/UserAvatar';
+import { fadeStyle, recentComments, useCommentFade } from '../components/chat/liveconnect/commentFade';
 
 const LIVE_RED = '#E41E3F';
 const POLL_MS = 4000;
@@ -120,6 +121,9 @@ export const GuestLiveScreen: React.FC<{ liveId: string; onLogin: () => void; on
     window.addEventListener('pagehide', bye);
     return () => { window.removeEventListener('pagehide', bye); bye(); };
   }, [entry, liveId]);
+  // The comments fade away after 8 quiet seconds, the same as for everyone else (display only).
+  const fade = useCommentFade(comments.length ? comments[comments.length - 1].seq : 0, 0, false);
+  const shownComments = recentComments(comments, fade.fromSeq);
 
   if (state === 'ended' || state === 'removed') return (
     <main className="ec-human grid min-h-[100dvh] place-items-center bg-black px-8 text-center text-white" data-testid="guest-live-ended" data-state={state}>
@@ -162,8 +166,9 @@ export const GuestLiveScreen: React.FC<{ liveId: string; onLogin: () => void; on
         {pinned && <div className="rounded-lg bg-black/55 px-3 py-2 text-[13px]" data-testid="guest-live-pinned"><span className="font-semibold">{pinned.name}: </span>{pinned.text}</div>}
       </div>
       <footer className="absolute inset-x-0 bottom-0 z-10 space-y-3 px-3 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
-        <ul className="max-h-[38dvh] w-[82%] max-w-[420px] space-y-1.5 overflow-y-auto" data-testid="guest-live-comments">
-          {comments.map(item => (
+        <ul {...fade.handlers} style={fadeStyle(fade.faded)} data-faded={fade.faded ? 'true' : 'false'}
+          className="max-h-[38dvh] w-[82%] max-w-[420px] space-y-1.5 overflow-y-auto" data-testid="guest-live-comments">
+          {shownComments.map(item => (
             <li key={item.id} className="flex items-start gap-2 rounded-lg bg-black/45 px-2 py-1.5 text-[13.5px]" data-testid="guest-live-comment">
               <UserAvatar src={item.avatar} name={item.name} size={24} />
               <span className="min-w-0"><span className="mr-1 font-semibold">{item.name}{item.role === 'host' && <span className="ml-1 rounded-[3px] px-1 text-[10px] font-bold" style={{ background: LIVE_RED }}>Host</span>}</span>{item.text}</span>
