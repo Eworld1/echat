@@ -1,4 +1,5 @@
 import { VerifiedBadge } from '../components/VerifiedBadge';
+import { withRetry } from '../services/retry';
 import { PostPhotosButton, PostPhotosPreview, usePostPhotos } from '../components/PostPhotos';
 import { APPROVAL_MESSAGES, ModerationTabs, PendingPostCard } from '../components/PostApproval';
 import { PlaceSettings, ReportPlaceDialog, isManager, isModerator, placeLevel } from '../components/PlaceSettings';
@@ -33,6 +34,8 @@ import { echatAlert } from '../components/EchatDialog';
 import { friendlyError } from '../services/friendlyError';
 import { startBackgroundPost } from '../services/backgroundPost';
 import { DraftBanner, PendingPostCards } from '../components/PendingPosts';
+/** A repeat after a lost answer finds it already gone: that counts as done. */
+const goneAlready = (error: unknown) => (error as { status?: number })?.status === 404;
 
 interface PagesProps {
   initialPageId?: string | null;
@@ -138,7 +141,8 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
   const handleModeratePost = async (pageId: string, postId: string, action: 'approve' | 'decline') => {
     setModeratingId(postId);
     try {
-      await api.moderatePagePost(pageId, postId, action);
+      // Tried again quietly on a blip; a declined post that is already gone counts as done.
+      await withRetry(() => api.moderatePagePost(pageId, postId, action), { feature: 'main-pages', op: action }).catch(error => { if (!(action === 'decline' && goneAlready(error))) throw error; });
       setPages(prev => prev.map(p => p.id !== pageId ? p : {
         ...p,
         posts: action === 'approve'

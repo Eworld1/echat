@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { withRetry } from '../services/retry';
 import { Search, MapPin, Clock, Briefcase, Plus, Pencil, Trash2, X, ArrowLeft, Banknote, Building2, Bookmark, BookmarkCheck, Share2, Loader2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
@@ -7,6 +8,8 @@ import { ListingImage, ListingPhotoPicker, canManageListing, timeAgo, type Photo
 import { APPLY_SECONDARY, ApplyActionsCard, ApplyMethodField, encodeApply, splitApply, validateApply, type ApplyMethod } from "../components/ApplyActions";
 import { echatConfirm, echatAlert } from '../components/EchatDialog';
 import { friendlyError } from '../services/friendlyError';
+/** A repeat after a lost answer finds it already gone: that counts as done. */
+const goneAlready = (error: unknown) => (error as { status?: number })?.status === 404;
 
 const JOB_TYPES: JobType[] = ["Full-time", "Part-time", "Remote", "Contract"];
 const COMMON_LOCATIONS = ["Freetown", "Bo", "Kenema", "Makeni", "Koidu", "Remote"];
@@ -124,7 +127,8 @@ export default function Jobs() {
   const handleDelete = async (job: JobItem) => {
     if (!(await echatConfirm({ title: 'Delete job?', message: `"${job.title}" will be removed.`, confirmLabel: 'Delete', danger: true }))) return;
     try {
-      await api.deleteJob(job.id);
+      // Tried again quietly on a blip; "not found" on a repeat means the first try already deleted it.
+      await withRetry(() => api.deleteJob(job.id), { feature: 'main-jobs', op: 'delete' }).catch(error => { if (!goneAlready(error)) throw error; });
       setJobs(prev => prev.filter(j => j.id !== job.id));
       if (selectedJobId === job.id) setSelectedJobId(null);
     } catch (e) {

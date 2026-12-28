@@ -392,7 +392,7 @@ const PostCardBody: React.FC<PostCardProps> = ({
   const handleLoadPostViewers = async () => {
     setShowViewersModal(true);
     setLoadingViewers(true);
-    try { setPostViewers(await api.getPostViewers(post.id)); }
+    try { setPostViewers(await withRetry(() => api.getPostViewers(post.id), { feature: 'main-post', op: 'viewers' })); }
     catch (err) { echatAlert(friendlyError(err, 'Could not load viewers.')); }
     finally { setLoadingViewers(false); }
   };
@@ -474,7 +474,8 @@ const PostCardBody: React.FC<PostCardProps> = ({
       setShowOptions(false);
       setImageToast(savedPosts.includes(post.id) ? 'Saved to Menu > Saved' : 'Removed from Saved');
     } catch (err) {
-      echatAlert(friendlyError(err, 'Could not update your saved posts.'));
+      // Save is a switch (not safe to repeat by itself): one try, and a small note if it did not work.
+      setImageToast(friendlyError(err, 'Could not update your saved posts.'));
     } finally {
       setIsSaving(false);
     }

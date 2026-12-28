@@ -1,4 +1,5 @@
 import { EmailCard } from '../components/email/EmailCard';
+import { withRetry } from '../services/retry';
 import { ChevronRight, Mail } from 'lucide-react';
 import { PaymentSettings } from '../components/payments/PaymentSettings';
 import { usePreferences } from '../context/PreferencesContext';
@@ -130,12 +131,13 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
   const handleSavePrivacy = async () => {
     if (!user) return;
     try {
-      const updated = await api.updateProfile(user.id, {
+      // Settings send the whole new value, so a quiet retry on a network blip is safe.
+      const updated = await withRetry(() => api.updateProfile(user.id, {
         privacySettings: {
           postVisibility,
           whoCanCallMe
         }
-      });
+      }), { feature: 'main-settings', op: 'privacy' });
       updateUser(updated);
       setPrivacySaved(true);
       setTimeout(() => setPrivacySaved(false), 3000);
@@ -162,7 +164,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
     setBirthdayRemindersEnabled(next);
     localStorage.setItem('echat_birthday_reminders', String(next));
     try {
-      const updated = await api.updateProfile(user.id, { birthdayReminderEnabled: next });
+      const updated = await withRetry(() => api.updateProfile(user.id, { birthdayReminderEnabled: next }), { feature: 'main-settings', op: 'birthdays' });
       updateUser(updated);
     } catch (error) {
       setBirthdayRemindersEnabled(!next);
@@ -181,7 +183,7 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
     localStorage.setItem('reels_wifi_only', String(nextWifiOnly));
     window.dispatchEvent(new Event('echat:reels-settings'));
     try {
-      const updated = await api.updateProfile(user.id, { reelsAutoplay: nextAutoplay, reelsWifiOnly: nextWifiOnly });
+      const updated = await withRetry(() => api.updateProfile(user.id, { reelsAutoplay: nextAutoplay, reelsWifiOnly: nextWifiOnly }), { feature: 'main-settings', op: 'reels' });
       updateUser(updated);
     } catch (error) {
       setReelsAutoplayEnabled(!nextAutoplay);
@@ -196,15 +198,18 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
   // Unblock user
   const handleUnblockUser = async (targetId: string) => {
     if (!user) return;
+    const before = blockedUsers;
     const nextBlocked = blockedUsers.filter(id => id !== targetId);
     setBlockedUsers(nextBlocked);
     try {
-      const updated = await api.updateProfile(user.id, {
+      const updated = await withRetry(() => api.updateProfile(user.id, {
         blockedUsers: nextBlocked
-      });
+      }), { feature: 'main-settings', op: 'unblock' });
       updateUser(updated);
     } catch (e) {
-      console.error(e);
+      // Not saved: never show someone as unblocked when they are still blocked.
+      setBlockedUsers(before);
+      echatAlert(friendlyError(e, 'Could not unblock. Please try again.'));
     }
   };
 
@@ -217,13 +222,8 @@ export const Settings: React.FC<SettingsProps> = ({ onNavigateHome }) => {
     try {
       // Saves to the profile (Firestore + server) and tells every screen at once, so the new name
       // shows on all posts, comments, stories and chats instantly.
-      await updateCurrentUser({
-        name: name.trim(),
-        bio: bio.trim(),
-        location: location.trim(),
-        work: work.trim(),
-        education: education.trim()
-      });
+      const details = { name: name.trim(), bio: bio.trim(), location: location.trim(), work: work.trim(), education: education.trim() };
+      await withRetry(() => updateCurrentUser(details), { feature: 'main-settings', op: 'profile' });
       setProfileSuccessMsg('Profile updated successfully!');
       setTimeout(() => setProfileSuccessMsg(''), 3000);
     } catch (e: any) {

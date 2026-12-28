@@ -1,4 +1,5 @@
 import { VerifiedBadge } from '../components/VerifiedBadge';
+import { withRetry } from '../services/retry';
 import { PostPhotosButton, PostPhotosPreview, usePostPhotos } from '../components/PostPhotos';
 import { APPROVAL_MESSAGES, ModerationTabs, PendingPostCard } from '../components/PostApproval';
 import { InviteToGroupDialog, PlaceSettings, ReportPlaceDialog, isManager, isModerator, placeLevel } from '../components/PlaceSettings';
@@ -31,6 +32,8 @@ import { echatAlert } from '../components/EchatDialog';
 import { friendlyError } from '../services/friendlyError';
 import { startBackgroundPost } from '../services/backgroundPost';
 import { DraftBanner, PendingPostCards } from '../components/PendingPosts';
+/** A repeat after a lost answer finds it already gone: that counts as done. */
+const goneAlready = (error: unknown) => (error as { status?: number })?.status === 404;
 
 interface GroupsProps {
   initialGroupId?: string | null;
@@ -176,7 +179,8 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
   const handleDeclinePost = async (groupId: string, postId: string) => {
     setModeratingId(postId);
     try {
-      await api.declineGroupPost(groupId, postId);
+      // Tried again quietly on a blip; "not found" on a repeat means the first try already removed it.
+      await withRetry(() => api.declineGroupPost(groupId, postId), { feature: 'main-groups', op: 'decline' }).catch(error => { if (!goneAlready(error)) throw error; });
       setGroups(prev => prev.map(g => g.id === groupId ? { ...g, posts: (g.posts || []).filter(p => p.id !== postId) } : g));
     } catch (e: any) {
       echatAlert(friendlyError(e, 'Could not decline this post'));
@@ -188,7 +192,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
   const handleApprovePost = async (groupId: string, postId: string) => {
     setModeratingId(postId);
     try {
-      await api.approveGroupPost(groupId, postId);
+      await withRetry(() => api.approveGroupPost(groupId, postId), { feature: 'main-groups', op: 'approve' });
       setGroups(prev => prev.map(g => {
         if (g.id === groupId) {
           return {

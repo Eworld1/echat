@@ -216,5 +216,21 @@ These are tests in a real Chrome browser on this computer with simulated network
    - **a live location:** it shares your position as it moves, so it can't start later. It says "Live location needs a connection. Share your current location instead…";
    - **an event's photo:** the photo uploads when it is picked, so offline it can't be added. The event itself queues;
    - **the map, place search and street address** in the location sheet. "Current location" still works from the phone's GPS.
-5. **Not yet changed (main Echat):** some less-used admin, Settings, Groups and Pages screens still show a short pop-up on failure. The words are friendly, but there is no automatic retry.
+5. **Main Echat screens that showed a pop-up on any failure (done after the report, 2026-12-28).**
+   - Now retried quietly:
+     - saving Settings (privacy, birthday reminders, Reels, profile details);
+     - Unblock;
+     - approving or declining group and page posts;
+     - deleting a job;
+     - loading a post's viewers.
+
+     A repeat that finds a declined post or deleted job already gone counts as done.
+   - Fixed: Unblock used to show the person as unblocked even when saving failed. Now it puts them back on the list and says so.
+   - Still one try, with a friendly message, because a blind retry could duplicate or undo something:
+     - creating a group or a page;
+     - deleting your account;
+     - admin actions;
+     - Save post (it is a switch).
+
+   Tested in `browserMainReliability` (Settings case).
 6. **Account IDs inside the live video room** remain a separate later stage (see `docs/ECHAT-CHAT-GOLIVE-SELFCHAT.md`, section 11).
