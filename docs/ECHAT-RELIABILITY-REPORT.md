@@ -51,7 +51,7 @@ The work was done in 4 stages, each tested and published on its own:
    - A pop-up appeared on Home and the Friends page for any failure.
 3. **Duplicate friend notifications.** Sending a friend request or accept again (a retry after a lost answer, a double tap) sent the other person a second notification and push.
 4. **Security bug: Accept without a request.** The server's Accept did not check that a request had been received, so anyone could make themselves someone's friend by calling it directly.
-5. **Desktop chat window:**
+5. **Desktop chat window:** **Correction (2026-12-28): this window is not shown to anyone.** Every chat in the main app opens the full Messages screen, which has no pop-ups and was covered in Stage 1. Nothing in the app opens this older window, so the changes below have no effect for users. The server's duplicate guard for `/api/messages` is real but harmless.
    - a failed message was removed and a pop-up appeared;
    - the send had no duplicate guard, so a retry could have sent it twice.
 6. **Marketplace Publish:**
@@ -66,7 +66,7 @@ The work was done in 4 stages, each tested and published on its own:
   - every button retries quietly and says why if really refused;
   - the server confirms a repeat without notifying anyone again;
   - only a request that was really received can be accepted.
-- **Desktop chat window:** one ID per message (the server returns the saved one for a repeat) and quiet retries. A small grey note above the box replaces the pop-up, and the words go back in the box.
+- **Desktop chat window (not shown to users, see the correction above):** one ID per message (the server returns the saved one for a repeat) and quiet retries. A small grey note above the box replaces the pop-up, and the words go back in the box.
 - **Marketplace Publish:** one ID per new listing (a repeat finds the saved one), photos already uploaded keep their link, quiet retries.
 - **Voice comments:** one upload and one comment ID per recording, quiet retries.
 - **Developer log notes** for all of the above, plus crashes on any main-app page.
@@ -237,6 +237,7 @@ These are tests in a real Chrome browser on this computer with simulated network
 
      A repeat that finds a declined post or deleted job already gone counts as done.
    - Fixed: Unblock used to show the person as unblocked even when saving failed. Now it puts them back on the list and says so.
+   - The older desktop chat window still has pop-ups (and a stand-in "beep" when the microphone is refused), but it is never opened, so no user sees them. It could be removed in a later clean-up.
    - Still one try, with a friendly message, because a blind retry could duplicate or undo something:
      - creating a group or a page;
      - deleting your account;
