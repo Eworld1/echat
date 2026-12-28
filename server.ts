@@ -994,6 +994,13 @@ function looksLikeImage(buffer: Buffer): boolean {
   return buffer.subarray(4, 8).toString('ascii') === 'ftyp' && /^(heic|heix|hevc|heim|heis|mif1|msf1|avif)$/.test(buffer.subarray(8, 12).toString('ascii')); // HEIC / HEIF
 }
 
+// Off switch for background sending (Android Background Sync, public/bg-send.js): the service worker asks
+// here before it sends anything. On unless BACKGROUND_SEND=off is set on the server (no app update needed).
+app.get('/api/client-config', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ backgroundSend: String(process.env.BACKGROUND_SEND || '').toLowerCase() !== 'off' });
+});
+
 // Private developer log: short notes from both apps about background failures and crashes (server/diagLog.ts).
 // Log lines only, never the database. Wide limit per network (many phones share one address), small bodies.
 app.post('/api/diag', rateLimit('diag', 300, 10 * 60 * 1000, 'Too many notes.'), express.text({ type: () => true, limit: '24kb' }), (req: Request, res: Response) => {

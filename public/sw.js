@@ -1,4 +1,8 @@
 /* Echat service worker: makes the app installable and fast, never touches live data. */
+
+// Background sending of waiting chat messages (Android Background Sync). If it can't load, this worker
+// still works exactly as before (the app then sends waiting messages when it opens).
+try { importScripts('/bg-send.js'); } catch (error) { /* not available: nothing else changes */ }
 const VERSION = 'echat-v10';
 const STATIC_CACHE = `${VERSION}-static`;
 const OFFLINE_URL = '/offline.html';

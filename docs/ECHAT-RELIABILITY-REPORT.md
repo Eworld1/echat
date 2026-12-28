@@ -206,6 +206,17 @@ These are tests in a real Chrome browser on this computer with simulated network
 
 1. **Nothing to set up for this work.** No new keys, no paid services, no database changes, no Firebase changes. The developer log uses the existing Render log.
 2. **Background sending needs the app open.** Waiting messages and uploads are sent while Echat or Echat Chat is open (in front or in a background tab). Phones do not reliably let websites send with the app fully closed. They go the next time the app is opened.
+   **Stage A of background sending (2026-12-28, Echat Chat messages):**
+   - On Android Chrome and the Echat Android app, waiting messages are sent by the service worker when the internet comes back, even with Echat closed. This covers text, small voice notes and camera photos, and cards except events with a photo (`public/bg-send.js`, `src/services/backgroundSend.ts`).
+   - When it sends:
+     - only while no Echat window is open and visible;
+     - only for the signed-in account, and only for people who chose "remember me";
+     - with the same IDs as the app, so never twice, and in the order written.
+   - It uses the short-lived sign-in token the app leaves when you leave the app, which expires within an hour. No password or long-lived key is copied. After that hour, messages go when the app opens.
+   - Uploads (long voice notes, event photos) still wait for the app, which is Stage B.
+   - Off switch: set `BACKGROUND_SEND=off` on Render (checked at `/api/client-config`).
+   - iPhone and Firefox are unchanged.
+   - Tested in `browserBackgroundSend`. It still needs a check on a real Android phone.
 3. **Older app versions on phones** keep their old behaviour until they take the update. Their voice notes may still fail over 3 MB, but they can play the new long voice notes sent as links.
 4. **Echat Chat message cards (done after the report, 2026-12-28).** Locations, polls, contacts and events now wait in the message queue like normal messages:
    - "Waiting for connection", with what they are ("Poll: …", "Contact: …");

@@ -5,6 +5,7 @@ import { readyToSend } from './voiceSend';
 import type { ContactDraft, EventDraft, LocationDraft, PollDraft } from './chatCards';
 import { friendlyError } from './friendlyError';
 import { categoryOf, noteIssue } from './diag';
+import { forgetBackgroundSend, requestBackgroundSend } from './backgroundSend';
 
 /**
  * Offline message queue (WhatsApp style). A message written with no internet, or whose send was cut off,
@@ -85,6 +86,8 @@ export async function enqueueMessage(input: Omit<OutboxItem, 'state' | 'tries' |
   items.push(item);
   changed();
   if (!(await outboxPut(item))) { item.notSaved = true; changed(); }
+  // No internet: on Android the phone can send it when the internet is back, even with Echat closed.
+  if (!online()) void requestBackgroundSend(item.uid);
   void flushOutbox();
   return item;
 }
@@ -112,6 +115,7 @@ export function deleteQueued(id: string) {
 
 /** Logout: forget this account's queue in memory (offlineDb.clearAccount wipes the saved copy). */
 export function forgetOutbox(uid: string) {
+  void forgetBackgroundSend();
   items = items.filter(item => item.uid !== uid);
   if (currentUid === uid) currentUid = '';
   changed();
@@ -189,6 +193,7 @@ export async function flushOutbox(): Promise<void> {
             // Waits quietly and tries again (never "failed" because of the connection or a busy server).
             Object.assign(item, { state: 'pending', error: undefined, nextTryAt: Date.now() + Math.min(MAX_WAIT_MS, 2_000 * 2 ** Math.min(item.tries, 10)) * (0.85 + Math.random() * 0.3) });
             if (item.tries === 1 || item.tries % 5 === 0) noteIssue({ feature: 'chat-queue', op, category: categoryOf(error), status, opId: item.id, attempts: item.tries, outcome: 'retrying', detail: message });
+            if (item.tries === 1) void requestBackgroundSend(item.uid);
           } else {
             Object.assign(item, { state: 'failed', refused: true, error: friendlyError(error, 'Not sent.') });
             noteIssue({ feature: 'chat-queue', op, category: categoryOf(error), status, opId: item.id, attempts: item.tries, outcome: 'refused', detail: message });
@@ -225,7 +230,11 @@ export function startOutbox(uid: string) {
       changed();
       void flushOutbox();
     });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) void flushOutbox(); });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) { void flushOutbox(); return; }
+      // Leaving Echat with messages still waiting: the phone may send them later, even with Echat closed.
+      if (currentUid && items.some(item => item.uid === currentUid && item.state === 'pending')) void requestBackgroundSend(currentUid);
+    });
   }
   void flushOutbox();
 }

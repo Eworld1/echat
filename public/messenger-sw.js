@@ -1,5 +1,9 @@
 /* eChat Messenger service worker (scope /messenger): opens offline with the last saved chats.
    Chats themselves are saved by the app (localStorage); this worker only keeps the app shell. */
+
+// Background sending of waiting chat messages (Android Background Sync). If it can't load, this worker
+// still works exactly as before (the app then sends waiting messages when it opens).
+try { importScripts('/bg-send.js'); } catch (error) { /* not available: nothing else changes */ }
 const VERSION = 'echat-messenger-v2';
 const SHELL = '/messenger.html';
 const PRECACHE = [SHELL, '/messenger/manifest.webmanifest', '/messenger/icon-192.png', '/messenger/icon-512.png', '/messenger/apple-touch-icon.png'];
