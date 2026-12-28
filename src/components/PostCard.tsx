@@ -469,12 +469,13 @@ const PostCardBody: React.FC<PostCardProps> = ({
     if (!user) return;
     setIsSaving(true);
     try {
-      const { savedPosts } = await api.toggleSavePost(post.id);
+      // The state wanted is sent ("saved" / "not saved"), so a quiet retry can never undo it.
+      const want = !isSaved;
+      const { savedPosts } = await withRetry(() => api.toggleSavePost(post.id, want), { feature: 'main-post', op: 'save' });
       updateUser({ ...user, savedPosts });
       setShowOptions(false);
       setImageToast(savedPosts.includes(post.id) ? 'Saved to Menu > Saved' : 'Removed from Saved');
     } catch (err) {
-      // Save is a switch (not safe to repeat by itself): one try, and a small note if it did not work.
       setImageToast(friendlyError(err, 'Could not update your saved posts.'));
     } finally {
       setIsSaving(false);

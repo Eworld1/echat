@@ -76,4 +76,33 @@ describe('Main Echat reliability (server)', () => {
     assert.notEqual(theirs.json.id, one.json.id);
     assert.ok(!('clientId' in one.json), 'the clientId is not stored on the listing');
   });
+  it('a group and a page created twice with the same clientId are one each; Save post with a state is safe to repeat', async () => {
+    const ama = await newAccount('Ama Creates');
+    const stamp = Date.now().toString(36);
+    for (const [kind, body] of [['groups', { name: `Farmers ${stamp}`, privacy: 'public', description: 'Rice farmers', cover: '' }], ['pages', { name: `Ama Shop ${stamp}`, category: 'Shopping', bio: 'Shoes', cover: '' }]]) {
+      const clientId = `create-${kind}-${Date.now()}`;
+      const one = await call(ama, 'POST', `/api/${kind}`, { ...body, clientId });
+      const two = await call(ama, 'POST', `/api/${kind}`, { ...body, clientId });
+      assert.equal(one.status, 201, JSON.stringify(one.json));
+      assert.equal(two.status, 200, `${kind}: the repeat finds it`);
+      assert.equal(two.json.id, one.json.id, `${kind}: the same one comes back`);
+      const list = (await call(ama, 'GET', `/api/${kind}`)).json;
+      const rows = Array.isArray(list) ? list : list[kind] || [];
+      assert.equal(rows.filter(row => row.name === body.name).length, 1, `${kind}: made once`);
+      // Without a clientId (older apps) nothing changes: a second one is made.
+      assert.equal((await call(ama, 'POST', `/api/${kind}`, { ...body, name: `${body.name} b` })).status, 201);
+    }
+    const post = (await call(ama, 'POST', '/api/posts', { content: `Save me ${stamp}`, privacy: 'public' })).json;
+    const postId = post.id || post.post?.id;
+    const saved = async () => ((await call(ama, 'GET', '/api/auth/me')).json.user.savedPosts || []).filter(id => id === postId).length;
+    assert.equal((await call(ama, 'POST', `/api/posts/${postId}/save`, { saved: true })).json.saved, true);
+    assert.equal((await call(ama, 'POST', `/api/posts/${postId}/save`, { saved: true })).json.saved, true, 'a repeat keeps it saved');
+    assert.equal(await saved(), 1, 'saved once');
+    assert.equal((await call(ama, 'POST', `/api/posts/${postId}/save`, { saved: false })).json.saved, false);
+    assert.equal((await call(ama, 'POST', `/api/posts/${postId}/save`, { saved: false })).json.saved, false, 'a repeat keeps it unsaved');
+    assert.equal(await saved(), 0);
+    // Older apps send no state: it flips, as before.
+    assert.equal((await call(ama, 'POST', `/api/posts/${postId}/save`)).json.saved, true);
+    assert.equal((await call(ama, 'POST', `/api/posts/${postId}/save`)).json.saved, false);
+  });
 });

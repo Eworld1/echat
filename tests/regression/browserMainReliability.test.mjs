@@ -28,7 +28,7 @@ describe('Main Echat: quiet retries (real browser)', { skip: (!CHROME && 'Chrome
     const myReaction = async () => ((await call(me, 'GET', `/api/posts/${postId}`)).json?.reactions || []).find(r => r.userId === me.uid) || null;
 
     const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
-    const api = { failReact: 0, reactPosts: 0 };
+    const api = { failReact: 0, reactPosts: 0, failSave: 0, savePosts: 0 };
     const errors = [];
     try {
       const page = await browser.newPage();
@@ -50,6 +50,10 @@ describe('Main Echat: quiet retries (real browser)', { skip: (!CHROME && 'Chrome
       page.on('request', request => {
         const url = request.url();
         if (/^https?:/.test(url) && !/localhost|127\.0\.0\.1/.test(url)) return request.abort();
+        if (request.method() === 'POST' && /\/api\/posts\/[^/]+\/save$/.test(new URL(url).pathname)) {
+          api.savePosts += 1;
+          if (api.failSave > 0) { api.failSave -= 1; return request.respond({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': stack.webUrl }, body: JSON.stringify({ error: 'Echat is updating. Please wait a moment.' }) }); }
+        }
         if (request.method() === 'POST' && /\/api\/posts\/[^/]+\/react$/.test(new URL(url).pathname)) {
           api.reactPosts += 1;
           if (api.failReact > 0) { api.failReact -= 1; return request.respond({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': stack.webUrl }, body: JSON.stringify({ error: 'Echat is updating. Please wait a moment.' }) }); }
@@ -98,11 +102,40 @@ describe('Main Echat: quiet retries (real browser)', { skip: (!CHROME && 'Chrome
       assert.ok(await waitFor(async () => !(await myReaction()), 20000), 'saved when back online');
       assert.equal(await pressed(), false, 'still unliked');
       assert.ok(await noErrorText(), 'no error on screen');
+
+      // 3) Save post through a busy server (refused twice): saved once, then Unsave the same way.
+      const isSavedOnServer = async () => ((await call(me, 'GET', '/api/auth/me')).json.user.savedPosts || []).includes(postId);
+      // On Home, Save is in the post's "…" menu (Save post / Unsave post).
+      const tapSave = async () => {
+        await page.evaluate(sel => { const card = document.querySelector(sel); card.scrollIntoView({ block: 'center' }); card.querySelector('button[aria-label="Post options"]').click(); }, postSel);
+        await page.waitForSelector(`${postSel} [role=menu]`, { timeout: 5000 });
+        await page.evaluate(sel => [...document.querySelectorAll(`${sel} [role=menu] [role=menuitem]`)].find(b => /^(Save post|Unsave post)/.test(b.innerText.trim()))?.click(), postSel);
+      };
+      const menuSays = async () => {
+        await page.evaluate(sel => document.querySelector(sel).querySelector('button[aria-label="Post options"]').click(), postSel);
+        await page.waitForSelector(`${postSel} [role=menu]`, { timeout: 5000 });
+        const label = await page.evaluate(sel => [...document.querySelectorAll(`${sel} [role=menu] [role=menuitem]`)].map(b => b.innerText.trim()).find(text => /^(Save post|Unsave post)/.test(text)) || '', postSel);
+        await page.evaluate(() => document.querySelector('button[aria-label="Close menu"]')?.click());
+        return label;
+      };
+      api.failSave = 2;
+      await tapSave();
+      assert.ok(await waitFor(isSavedOnServer, 20000), 'saved once the server answers');
+      assert.ok(api.savePosts >= 3, 'it really was refused twice first');
+      assert.match(await menuSays(), /^Unsave post/, 'shown as saved');
+      api.failSave = 2;
+      await tapSave();
+      assert.ok(await waitFor(async () => !(await isSavedOnServer()), 20000), 'unsaved once the server answers (never flipped back)');
+      await sleep(1500);
+      assert.equal(await isSavedOnServer(), false, 'still unsaved');
+      assert.match(await menuSays(), /^Save post/, 'shown as not saved');
+      assert.ok(await noErrorText(), 'no error on screen');
       assert.deepEqual(errors, [], 'no app errors');
     } finally {
       await browser.close();
     }
   });
+
   it('Settings: privacy saves through a busy server with no pop-up; Unblock that really fails puts the person back with a plain note', async () => {
     const me = await newAccount('Kemi Settings');
     const pest = await newAccount('Blocked Person');

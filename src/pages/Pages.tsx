@@ -1,4 +1,5 @@
 import { VerifiedBadge } from '../components/VerifiedBadge';
+import { newClientId } from '../services/outbox';
 import { withRetry } from '../services/retry';
 import { PostPhotosButton, PostPhotosPreview, usePostPhotos } from '../components/PostPhotos';
 import { APPROVAL_MESSAGES, ModerationTabs, PendingPostCard } from '../components/PostApproval';
@@ -7,7 +8,7 @@ import { ImagePicker } from '../components/ImagePicker';
 import { PagePeopleSheet } from '../components/PagePeopleSheet';
 import { useBackButton } from '../hooks/useBackButton';
 import { initialsAvatar, initialsOf } from '../utils/avatar';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { Page, PagePost } from '../types';
@@ -156,18 +157,24 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
     }
   };
 
+  /** One id for the page being made: sending it again (a lost answer, a double tap) never makes a second one. */
+  const createIdRef = useRef(newClientId());
   const handleCreatePage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
     setIsCreating(true);
     try {
-      const created = await api.createPage({
+      const details = {
         name: newName.trim(),
         category: newCategory,
         bio: newBio.trim(),
         cover: newCover.trim(),
         avatar: newAvatar.trim()
-      });
+      };
+      const clientId = createIdRef.current;
+      // Tried again quietly on a blip: the same id comes back as the one already made, never a second page.
+      const created = await withRetry(() => api.createPage({ ...details, clientId }), { feature: 'main-pages', op: 'create' });
+      createIdRef.current = newClientId();
       setPages(prev => [created, ...prev]);
       setIsCreateModalOpen(false);
       setNewName('');
@@ -176,7 +183,7 @@ export const Pages: React.FC<PagesProps> = ({ initialPageId, onNavigateBack }) =
       setNewAvatar('');
       setSelectedPageId(created.id);
     } catch (e: any) {
-      echatAlert(friendlyError(e, 'Failed to create page'));
+      echatAlert(friendlyError(e, 'Could not create the page. Please try again.'));
     } finally {
       setIsCreating(false);
     }

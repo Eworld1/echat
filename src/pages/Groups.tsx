@@ -1,11 +1,12 @@
 import { VerifiedBadge } from '../components/VerifiedBadge';
+import { newClientId } from '../services/outbox';
 import { withRetry } from '../services/retry';
 import { PostPhotosButton, PostPhotosPreview, usePostPhotos } from '../components/PostPhotos';
 import { APPROVAL_MESSAGES, ModerationTabs, PendingPostCard } from '../components/PostApproval';
 import { InviteToGroupDialog, PlaceSettings, ReportPlaceDialog, isManager, isModerator, placeLevel } from '../components/PlaceSettings';
 import { ImagePicker } from '../components/ImagePicker';
 import { initialsAvatar, initialsOf } from '../utils/avatar';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { Group, GroupPost } from '../types';
@@ -109,18 +110,24 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
   };
 
 
+  /** One id for the group being made: sending it again (a lost answer, a double tap) never makes a second one. */
+  const createIdRef = useRef(newClientId());
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
     setIsCreating(true);
     try {
-      const created = await api.createGroup({
+      const details = {
         name: newName.trim(),
         privacy: newPrivacy,
         description: newDescription.trim(),
         cover: newCover.trim(),
         avatar: newAvatar.trim()
-      });
+      };
+      const clientId = createIdRef.current;
+      // Tried again quietly on a blip: the same id comes back as the one already made, never a second group.
+      const created = await withRetry(() => api.createGroup({ ...details, clientId }), { feature: 'main-groups', op: 'create' });
+      createIdRef.current = newClientId();
       setGroups(prev => [created, ...prev]);
       setIsCreateModalOpen(false);
       setNewName('');
@@ -129,7 +136,7 @@ export const Groups: React.FC<GroupsProps> = ({ initialGroupId }) => {
       setNewAvatar('');
       setSelectedGroupId(created.id);
     } catch (e: any) {
-      echatAlert(friendlyError(e, 'Failed to create group'));
+      echatAlert(friendlyError(e, 'Could not create the group. Please try again.'));
     } finally {
       setIsCreating(false);
     }

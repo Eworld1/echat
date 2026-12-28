@@ -1093,8 +1093,9 @@ export const api = {
     }
   },
 
-  async toggleSavePost(postId: string): Promise<{ saved: boolean; savedPosts: string[] }> {
-    const res = await fetch(apiUrl(`/api/posts/${postId}/save`), { method: 'POST', headers: getHeaders() });
+  /** `saved`: the state wanted (safe to send again: it changes nothing the second time). Without it the save flips. */
+  async toggleSavePost(postId: string, saved?: boolean): Promise<{ saved: boolean; savedPosts: string[] }> {
+    const res = await fetch(apiUrl(`/api/posts/${postId}/save`), { method: 'POST', headers: getHeaders(), ...(typeof saved === 'boolean' ? { body: JSON.stringify({ saved }) } : {}) });
     return readResponse<{ saved: boolean; savedPosts: string[] }>(res, 'Could not save this post');
   },
   async recordPostView(postId: string): Promise<{ viewsCount: number }> {
@@ -1877,7 +1878,8 @@ export const api = {
     return readResponse<Page[]>(res, 'Could not load your pages');
   },
 
-  async createPage(data: { name: string; category: string; bio: string; cover: string; avatar?: string }): Promise<Page> {
+  /** `clientId` names the new page once: sending it again returns the page already made. */
+  async createPage(data: { name: string; category: string; bio: string; cover: string; avatar?: string; clientId?: string }): Promise<Page> {
     const res = await fetch(apiUrl('/api/pages'), {
       method: 'POST',
       headers: getHeaders(),
@@ -1936,7 +1938,8 @@ export const api = {
     return readResponse<Group>(res, 'Group not found');
   },
 
-  async createGroup(data: { name: string; privacy: 'public' | 'private'; description: string; cover: string; avatar?: string }): Promise<Group> {
+  /** `clientId` names the new group once: sending it again returns the group already made. */
+  async createGroup(data: { name: string; privacy: 'public' | 'private'; description: string; cover: string; avatar?: string; clientId?: string }): Promise<Group> {
     const res = await fetch(apiUrl('/api/groups'), {
       method: 'POST',
       headers: getHeaders(),

@@ -2102,7 +2102,8 @@ app.post('/api/posts/:id/save', (req: Request, res: Response) => {
   try {
     const authUser = getAuthUser(req);
     if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
-    const result = db.toggleSavedPost(authUser.id, req.params.id);
+    // { saved: true | false } from current apps (a repeat changes nothing); no body = flip (older apps).
+    const result = db.toggleSavedPost(authUser.id, req.params.id, typeof req.body?.saved === 'boolean' ? req.body.saved : undefined);
     if (!result) return res.status(404).json({ error: 'Post not found' });
     res.json(result);
   } catch (e: any) {
@@ -6242,10 +6243,25 @@ app.put('/api/groups/:id', (req: Request, res: Response) => {
   }
 });
 
+/**
+ * A new page / group named once by the app (clientId): sending it again (a lost answer, a retry, a double tap)
+ * returns the one already made instead of a second one. Remembered for 30 minutes, in memory only.
+ */
+const recentCreates = new Map<string, { id: string; at: number }>();
+setInterval(() => { const old = Date.now() - 30 * 60_000; for (const [key, value] of recentCreates) if (value.at < old) recentCreates.delete(key); }, 5 * 60_000).unref?.();
+const createKey = (kind: string, userId: string, body: unknown) => {
+  const clientId = (body as { clientId?: unknown } | null)?.clientId;
+  return typeof clientId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(clientId) ? `${kind}:${userId}:${clientId}` : '';
+};
+
 app.post('/api/pages', (req: Request, res: Response) => {
   try {
     const authUser = getAuthUser(req);
     if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+    const onceKey = createKey('page', authUser.id, req.body);
+    const madeBefore = onceKey ? recentCreates.get(onceKey) : undefined;
+    const existingPage = madeBefore ? db.getPageById(madeBefore.id) : undefined;
+    if (existingPage) return res.status(200).json(existingPage);
 
     const { name, category, bio, cover, avatar } = req.body;
     if (!name || !name.trim()) return res.status(400).json({ error: 'Page name is required' });
@@ -6260,6 +6276,7 @@ app.post('/api/pages', (req: Request, res: Response) => {
       ownerName: authUser.name
     });
 
+    if (onceKey) recentCreates.set(onceKey, { id: newPage.id, at: Date.now() });
     socketManager.broadcast({ type: 'page_created', page: newPage });
     res.status(201).json(newPage);
   } catch (e: any) {
@@ -6404,6 +6421,10 @@ app.post('/api/groups', (req: Request, res: Response) => {
   try {
     const authUser = getAuthUser(req);
     if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+    const onceKey = createKey('group', authUser.id, req.body);
+    const madeBefore = onceKey ? recentCreates.get(onceKey) : undefined;
+    const existingGroup = madeBefore ? db.getGroupById(madeBefore.id) : undefined;
+    if (existingGroup) return res.status(200).json(existingGroup);
 
     const { name, privacy, description, cover, avatar } = req.body;
     if (!name || !name.trim()) return res.status(400).json({ error: 'Group name is required' });
@@ -6418,6 +6439,7 @@ app.post('/api/groups', (req: Request, res: Response) => {
       ownerName: authUser.name
     });
 
+    if (onceKey) recentCreates.set(onceKey, { id: newGroup.id, at: Date.now() });
     socketManager.broadcast({ type: 'group_created', group: newGroup });
     res.status(201).json(newGroup);
   } catch (e: any) {

@@ -1094,12 +1094,15 @@ class Database {
   }
 
   // ---------- Saved posts (bookmarks) ----------
-  toggleSavedPost(userId: string, postId: string): { saved: boolean; savedPosts: string[] } | null {
+  /** Save / unsave a post. `want` = the state the app asks for (safe to repeat); without it, it flips (older apps). */
+  toggleSavedPost(userId: string, postId: string, want?: boolean): { saved: boolean; savedPosts: string[] } | null {
     const user = this.getUserById(userId);
     const post = this.getPostById(postId);
     if (!user || !post || !this.canViewPost(post, userId)) return null;
     const list = user.savedPosts ?? [];
-    const saved = !list.includes(postId);
+    const now = list.includes(postId);
+    const saved = want ?? !now;
+    if (saved === now) return { saved, savedPosts: list }; // already so: nothing changes
     user.savedPosts = saved ? [postId, ...list] : list.filter(id => id !== postId);
     this.save();
     return { saved, savedPosts: user.savedPosts };

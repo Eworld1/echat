@@ -238,11 +238,11 @@ These are tests in a real Chrome browser on this computer with simulated network
      A repeat that finds a declined post or deleted job already gone counts as done.
    - Fixed: Unblock used to show the person as unblocked even when saving failed. Now it puts them back on the list and says so.
    - The older desktop chat window still has pop-ups (and a stand-in "beep" when the microphone is refused), but it is never opened, so no user sees them. It could be removed in a later clean-up.
-   - Still one try, with a friendly message, because a blind retry could duplicate or undo something:
-     - creating a group or a page;
-     - deleting your account;
-     - admin actions;
-     - Save post (it is a switch).
+   - **Creating a group or a page, and Save post (also done, 2026-12-28).**
+     - A new group or page carries one ID. A repeat (a lost answer, a double tap) returns the one already made, never a second.
+     - Save post now sends "saved" or "not saved". A repeat changes nothing, and older app versions still flip.
+     - All three retry quietly. Tested in `mainReliability` and `browserMainReliability`.
+   - Still one try, with a friendly message: deleting your account, and admin actions.
 
    Tested in `browserMainReliability` (Settings case).
 6. **Account IDs inside the live video room** remain a separate later stage (see `docs/ECHAT-CHAT-GOLIVE-SELFCHAT.md`, section 11).
