@@ -216,7 +216,7 @@ These are tests in a real Chrome browser on this computer with simulated network
    - Uploads (long voice notes, event photos) still wait for the app, which is Stage B.
    - Off switch: set `BACKGROUND_SEND=off` on Render (checked at `/api/client-config`).
    - iPhone and Firefox are unchanged.
-   - Tested in `browserBackgroundSend`. It still needs a check on a real Android phone.
+   - Tested in `browserBackgroundSend`, and on a real Android phone on 2026-12-28: a text and a poll sent offline arrived once each after the connection returned, without reopening Echat.
 3. **Older app versions on phones** keep their old behaviour until they take the update. Their voice notes may still fail over 3 MB, but they can play the new long voice notes sent as links.
 4. **Echat Chat message cards (done after the report, 2026-12-28).** Locations, polls, contacts and events now wait in the message queue like normal messages:
    - "Waiting for connection", with what they are ("Poll: …", "Contact: …");
