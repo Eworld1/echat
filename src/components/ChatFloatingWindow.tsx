@@ -1,4 +1,6 @@
 import { CallIcon } from './chat/ChatIcons';
+import { withRetry } from '../services/retry';
+import { newClientId } from '../services/outbox';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { describeActivity, dmChatId, useActivitySender, useChatActivity } from '../services/chatActivity';
 import { ChatMediaGate } from './LowData';
@@ -65,6 +67,8 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessageText, setEditingMessageText] = useState('');
   const [isUploadingFiles, setIsUploadingFiles] = useState(false);
+  /** A message that really could not be sent (shown above the box, never as a pop-up). */
+  const [sendNote, setSendNote] = useState('');
   const [uploadProgress, setUploadProgress] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem('echat_chat_sound') !== 'false');
   const [photoOpen, setPhotoOpen] = useState<string | null>(null);
@@ -214,15 +218,18 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
     sendTyping(partner.id, false);
     myActivity.sent();
 
+    setSendNote('');
+    // One id for this message: trying again (lost answer, a network blip) can never make a second copy.
+    const clientId = newClientId();
     try {
-      const sent = await api.sendMessage(payload);
+      const sent = await withRetry(() => api.sendMessage({ ...payload, clientId }), { feature: 'main-chat-window', op: 'send', offlineWaitMs: 60_000 });
       setMessages(prev => [...prev.filter(m => m.id !== pendingId && m.id !== sent.id), sent]);
       playSound('message_out');
     } catch (err) {
       console.error('Failed to send message:', err);
       setMessages(prev => prev.filter(message => message.id !== pendingId));
       if (payload.text) setInputText(current => current || payload.text || '');
-      echatAlert(friendlyError(err, 'Message could not be sent. Please try again.'));
+      setSendNote(friendlyError(err, 'Not sent. Check your connection and try again.'));
     }
   };
 
@@ -564,6 +571,7 @@ export const ChatFloatingWindow: React.FC<ChatFloatingWindowProps> = ({ partner:
 
       {/* Footer / Input Area */}
       <div className="sticky bottom-0 z-50 w-full shrink-0 box-border p-2.5 bg-white border-t border-slate-100 touch-pan-y">
+        {sendNote && <p role="status" data-testid="chat-window-send-note" className="mb-1.5 px-1 text-[12px] text-[#65676B]">{sendNote}</p>}
         {isUploadingFiles && <div className="mb-2"><div className="mb-1 flex justify-between text-[10px] text-slate-500"><span>Uploading attachments…</span><span>{uploadProgress}%</span></div><div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-[#0B5C3F] transition-all" style={{ width: `${uploadProgress}%` }} /></div></div>}
         {isRecordingVoice ? (
           <VoiceRecorder

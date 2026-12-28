@@ -1,4 +1,6 @@
 import { canSharePost } from '../utils/postRules';
+import { newClientId } from '../services/outbox';
+import { withRetry } from '../services/retry';
 import { LikersSheet } from './LikersSheet';
 import { usePreferences } from '../context/PreferencesContext';
 import { UserAvatar } from './UserAvatar';
@@ -425,7 +427,8 @@ const PostCardBody: React.FC<PostCardProps> = ({
     setMyReactionOverride({ type: on ? type : null });
     const seq = ++reactSeq.current;
     const postId = postRef.current.id;
-    reactQueue.current = reactQueue.current.catch(() => {}).then(() => api.reactToPost(postId, type, on ? 'on' : 'off'))
+    // The exact state is sent, so trying again quietly is safe (a blip or a short time offline never undoes the like).
+    reactQueue.current = reactQueue.current.catch(() => {}).then(() => withRetry(() => api.reactToPost(postId, type, on ? 'on' : 'off'), { feature: 'main-like', op: 'post', offlineWaitMs: 120_000 }))
       .then(updated => {
         if (seq !== reactSeq.current) return; // a newer tap is still on its way
         onPostUpdated(updated);
@@ -496,13 +499,20 @@ const PostCardBody: React.FC<PostCardProps> = ({
     setVoiceComment(null);
   };
 
+  const voiceSendRef = useRef<{ file: File; id: string; url: string } | null>(null);
   const sendVoiceComment = async () => {
     if (!voiceComment || !user || sendingVoiceComment) return;
     setSendingVoiceComment(true);
     setVoiceCommentError('');
+    // One id and one upload per voice comment: a retry (by itself or a second tap) never uploads it again
+    // and never makes a second comment.
+    const sending = voiceSendRef.current?.file === voiceComment.file ? voiceSendRef.current : { file: voiceComment.file, id: newClientId(), url: '' };
+    voiceSendRef.current = sending;
     try {
-      const audioUrl = await api.uploadFile(voiceComment.file);
-      const updated = await api.commentPost(post.id, commentInput.trim(), { url: audioUrl, duration: voiceComment.duration });
+      if (!sending.url) sending.url = await withRetry(() => api.uploadFile(voiceComment.file), { feature: 'main-voice-comment', op: 'upload', offlineWaitMs: 60_000 });
+      const text = commentInput.trim();
+      const updated = await withRetry(() => api.commentPost(post.id, text, { url: sending.url, duration: voiceComment.duration }, undefined, sending.id), { feature: 'main-voice-comment', op: 'save', offlineWaitMs: 60_000 });
+      voiceSendRef.current = null;
       discardVoiceComment();
       setCommentInput('');
       onPostUpdated(updated);
@@ -608,7 +618,7 @@ const PostCardBody: React.FC<PostCardProps> = ({
     if (liked) playSound('like_pop');
     const clear = () => setCommentLikeOverrides(current => { const next = { ...current }; delete next[comment.id]; return next; });
     setCommentLikeOverrides(current => ({ ...current, [comment.id]: liked ? [...likes, user.id] : likes.filter(id => id !== user.id) }));
-    api.likePostComment(post.id, comment.id, liked)
+    withRetry(() => api.likePostComment(post.id, comment.id, liked), { feature: 'main-like', op: 'comment', offlineWaitMs: 120_000 })
       .then(result => {
         const latest = postFromFeedRef.current;
         onPostUpdated({ ...latest, comments: (latest.comments || []).map(item => item.id === comment.id ? { ...item, likes: result.likes } : item) });

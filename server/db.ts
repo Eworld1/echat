@@ -945,12 +945,14 @@ class Database {
     return { ...safe, dobVisibility };
   }
 
-  sendFriendRequest(fromUserId: string, toUserId: string): boolean {
+  /** true = sent now; 'already' = sent before or already friends (a repeat: no second notification); false = can't. */
+  sendFriendRequest(fromUserId: string, toUserId: string): boolean | 'already' {
     if (fromUserId === toUserId) return false;
     const fromUser = this.getUserById(fromUserId);
     const toUser = this.getUserById(toUserId);
     if (!fromUser || !toUser) return false;
-    if (fromUser.friends.includes(toUserId)) return true;
+    if (fromUser.friends.includes(toUserId)) return 'already';
+    if (fromUser.friendRequestsSent.includes(toUserId) && toUser.friendRequestsReceived.includes(fromUserId)) return 'already';
     if (!fromUser.friendRequestsSent.includes(toUserId)) fromUser.friendRequestsSent.push(toUserId);
     if (!toUser.friendRequestsReceived.includes(fromUserId)) toUser.friendRequestsReceived.push(fromUserId);
     this.addNotification({
@@ -964,10 +966,14 @@ class Database {
     return true;
   }
 
-  acceptFriendRequest(userId: string, targetUserId: string): boolean {
+  /** true = accepted now; 'already' = already friends (a repeat: no second notification); false = no request to accept. */
+  acceptFriendRequest(userId: string, targetUserId: string): boolean | 'already' {
     const user = this.getUserById(userId);
     const targetUser = this.getUserById(targetUserId);
     if (!user || !targetUser) return false;
+    if (user.friends.includes(targetUserId) && targetUser.friends.includes(userId)) return 'already';
+    // Only a request this person really received can be accepted (never a friendship nobody asked for).
+    if (!user.friendRequestsReceived.includes(targetUserId)) return false;
     user.friendRequestsReceived = user.friendRequestsReceived.filter(id => id !== targetUserId);
     targetUser.friendRequestsSent = targetUser.friendRequestsSent.filter(id => id !== userId);
     if (!user.friends.includes(targetUserId)) user.friends.push(targetUserId);

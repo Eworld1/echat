@@ -1,4 +1,5 @@
 import { usePreferences } from '../context/PreferencesContext';
+import { withRetry } from '../services/retry';
 import { UserAvatar } from './UserAvatar';
 import React, { useState, useEffect } from 'react';
 import { User } from '../types';
@@ -58,20 +59,23 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
     u => u.id !== user.id && !user.friends.includes(u.id) && !user.friendRequestsReceived.includes(u.id)
   );
 
+  // Accept / Decline: tried again quietly on a network blip (a repeat is safe: the server confirms it once).
   const handleAccept = async (fromUserId: string) => {
-    await api.acceptFriendRequest(fromUserId);
+    try { await withRetry(() => api.acceptFriendRequest(fromUserId), { feature: 'main-friends', op: 'accept' }); }
+    catch (err) { echatAlert(friendlyError(err, 'Could not accept the friend request. Please try again.')); }
     loadData();
   };
 
   const handleReject = async (fromUserId: string) => {
-    await api.rejectFriendRequest(fromUserId);
+    try { await withRetry(() => api.rejectFriendRequest(fromUserId), { feature: 'main-friends', op: 'decline' }); }
+    catch (err) { echatAlert(friendlyError(err, 'Could not decline the friend request. Please try again.')); }
     loadData();
   };
 
   const handleSendRequest = async (toUserId: string) => {
     setSentNow(prev => new Set(prev).add(toUserId)); // button flips to "Request Sent" immediately
     try {
-      await api.sendFriendRequest(toUserId);
+      await withRetry(() => api.sendFriendRequest(toUserId), { feature: 'main-friends', op: 'request' });
       loadData();
     } catch (err) {
       setSentNow(prev => {

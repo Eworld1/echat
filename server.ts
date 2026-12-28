@@ -1418,6 +1418,8 @@ app.post('/api/friends/request', (req: Request, res: Response) => {
 
   const success = db.sendFriendRequest(authUser.id, toUserId);
   if (!success) return res.status(400).json({ error: 'Cannot send friend request' });
+  // Sent before (a retry after a lost answer, a double tap): confirmed, nobody is notified twice.
+  if (success === 'already') return res.json({ success: true, already: true });
 
   // Broadcast notification to recipient
   socketManager.sendToUser(toUserId, {
@@ -1435,7 +1437,8 @@ app.post('/api/friends/accept', (req: Request, res: Response) => {
   const { fromUserId } = req.body;
 
   const success = db.acceptFriendRequest(authUser.id, fromUserId);
-  if (!success) return res.status(400).json({ error: 'Cannot accept friend request' });
+  if (!success) return res.status(400).json({ error: 'This friend request is no longer there.' });
+  if (success === 'already') return res.json({ success: true, already: true });
 
   socketManager.sendToUser(fromUserId, {
     type: 'new_notification',
@@ -4153,9 +4156,19 @@ app.get('/api/messages/:partnerId', (req: Request, res: Response) => {
   res.json(messages);
 });
 
+/**
+ * The desktop chat window names each message once (clientId): sending it again (a lost answer, a retry)
+ * returns the message already saved instead of a second copy. Remembered for 30 minutes, in memory only.
+ */
+const recentMessageSends = new Map<string, { message: unknown; at: number }>();
+setInterval(() => { const old = Date.now() - 30 * 60_000; for (const [key, value] of recentMessageSends) if (value.at < old) recentMessageSends.delete(key); }, 5 * 60_000).unref?.();
+
 app.post('/api/messages', (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+  const sendKey = typeof req.body?.clientId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(req.body.clientId) ? `${authUser.id}:${req.body.clientId}` : '';
+  const sentBefore = sendKey ? recentMessageSends.get(sendKey) : undefined;
+  if (sentBefore) return res.json(sentBefore.message);
 
   const { receiverId, text, mediaUrl, mediaType, audioDuration } = req.body;
   const inputAttachments = Array.isArray(req.body.attachments) ? req.body.attachments : [];
@@ -4205,6 +4218,7 @@ app.post('/api/messages', (req: Request, res: Response) => {
   // Push to the phone too (works with Echat closed). One notification per chat: newer ones replace it.
   pushTo([receiverId], { kind: 'message', title: authUser.name, body: what, url: `/messages?chat=${encodeURIComponent(authUser.id)}`, tag: `chat-${authUser.id}`, icon: pushIcon(authUser.avatar) });
 
+  if (sendKey) recentMessageSends.set(sendKey, { message, at: Date.now() });
   res.json(message);
 });
 
@@ -4500,7 +4514,23 @@ app.post('/api/market/listings', async (req: Request, res: Response) => {
     views: 0,
     createdAt: now
   };
+  // The app names each new listing once (clientId): publishing it again (a lost answer, a retry) finds
+  // the one already saved instead of making a second listing.
+  const clientId = typeof req.body?.clientId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(req.body.clientId) ? req.body.clientId : '';
   try {
+    if (clientId) {
+      const ref = firestore.collection(LISTINGS_COLLECTION).doc(`l_${crypto.createHash('sha256').update(`${authUser.id}:${clientId}`).digest('hex').slice(0, 28)}`);
+      try { await ref.create(listing); }
+      catch (err) {
+        if ((err as { code?: number })?.code !== 6) throw err; // 6 = already exists
+        const existing = await ref.get();
+        if (existing.exists && existing.data()?.sellerId === authUser.id) return res.status(200).json({ id: ref.id, ...existing.data() });
+        throw err;
+      }
+      listingRate.set(authUser.id, [...recent, now]);
+      marketMirror?.apply(ref.id, listing);
+      return res.status(201).json({ id: ref.id, ...listing });
+    }
     const saved = await firestore.collection(LISTINGS_COLLECTION).add(listing);
     listingRate.set(authUser.id, [...recent, now]);
     marketMirror?.apply(saved.id, listing);

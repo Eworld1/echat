@@ -1,4 +1,6 @@
 import { useContentProtection } from './security/ContentShield';
+import { withRetry } from '../services/retry';
+import { echatAlert } from './EchatDialog';
 import { PaymentNumberLine } from './payments/PaymentSettings';
 import { useSocket } from '../context/SocketContext';
 import { DefaultAvatar, UserAvatar } from './UserAvatar';
@@ -226,13 +228,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
   };
 
+  // Tried again quietly on a network blip (a repeat is safe: the server confirms it once, no second alert).
   const handleSendFriendRequest = async () => {
-    await api.sendFriendRequest(userId);
+    try { await withRetry(() => api.sendFriendRequest(userId), { feature: 'main-friends', op: 'request' }); }
+    catch (err) { echatAlert(friendlyError(err, 'Could not send the friend request. Please try again.')); }
     loadProfile();
   };
 
   const handleAcceptFriendRequest = async () => {
-    await api.acceptFriendRequest(userId);
+    try { await withRetry(() => api.acceptFriendRequest(userId), { feature: 'main-friends', op: 'accept' }); }
+    catch (err) { echatAlert(friendlyError(err, 'Could not accept the friend request. Please try again.')); }
     loadProfile();
   };
 

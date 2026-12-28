@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { withRetry } from '../../services/retry';
+import { newClientId } from '../../services/outbox';
 import { ArrowLeft, ChevronLeft, ChevronRight, ImagePlus, Loader2, X } from 'lucide-react';
 import { assetUrl } from '../../services/apiBase';
 import {
@@ -36,6 +38,8 @@ export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel
   const [error, setError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | null>(null);
+  /** One id for this new listing: publishing again (a lost answer, a retry) never makes a second one. */
+  const listingClientId = useRef(newClientId());
 
   useEffect(() => () => { photos.forEach(photo => { if (photo.file) URL.revokeObjectURL(photo.preview); }); abort.current?.abort(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -75,14 +79,16 @@ export const ListingForm: React.FC<Props> = ({ listing, seller, onDone, onCancel
     setBusy(true);
     abort.current = new AbortController();
     try {
-      const fresh = photos.filter(photo => photo.file);
+      // Photos already uploaded on an earlier try keep their link (never uploaded again).
+      const fresh = photos.filter(photo => photo.file && !photo.url);
       const uploaded = fresh.length ? await uploadListingPhotos(fresh.map(photo => photo.file!), (percent, label) => setProgress({ percent, label }), abort.current.signal) : [];
       let next = 0;
       const urls = photos.map(photo => photo.url || uploaded[next++]);
+      if (fresh.length) setPhotos(current => current.map(photo => { const at = photos.findIndex(item => item.key === photo.key); return at >= 0 && !photo.url && urls[at] ? { ...photo, url: urls[at] } : photo; }));
       setProgress({ percent: 100, label: editing ? 'Saving changes…' : 'Publishing…' });
       const input = { ...draft, photos: urls };
       if (editing && listing) { await saveListingEdits(listing.id, input); onDone(listing.id); }
-      else { const created = await publishListing(input, seller); onDone(created.id); }
+      else { const created = await withRetry(() => publishListing(input, seller, listingClientId.current), { feature: 'main-market', op: 'publish' }); onDone(created.id); }
     } catch (err) {
       if ((err as Error)?.name === 'AbortError') setError('Upload cancelled.');
       else setError(marketErrorMessage(err));

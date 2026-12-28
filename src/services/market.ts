@@ -111,8 +111,10 @@ export function validateListing(input: ListingInput): string {
 }
 
 /** Publish: saved in the Echat database (through the server), live for everyone at once. */
-export async function publishListing(input: ListingInput, seller: { id: string; name: string; avatar: string; verified: boolean; whatsappEnabled: boolean; whatsappDisplay: boolean }): Promise<Listing> {
+/** `clientId` names this new listing once: publishing it again returns the one already saved. */
+export async function publishListing(input: ListingInput, seller: { id: string; name: string; avatar: string; verified: boolean; whatsappEnabled: boolean; whatsappDisplay: boolean }, clientId?: string): Promise<Listing> {
   const saved = await api.createListing({
+    ...(clientId ? { clientId } : {}),
     title: input.title.trim(),
     description: input.description.trim(),
     price: Math.round(input.price),

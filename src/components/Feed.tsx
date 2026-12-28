@@ -1,4 +1,5 @@
 import { POST_SHARED_EVENT } from './SharePostModal';
+import { withRetry } from '../services/retry';
 import { FeedReelsRow } from './reels/FeedReelsRow';
 import { usePreferences } from '../context/PreferencesContext';
 import { UserAvatar, avatarSrc } from './UserAvatar';
@@ -111,7 +112,7 @@ export const Feed: React.FC<FeedProps> = ({
   const handleSendRequest = async (toUserId: string) => {
     setSentNow(prev => new Set(prev).add(toUserId));
     try {
-      await api.sendFriendRequest(toUserId);
+      await withRetry(() => api.sendFriendRequest(toUserId), { feature: 'main-friends', op: 'request' });
       await refreshUser();
       void loadSuggestionsUsers();
     } catch (err) {

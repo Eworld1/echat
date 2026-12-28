@@ -1254,6 +1254,8 @@ export const api = {
     audioDuration?: number;
     attachments?: MessageAttachment[];
     v2_market_order?: Message['v2_market_order'];
+    /** Names this message once: sending it again returns the saved one (never a second copy). */
+    clientId?: string;
   }): Promise<Message> {
     const res = await fetch(apiUrl('/api/messages'), {
       method: 'POST',
