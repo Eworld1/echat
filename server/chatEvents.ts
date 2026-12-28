@@ -436,11 +436,17 @@ export function registerChatEventRoutes(app: Express, deps: EventDeps): ChatEven
         if (event.cancelledAt) return { status: 409, error: 'This event was cancelled.', code: 'event-cancelled' };
         const cleaned = cleanEventInput(req.body?.event, user.id, Date.now(), event);
         if ('error' in cleaned) return { status: 400, error: cleaned.error };
+        // Nothing changed (a repeat of the same edit, e.g. sent again after a lost answer): saved already,
+        // nobody is notified again.
+        const same = (['title', 'startAt', 'endAt', 'description', 'location', 'link', 'imageUrl', 'extra'] as const)
+          .every(key => (cleaned.event[key] ?? '') === (event[key] ?? ''));
+        if (same) return { status: 200, event, unchanged: true };
         await deps.save(found.kind, id, { set: { event: cleaned.event } });
         return { status: 200, event: cleaned.event, before: event, kind: found.kind, message: { ...found.message, event: cleaned.event } };
       });
       if (!('event' in result) || !result.event) return fail(res, result as { status: number; error: string; code?: string });
       res.json({ event: presentEvent(result.event, user.id) });
+      if ('unchanged' in result) return;
       void deps.emit(result.kind, id, result.message).catch(() => undefined);
       void plan(result.kind, id, result.event).catch(error => console.warn('[Events] reminder not saved:', (error as Error).message));
       void indexEvent(result.kind, result.message).catch(() => undefined);

@@ -36,6 +36,8 @@ export interface OutboxItem {
   preview?: string;
   /** An event's photo picked with no connection: kept here and uploaded just before the event is sent. */
   cardPhoto?: Blob;
+  /** A change to an event already sent (instead of a new message): saved when the connection is back. */
+  edit?: { messageId: string; event: EventDraft };
   replyToId?: string;
   replyTo?: DirectMessage['replyTo'];
   createdAt: number;
@@ -63,7 +65,7 @@ const sentListeners = new Set<(item: OutboxItem, message: DirectMessage) => void
 const changed = () => { snapshot = [...items].sort((a, b) => a.createdAt - b.createdAt); listeners.forEach(listener => listener()); };
 const isValid = (row: unknown): row is OutboxItem => {
   const item = row as OutboxItem;
-  return Boolean(item && typeof item.id === 'string' && typeof item.uid === 'string' && typeof item.partnerId === 'string' && typeof item.text === 'string' && (item.text || (item.card && typeof item.card === 'object')));
+  return Boolean(item && typeof item.id === 'string' && typeof item.uid === 'string' && typeof item.partnerId === 'string' && typeof item.text === 'string' && (item.text || (item.card && typeof item.card === 'object') || (item.edit && typeof item.edit.messageId === 'string')));
 };
 
 function load(): Promise<void> {
@@ -130,6 +132,7 @@ export function onQueuedMessageSent(listener: (item: OutboxItem, message: Direct
 const online = () => typeof navigator === 'undefined' || navigator.onLine !== false;
 /** Network trouble or a busy server: try again later. Anything else the server said no to: stop. */
 const isTemporary = (error: unknown) => {
+  if ((error as { code?: string })?.code === 'event-cancelled') return false; // a change to a cancelled event: never
   const status = (error as { status?: number })?.status;
   return !status || status >= 500 || status === 401 || status === 408 || status === 409 || status === 429;
 };
@@ -155,8 +158,17 @@ export async function flushOutbox(): Promise<void> {
         item.state = 'sending'; item.tries += 1; save(item);
         try {
           const group = item.partnerId.startsWith('grp_');
-          let message: DirectMessage;
-          if (item.card) {
+          let message: DirectMessage | null = null;
+          if (item.edit) {
+            // A change to an event: its photo first (if any, link kept), then the change (a repeat changes nothing).
+            if (item.cardPhoto && !item.edit.event.imageUrl) {
+              item.edit = { ...item.edit, event: { ...item.edit.event, imageUrl: await uploadEventPhoto(item.cardPhoto) } };
+              delete item.cardPhoto;
+              save(item);
+            }
+            const { editEvent } = await import('./chatCards');
+            await editEvent(item.edit.messageId, item.edit.event);
+          } else if (item.card) {
             // An event whose photo waits on this phone: the photo is uploaded first and its link kept
             // (a retry never uploads it again), then the event is sent with it.
             if (item.cardPhoto && 'event' in item.card && !item.card.event.imageUrl) {
@@ -177,13 +189,13 @@ export async function flushOutbox(): Promise<void> {
               ? await api.sendGroupMessage(item.partnerId, item.text, undefined, item.replyToId, item.id)
               : await api.sendDm(item.partnerId, item.text, undefined, item.uid, item.replyToId, item.id);
           }
-          if (item.tries > 1) noteIssue({ feature: 'chat-queue', op: item.partnerId.startsWith('grp_') ? 'send-group' : 'send-dm', opId: item.id, attempts: item.tries, outcome: 'recovered' });
+          if (item.tries > 1) noteIssue({ feature: 'chat-queue', op: item.edit ? 'edit-event' : item.partnerId.startsWith('grp_') ? 'send-group' : 'send-dm', opId: item.id, attempts: item.tries, outcome: 'recovered' });
           items = items.filter(row => row.id !== item.id);
           changed();
           void outboxDelete(item.id);
           invalidateApiReadCache('dm:conversations', item.uid);
           invalidateApiReadCache(`dm:conversation:${item.partnerId}`, item.uid);
-          sentListeners.forEach(listener => listener(item, message));
+          if (message) { const sent = message; sentListeners.forEach(listener => listener(item, sent)); }
         } catch (error) {
           blockedPartners.add(item.partnerId);
           const message = error instanceof Error ? error.message : '';
@@ -266,4 +278,17 @@ export function cardPreview(card: QueuedCard): string {
   if ('poll' in card) return `Poll: ${card.poll.question}`;
   if ('contact' in card) return `Contact: ${card.contact.name || 'Contact'}`;
   return `Event: ${card.event.title}`;
+}
+
+/**
+ * A change to an event already sent, with no connection (or cut off on the way): waits in the queue (with its
+ * new photo, if any) and is saved when the connection returns. A repeat of the same change changes nothing.
+ * `line` keeps it in its own place in the queue (one event's changes go in order).
+ */
+export function queueEventEdit(input: { uid: string; messageId: string; title: string; event: EventDraft; photo?: Blob }) {
+  return enqueueMessage({
+    id: newClientId(), uid: input.uid, partnerId: `evt_${input.messageId}`, partnerName: input.title, text: '',
+    edit: { messageId: input.messageId, event: input.event }, preview: `Event change: ${input.title}`,
+    ...(input.photo ? { cardPhoto: input.photo } : {})
+  });
 }

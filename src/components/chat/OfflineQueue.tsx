@@ -18,7 +18,7 @@ export function useOnlineStatus(): boolean {
 /** What a queued message says, short (voice notes and photos are never shown as raw data). */
 export const queuedPreview = (text: string) => /^\[(VOICE|AUDIO)\]/.test(text) ? 'Voice message' : /^\[IMAGE\]/.test(text) ? 'Photo' : text;
 /** The same for a whole queued item (a card shows what it is: Location, Poll, Contact, Event). */
-const itemPreview = (item: OutboxItem) => (item.card ? item.preview || cardPreview(item.card) : queuedPreview(item.text));
+const itemPreview = (item: OutboxItem) => item.preview || (item.card ? cardPreview(item.card) : queuedPreview(item.text));
 
 const STATE_LABEL: Record<OutboxItem['state'], string> = { pending: 'Pending', sending: 'Sending', failed: 'Failed' };
 /** Pending / Sending / Failed; a waiting message says "Waiting for connection" while the phone is offline. */

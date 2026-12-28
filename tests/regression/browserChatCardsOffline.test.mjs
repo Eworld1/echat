@@ -270,4 +270,51 @@ describe('Echat Chat message cards offline (real browser)', { skip: (!CHROME && 
       await browser.close();
     }
   });
+  it('changing an event\'s photo offline: the card says the changes will be saved; when back online the photo uploads once and the event is changed once', async () => {
+    const ama = await newAccount('Ama Edit Photo');
+    const kofi = await newAccount('Kofi Edit Photo');
+    const stamp = Date.now().toString(36);
+    const made = await call(ama, 'POST', `/api/dm/${kofi.uid}`, { event: { title: `Beach day ${stamp}`, startAt: Date.now() + 2 * 24 * 60 * 60_000 }, clientId: `evt-photo-edit-${stamp}` });
+    assert.equal(made.status, 201);
+    const eventNow = async () => ((await call(kofi, 'GET', `/api/dm/${ama.uid}`)).json.messages || (await call(kofi, 'GET', `/api/dm/${ama.uid}`)).json).find(m => m._id === made.json._id)?.event;
+    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+    try {
+      const { page, errors } = await openPage(browser);
+      await page.goto(`${stack.webUrl}/chat?from=echat&chat=${kofi.uid}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', ama.email);
+      await page.type('#echat-current-password', ama.password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      assert.ok(await waitFor(async () => (await bodyText(page)).includes(`Beach day ${stamp}`), 20000), 'the event shows');
+      await closePrompts(page);
+
+      // Offline: open the event, Edit, pick a new photo (kept: "Uploads when you're back online"), Save.
+      await goOffline(page);
+      await page.evaluate(() => [...document.querySelectorAll('[data-testid=event-open]')].pop().click());
+      await page.waitForSelector('[data-testid=event-edit]', { timeout: 10000 });
+      await page.evaluate(() => document.querySelector('[data-testid=event-edit]').click());
+      await page.waitForSelector('[data-testid=event-sheet]', { timeout: 10000 });
+      const uploadsBefore = cdn.uploads;
+      await (await page.$('[data-testid=event-image-input]')).uploadFile(PHOTO);
+      assert.ok(await waitFor(() => page.$('[data-testid=event-photo-waiting]'), 8000), 'the photo waits on the phone');
+      await page.evaluate(() => document.querySelector('[data-testid=event-save]').click());
+      assert.ok(await waitFor(async () => !(await page.$('[data-testid=event-sheet]')), 8000), 'the edit sheet closes (no error)');
+      await page.evaluate(() => document.querySelector('[data-testid=event-details-close]')?.click());
+      assert.ok(await waitFor(async () => /saved when you're back online/.test(await page.$eval('[data-testid=event-change-waiting]', el => el.innerText).catch(() => '')), 8000), 'the card says the changes will be saved');
+      await page.screenshot({ path: path.join(SHOTS, 'event-edit-waiting.png') });
+      assert.ok(!(await eventNow()).imageUrl, 'not changed while offline');
+      assert.equal(cdn.uploads, uploadsBefore, 'nothing uploaded while offline');
+
+      // Back online: the photo uploads once and the event is changed once.
+      await goOnline(page);
+      assert.ok(await waitFor(async () => /^https:\/\/res\.cloudinary\.com\//.test((await eventNow())?.imageUrl || ''), 30000), 'the new photo is on the event');
+      await sleep(2500);
+      assert.equal(cdn.uploads - uploadsBefore, 1, 'uploaded once');
+      assert.equal((await eventNow()).rev, 1, 'changed once');
+      assert.ok(await waitFor(async () => !(await page.$('[data-testid=event-change-waiting]')), 10000), 'the note is gone');
+      assert.deepEqual(errors, [], 'no app errors');
+    } finally {
+      await browser.close();
+    }
+  });
 });

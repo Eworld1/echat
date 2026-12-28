@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { RUN } from '../harness/stack.mjs';
-import { call, newAccount, stack, tokenFor, waitFor } from '../harness/client.mjs';
+import { call, newAccount, openSocket, sleep, stack, tokenFor, waitFor } from '../harness/client.mjs';
 
 const LOG = path.join(RUN, 'server.log');
 const serverLog = () => fs.readFileSync(LOG, 'utf8');
@@ -104,5 +104,29 @@ describe('Echat Chat reliability (server)', () => {
     // Cloudinary photos work as before.
     const cdn = await call(ama, 'POST', `/api/dm/${kofi.uid}`, { event: event('https://res.cloudinary.com/demo/image/upload/v1/echat/chat/picnic.jpg'), clientId: `evt-cdn-${Date.now()}` });
     assert.equal(cdn.status, 201);
+  });
+  it('the same event change sent twice (a retry) is saved once and tells the chat once; a change to a cancelled event is refused', async () => {
+    const ama = await newAccount('Ama Event Edit');
+    const kofi = await newAccount('Kofi Event Edit');
+    const start = Date.now() + 2 * 24 * 60 * 60_000;
+    const made = await call(ama, 'POST', `/api/dm/${kofi.uid}`, { event: { title: 'Family lunch', startAt: start }, clientId: `evt-edit-${Date.now()}` });
+    assert.equal(made.status, 201);
+    const socket = await openSocket(kofi);
+    try {
+      const change = { title: 'Family lunch at noon', startAt: start, location: 'Lumley' };
+      const first = await call(ama, 'PATCH', `/api/chat-cards/${made.json._id}/event`, { event: change });
+      assert.equal(first.status, 200, JSON.stringify(first.json));
+      const again = await call(ama, 'PATCH', `/api/chat-cards/${made.json._id}/event`, { event: change });
+      assert.equal(again.status, 200, 'a repeat is fine');
+      assert.equal(again.json.event.title, 'Family lunch at noon');
+      assert.equal(again.json.event.rev, first.json.event.rev, 'not saved a second time');
+      await sleep(1500);
+      const notices = socket.received.filter(message => message.type === 'chat_event_notice' && /Family lunch at noon/.test(message.text || ''));
+      assert.equal(notices.length, 1, 'Kofi is told once');
+    } finally { socket.close(); }
+    assert.equal((await call(ama, 'POST', `/api/chat-cards/${made.json._id}/cancel-event`, {})).status, 200);
+    const late = await call(ama, 'PATCH', `/api/chat-cards/${made.json._id}/event`, { event: { title: 'Too late', startAt: start } });
+    assert.equal(late.status, 409);
+    assert.equal(late.json.code, 'event-cancelled', 'refused for good (the app does not retry it)');
   });
 });

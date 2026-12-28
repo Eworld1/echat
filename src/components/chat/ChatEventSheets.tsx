@@ -2,6 +2,8 @@
  * Echat Chat events: the Create / Edit event form and the event details screen (who is coming, Edit,
  * Cancel event, Add to calendar). Loaded only when someone opens them.
  */
+import { queueEventEdit } from '../../services/outbox';
+import { isTemporaryError } from '../../services/retry';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarPlus, Clock, ExternalLink, ImagePlus, Link2, Loader2, MapPin, Pencil, Trash2, X, XCircle } from 'lucide-react';
 import { useBackButton } from '../../hooks/useBackButton';
@@ -95,8 +97,6 @@ export const EventSheet: React.FC<{ initial?: ChatEvent; onSubmit: (draft: Event
         try { const { uploadPhoto } = await import('../../services/photoUpload'); value.imageUrl = await uploadPhoto(photo, 'echat/chat'); photo = null; }
         catch (err) { if (!noConnection(err)) throw err; }
       }
-      // Changing an existing event needs a connection (only new events wait in the queue).
-      if (photo && initial) throw new Error('You are offline. Connect to the internet to change the event photo.');
       await onSubmit(value, photo ? { photo } : undefined);
       onClose();
     }
@@ -215,7 +215,14 @@ export const EventDetails: React.FC<{ messageId: string; state: ReturnType<typeo
         {status !== 'cancelled' && event.creatorId === env.myId && <p className="flex items-center gap-1.5 text-[12.5px] text-[#667781]"><Trash2 size={13} />To remove the event completely, delete its message from the chat.</p>}
       </div>
     </div>
-    {editing && <EventSheet initial={event} onClose={() => setEditing(false)} onSubmit={async draft => { state.setConfirmed((await editEvent(messageId, draft)).event); }} />}
+    {editing && <EventSheet initial={event} onClose={() => setEditing(false)} onSubmit={async (draft, extra) => {
+      // No connection (or a photo still to upload, or the connection drops on the way): the change waits in the
+      // message queue and is saved when the internet is back (a repeat changes nothing). The card says so.
+      const queueIt = () => { if (env.myId) void queueEventEdit({ uid: env.myId, messageId, title: draft.title, event: draft, ...(extra?.photo ? { photo: extra.photo } : {}) }); };
+      if (extra?.photo || navigator.onLine === false) { queueIt(); return; }
+      try { state.setConfirmed((await editEvent(messageId, draft)).event); }
+      catch (err) { if (isTemporaryError(err)) { queueIt(); return; } throw err; }
+    }} />}
   </div>;
 };
 

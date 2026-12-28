@@ -11,6 +11,7 @@ import { ChatCardsContext } from './ChatCardBubbles';
 import { friendlyError } from '../../services/friendlyError';
 import { RSVP_LABEL, eventStatusNow, rsvpEvent, withMyRsvp, type ChatEvent, type Rsvp } from '../../services/chatCards';
 import { assetUrl } from '../../services/apiBase';
+import { deleteQueued, retryMessage, useOutbox } from '../../services/outbox';
 
 const EventDetails = lazy(() => import('./ChatEventSheets').then(module => ({ default: module.EventDetails })));
 
@@ -75,6 +76,14 @@ export const statusChip = (status: ChatEvent['status']) => status === 'cancelled
   : status === 'ongoing' ? <span data-testid="event-status" data-status="ongoing" className="inline-block rounded bg-[#E7F1EC] px-1.5 py-0.5 text-[11px] font-bold text-[#0B5C3F]">Happening now</span>
   : status === 'ended' ? <span data-testid="event-status" data-status="ended" className="inline-block rounded bg-black/[0.06] px-1.5 py-0.5 text-[11px] font-bold text-[#54656F]">Ended</span> : null;
 
+/** My change to this event, waiting for the connection (or refused): a calm line on the card. */
+const PendingEventChange: React.FC<{ messageId: string; myId?: string }> = ({ messageId, myId }) => {
+  const change = useOutbox(myId).find(item => item.edit?.messageId === messageId);
+  if (!change) return null;
+  if (change.state === 'failed') return <p role="status" data-testid="event-change-waiting" data-state="failed" className="mt-1 text-[12px] text-[#C62828]">Your changes were not saved{change.error ? `: ${change.error}` : '.'} <button type="button" onClick={() => retryMessage(change.id)} className="font-semibold text-[#0B5C3F]">Retry</button> <button type="button" onClick={() => deleteQueued(change.id)} className="font-semibold text-[#65676B]">Discard</button></p>;
+  return <p role="status" data-testid="event-change-waiting" data-state={change.state} className="mt-1 flex items-center gap-1 text-[12px] text-[#667781]"><Clock size={12} />{change.state === 'sending' ? 'Saving your changes…' : 'Your changes will be saved when you\'re back online'}</p>;
+};
+
 export const EventCard: React.FC<{ messageId: string; event: ChatEvent; isMine: boolean; meta: React.ReactNode; quote?: React.ReactNode; bubbleClass: string; sending?: boolean }> = ({ messageId, event: fromChat, meta, quote, bubbleClass, sending }) => {
   const env = useContext(ChatCardsContext);
   const state = useEventState(messageId, fromChat);
@@ -116,6 +125,7 @@ export const EventCard: React.FC<{ messageId: string; event: ChatEvent; isMine: 
       {canAnswer && <RsvpButtons event={event} disabled={!canAnswer} onChoose={state.choose} />}
       {!env.chatApp && status !== 'cancelled' && status !== 'ended' && <p className="text-[12px] text-[#667781]">Open Echat Chat to answer.</p>}
       {state.error && <p role="alert" data-testid="event-error" className="mt-1 text-[12px] text-[#C62828]">{state.error}</p>}
+      <PendingEventChange messageId={messageId} myId={env.myId} />
       <div className="mt-1.5 flex justify-end">{meta}</div>
     </div>
     <button type="button" data-testid="event-view-details" onClick={() => setOpen(true)} className="block min-h-11 w-full border-t border-black/10 text-center text-[15px] font-semibold text-[#0B5C3F] hover:bg-black/[0.03]">{total ? `View details · ${total} coming` : 'View details'}</button>

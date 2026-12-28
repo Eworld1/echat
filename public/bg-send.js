@@ -4,7 +4,8 @@
  * Android Chrome (and the Echat Android app) can wake the service worker when the internet comes back, even
  * with Echat closed ("Background Sync"). The app asks for that when a message is waiting (services/outbox.ts,
  * tag "echat-outbox"). Here the waiting chat messages are sent: text, small voice notes and camera photos, and
- * cards (location, poll, contact, event without a photo). Everything else waits for the app to open.
+ * cards (location, poll, contact, event without a photo), and changes to events (without a new photo).
+ * Everything else waits for the app to open.
  *
  * Safe by design:
  * - Same clientId as the app: the server saves one message per clientId (never twice, even if the app sends too).
@@ -74,6 +75,11 @@
 
   /** The request for one waiting item, or null when it must wait for the app (it needs an upload). */
   function requestFor(item) {
+    // A change to an event already sent: saved as it is (a repeat changes nothing). With a new photo: the app.
+    if (item.edit && typeof item.edit.messageId === 'string') {
+      if (item.cardPhoto) return null;
+      return { method: 'PATCH', path: '/api/chat-cards/' + encodeURIComponent(item.edit.messageId) + '/event', body: { event: item.edit.event } };
+    }
     var group = String(item.partnerId).indexOf('grp_') === 0;
     var path = group ? '/api/chat-groups/' + encodeURIComponent(item.partnerId) + '/messages' : '/api/dm/' + encodeURIComponent(item.partnerId);
     var body = { clientId: item.id };
@@ -127,7 +133,7 @@
         var res;
         try {
           res = await fetch(info.apiUrl + request.path, {
-            method: 'POST',
+            method: request.method || 'POST',
             headers: { 'Content-Type': 'application/json', 'x-user-id': info.uid, 'x-firebase-id-token': token, 'x-device-id': info.deviceId || '' },
             body: JSON.stringify(request.body)
           });
@@ -139,10 +145,12 @@
         }
         held[item.partnerId] = true;
         var status = res.status;
-        if (status >= 500 || status === 401 || status === 408 || status === 409 || status === 429) { temporaryTrouble = true; continue; }
-        // A real refusal (blocked, not accepting messages…): shown in the app as Failed with the reason.
-        var reason = '';
-        try { var answer = await res.json(); reason = answer && typeof answer.error === 'string' ? answer.error : ''; } catch (e) { reason = ''; }
+        var answer = null;
+        try { answer = await res.json(); } catch (e) { answer = null; }
+        var cancelledEvent = answer && answer.code === 'event-cancelled';
+        if (!cancelledEvent && (status >= 500 || status === 401 || status === 408 || status === 409 || status === 429)) { temporaryTrouble = true; continue; }
+        // A real refusal (blocked, not accepting messages, event cancelled…): shown in the app as Failed with the reason.
+        var reason = answer && typeof answer.error === 'string' ? answer.error : '';
         var failed = Object.assign({}, item, { state: 'failed', refused: true, error: reason || 'Not sent.', tries: (item.tries || 0) + 1 });
         await write(db, 'outbox', function (store) { store.put(failed); });
         note(info, { op: 'send', outcome: 'refused', status: status, opId: item.id });

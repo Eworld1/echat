@@ -226,7 +226,10 @@ These are tests in a real Chrome browser on this computer with simulated network
    **Event photos offline (also done, 2026-12-28):**
    - A photo picked with no connection, or whose upload is cut off, stays on the phone. The form says "Uploads when you're back online".
    - The event waits in the queue with its photo. When the connection returns, the photo is uploaded once and the event is sent once with it.
-   - Changing the photo of an existing event still needs a connection, and it says so.
+   - **Changing an event that was already sent, offline (also done, 2026-12-28).** The change waits in the queue, with a new photo if one was picked, and the card says "Your changes will be saved when you're back online". When the connection returns, the photo uploads once and the event is changed once.
+     - On the server, an edit that changes nothing (a repeat after a lost answer) saves nothing and notifies nobody.
+     - A change to a cancelled event is refused, not retried.
+     - The background sender also saves waiting changes that have no new photo.
 
    Tested in `browserChatCardsOffline`. Still needs a connection:
    - **a live location:** it shares your position as it moves, so it can't start later. It says "Live location needs a connection. Share your current location instead…";
