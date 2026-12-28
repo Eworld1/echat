@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { friendlyError } from '../../services/friendlyError';
 import { Check, ImagePlus, Loader2, X } from 'lucide-react';
 import { api } from '../../services/api';
 import { MUTE_ALWAYS, getChatSettings, setChatSettings, useChatSettings as useChatSettingsLive, wallpaperFor, type ChatSettingsData, type Wallpaper, type WallpaperPresetId } from '../../services/chatSettings';
@@ -96,7 +97,7 @@ export const WallpaperSheet: React.FC<{ uid: string; partnerId?: string; partner
   const apply = async (value: Wallpaper, key: string) => {
     setBusy(key); setError('');
     try { await save(uid, { wallpaper: { scope, ...(scope === 'chat' ? { partnerId } : {}), value } }); }
-    catch (err) { setError(err instanceof Error && err.message ? err.message : 'Could not save the wallpaper. Try again.'); }
+    catch (err) { setError(friendlyError(err, 'Could not save the wallpaper. Try again.')); }
     finally { setBusy(''); }
   };
   const withDim = (value: Wallpaper): Wallpaper => (value.kind === 'none' ? value : { ...value, dim });
@@ -112,7 +113,7 @@ export const WallpaperSheet: React.FC<{ uid: string; partnerId?: string; partner
       await save(uid, { wallpaper: { scope, ...(scope === 'chat' ? { partnerId } : {}), value: { kind: 'photo', url, dim: Math.max(dim, 20) } } });
       setDim(current => Math.max(current, 20));
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : 'Could not upload this photo. Try again.');
+      setError(friendlyError(err, 'Could not upload this photo. Try again.'));
     } finally { setBusy(''); }
   };
   // Dim: the chat behind changes while sliding; saved when the finger lifts.
@@ -185,7 +186,7 @@ export const MuteSheet: React.FC<{ uid: string; partnerId: string; partnerName: 
   const choose = async (key: string, value: number | 'always' | null) => {
     setBusy(key); setError('');
     try { await save(uid, { mute: { partnerId, until: value } }); onClose(); }
-    catch (err) { setError(err instanceof Error && err.message ? err.message : 'Could not save. Try again.'); }
+    catch (err) { setError(friendlyError(err, 'Could not save. Try again.')); }
     finally { setBusy(''); }
   };
   return (
@@ -225,7 +226,7 @@ export const DisappearingSheet: React.FC<{ uid: string; partnerId: string; partn
       setChatSettings(uid, { ...settings, disappearing });
       onClose();
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : 'Could not save. Try again.');
+      setError(friendlyError(err, 'Could not save. Try again.'));
     } finally { setBusy(false); }
   };
   return (
@@ -252,13 +253,13 @@ export const ChatPreferencesControls: React.FC<{ uid: string; showTheme: boolean
   const change = async (key: string, body: Record<string, unknown>) => {
     setBusy(key); setError('');
     try { await save(uid, body); }
-    catch (err) { setError(err instanceof Error && err.message ? err.message : 'Could not save. Try again.'); }
+    catch (err) { setError(friendlyError(err, 'Could not save. Try again.')); }
     finally { setBusy(''); }
   };
   const chooseTheme = async (next: ThemeChoice) => {
     setBusy('theme'); setError('');
     try { await save(uid, { theme: next }); setTheme(next); }
-    catch (err) { setError(err instanceof Error && err.message ? err.message : 'Could not save. Try again.'); }
+    catch (err) { setError(friendlyError(err, 'Could not save. Try again.')); }
     finally { setBusy(''); }
   };
   const previewSize = fontSize === 'small' ? 13 : fontSize === 'large' ? 17.5 : 14.5;
@@ -311,7 +312,7 @@ export const ChatSettingsSection: React.FC<{ uid: string; showTheme?: boolean; s
   const unmute = async (partnerId: string) => {
     setBusy(partnerId); setError('');
     try { await save(uid, { mute: { partnerId, until: null } }); }
-    catch (err) { setError(err instanceof Error && err.message ? err.message : 'Could not unmute. Try again.'); }
+    catch (err) { setError(friendlyError(err, 'Could not unmute. Try again.')); }
     finally { setBusy(''); }
   };
   const allLabel = all.kind === 'none' ? 'No wallpaper' : all.kind === 'photo' ? 'Your photo' : all.kind === 'preset' ? (WALLPAPER_PRESETS.find(item => item.id === all.id)?.label || 'Echat') : 'Echat default';

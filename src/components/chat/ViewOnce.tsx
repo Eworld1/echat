@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { friendlyError } from '../../services/friendlyError';
 import { Loader2, Mic, X } from 'lucide-react';
 import { api, type DirectMessage } from '../../services/api';
 import { assetUrl } from '../../services/apiBase';
@@ -34,7 +35,7 @@ export const ViewOnceBubble: React.FC<{ message: DirectMessage; isMine: boolean;
       if (!url) throw new Error('This was already removed.');
       setShown({ kind, url: assetUrl(url) });
       setOpenedHere(true); // it can't be opened again, even before the server's update arrives
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not open it.'); if ((err as { status?: number })?.status === 410) setOpenedHere(true); }
+    } catch (err) { setError(friendlyError(err, 'Could not open it.')); if ((err as { status?: number })?.status === 410) setOpenedHere(true); }
     finally { setBusy(false); }
   };
 

@@ -2,6 +2,7 @@
  * Edit a photo before sending: crop (free or a fixed shape), rotate left / right, zoom in, brightness,
  * contrast, and Reset. Everything happens on the phone; only the finished photo is sent.
  */
+import { friendlyError } from '../../../services/friendlyError';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, RotateCcw, RotateCw, Undo2, X } from 'lucide-react';
 import { useBackButton } from '../../../hooks/useBackButton';
@@ -155,7 +156,7 @@ export const PhotoEditor: React.FC<{ file: File; onDone: (file: File) => void; o
     if (!img) return;
     setBusy(true);
     try { onDone(await renderEdit(img, file.name, file.type, rotation, crop, brightness, contrast)); }
-    catch (err) { setError(err instanceof Error ? err.message : 'This photo could not be edited.'); setBusy(false); }
+    catch (err) { setError(friendlyError(err, 'This photo could not be edited.')); setBusy(false); }
   };
   const untouched = rotation === 0 && crop === FULL && brightness === 100 && contrast === 100;
 

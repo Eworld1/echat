@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { withRetry } from '../services/retry';
 import { ChevronRight, CircleDashed, Download, Radio, FileText, HelpCircle, Home, Info, LogOut, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, ShieldAlert, UserRound, Users, Video, X, MonitorSmartphone } from 'lucide-react';
 import { CHAT_LOGO } from './chatBase';
 import { UserAvatar } from '../components/UserAvatar';
@@ -232,7 +233,7 @@ export const CallsTab: React.FC<{ onOpenChat: (user: User) => void }> = ({ onOpe
   /** Newest page (on open, back to the front, a call saved): keeps the older pages already loaded. */
   const load = useCallback(() => {
     setError('');
-    void flushCallHistory().finally(() => api.getCallHistory().then(page => {
+    void flushCallHistory().finally(() => withRetry(() => api.getCallHistory(), { feature: 'chat-calls' }).then(page => {
       setCalls(current => (current ? mergeCalls(page.calls, current) : page.calls));
       if (!olderLoaded.current) setHasMore(page.hasMore);
       setUnavailable(page.unavailable);
@@ -246,7 +247,8 @@ export const CallsTab: React.FC<{ onOpenChat: (user: User) => void }> = ({ onOpe
     setLoadingOlder(true);
     setError('');
     try {
-      const page = await api.getCallHistory(calls[calls.length - 1].startedAt);
+      const before = calls[calls.length - 1].startedAt;
+      const page = await withRetry(() => api.getCallHistory(before), { feature: 'chat-calls', op: 'load-older' });
       setCalls(current => {
         const list = current || [];
         const ids = new Set(list.map(call => call.id));

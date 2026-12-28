@@ -4,6 +4,7 @@
  * - DiscoverScreen, CreateChannelScreen, ChannelScreen (updates), ChannelInfo (details, admins, report).
  * Every screen closes with the phone's Back button (useBackButton).
  */
+import { withRetry } from '../../services/retry';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, BarChart3, Bell, BellOff, Camera, Share2, Check, ChevronRight, Copy, FileText, Flag, Languages, Loader2, LogOut, Megaphone, MoreVertical, Paperclip, Pencil, Play, Plus, Search, SendHorizontal, ShieldCheck, Smile, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
 import { CHANNEL_EVENT, CHANNEL_REACTIONS, REPORT_REASONS, channelLink, channelsApi, type ChannelInsights, newChannelClientId, type Channel, type ChannelEventDetail, type ChannelMedia, type ChannelPerson, type ChannelPost } from '../../services/channels';
@@ -131,7 +132,7 @@ export const ChannelsSection: React.FC<{ openChannelId?: string | null; onUnread
 
   const load = useCallback(async () => {
     try {
-      const list = await channelsApi.mine();
+      const list = await withRetry(() => channelsApi.mine(), { feature: 'chat-channels' });
       setMine(list); setError('');
       onUnread?.(list.reduce((sum, c) => sum + (c.notify === 'muted' ? 0 : c.unread), 0));
       if (list.filter(c => !c.role).length < 3) {
@@ -309,7 +310,7 @@ export const ChannelScreen: React.FC<{ id: string; onClose: () => void; onChange
   const update = useCallback((c: Channel) => { setChannel(c); onChange(c); }, [onChange]);
   const load = useCallback(async () => {
     try {
-      const [c, page] = await Promise.all([channelsApi.get(id), channelsApi.posts(id)]);
+      const [c, page] = await withRetry(() => Promise.all([channelsApi.get(id), channelsApi.posts(id)]), { feature: 'chat-channels', op: 'open' });
       setChannel(c); setPosts(page.posts.slice().reverse()); setHasMore(page.hasMore); setSuspended(Boolean(page.suspended) || c.status === 'suspended'); setError('');
       if (c.following) void channelsApi.seen(id).catch(() => {});
     } catch (err) {
@@ -347,7 +348,8 @@ export const ChannelScreen: React.FC<{ id: string; onClose: () => void; onChange
     if (!posts.length || loadingOlder) return;
     setLoadingOlder(true);
     stickToBottom.current = false;
-    try { const page = await channelsApi.posts(id, posts[0].createdAt); setPosts(list => mergePosts(page.posts, list)); setHasMore(page.hasMore); }
+    const before = posts[0].createdAt;
+    try { const page = await withRetry(() => channelsApi.posts(id, before), { feature: 'chat-channels', op: 'load-older' }); setPosts(list => mergePosts(page.posts, list)); setHasMore(page.hasMore); }
     catch (err) { setError(friendlyError(err, 'Could not load older updates.')); }
     finally { setLoadingOlder(false); }
   };
@@ -355,8 +357,11 @@ export const ChannelScreen: React.FC<{ id: string; onClose: () => void; onChange
   const react = async (post: ChannelPost, emoji: string) => {
     if (!channel?.following && !channel?.role) { setError('Follow the channel to react.'); return; }
     const next = post.myReaction === emoji ? null : emoji;
-    try { const res = await channelsApi.react(id, post.id, next); setPosts(list => list.map(p => (p.id === post.id ? { ...p, reactions: res.reactions, myReaction: res.myReaction } : p))); }
-    catch (err) { setError(friendlyError(err, 'Could not react. Please try again.')); }
+    // Shown at once; saved in the background (the exact choice is sent, so trying again is safe). Put back
+    // only if it really can't be saved.
+    setPosts(list => list.map(p => (p.id === post.id ? { ...p, myReaction: next ?? undefined } : p)));
+    try { const res = await withRetry(() => channelsApi.react(id, post.id, next), { feature: 'chat-channels', op: 'react' }); setPosts(list => list.map(p => (p.id === post.id ? { ...p, reactions: res.reactions, myReaction: res.myReaction } : p))); }
+    catch (err) { setPosts(list => list.map(p => (p.id === post.id ? { ...p, myReaction: post.myReaction } : p))); setError(friendlyError(err, 'Could not react. Please try again.')); }
   };
   const remove = async (post: ChannelPost) => {
     if (!(await echatConfirm({ title: 'Delete update?', message: 'It will be deleted for all followers.', confirmLabel: 'Delete', danger: true }))) return;

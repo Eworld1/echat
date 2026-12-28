@@ -2,6 +2,7 @@
  * Pieces shared by Contact info and Group info (Echat Chat): rows, the media summary, starred messages and
  * the honest security note.
  */
+import { withRetry } from '../../../services/retry';
 import React, { useEffect, useState } from 'react';
 import { ChevronRight, Image as ImageIcon, Loader2, Lock, Play, Star, X } from 'lucide-react';
 import { useBackButton } from '../../../hooks/useBackButton';
@@ -71,7 +72,7 @@ export const StarredSheet: React.FC<{ chat: CardChat; myId?: string; onOpenMessa
   useEffect(() => {
     const controller = new AbortController();
     setError('');
-    void loadStarred(chat, controller.signal).then(result => setItems(result.items)).catch(err => { if (!controller.signal.aborted) setError(friendlyError(err, 'Could not load starred messages.')); });
+    void withRetry(() => loadStarred(chat, controller.signal), { feature: 'chat-starred', signal: controller.signal }).then(result => setItems(result.items)).catch(err => { if (!controller.signal.aborted) setError(friendlyError(err, 'Could not load starred messages.')); });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat.kind, chat.id, attempt]);

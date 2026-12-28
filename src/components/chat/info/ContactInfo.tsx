@@ -3,6 +3,7 @@
  * It opens over the chat, so going Back returns to the same chat, same place, same unsent words.
  * Only "View EWorld Profile" leaves Echat Chat.
  */
+import { friendlyError } from '../../../services/friendlyError';
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Ban, Bell, BellOff, ExternalLink, Flag, Image as ImageIcon, Phone, Search, Star, Timer, Users, Video } from 'lucide-react';
 import { useBackButton } from '../../../hooks/useBackButton';
@@ -49,7 +50,7 @@ export const ContactInfo: React.FC<{
   const block = async () => {
     setBusy(true); setError('');
     try { await onBlock(!blocked); setSheet(null); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not save. Please try again.'); }
+    catch (err) { setError(friendlyError(err, 'Could not save. Please try again.')); }
     finally { setBusy(false); }
   };
   const action = (label: string, icon: React.ReactNode, run: () => void, testId: string) => (

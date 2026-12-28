@@ -3,6 +3,7 @@
  * Read from the chat's own messages by the server (members only), newest first in pages of 60,
  * with Newest / Oldest order, a full-screen viewer, link titles, and document Open / Download.
  */
+import { withRetry } from '../../../services/retry';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Download, ExternalLink, FileArchive, FileAudio, FileSpreadsheet, FileText, Image as ImageIcon, Link2, Loader2, Play, Presentation, X } from 'lucide-react';
@@ -109,10 +110,10 @@ export const ChatMediaLibrary: React.FC<{
       if (order === 'oldest') {
         // Oldest first needs the whole list: load every page (a very long chat stops after 40 pages).
         let all: LibraryItem[] = [], cursor: number | null = null, pages = 0;
-        do { const page = await loadLibraryPage(chat, tab, cursor); all = [...all, ...page.items]; cursor = page.nextBefore; pages += 1; } while (cursor && pages < MAX_PAGES_FOR_OLDEST);
+        do { const from = cursor; const page = await withRetry(() => loadLibraryPage(chat, tab, from), { feature: 'chat-media-library' }); all = [...all, ...page.items]; cursor = page.nextBefore; pages += 1; } while (cursor && pages < MAX_PAGES_FOR_OLDEST);
         if (ticket === requestRef.current) { setItems(all.reverse()); setNext(null); }
       } else {
-        const page = await loadLibraryPage(chat, tab, reset ? null : next);
+        const page = await withRetry(() => loadLibraryPage(chat, tab, reset ? null : next), { feature: 'chat-media-library' });
         if (ticket !== requestRef.current) return;
         setItems(current => {
           if (!reset) return [...current, ...page.items.filter(item => !current.some(old => old.id === item.id))];

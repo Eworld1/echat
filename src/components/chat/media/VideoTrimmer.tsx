@@ -3,6 +3,7 @@
  * never uploaded): the chosen part plays once while it is recorded again, so trimming takes about as
  * long as the part kept. Browsers that can't do this (iPhone Safari) say so, and the full video is sent.
  */
+import { friendlyError } from '../../../services/friendlyError';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Pause, Play, X } from 'lucide-react';
 import { durationLabel } from '../../../services/mediaSend';
@@ -106,7 +107,7 @@ export const VideoTrimmer: React.FC<{ file: File; duration?: number; onDone: (fi
     setError(''); setProgress(0);
     videoRef.current?.pause(); setPlaying(false);
     try { const out = await trimVideo(file, start, end, setProgress, controller.signal); onDone(out, end - start); }
-    catch (err) { if ((err as { name?: string })?.name !== 'AbortError') setError(err instanceof Error ? err.message : 'Could not trim this video.'); setProgress(null); }
+    catch (err) { if ((err as { name?: string })?.name !== 'AbortError') setError(friendlyError(err, 'Could not trim this video.')); setProgress(null); }
   };
 
   return <div role="dialog" aria-modal="true" aria-label="Trim video" data-testid="video-trimmer" className="fixed inset-0 z-[130] flex flex-col bg-[#111] text-white">

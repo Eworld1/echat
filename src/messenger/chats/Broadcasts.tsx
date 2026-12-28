@@ -3,6 +3,7 @@
  * own screen to send one message (text and / or one photo or video) that each person gets privately in our
  * normal 1-to-1 chat. Shows "Sent to 2 of 3 · Read by 1" per message, edit people, rename, delete.
  */
+import { withRetry } from '../../services/retry';
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, CheckCheck, Image as ImageIcon, Loader2, Megaphone, MoreVertical, Pencil, Plus, SendHorizontal, Trash2, Users, X } from 'lucide-react';
 import { useBackButton } from '../../hooks/useBackButton';
@@ -189,7 +190,7 @@ export const BroadcastListsScreen: React.FC<{ onClose: () => void }> = ({ onClos
   useEffect(() => {
     let alive = true;
     setError('');
-    loadBroadcasts().then(result => { if (alive) setData(result); }).catch(err => { if (alive) setError(friendlyError(err, 'Could not load your broadcast lists.')); });
+    withRetry(() => loadBroadcasts(), { feature: 'chat-broadcasts' }).then(result => { if (alive) setData(result); }).catch(err => { if (alive) setError(friendlyError(err, 'Could not load your broadcast lists.')); });
     return () => { alive = false; };
   }, [attempt]);
   const replace = (list: BroadcastList) => setData(current => (current ? { ...current, lists: [list, ...current.lists.filter(item => item.id !== list.id)] } : current));

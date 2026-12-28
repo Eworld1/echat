@@ -1,4 +1,5 @@
 import { PreviewLine } from './ChatIcons';
+import { friendlyError } from '../../services/friendlyError';
 import React, { useEffect, useRef, useState } from 'react';
 import { Copy, CornerUpLeft, Flag, Forward, Info, Languages, Loader2, Pencil, Reply, Trash2, X, Star } from 'lucide-react';
 import { useBackButton } from '../../hooks/useBackButton';
@@ -211,7 +212,7 @@ export const ReportMessageSheet: React.FC<{ name: string; onSend: (reason: strin
     if (confirm && !(await confirm(reason))) return;
     setBusy(reason); setError('');
     try { await onSend(reason); setDone(true); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not send the report.'); }
+    catch (err) { setError(friendlyError(err, 'Could not send the report.')); }
     finally { setBusy(''); }
   };
   return (

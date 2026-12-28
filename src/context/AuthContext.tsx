@@ -3,7 +3,7 @@ import { clearChatCacheFor } from '../services/chatCache';
 import { forgetOutbox, startOutbox } from '../services/outbox';
 import { stopAllLiveWatches } from '../services/chatCards';
 import { forgetQuickReplies } from '../services/quickReplies';
-import { forgetMediaJobs } from '../services/mediaSend';
+import { forgetMediaJobs, resumeMediaJobs } from '../services/mediaSend';
 import { forgetInlineMedia } from '../services/chatMedia';
 import { forgetChatInfo } from '../services/chatInfo';
 import { compressImage } from '../utils/image';
@@ -912,7 +912,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   // Messages written offline are sent for the account that is signed in now (never another account's).
-  useEffect(() => { if (user?.id) startOutbox(user.id); }, [user?.id]);
+  useEffect(() => { if (user?.id) { startOutbox(user.id); void resumeMediaJobs(user.id); } }, [user?.id]);
 
   const logout = async () => {
     forgetLastProfile();

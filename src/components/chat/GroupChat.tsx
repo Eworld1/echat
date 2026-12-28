@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { withRetry } from '../../services/retry';
 import { Radio, ArrowLeft, ArrowRight, FolderOpen, Flag, Phone, Star, Video, Bell, BellOff, Camera, Check, ChevronDown, ChevronUp, Image as ImageIcon, Loader2, LogOut, MoreVertical, Pencil, Pin, PinOff, Heart, Archive, ArchiveRestore, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, X, MessageCircle, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
@@ -459,7 +460,7 @@ export const GroupChatView: React.FC<{
     const box = containerRef.current;
     const fromBottom = box ? box.scrollHeight - box.scrollTop : 0;
     try {
-      const data = await api.getGroupMessages(groupId, { limit: GROUP_PAGE, before: oldest });
+      const data = await withRetry(() => api.getGroupMessages(groupId, { limit: GROUP_PAGE, before: oldest }), { feature: 'chat-group', op: 'load-older' });
       setOlderOnServer(Boolean(data.hasMore));
       nearBottomRef.current = false;
       setMessages(previous => dedupeMessages([...data.messages, ...previous]) as GroupMessage[]);

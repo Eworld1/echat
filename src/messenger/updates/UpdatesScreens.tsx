@@ -2,6 +2,7 @@
  * Echat Chat > ⋮ > Starred and Events: every starred message and every event from all my chats, each opening
  * its chat at the original message. Both read the server (only chats I can still see).
  */
+import { withRetry } from '../../services/retry';
 import React, { useEffect, useState } from 'react';
 import { CalendarDays, Loader2, MapPin, Star, Users } from 'lucide-react';
 import { useBackButton } from '../../hooks/useBackButton';
@@ -37,14 +38,14 @@ export const AllStarredScreen: React.FC<{ myId: string; onClose: () => void; onO
   useEffect(() => {
     const controller = new AbortController();
     setError('');
-    loadAllStarred(0, controller.signal).then(result => { setItems(result.items); setNext(result.next); })
+    withRetry(() => loadAllStarred(0, controller.signal), { feature: 'chat-starred', signal: controller.signal }).then(result => { setItems(result.items); setNext(result.next); })
       .catch(err => { if (!controller.signal.aborted) setError(friendlyError(err, 'Could not load starred messages.')); });
     return () => controller.abort();
   }, [attempt]);
   const more = async () => {
     if (!next || loadingMore) return;
     setLoadingMore(true);
-    try { const result = await loadAllStarred(next); setItems(current => [...(current || []), ...result.items.filter(item => !current?.some(old => old.messageId === item.messageId))]); setNext(result.next); }
+    try { const from = next; const result = await withRetry(() => loadAllStarred(from), { feature: 'chat-starred', op: 'load-more' }); setItems(current => [...(current || []), ...result.items.filter(item => !current?.some(old => old.messageId === item.messageId))]); setNext(result.next); }
     catch (err) { setError(friendlyError(err, 'Could not load more.')); }
     finally { setLoadingMore(false); }
   };
@@ -120,7 +121,7 @@ export const AllEventsScreen: React.FC<{ onClose: () => void; onOpen: (chat: str
   useEffect(() => {
     const controller = new AbortController();
     setError('');
-    loadAllEvents(controller.signal).then(result => setItems(result.items)).catch(err => { if (!controller.signal.aborted) setError(friendlyError(err, 'Could not load events.')); });
+    withRetry(() => loadAllEvents(controller.signal), { feature: 'chat-events', signal: controller.signal }).then(result => setItems(result.items)).catch(err => { if (!controller.signal.aborted) setError(friendlyError(err, 'Could not load events.')); });
     return () => controller.abort();
   }, [attempt]);
   const upcoming = items?.filter(item => { const status = eventStatusNow(item.event); return status === 'upcoming' || status === 'ongoing'; }) || [];

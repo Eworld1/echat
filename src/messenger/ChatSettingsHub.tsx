@@ -272,7 +272,7 @@ const BackupPage: React.FC<{ user: User; onBack: () => void }> = ({ user, onBack
     if (!file) return;
     setOpening(true); setError('');
     try { setRestored(await openBackup(await file.text(), openPassword)); setOpenPassword(''); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not open this file.'); }
+    catch (err) { setError(friendlyError(err, 'Could not open this file.')); }
     finally { setOpening(false); }
   };
 

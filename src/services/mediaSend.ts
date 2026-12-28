@@ -11,7 +11,9 @@
  * connection" and tries again by itself (2 s, 4 s, 8 s… then every 5 minutes at most, at once when the
  * internet comes back). Only a real refusal (file too large, type not allowed, can't message this person)
  * stops it, with the reason and Retry / Cancel.
- * Jobs live in memory: closing the app cancels them (the person sees "not sent" and can send again).
+ * Each job is also kept on this phone (IndexedDB, with its files) until it is sent or cancelled, so closing
+ * the app, a refresh or a crash loses nothing: it carries on when Echat Chat opens again (files already
+ * uploaded are not uploaded again, parts already saved are not sent again). One tab works on a job at a time.
  */
 import { useEffect, useState } from 'react';
 import { api, type DirectMessage, type GroupMessage } from './api';
@@ -44,6 +46,8 @@ export interface MediaJob {
   error?: string;
   /** Tries so far (automatic ones included). */
   tries?: number;
+  /** The account that sent it (kept jobs only resume for that account). */
+  uid?: string;
   /** 0-100 over all files. */
   progress: number;
   /** One clientId per message part (10 files each); parts already saved are remembered. */
@@ -83,6 +87,44 @@ export function fileProblem(file: File): string {
   if (!file.size) return `${file.name}: this file is empty.`;
   return '';
 }
+
+// ---------- Kept on this phone (IndexedDB) ----------
+const DB = 'echat-chat-media-jobs';
+const STORE = 'jobs';
+type StoredItem = Omit<MediaJobItem, 'previewUrl' | 'progress'>;
+interface StoredJob { id: string; uid: string; chat: CardChat; text: string; replyToId?: string; parts: MediaJob['parts']; createdAt: number; tries: number; refused?: string; items: StoredItem[] }
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') { reject(new Error('no IndexedDB')); return; }
+    const request = indexedDB.open(DB, 1);
+    request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE, { keyPath: 'id' }); };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function idb<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await openDb();
+  return new Promise<T>((resolve, reject) => {
+    const tx = db.transaction(STORE, mode);
+    const request = work(tx.objectStore(STORE));
+    tx.oncomplete = () => { db.close(); resolve(request.result); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
+  });
+}
+/** Save the job's current state (fire and forget: a phone that can't save still sends while the app is open). */
+function keep(id: string) {
+  const job = jobs.find(entry => entry.id === id);
+  if (!job?.uid) return;
+  const record: StoredJob = {
+    id: job.id, uid: job.uid, chat: job.chat, text: job.text, replyToId: job.replyToId, parts: job.parts, createdAt: job.createdAt, tries: job.tries || 0,
+    ...(job.status === 'failed' && job.error ? { refused: job.error } : {}),
+    items: job.items.map(({ previewUrl: _preview, progress: _progress, ...item }) => item)
+  };
+  void idb('readwrite', store => store.put(record)).catch(() => { /* not kept: still sends while open */ });
+}
+const unkeep = (id: string) => { void idb('readwrite', store => store.delete(id)).catch(() => {}); };
+let currentUid = '';
 
 // ---------- The queue ----------
 let jobs: MediaJob[] = [];
@@ -126,7 +168,17 @@ async function uploadOne(item: MediaJobItem, signal: AbortSignal, onProgress: (p
   return { url: await api.uploadFile(file, signal, undefined, onProgress), name: file.name, type, size: file.size };
 }
 
+/** One tab at a time works on a job (two open tabs never upload the same files twice). */
 async function run(id: string) {
+  const locks = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
+  if (!locks?.request) { await runNow(id); return; }
+  await locks.request(`echat-chat-media:${id}`, { ifAvailable: true }, async lock => {
+    if (lock) await runNow(id);
+    else if (!retryTimers.has(id)) retryTimers.set(id, window.setTimeout(() => { retryTimers.delete(id); void run(id); }, 15_000));
+  });
+}
+
+async function runNow(id: string) {
   const job = jobs.find(item => item.id === id);
   if (!job || !['waiting', 'failed'].includes(job.status) || controllers.has(id)) return;
   window.clearTimeout(retryTimers.get(id)); retryTimers.delete(id);
@@ -136,6 +188,7 @@ async function run(id: string) {
   controllers.set(id, controller);
   const tries = (job.tries || 0) + 1;
   patch(id, { status: 'uploading', error: undefined, tries });
+  keep(id);
   try {
     for (const item of job.items) {
       const current = jobs.find(entry => entry.id === id)?.items.find(entry => entry.id === item.id);
@@ -143,6 +196,7 @@ async function run(id: string) {
       const uploaded = await uploadOne(item, controller.signal, percent => patchItem(id, item.id, { progress: Math.min(99, Math.max(0, Math.round(percent))) }));
       if (controller.signal.aborted) throw new DOMException('cancelled', 'AbortError');
       patchItem(id, item.id, { url: uploaded.url, sentName: uploaded.name, sentType: uploaded.type, sentSize: uploaded.size, progress: 100 });
+      keep(id); // this file's link is kept: never uploaded again
     }
     patch(id, { status: 'sending' });
     const fresh = jobs.find(entry => entry.id === id)!;
@@ -164,9 +218,11 @@ async function run(id: string) {
         : await api.sendDm(fresh.chat.id, text, attachments, undefined, reply, clientId);
       jobs = jobs.map(entry => (entry.id === id ? { ...entry, parts: entry.parts.map((part, at) => (at === index ? { ...part, sent: true } : part)) } : entry));
       emit();
+      keep(id); // this part is saved: never sent again
       sentListeners.forEach(listener => listener(fresh.chat, message));
     }
     patch(id, { status: 'sent', progress: 100 });
+    unkeep(id);
     if (tries > 1) noteIssue({ feature: 'chat-media', op: 'upload-send', opId: id, attempts: tries, outcome: 'recovered' });
     // Done: the message is in the chat now. The row goes away and its previews are freed.
     window.setTimeout(() => forget(id), 1200);
@@ -182,6 +238,7 @@ async function run(id: string) {
       if (tries === 1 || tries % 5 === 0) noteIssue({ feature: 'chat-media', op: 'upload-send', category: categoryOf(error), status, opId: id, attempts: tries, outcome: 'retrying', detail });
     } else {
       patch(id, { status: 'failed', error: friendlyError(error, 'Could not send. Tap Retry.') });
+      keep(id);
       noteIssue({ feature: 'chat-media', op: 'upload-send', category: categoryOf(error), status, opId: id, attempts: tries, outcome: 'refused', detail });
     }
   } finally {
@@ -193,6 +250,7 @@ function forget(id: string) {
   window.clearTimeout(retryTimers.get(id)); retryTimers.delete(id);
   const job = jobs.find(entry => entry.id === id);
   job?.items.forEach(item => { if (item.previewUrl) URL.revokeObjectURL(item.previewUrl); });
+  if (job?.status !== 'sent') unkeep(id); // cancelled (a sent job was removed already)
   jobs = jobs.filter(entry => entry.id !== id);
   emit();
 }
@@ -202,13 +260,36 @@ export function queueMedia(chat: CardChat, items: OutgoingMedia[], options: { te
   const id = `job_${newClientId()}`;
   const parts = Array.from({ length: Math.ceil(items.length / PART) }, () => ({ clientId: newClientId(), sent: false }));
   const job: MediaJob = {
-    id, chat, text: (options.text || '').trim(), replyToId: options.replyToId, status: 'waiting', progress: 0, parts, createdAt: Date.now(),
+    id, chat, text: (options.text || '').trim(), replyToId: options.replyToId, status: 'waiting', progress: 0, parts, createdAt: Date.now(), ...(currentUid ? { uid: currentUid } : {}),
     items: items.map(item => ({ ...item, progress: 0, previewUrl: item.kind === 'image' ? URL.createObjectURL(item.file) : undefined }))
   };
   jobs = [...jobs, job];
   emit();
+  keep(id);
   void run(id);
   return id;
+}
+
+/**
+ * Signed in (or the app opened again): carry on with this account's sends that were not finished.
+ * Files already uploaded keep their links; parts already saved are skipped. Refused ones wait for Retry.
+ */
+export async function resumeMediaJobs(uid: string): Promise<void> {
+  if (!uid || currentUid === uid) return;
+  currentUid = uid;
+  const stored = await idb<StoredJob[]>('readonly', store => store.getAll()).catch(() => [] as StoredJob[]);
+  for (const record of stored.filter(item => item.uid === uid).sort((a, b) => a.createdAt - b.createdAt)) {
+    if (jobs.some(job => job.id === record.id)) continue;
+    const items = record.items.map(item => ({ ...item, progress: item.url ? 100 : 0, previewUrl: item.kind === 'image' && item.file ? URL.createObjectURL(item.file) : undefined }));
+    const job: MediaJob = {
+      id: record.id, uid, chat: record.chat, text: record.text, replyToId: record.replyToId, parts: record.parts, createdAt: record.createdAt, tries: record.tries,
+      items, progress: Math.round(items.reduce((sum, item) => sum + item.progress, 0) / Math.max(1, items.length)),
+      status: record.refused ? 'failed' : 'waiting', ...(record.refused ? { error: record.refused } : {})
+    };
+    jobs = [...jobs, job];
+    emit();
+    if (!record.refused) void run(job.id);
+  }
 }
 export function retryMediaJob(id: string) { const job = jobs.find(entry => entry.id === id); if (job?.status === 'failed') patch(id, { tries: 0 }); void run(id); }
 export function cancelMediaJob(id: string) {
@@ -220,7 +301,16 @@ export function cancelMediaJob(id: string) {
   forget(id);
 }
 /** Logout: stop and forget everything. */
-export function forgetMediaJobs() { [...controllers.values()].forEach(controller => controller.abort()); jobs.forEach(job => job.items.forEach(item => { if (item.previewUrl) URL.revokeObjectURL(item.previewUrl); })); jobs = []; emit(); }
+export function forgetMediaJobs() {
+  [...controllers.values()].forEach(controller => controller.abort());
+  [...retryTimers.values()].forEach(timer => window.clearTimeout(timer)); retryTimers.clear();
+  jobs.forEach(job => { job.items.forEach(item => { if (item.previewUrl) URL.revokeObjectURL(item.previewUrl); }); unkeep(job.id); });
+  // Also what this account kept on the phone from an earlier visit.
+  const uid = currentUid;
+  if (uid) void idb<StoredJob[]>('readonly', store => store.getAll()).then(all => all.filter(item => item.uid === uid).forEach(item => unkeep(item.id))).catch(() => {});
+  currentUid = '';
+  jobs = []; emit();
+}
 export function onMediaSent(listener: (chat: CardChat, message: DirectMessage | GroupMessage) => void) { sentListeners.add(listener); return () => { sentListeners.delete(listener); }; }
 export const mediaJobsFor = (chat: CardChat) => jobs.filter(job => job.chat.kind === chat.kind && job.chat.id === chat.id);
 
