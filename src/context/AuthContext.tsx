@@ -912,7 +912,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   // Messages written offline are sent for the account that is signed in now (never another account's).
-  useEffect(() => { if (user?.id) { startOutbox(user.id); void resumeMediaJobs(user.id); } }, [user?.id]);
+  useEffect(() => {
+    if (!user?.id) return;
+    startOutbox(user.id); void resumeMediaJobs(user.id);
+    // Echat Chat only: channel updates / statuses waiting for the internet (loaded only there).
+    if (/^\/(chat|messenger)(\/|$)/.test(window.location.pathname)) void import('../services/channelOutbox').then(module => module.resumeChannelOutbox(user.id));
+  }, [user?.id]);
 
   const logout = async () => {
     forgetLastProfile();
@@ -941,8 +946,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Photos and videos still uploading, and private camera photos opened in the media library.
       forgetMediaJobs();
       forgetInlineMedia();
+      // Channel updates / statuses waiting for the internet (Echat Chat).
+      void import('../services/channelOutbox').then(module => module.forgetChannelOutbox(leavingId || undefined)).catch(() => {});
       // Saved copies of profiles and chat info belong to this account only.
-      try { localStorage.removeItem('echat_profile_cache_v1'); localStorage.removeItem('echat_recent_shares_v1'); } catch { /* ignore */ }
+      try { localStorage.removeItem('echat_profile_cache_v1'); localStorage.removeItem('echat_recent_shares_v1'); if (leavingId) localStorage.removeItem(`echat_managed_channels:${leavingId}`); } catch { /* ignore */ }
       forgetChatInfo();
       setUser(null);
       setIsLoading(false);

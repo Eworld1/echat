@@ -1089,7 +1089,7 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       assert.ok(await waitFor(async () => (await ownerNotes()).some(n => /Official warning/.test(n.message) && /Please stop the spam/.test(n.message)), 10000), 'owner warned with the note');
       await dp.evaluate(() => document.querySelector('[data-testid=reports-filter-all]').click());
       // The list redraws when the warning arrives live: click once the button is there (again if it was replaced).
-      assert.ok(await waitFor(() => dp.evaluate(sel => { const el = document.querySelector(`${sel} [data-testid=report-suspend]`); el?.click(); return Boolean(el); }, card(secondId)), 10000), 'Suspend clicked');
+      assert.ok(await waitFor(() => dp.evaluate(sel => { const el = document.querySelector(`${sel} [data-testid=report-suspend]`); el?.click(); return Boolean(el); }, card(secondId)), 10000), `Suspend clicked (screen: ${(await dp.evaluate(() => document.querySelector('[data-testid=channel-reports]')?.innerText || document.body.innerText)).replace(/\s+/g, ' ').slice(0, 600)})`);
       await dp.waitForSelector('[role=alertdialog]', { timeout: 5000 });
       await dp.evaluate(() => [...document.querySelectorAll('[role=alertdialog] button')].pop().click());
       assert.ok(await waitFor(async () => (await call(owner, 'POST', `/api/channels/${second.id}/posts`, { text: `try ${stamp}` })).status === 423, 10000), 'suspended');

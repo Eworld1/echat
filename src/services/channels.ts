@@ -53,7 +53,11 @@ async function channelCall<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | '
 const at = (id: string) => `/${encodeURIComponent(id)}`;
 
 export const channelsApi = {
-  async mine(): Promise<Channel[]> { return (await channelCall<{ channels: Channel[] }>('/mine')).channels || []; },
+  async mine(): Promise<Channel[]> {
+    const list = (await channelCall<{ channels: Channel[] }>('/mine')).channels || [];
+    rememberManagedChannels(list);
+    return list;
+  },
   async discover(q = ''): Promise<Channel[]> { return (await channelCall<{ channels: Channel[] }>(`/discover${q ? `?q=${encodeURIComponent(q)}` : ''}`)).channels || []; },
   async get(id: string): Promise<Channel> { return (await channelCall<{ channel: Channel }>(at(id))).channel; },
   async create(input: { name: string; description: string; photo?: string }): Promise<Channel> {
@@ -100,6 +104,17 @@ export const channelsApi = {
     return channelCall(`${at(id)}/report`, 'POST', { reason, note, ...(postId ? { postId } : {}) }, 'Could not send the report. Please try again.');
   }
 };
+
+/** The channels I run (owner / admin, active), remembered on this phone (id, name, photo only) so a channel
+ * status can be written with no connection. Per account; refreshed every time the list loads. */
+export type ManagedChannel = Pick<Channel, 'id' | 'name' | 'photo'>;
+const managedKey = () => `echat_managed_channels:${typeof localStorage !== 'undefined' ? localStorage.getItem('echat_user_id') || '' : ''}`;
+export function rememberManagedChannels(list: Channel[]) {
+  try { localStorage.setItem(managedKey(), JSON.stringify(list.filter(item => (item.role === 'owner' || item.role === 'admin') && item.status === 'active').slice(0, 50).map(({ id, name, photo }) => ({ id, name, photo })))); } catch { /* storage unavailable */ }
+}
+export function rememberedManagedChannels(): ManagedChannel[] | null {
+  try { const list = JSON.parse(localStorage.getItem(managedKey()) || 'null'); return Array.isArray(list) ? list.filter(item => item && typeof item.id === 'string') : null; } catch { return null; }
+}
 
 export const newChannelClientId = () => `ch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 

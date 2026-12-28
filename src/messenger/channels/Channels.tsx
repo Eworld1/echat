@@ -4,7 +4,8 @@
  * - DiscoverScreen, CreateChannelScreen, ChannelScreen (updates), ChannelInfo (details, admins, report).
  * Every screen closes with the phone's Back button (useBackButton).
  */
-import { withRetry } from '../../services/retry';
+import { deleteChannelItem, onChannelItemPosted, queueChannelItem, retryChannelItem, useChannelOutbox } from '../../services/channelOutbox';
+import { isTemporaryError, withRetry } from '../../services/retry';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, BarChart3, Bell, BellOff, Camera, Share2, Check, ChevronRight, Copy, FileText, Flag, Languages, Loader2, LogOut, Megaphone, MoreVertical, Paperclip, Pencil, Play, Plus, Search, SendHorizontal, ShieldCheck, Smile, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
 import { CHANNEL_EVENT, CHANNEL_REACTIONS, REPORT_REASONS, channelLink, channelsApi, type ChannelInsights, newChannelClientId, type Channel, type ChannelEventDetail, type ChannelMedia, type ChannelPerson, type ChannelPost } from '../../services/channels';
@@ -319,6 +320,8 @@ export const ChannelScreen: React.FC<{ id: string; onClose: () => void; onChange
     }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  // An update that waited for the internet was posted: it shows as a real update (merged, never twice).
+  useEffect(() => onChannelItemPosted((item, post) => { if (post && item.channelId === id) { stickToBottom.current = true; setPosts(list => mergePosts(list, [post])); } }), [id]);
 
   // Stay at the newest update (like a chat) unless the person scrolled up to read older ones.
   useEffect(() => { if (stickToBottom.current && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight; }, [posts]);
@@ -418,6 +421,7 @@ export const ChannelScreen: React.FC<{ id: string; onClose: () => void; onChange
           );
         })}
       </div>
+      {channel && canPost && <WaitingUpdates channelId={id} />}
       {channel && canPost && <Composer channelId={id} editing={editing} onCancelEdit={() => setEditing(null)}
         onPosted={post => { stickToBottom.current = true; setPosts(list => mergePosts(list, [post])); }}
         onEdited={post => { setPosts(list => list.map(p => (p.id === post.id ? { ...p, ...post } : p))); setEditing(null); }} />}
@@ -530,6 +534,34 @@ const PostCard: React.FC<{ post: ChannelPost; channel: Channel | null; onReact: 
   );
 };
 
+/** Updates waiting for the internet (or refused): above the box, with their state, Retry / Delete. */
+const WaitingUpdates: React.FC<{ channelId: string }> = ({ channelId }) => {
+  const waiting = useChannelOutbox(channelId, 'post');
+  const [online, setOnline] = useState(() => navigator.onLine !== false);
+  useEffect(() => { const update = () => setOnline(navigator.onLine !== false); window.addEventListener('online', update); window.addEventListener('offline', update); return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); }; }, []);
+  if (!waiting.length) return null;
+  return (
+    <div className="shrink-0 space-y-1.5 border-t border-[#DADDE1] bg-[#F7F8FA] px-3 py-2" data-testid="channel-waiting">
+      {waiting.map(item => {
+        const files = item.files.length;
+        const label = item.state === 'failed' ? 'Not posted' : item.state === 'sending' ? 'Posting…' : online ? 'Waiting to post…' : 'Waiting for connection';
+        return (
+          <div key={item.id} data-testid="channel-waiting-item" data-state={item.state} className="flex items-start gap-2 rounded-lg bg-white px-3 py-2 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[14px] text-[#1A1A1A]" dir="auto">{item.text || (files === 1 ? '1 file' : `${files} files`)}{item.text && files ? ` · ${files === 1 ? '1 file' : `${files} files`}` : ''}</span>
+              <span className={`mt-0.5 flex items-center gap-1 text-[12px] font-semibold ${item.state === 'failed' ? 'text-[#C62828]' : 'text-[#667781]'}`}>
+                {item.state === 'sending' ? <Loader2 size={12} className="animate-spin" /> : null}{label}{item.state === 'failed' && item.error ? `: ${item.error}` : ''}
+              </span>
+            </span>
+            {item.state === 'failed' && <button type="button" onClick={() => retryChannelItem(item.id)} className="shrink-0 text-[13px] font-semibold" style={{ color: GREEN }}>Retry</button>}
+            {item.state !== 'sending' && <button type="button" onClick={() => deleteChannelItem(item.id)} aria-label="Delete waiting update" className="shrink-0 text-[13px] font-semibold text-[#65676B]">Delete</button>}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
 /** Owner / admin: write an update with photos, videos or documents (or edit one). */
 const Composer: React.FC<{ channelId: string; editing: ChannelPost | null; onCancelEdit: () => void; onPosted: (p: ChannelPost) => void; onEdited: (p: ChannelPost) => void }> = ({ channelId, editing, onCancelEdit, onPosted, onEdited }) => {
   const [text, setText] = useState('');
@@ -578,7 +610,13 @@ const Composer: React.FC<{ channelId: string; editing: ChannelPost | null; onCan
       return;
     }
     if (!words && !files.length) return;
-    if (!navigator.onLine) { setError('You are offline. Your update is kept here: send it when you are back online.'); return; }
+    // No connection (or it drops on the way): the update waits on this phone with its files and is posted
+    // by itself when the internet is back, with the same clientId (never twice). The box is free again.
+    const queueIt = () => {
+      queueChannelItem({ id: clientId.current, channelId, what: 'post', text: words, files: files.map(file => ({ file, ...(uploaded.current.get(file) ? { media: uploaded.current.get(file) } : {}) })) });
+      setText(''); setFiles([]); uploaded.current.clear(); clientId.current = newChannelClientId();
+    };
+    if (!navigator.onLine) { queueIt(); return; }
     try {
       const media: ChannelMedia[] = [];
       for (let i = 0; i < files.length; i++) media.push(await upload(files[i], i, files.length));
@@ -586,7 +624,10 @@ const Composer: React.FC<{ channelId: string; editing: ChannelPost | null; onCan
       const post = await channelsApi.post(channelId, { text: words, media, clientId: clientId.current });
       onPosted(post);
       setText(''); setFiles([]); uploaded.current.clear(); clientId.current = newChannelClientId();
-    } catch (err) { setError(friendlyError(err, 'Could not post the update. Please try again.')); }
+    } catch (err) {
+      if (isTemporaryError(err)) { queueIt(); return; }
+      setError(friendlyError(err, 'Could not post the update. Please try again.'));
+    }
     finally { setStatus(''); }
   };
 

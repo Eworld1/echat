@@ -5,6 +5,9 @@
  * Channel statuses are their own thing (server/channels.ts): only a channel's owner and admins share them, only
  * followers see them, and they end after 24 hours.
  */
+import { rememberedManagedChannels } from '../../services/channels';
+import { deleteChannelItem, onChannelItemPosted, queueChannelItem, retryChannelItem, useChannelOutbox } from '../../services/channelOutbox';
+import { isTemporaryError } from '../../services/retry';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, ChevronRight, ImagePlus, Loader2, Megaphone, Pencil, Plus, Radio, Search, Star, Trash2, Type, X } from 'lucide-react';
 import { StoriesBar, type ChatStatusApi, type StoryGroup } from '../../components/StoriesBar';
@@ -100,11 +103,12 @@ export const UpdatesStatusPage: React.FC<{ newStatus?: number }> = ({ newStatus 
               onAddChannelStatus={mode => setFlow({ mode })} />
           )} />
         </React.Suspense>
+        <WaitingStatuses onPosted={channel.reload} />
         <ChatBrandLine />
       </div>
       {viewer && <ChannelStatusViewer groups={viewer.groups} start={viewer.index} seen={channel.seen} onSeen={channel.markSeen}
         onClose={() => setViewer(null)} onDeleted={() => { setViewer(null); channel.reload(); setToast('Status deleted'); }} />}
-      {flow && <ChannelStatusFlow mode={flow.mode} onClose={() => setFlow(null)} onShared={name => { setFlow(null); channel.reload(); setToast(`Shared to ${name}. It disappears after 24 hours.`); }} />}
+      {flow && <ChannelStatusFlow mode={flow.mode} onClose={() => setFlow(null)} onShared={(name, queued) => { setFlow(null); channel.reload(); setToast(queued ? `Your status for ${name} will be shared when you're back online.` : `Shared to ${name}. It disappears after 24 hours.`); }} />}
       {toast && <div role="status" aria-live="polite" data-testid="updates-toast" className="fixed bottom-[calc(96px+env(safe-area-inset-bottom))] left-1/2 z-[230] max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl bg-[#1A1A1A] px-4 py-2.5 text-[14px] font-medium text-white">{toast}</div>}
     </div>
   );
@@ -276,28 +280,62 @@ const ChannelStatusViewer: React.FC<{
 /* ---------- sharing a channel status ---------- */
 const BACKGROUNDS = ['#0B5C3F', '#1A1A1A', '#1D4ED8', '#7E22CE', '#C2410C', '#BE123C'];
 type Managed = Pick<Channel, 'id' | 'name' | 'photo'>;
+/** The channels I run, remembered on this phone (services/channels): a channel status can be written offline. */
+const savedManaged = (): Managed[] | null => rememberedManagedChannels();
 
 /**
  * Add channel status: my channels (owner or admin, not suspended) -> which channel (if more than one) ->
  * photo / video or text -> share. People who run no channel get a short explanation and a way to make one.
  */
-const ChannelStatusFlow: React.FC<{ mode: 'media' | 'text' | null; onClose: () => void; onShared: (channelName: string) => void }> = ({ mode: firstMode, onClose, onShared }) => {
+/** Channel statuses waiting for the internet (or refused), under Status: state, Retry / Delete. */
+const WaitingStatuses: React.FC<{ onPosted: () => void }> = ({ onPosted }) => {
+  const waiting = useChannelOutbox(undefined, 'status');
+  const [online, setOnline] = useState(() => navigator.onLine !== false);
+  useEffect(() => { const update = () => setOnline(navigator.onLine !== false); window.addEventListener('online', update); window.addEventListener('offline', update); return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); }; }, []);
+  useEffect(() => onChannelItemPosted(item => { if (item.what === 'status') onPosted(); }), [onPosted]);
+  if (!waiting.length) return null;
+  return (
+    <div className="mx-4 mb-3 space-y-1.5" data-testid="channel-status-waiting">
+      {waiting.map(item => (
+        <div key={item.id} data-testid="channel-status-waiting-item" data-state={item.state} className="flex items-start gap-2 rounded-lg bg-[#F0F2F5] px-3 py-2">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[14px] font-semibold text-[#1A1A1A]">Status for {item.channelName || 'your channel'}{item.text ? `: ${item.text}` : item.files.length ? ' (photo or video)' : ''}</span>
+            <span className={`mt-0.5 flex items-center gap-1 text-[12px] font-semibold ${item.state === 'failed' ? 'text-[#C62828]' : 'text-[#667781]'}`}>
+              {item.state === 'sending' && <Loader2 size={12} className="animate-spin" />}
+              {item.state === 'failed' ? `Not shared${item.error ? `: ${item.error}` : ''}` : item.state === 'sending' ? 'Sharing…' : online ? 'Waiting to share…' : 'Waiting for connection'}
+            </span>
+          </span>
+          {item.state === 'failed' && <button type="button" onClick={() => retryChannelItem(item.id)} className="shrink-0 text-[13px] font-semibold text-[#0B5C3F]">Retry</button>}
+          {item.state !== 'sending' && <button type="button" onClick={() => deleteChannelItem(item.id)} aria-label="Delete waiting status" className="shrink-0 text-[13px] font-semibold text-[#65676B]">Delete</button>}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const ChannelStatusFlow: React.FC<{ mode: 'media' | 'text' | null; onClose: () => void; onShared: (channelName: string, queued?: boolean) => void }> = ({ mode: firstMode, onClose, onShared }) => {
   useBackButton(true, onClose, 'channel-status-flow');
-  const [managed, setManaged] = useState<Managed[] | null>(null);
+  // Offline: the channels remembered from the last visit (the status then waits and goes when back online).
+  const [managed, setManaged] = useState<Managed[] | null>(() => (navigator.onLine === false ? savedManaged() : null));
   const [loadError, setLoadError] = useState('');
-  const [channel, setChannel] = useState<Managed | null>(null);
+  const [channel, setChannel] = useState<Managed | null>(() => { const saved = navigator.onLine === false ? savedManaged() : null; return saved && saved.length === 1 ? saved[0] : null; });
   const [mode, setMode] = useState(firstMode);
   const load = useCallback(() => {
     setLoadError('');
     channelsApi.mine().then(list => {
       const mine = list.filter(item => (item.role === 'owner' || item.role === 'admin') && item.status === 'active').map(({ id, name, photo }) => ({ id, name, photo }));
       setManaged(mine);
-      if (mine.length === 1) setChannel(mine[0]);
-    }).catch(err => setLoadError(friendlyError(err, 'Could not load your channels. Please try again.')));
+      if (mine.length === 1) setChannel(current => current || mine[0]);
+    }).catch(err => {
+      // No connection: use the channels remembered on this phone, quietly.
+      const saved = savedManaged();
+      if (saved) { setManaged(saved); if (saved.length === 1) setChannel(current => current || saved[0]); return; }
+      setLoadError(friendlyError(err, 'Could not load your channels. Please try again.'));
+    });
   }, []);
   useEffect(load, [load]);
 
-  if (channel && mode) return <ChannelStatusComposer channel={channel} mode={mode} onClose={onClose} onShared={() => onShared(channel.name)} />;
+  if (channel && mode) return <ChannelStatusComposer channel={channel} mode={mode} onClose={onClose} onShared={queued => onShared(channel.name, queued)} />;
   const sheet = (title: string, body: React.ReactNode) => (
     <div className="fixed inset-0 z-[216] flex items-end justify-center bg-black/50 sm:items-center" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
       <div className="max-h-[85dvh] w-full max-w-sm overflow-y-auto rounded-t-2xl bg-white p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-2xl" onClick={event => event.stopPropagation()} data-testid="channel-status-sheet">
@@ -333,7 +371,7 @@ const ChannelStatusFlow: React.FC<{ mode: 'media' | 'text' | null; onClose: () =
   ));
 };
 
-const ChannelStatusComposer: React.FC<{ channel: Managed; mode: 'media' | 'text'; onClose: () => void; onShared: () => void }> = ({ channel, mode, onClose, onShared }) => {
+const ChannelStatusComposer: React.FC<{ channel: Managed; mode: 'media' | 'text'; onClose: () => void; onShared: (queued?: boolean) => void }> = ({ channel, mode, onClose, onShared }) => {
   const [text, setText] = useState('');
   const [background, setBackground] = useState(BACKGROUNDS[0]);
   const [file, setFile] = useState<File | null>(null);
@@ -354,7 +392,17 @@ const ChannelStatusComposer: React.FC<{ channel: Managed; mode: 'media' | 'text'
   const share = async () => {
     if (busy) return;
     setError('');
-    if (!navigator.onLine) { setError('You are offline. Try again when you are back online.'); return; }
+    if (mode === 'text' && !text.trim()) { setError('Write something for your channel status.'); return; }
+    if (mode === 'media' && (!file || !kind)) { setError('Choose a photo or video first.'); return; }
+    // No connection (or it drops on the way): the status waits on this phone (with its photo / video) and is
+    // shared by itself when the internet is back, with the same clientId (never twice).
+    const queueIt = () => {
+      const done = file && uploaded.current?.file === file ? uploaded.current.url : '';
+      queueChannelItem({ id: clientId.current, channelId: channel.id, channelName: channel.name, what: 'status', text: text.trim(),
+        files: file ? [{ file, ...(done && kind ? { media: { url: done, kind } } : {}) }] : [], ...(mode === 'text' ? { background } : {}) });
+      onShared(true);
+    };
+    if (!navigator.onLine) { queueIt(); return; }
     try {
       if (mode === 'text') {
         if (!text.trim()) { setError('Write something for your channel status.'); return; }
@@ -372,7 +420,10 @@ const ChannelStatusComposer: React.FC<{ channel: Managed; mode: 'media' | 'text'
         await channelsApi.addStatus(channel.id, { kind, text: text.trim(), media: { url, kind }, clientId: clientId.current });
       }
       onShared();
-    } catch (err) { setError(friendlyError(err, 'Could not share the channel status. Please try again.')); }
+    } catch (err) {
+      if (isTemporaryError(err)) { queueIt(); return; }
+      setError(friendlyError(err, 'Could not share the channel status. Please try again.'));
+    }
     finally { setBusy(''); }
   };
   return (

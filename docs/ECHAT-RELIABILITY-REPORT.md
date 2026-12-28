@@ -220,6 +220,13 @@ These are tests in a real Chrome browser on this computer with simulated network
    Tested in `browserChatCardsOffline`. Still needs a connection:
    - **a live location:** it shares your position as it moves, so it can't start later. It says "Live location needs a connection. Share your current location instead…";
    - **the map, place search and street address** in the location sheet. "Current location" still works from the phone's GPS.
+4b. **Echat Chat channel updates and channel statuses (done after the report, 2026-12-28).** They wait offline like messages:
+   - "Waiting for connection" above the channel's box, or under Status on Updates, with Delete;
+   - kept on the phone with their photos, videos and documents, so they survive closing the app;
+   - posted by themselves when back online, one at a time per channel and in the order written;
+   - each with its own ID, so a cut-off send is posted once, and files already uploaded are never uploaded again.
+
+   A real refusal shows Failed with the reason, Retry and Delete. The channels you run are remembered on the phone, so a channel status can be written offline. Tested in `browserChannelsOffline`.
 5. **Main Echat screens that showed a pop-up on any failure (done after the report, 2026-12-28).**
    - Now retried quietly:
      - saving Settings (privacy, birthday reminders, Reels, profile details);
