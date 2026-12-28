@@ -126,6 +126,8 @@ describe('Echat Chat message cards offline (real browser)', { skip: (!CHROME && 
       await page.waitForSelector('[data-testid=location-sheet]', { timeout: 15000 });
       await page.evaluate(() => document.querySelector('[data-testid=live-open]').click());
       await page.waitForSelector('[data-testid=live-send]', { timeout: 5000 });
+      // The sheet looks up the position first; the button is off until then (a person waits for it too).
+      assert.ok(await waitFor(() => page.$eval('[data-testid=live-send]', el => !el.disabled), 15000), 'live location button ready');
       await page.evaluate(() => document.querySelector('[data-testid=live-send]').click());
       assert.ok(await waitFor(async () => /Live location needs a connection/.test(await bodyText(page)), 10000), 'live location: plain message');
       assert.equal((await kept(page)).length, 0, 'nothing waits');

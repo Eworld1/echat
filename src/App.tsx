@@ -47,7 +47,6 @@ const DesktopLanding = lazyPage(() => import('./components/DesktopLanding').then
 const AuthModal = lazyPage(() => import('./components/AuthModal').then(module => ({ default: module.AuthModal })));
 const HashtagPage = lazyPage(() => import('./pages/HashtagPage').then(module => ({ default: module.HashtagPage })));
 const AdminDashboard = lazyPage(() => import('./components/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
-const ChatFloatingWindow = lazyPage(() => import('./components/ChatFloatingWindow').then(module => ({ default: module.ChatFloatingWindow })));
 const Events = lazyPage(() => import('./pages/Events').then(module => ({ default: module.Events })));
 const Feed = lazyPage(() => import('./components/Feed').then(module => ({ default: module.Feed })));
 const FriendsView = lazyPage(() => import('./components/FriendsView').then(module => ({ default: module.FriendsView })));
@@ -130,7 +129,6 @@ export function MainApp() {
   const marketStackRef = useRef<Array<{ route: string; scrollY: number }>>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
-  const [activeChatPartner, setActiveChatPartner] = useState<User | null>(null);
   const [activeDmUserId, setActiveDmUserId] = useState<string | null>(null);
   // Signed-out screens: login form, sign-up form, or the read-only guest preview.
   const [guestScreen, setGuestScreen] = useState<'landing' | 'login' | 'register' | 'explore'>(() => showDesktopLanding() ? 'landing' : 'login');
@@ -275,7 +273,6 @@ export function MainApp() {
     navigator.serviceWorker?.addEventListener('message', onWorkerMessage);
     return () => { window.removeEventListener('echat:navigate', openChatFromUrl); window.removeEventListener('echat:open-chat', onOpenChat); navigator.serviceWorker?.removeEventListener('message', onWorkerMessage); };
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useBackButton(Boolean(activeChatPartner), () => setActiveChatPartner(null), 'chat-conversation');
   // Back closes the Menu drawer / Messenger prompt first (never leaves the screen behind them).
   useBackButton(mobileMenuOpen, () => setMobileMenuOpen(false), 'menu-drawer');
   useBackButton(messengerPromptOpen, () => setMessengerPromptOpen(false), 'messenger-prompt');
@@ -368,7 +365,6 @@ export function MainApp() {
     window.history.pushState({ echatApp: true, tab: view, profileId: targetProfileId || null }, '', `${routePath}${query ? `?${query}` : ''}`);
     // Lets pages with sub-routes (Events: /events/:id …) follow sidebar/menu navigation.
     window.dispatchEvent(new Event('echat:pathchange'));
-    setActiveChatPartner(null);
     setIsMessengerDrawerOpen(false);
     setIsGoLiveOpen(false);
     setActiveViewerStream(null);
@@ -413,7 +409,6 @@ export function MainApp() {
     if (currentViewRef.current !== 'post') previousViewRef.current = currentViewRef.current;
     setPostView({ id: postId, commentId, openComments: openComments || Boolean(commentId) });
     window.history.pushState({ echatApp: true, tab: 'post' }, '', `/post/${encodeURIComponent(postId)}${commentId ? `?comment=${encodeURIComponent(commentId)}` : ''}`);
-    setActiveChatPartner(null);
     setCurrentView('post');
     currentViewRef.current = 'post';
   };
@@ -751,13 +746,6 @@ export function MainApp() {
         </div>
       </nav>
 
-      {/* Floating Messenger Window */}
-      {activeChatPartner && (
-        <ChatFloatingWindow
-          partner={activeChatPartner}
-          onClose={() => setActiveChatPartner(null)}
-        />
-      )}
 
       {/* Slide-out Messenger Drawer */}
       {isMessengerDrawerOpen && <ChatDrawer

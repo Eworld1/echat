@@ -251,7 +251,7 @@ These are tests in a real Chrome browser on this computer with simulated network
 
      A repeat that finds a declined post or deleted job already gone counts as done.
    - Fixed: Unblock used to show the person as unblocked even when saving failed. Now it puts them back on the list and says so.
-   - The older desktop chat window still has pop-ups (and a stand-in "beep" when the microphone is refused), but it is never opened, so no user sees them. It could be removed in a later clean-up.
+   - The older desktop chat window, with its pop-ups and stand-in "beep", was never opened. It has been removed (2026-12-28), along with its voice recorder. Nothing changed for users. The server's `/api/messages` route stays for other parts of the app.
    - **Creating a group or a page, and Save post (also done, 2026-12-28).**
      - A new group or page carries one ID. A repeat (a lost answer, a double tap) returns the one already made, never a second.
      - Save post now sends "saved" or "not saved". A repeat changes nothing, and older app versions still flip.
