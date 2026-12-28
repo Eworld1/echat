@@ -9,7 +9,10 @@ import { installAvatarFallback } from '../utils/avatar';
 import { UpdateToast } from '../components/UpdateToast.tsx';
 import { startUpdateChecks } from '../services/appUpdate';
 import { CHAT_BASE } from './chatBase';
+import { installCrashNotes } from '../services/diag';
 
+// Crashes nobody caught: a short private note for developers (never shown to people).
+installCrashNotes();
 installAvatarFallback();
 // A new version is out -> small "New update available · Refresh" toast (never a forced reload).
 startUpdateChecks();

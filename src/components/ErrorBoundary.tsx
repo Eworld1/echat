@@ -1,6 +1,7 @@
 import React from 'react';
 import { ConnectionScreen } from './ConnectionScreen';
 import { isNetworkErrorText } from '../services/connection';
+import { noteIssue } from '../services/diag';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -24,6 +25,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
     console.error('[Echat] Uncaught UI error:', error, info.componentStack);
+    noteIssue({ feature: 'app', op: 'screen-crash', outcome: 'crash', category: isNetworkErrorText(error.message) ? 'network' : error.name || 'Error', detail: error.message });
   }
 
   componentDidMount(): void {

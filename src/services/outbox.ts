@@ -1,13 +1,20 @@
 import { useSyncExternalStore } from 'react';
 import { api, invalidateApiReadCache, type DirectMessage } from './api';
 import { outboxAll, outboxDelete, outboxPut } from './offlineDb';
+import { readyToSend } from './voiceSend';
+import { friendlyError } from './friendlyError';
+import { categoryOf, noteIssue } from './diag';
 
 /**
  * Offline message queue (WhatsApp style). A message written with no internet, or whose send was cut off,
  * waits here (saved on the phone, per account) and is sent as soon as Echat is open and online again:
  *   pending  waiting for internet
  *   sending  on its way now
- *   failed   the server refused it (blocked, not accepting messages…) or it failed 5 times: Retry / Delete
+ *   failed   the server refused it (blocked, not accepting messages…): the reason, Retry / Delete
+ * Network trouble or a busy server never makes a message "failed": it keeps waiting and tries again by
+ * itself (sooner at first, then every 5 minutes at most, and at once when the internet comes back).
+ * A long voice note is uploaded just before it is sent ("[VOICE]<link>"); the link is kept, so a retry
+ * never uploads it again.
  * Every message has its own clientId, so a send that is repeated (lost answer, two tabs, a retry) is saved
  * once by the server (POST /api/dm/:userId). Messages to the same person go in the order they were written.
  * Sending happens while Echat is open (foreground); phones don't reliably let websites send in the background.
@@ -34,7 +41,8 @@ export interface OutboxItem {
   notSaved?: boolean;
 }
 
-const MAX_AUTO_TRIES = 5;
+/** Quick tries first (2 s, 4 s, 8 s…), then one try every 5 minutes at most while Echat is open. */
+const MAX_WAIT_MS = 5 * 60_000;
 let items: OutboxItem[] = [];
 let snapshot: OutboxItem[] = [];
 let loaded: Promise<void> | null = null;
@@ -133,10 +141,14 @@ export async function flushOutbox(): Promise<void> {
         if (!online()) return;
         item.state = 'sending'; item.tries += 1; save(item);
         try {
+          // A long voice note: uploaded first, and the link kept (a retry never uploads it again).
+          const text = await readyToSend(item.text);
+          if (text !== item.text) { item.text = text; save(item); }
           // Group chats (grp_…) go to the group; everything else is a private chat.
           const message = item.partnerId.startsWith('grp_')
             ? await api.sendGroupMessage(item.partnerId, item.text, undefined, item.replyToId, item.id)
             : await api.sendDm(item.partnerId, item.text, undefined, item.uid, item.replyToId, item.id);
+          if (item.tries > 1) noteIssue({ feature: 'chat-queue', op: item.partnerId.startsWith('grp_') ? 'send-group' : 'send-dm', opId: item.id, attempts: item.tries, outcome: 'recovered' });
           items = items.filter(row => row.id !== item.id);
           changed();
           void outboxDelete(item.id);
@@ -146,10 +158,15 @@ export async function flushOutbox(): Promise<void> {
         } catch (error) {
           blockedPartners.add(item.partnerId);
           const message = error instanceof Error ? error.message : '';
-          if (isTemporary(error) && item.tries < MAX_AUTO_TRIES) {
-            Object.assign(item, { state: 'pending', error: undefined, nextTryAt: Date.now() + Math.min(60_000, 2_000 * 2 ** item.tries) });
+          const status = (error as { status?: number })?.status;
+          const op = item.partnerId.startsWith('grp_') ? 'send-group' : 'send-dm';
+          if (isTemporary(error)) {
+            // Waits quietly and tries again (never "failed" because of the connection or a busy server).
+            Object.assign(item, { state: 'pending', error: undefined, nextTryAt: Date.now() + Math.min(MAX_WAIT_MS, 2_000 * 2 ** Math.min(item.tries, 10)) * (0.85 + Math.random() * 0.3) });
+            if (item.tries === 1 || item.tries % 5 === 0) noteIssue({ feature: 'chat-queue', op, category: categoryOf(error), status, opId: item.id, attempts: item.tries, outcome: 'retrying', detail: message });
           } else {
-            Object.assign(item, { state: 'failed', refused: !isTemporary(error), error: isTemporary(error) ? 'Not sent. Check your internet and tap Retry.' : (message || 'Not sent.') });
+            Object.assign(item, { state: 'failed', refused: true, error: friendlyError(error, 'Not sent.') });
+            noteIssue({ feature: 'chat-queue', op, category: categoryOf(error), status, opId: item.id, attempts: item.tries, outcome: 'refused', detail: message });
           }
           save(item);
         }
@@ -167,7 +184,7 @@ function scheduleNext() {
   const waiting = items.filter(item => item.uid === currentUid && item.state === 'pending');
   if (!waiting.length || !currentUid) return;
   const soonest = Math.min(...waiting.map(item => item.nextTryAt || Date.now()));
-  timer = window.setTimeout(() => void flushOutbox(), Math.max(1_000, Math.min(60_000, soonest - Date.now())));
+  timer = window.setTimeout(() => void flushOutbox(), Math.max(1_000, Math.min(MAX_WAIT_MS, soonest - Date.now())));
 }
 
 let started = false;

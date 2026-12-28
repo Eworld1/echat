@@ -205,7 +205,7 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       const text = `Offline hello ${Date.now()}`;
       await setValue(page, 'form textarea', text);
       await page.evaluate(() => [...document.querySelectorAll('[aria-label="Send message"]')].find(el => el.offsetParent)?.click());
-      const pending = await waitFor(async () => /pending/i.test(await page.$eval('[data-testid=queued-bubble]', el => el.innerText).catch(() => '')), 8000);
+      const pending = await waitFor(async () => /pending|waiting for connection/i.test(await page.$eval('[data-testid=queued-bubble]', el => el.innerText).catch(() => '')), 8000);
       if (!pending) await page.screenshot({ path: path.join(SHOTS, 'offline-queue-failed.png') });
       assert.ok(pending, `the message shows as Pending (screen: ${(await bodyText(page)).replace(/\s+/g, ' ').slice(-300)})`);
       assert.match(await page.evaluate(() => [...document.querySelectorAll('[data-testid=view-queue]')].find(el => el.offsetParent)?.innerText || ''), /\(1\)/);

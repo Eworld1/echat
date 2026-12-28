@@ -28,6 +28,8 @@ import { savedMessage } from '../utils/saveMedia';
 import { readInlineMedia } from '../services/inlineMediaStore';
 import { useBackButton } from '../hooks/useBackButton';
 import { enqueueMessage, newClientId, onQueuedMessageSent, useOutbox } from '../services/outbox';
+import { voiceNoteText, voiceRecorder } from '../services/voiceSend';
+import { categoryOf, noteIssue } from '../services/diag';
 import { OfflineQueueBanner, QueuedBubble } from '../components/chat/OfflineQueue';
 import { isChatMuted, useChatSettings, wallpaperFor } from '../services/chatSettings';
 import { ViewOnceBubble } from '../components/chat/ViewOnce';
@@ -474,15 +476,14 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
   const sendVoiceBlob = async (blob: Blob): Promise<boolean> => {
     setVoiceSending(true);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => { const reader=new FileReader(); reader.onload=()=>resolve(String(reader.result)); reader.onerror=()=>reject(reader.error); reader.readAsDataURL(blob); });
-      return (await onSendMedia(`[VOICE]${dataUrl}`)) !== false;
+      return (await onSendMedia(await voiceNoteText(blob))) !== false;
     } catch { setNotice('Could not read the recording. Please record again.'); return false; }
     finally { setVoiceSending(false); }
   };
   const startRecording = async () => {
     try {
       const stream=await navigator.mediaDevices.getUserMedia({audio:true});
-      const rec=new MediaRecorder(stream);
+      const rec=voiceRecorder(stream);
       chunksRef.current=[]; recRef.current=rec; afterStopRef.current='preview';
       rec.ondataavailable=e=>{ if(e.data.size) chunksRef.current.push(e.data); };
       rec.onstop=()=>{
@@ -1226,7 +1227,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const sendingRef = useRef(false);
   const [failedSend, setFailedSend] = useState(false);
   /** No internet, or the connection broke on the way (not a "no" from the server): the queue sends it later. */
-  const isConnectionProblem = (err: unknown) => { const status=(err as {status?:number})?.status; return !navigator.onLine || !status || status>=500 || status===408 || status===429; };
+  // 409: the same message is already on its way (a double send): the queue finds it saved and stops.
+  const isConnectionProblem = (err: unknown) => { const status=(err as {status?:number})?.status; return !navigator.onLine || !status || status>=500 || status===408 || status===409 || status===429; };
   const queueForLater = (clientId:string, text:string, reply:DirectMessage|null) => {
     if(!currentUser?.id||!selectedUserId) return;
     void enqueueMessage({ id:clientId, uid:currentUser.id, partnerId:selectedUserId, partnerName:selectedUser?.name||'', text,
@@ -1254,24 +1256,24 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     }catch(err){
       setMessages(p=>p.filter(m=>m._id!==tempId));
       // The connection broke: keep it in the queue (same clientId, so it is never saved twice).
-      if(isConnectionProblem(err)){ queueForLater(clientId,text,reply); return; }
+      if(isConnectionProblem(err)){ noteIssue({ feature:'chat-dm', op:'send', category:categoryOf(err), status:(err as {status?:number})?.status, opId:clientId, attempts:1, outcome:'queued' }); queueForLater(clientId,text,reply); return; }
       console.error('[DM] User send failed',err);
+      noteIssue({ feature:'chat-dm', op:'send', category:categoryOf(err), status:(err as {status?:number})?.status, opId:clientId, attempts:1, outcome:'refused' });
       setDraft(current=>current.trim()?current:text); setReplyTo(current=>current||reply);
       const sendMessage = err instanceof Error ? err.message : '';
       if (/can't message this person/i.test(sendMessage)) { setSendError("You can't message this person."); setFailedSend(false); }
       else if (/accepting messages|only accepts messages/i.test(sendMessage)) { setSendError(sendMessage); setFailedSend(false); }
-      else { setSendError('Failed to send, tap to retry'); setFailedSend(true); }
+      // The server said no for a reason the person can act on (too long, not found…): say it plainly.
+      else { const reason = friendlyError(err, 'Failed to send, tap to retry'); setSendError(reason); setFailedSend(reason==='Failed to send, tap to retry'); }
     }finally{ sendingRef.current=false; setSending(false); }
   };
-  // Voice notes and camera photos: offline (or a broken connection) they wait in the queue too.
+  // Voice notes and camera photos (WhatsApp style): straight into the message queue. The note shows at once
+  // with a clock, is kept on this phone until the server has it (a lost connection or a refresh loses
+  // nothing), is sent in the background (a long note is uploaded first) and can never arrive twice (one clientId).
   const sendMedia = async (text:string):Promise<boolean> => {
-    if(!selectedUserId||sending) return false;
-    const clientId=newClientId(); const reply=replyTo;
-    if(!navigator.onLine){ queueForLater(clientId,text,reply); setReplyTo(null); return true; }
-    setSending(true); setSendError('');
-    try{ const sent=await api.sendDm(selectedUserId,text,undefined,currentUser?.id,reply?._id,clientId); isNearBottomRef.current=true; setMessages(p=>dedupeMessages([...p,sent])); updateConversationPreview(sent); setReplyTo(null); return true; }
-    catch(err){ if(isConnectionProblem(err)){ queueForLater(clientId,text,reply); setReplyTo(null); return true; } console.error('[DM] Media send failed',err); setSendError('Media could not be sent. Please try again.'); return false; }
-    finally{ setSending(false); }
+    if(!selectedUserId) return false;
+    queueForLater(newClientId(),text,replyTo); setReplyTo(null); setSendError('');
+    return true;
   };
   /** React (or take back / change my reaction): shown at once, put back if the server says no. */
   const reactTo = async (m:DirectMessage, emoji:string|null) => {

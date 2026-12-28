@@ -28,6 +28,7 @@ import { RESPONSE_TIMING, VerificationError, accountEmail, completeReset, comple
 import { startLiveNotifier } from './server/liveNotifier.js';
 import { migrateEmbeddedProfilesOnce, publicProfile, refreshEmbeddedProfile } from './server/profileSync.js';
 import { resolveLiveCreatedAt } from './serverless/live-age.js';
+import { logDiagNotes } from './server/diagLog.js';
 import { blockSensitivePaths, fileMatchesType, hideServerErrors, isDangerousFile, originCheck, rateLimit, securityHeaders, validateForms } from './server/security.js';
 import { hasHashtag, resolveMentions } from './server/mentions.js';
 import { createAutoAssistant, isAssistantAccount, type AutoReply } from './server/autoAssistant.js';
@@ -992,6 +993,13 @@ function looksLikeImage(buffer: Buffer): boolean {
   if (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') return true; // WEBP
   return buffer.subarray(4, 8).toString('ascii') === 'ftyp' && /^(heic|heix|hevc|heim|heis|mif1|msf1|avif)$/.test(buffer.subarray(8, 12).toString('ascii')); // HEIC / HEIF
 }
+
+// Private developer log: short notes from both apps about background failures and crashes (server/diagLog.ts).
+// Log lines only, never the database. Wide limit per network (many phones share one address), small bodies.
+app.post('/api/diag', rateLimit('diag', 300, 10 * 60 * 1000, 'Too many notes.'), express.text({ type: () => true, limit: '24kb' }), (req: Request, res: Response) => {
+  logDiagNotes(req.body);
+  res.status(204).end();
+});
 
 // Go Live → Test connection: the app uploads ~400 KB here and times it (nothing is stored).
 app.post('/api/net-test', express.raw({ type: () => true, limit: '1mb' }), (req: Request, res: Response) => {

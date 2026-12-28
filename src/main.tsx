@@ -12,6 +12,10 @@ import { installConnectionWatcher } from './services/connection';
 import { preloadEchatLogo } from './components/EchatLogo';
 import { UpdateToast } from './components/UpdateToast.tsx';
 import { startUpdateChecks } from './services/appUpdate';
+import { installCrashNotes } from './services/diag';
+
+// Crashes nobody caught: a short private note for developers (never shown to people).
+installCrashNotes();
 
 // Any profile picture that fails to load turns into an initials circle (no broken-image icons).
 installAvatarFallback();

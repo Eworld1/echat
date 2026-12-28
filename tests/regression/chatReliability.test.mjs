@@ -1,0 +1,83 @@
+// Echat Chat reliability, server side: voice notes whose type has a space (Firefox: "audio/ogg; codecs=opus"),
+// the 3 MB request limit that long inline voice notes used to hit, and the private developer log (/api/diag):
+// notes are cleaned again on the server, written to the server log only, and never carry personal details.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { RUN } from '../harness/stack.mjs';
+import { call, newAccount, stack, tokenFor, waitFor } from '../harness/client.mjs';
+
+const LOG = path.join(RUN, 'server.log');
+const serverLog = () => fs.readFileSync(LOG, 'utf8');
+
+describe('Echat Chat reliability (server)', () => {
+  it('a voice note whose type has a space is a recording, not a long text (Firefox)', async () => {
+    const ama = await newAccount('Ama Voice');
+    const kofi = await newAccount('Kofi Voice');
+    const data = 'T2dnUw'.repeat(2000); // 12 000 letters of base64: far over the 5 000-letter text limit
+    const spaced = await call(ama, 'POST', `/api/dm/${kofi.uid}`, { text: `[VOICE]data:audio/ogg; codecs=opus;base64,${data}`, clientId: `voice-space-${Date.now()}` });
+    assert.equal(spaced.status, 201, JSON.stringify(spaced.json).slice(0, 200));
+    const plain = await call(ama, 'POST', `/api/dm/${kofi.uid}`, { text: `[VOICE]data:audio/ogg;codecs=opus;base64,${data}`, clientId: `voice-plain-${Date.now()}` });
+    assert.equal(plain.status, 201);
+    // Real long text is still refused (the exception is only for recordings).
+    const words = await call(ama, 'POST', `/api/dm/${kofi.uid}`, { text: 'word '.repeat(1200) });
+    assert.equal(words.status, 400);
+  });
+
+  it('a voice note bigger than the request limit is refused (why the app uploads long notes first)', async () => {
+    const ama = await newAccount('Ama Big Voice');
+    const kofi = await newAccount('Kofi Big Voice');
+    const res = await fetch(`${stack.apiUrl}/api/dm/${kofi.uid}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-user-id': ama.uid, 'x-firebase-id-token': tokenFor(ama) },
+      body: JSON.stringify({ text: `[VOICE]data:audio/webm;base64,${'A'.repeat(3_300_000)}` })
+    });
+    assert.equal(res.status, 413);
+    // A voice note sent as a link (what the app does now for long notes) is fine.
+    const link = await call(ama, 'POST', `/api/dm/${kofi.uid}`, { text: '[VOICE]https://res.cloudinary.com/demo/video/upload/v1/echat/chat/voice/long.webm', clientId: `voice-link-${Date.now()}` });
+    assert.equal(link.status, 201);
+    assert.equal(link.json.text, '[VOICE]https://res.cloudinary.com/demo/video/upload/v1/echat/chat/voice/long.webm');
+  });
+
+  it('developer log: notes are cleaned and written to the server log only (no personal details)', async () => {
+    const marker = `diagtest${Date.now()}`;
+    const body = JSON.stringify({
+      app: 'chat', session: 'abc123',
+      notes: [
+        { feature: 'chat-queue', op: 'send-dm', outcome: 'retrying', status: 503, attempts: 2, opId: marker, category: 'server', online: true,
+          detail: 'failed for ama@example.com token=eyJhbGciOiJSUzI1NiJ9.secretpart with data:audio/webm;base64,AAAA call +232 76 123 456' },
+        { feature: '<script>', op: 'x', outcome: 'not-a-real-outcome' }
+      ]
+    });
+    const res = await fetch(`${stack.apiUrl}/api/diag`, { method: 'POST', headers: { 'content-type': 'text/plain', origin: stack.webUrl }, body });
+    assert.equal(res.status, 204);
+    const line = await waitFor(() => serverLog().split('\n').find(row => row.includes(marker)), 5000);
+    assert.ok(line, 'one log line');
+    assert.match(line, /^\[diag\] /);
+    const note = JSON.parse(line.slice(7));
+    assert.equal(note.app, 'chat');
+    assert.equal(note.feature, 'chat-queue');
+    assert.equal(note.status, 503);
+    assert.equal(note.attempts, 2);
+    for (const secret of ['ama@example.com', 'eyJhbGciOiJSUzI1NiJ9', 'secretpart', 'AAAA', '76 123 456']) assert.ok(!line.includes(secret), `"${secret}" is not in the log`);
+    assert.equal(serverLog().split('\n').filter(row => row.includes('not-a-real-outcome') || row.includes('<script>')).length, 0, 'bad notes are dropped');
+    // Rubbish bodies are ignored without an error.
+    const junk = await fetch(`${stack.apiUrl}/api/diag`, { method: 'POST', headers: { 'content-type': 'text/plain', origin: stack.webUrl }, body: 'not json' });
+    assert.equal(junk.status, 204);
+    // Another site can't write in the log.
+    const foreign = await fetch(`${stack.apiUrl}/api/diag`, { method: 'POST', headers: { 'content-type': 'text/plain', origin: 'https://evil.example' }, body });
+    assert.equal(foreign.status, 403);
+  });
+
+  it('developer log cleaning keeps at most 20 notes and only known fields', async () => {
+    const { build } = await import('esbuild');
+    const bundle = path.join(RUN, `diag-log-${process.pid}.mjs`);
+    await build({ entryPoints: [path.resolve('server/diagLog.ts')], bundle: true, platform: 'node', format: 'esm', outfile: bundle, logLevel: 'warning' });
+    const { cleanDiagNotes } = await import(bundle);
+    const many = { notes: Array.from({ length: 30 }, (_, i) => ({ feature: 'f', op: `o${i}`, outcome: 'failed', password: 'hunter2', status: 999 })) };
+    const { notes } = cleanDiagNotes(JSON.stringify(many));
+    assert.equal(notes.length, 20);
+    assert.ok(notes.every(note => !('password' in note) && !('status' in note)));
+  });
+});

@@ -22,7 +22,7 @@ export const UploadTray: React.FC<{ chat: CardChat | null }> = ({ chat }) => {
     {jobs.map(job => {
       const first = job.items[0];
       const failed = job.status === 'failed';
-      const status = failed ? job.error || 'Not sent' : job.status === 'sent' ? 'Sent' : job.status === 'sending' ? 'Sending…' : job.status === 'waiting' ? 'Waiting…' : `Uploading ${job.progress}%`;
+      const status = failed ? job.error || 'Not sent' : job.status === 'sent' ? 'Sent' : job.status === 'sending' ? 'Sending…' : job.status === 'waiting' ? job.error || 'Waiting…' : `Uploading ${job.progress}%`;
       return <div key={job.id} data-testid="upload-job" data-status={job.status} className="flex items-center gap-3">
         <span className="relative grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-md bg-[#F0F2F5] text-[#54656F]">
           {first?.previewUrl ? <img src={first.previewUrl} alt="" className="h-full w-full object-cover" /> : first?.kind === 'video' ? <Video size={20} /> : <FileText size={20} />}

@@ -7,12 +7,17 @@
  * - a file that finished uploading keeps its link, so Retry only uploads what is missing,
  * - every message part has its own clientId, so the server saves a retried part only once,
  * - a job only starts once, and Retry only works on a failed job.
- * When the connection drops, the job waits and starts again by itself when the phone is back online.
+ * Network trouble or a busy server never asks the person to do anything: the job shows "Waiting for
+ * connection" and tries again by itself (2 s, 4 s, 8 s… then every 5 minutes at most, at once when the
+ * internet comes back). Only a real refusal (file too large, type not allowed, can't message this person)
+ * stops it, with the reason and Retry / Cancel.
  * Jobs live in memory: closing the app cancels them (the person sees "not sent" and can send again).
  */
 import { useEffect, useState } from 'react';
 import { api, type DirectMessage, type GroupMessage } from './api';
 import { newClientId } from './outbox';
+import { friendlyError } from './friendlyError';
+import { categoryOf, noteIssue } from './diag';
 import type { MessageAttachment } from '../types';
 import type { CardChat } from './chatCards';
 
@@ -37,6 +42,8 @@ export interface MediaJob {
   replyToId?: string;
   status: MediaJobStatus;
   error?: string;
+  /** Tries so far (automatic ones included). */
+  tries?: number;
   /** 0-100 over all files. */
   progress: number;
   /** One clientId per message part (10 files each); parts already saved are remembered. */
@@ -93,7 +100,18 @@ const patchItem = (id: string, itemId: string, change: Partial<MediaJobItem>) =>
   emit();
 };
 const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
-const connectionTrouble = (error: unknown) => isOffline() || /network|failed to fetch|offline|internet|timed? ?out|connection/i.test(error instanceof Error ? error.message : String(error || ''));
+/** Worth trying again by itself: the network, a busy server, or an upload that did not finish. A clear "no" is not. */
+function isTemporary(error: unknown): boolean {
+  if (isOffline()) return true;
+  const status = (error as { status?: number } | null)?.status;
+  const message = error instanceof Error ? error.message : String(error || '');
+  if (/too large|too long|not supported|must be \d+ ?mb|can't be sent|can.t message|empty|not accepting|only accepts|admins/i.test(message)) return false;
+  if (typeof status === 'number' && status >= 400 && status < 500 && ![401, 408, 409, 425, 429].includes(status)) return false;
+  return true;
+}
+const MAX_WAIT_MS = 5 * 60_000;
+const retryTimers = new Map<string, number>();
+const WAITING_TEXT = () => (isOffline() ? 'Waiting for connection' : 'Waiting to send…');
 
 /** Upload one file. Photos are shrunk first (the name and type sent are those of the shrunk copy). */
 async function uploadOne(item: MediaJobItem, signal: AbortSignal, onProgress: (percent: number) => void): Promise<{ url: string; name: string; type: string; size: number }> {
@@ -110,11 +128,14 @@ async function uploadOne(item: MediaJobItem, signal: AbortSignal, onProgress: (p
 
 async function run(id: string) {
   const job = jobs.find(item => item.id === id);
-  if (!job || !['waiting', 'failed'].includes(job.status)) return;
-  if (isOffline()) { patch(id, { status: 'failed', error: 'You are offline. It will send when you are back online.' }); return; }
+  if (!job || !['waiting', 'failed'].includes(job.status) || controllers.has(id)) return;
+  window.clearTimeout(retryTimers.get(id)); retryTimers.delete(id);
+  // Offline: it waits (nothing to do for the person) and starts when the internet is back.
+  if (isOffline()) { patch(id, { status: 'waiting', error: WAITING_TEXT() }); return; }
   const controller = new AbortController();
   controllers.set(id, controller);
-  patch(id, { status: 'uploading', error: undefined });
+  const tries = (job.tries || 0) + 1;
+  patch(id, { status: 'uploading', error: undefined, tries });
   try {
     for (const item of job.items) {
       const current = jobs.find(entry => entry.id === id)?.items.find(entry => entry.id === item.id);
@@ -146,19 +167,30 @@ async function run(id: string) {
       sentListeners.forEach(listener => listener(fresh.chat, message));
     }
     patch(id, { status: 'sent', progress: 100 });
+    if (tries > 1) noteIssue({ feature: 'chat-media', op: 'upload-send', opId: id, attempts: tries, outcome: 'recovered' });
     // Done: the message is in the chat now. The row goes away and its previews are freed.
     window.setTimeout(() => forget(id), 1200);
   } catch (error) {
     const cancelled = controller.signal.aborted || (error as { name?: string })?.name === 'AbortError' || (error as { kind?: string })?.kind === 'cancelled';
     if (cancelled && jobs.find(entry => entry.id === id)?.status === 'cancelled') return;
-    const message = connectionTrouble(error) ? 'Connection lost. It will send when you are back online.' : (error instanceof Error && error.message ? error.message : 'Could not send. Tap Retry.');
-    patch(id, { status: 'failed', error: message });
+    const status = (error as { status?: number } | null)?.status;
+    const detail = error instanceof Error ? error.message : String(error || '');
+    if (isTemporary(error)) {
+      // Waits quietly and tries again by itself; the files already uploaded are kept.
+      patch(id, { status: 'waiting', error: WAITING_TEXT() });
+      if (!isOffline()) retryTimers.set(id, window.setTimeout(() => void run(id), Math.min(MAX_WAIT_MS, 2_000 * 2 ** Math.min(tries, 10)) * (0.85 + Math.random() * 0.3)));
+      if (tries === 1 || tries % 5 === 0) noteIssue({ feature: 'chat-media', op: 'upload-send', category: categoryOf(error), status, opId: id, attempts: tries, outcome: 'retrying', detail });
+    } else {
+      patch(id, { status: 'failed', error: friendlyError(error, 'Could not send. Tap Retry.') });
+      noteIssue({ feature: 'chat-media', op: 'upload-send', category: categoryOf(error), status, opId: id, attempts: tries, outcome: 'refused', detail });
+    }
   } finally {
     controllers.delete(id);
   }
 }
 
 function forget(id: string) {
+  window.clearTimeout(retryTimers.get(id)); retryTimers.delete(id);
   const job = jobs.find(entry => entry.id === id);
   job?.items.forEach(item => { if (item.previewUrl) URL.revokeObjectURL(item.previewUrl); });
   jobs = jobs.filter(entry => entry.id !== id);
@@ -178,10 +210,11 @@ export function queueMedia(chat: CardChat, items: OutgoingMedia[], options: { te
   void run(id);
   return id;
 }
-export function retryMediaJob(id: string) { void run(id); }
+export function retryMediaJob(id: string) { const job = jobs.find(entry => entry.id === id); if (job?.status === 'failed') patch(id, { tries: 0 }); void run(id); }
 export function cancelMediaJob(id: string) {
   const job = jobs.find(entry => entry.id === id);
   if (!job || job.status === 'sent' || job.status === 'sending') return;
+  window.clearTimeout(retryTimers.get(id)); retryTimers.delete(id);
   patch(id, { status: 'cancelled' });
   controllers.get(id)?.abort();
   forget(id);
@@ -199,7 +232,9 @@ export function useMediaJobs(chat: CardChat | null): MediaJob[] {
 
 // Back online: failed jobs start again by themselves (each only once; parts already saved are skipped).
 if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => jobs.filter(job => job.status === 'failed').forEach(job => void run(job.id)));
+  // Waiting jobs go at once; refused ones ("failed") wait for the person's Retry.
+  window.addEventListener('online', () => jobs.filter(job => job.status === 'waiting' && !controllers.has(job.id)).forEach(job => void run(job.id)));
+  window.addEventListener('offline', () => jobs.filter(job => job.status === 'waiting').forEach(job => patch(job.id, { error: WAITING_TEXT() })));
 }
 
 // ---------- Small helpers for the media screens ----------

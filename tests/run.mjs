@@ -34,7 +34,8 @@ const stack = await startStack({ web, env: { LEARNING_ENABLED: 'on', ADMIN_EMAIL
 const files = ['regression', 'learning'].flatMap(folder => fs.readdirSync(path.join(ROOT, 'tests', folder))
   .filter(name => name.endsWith('.test.mjs') && (web || !name.startsWith('browser')))
   // TEST_ONLY=browser (part of a file name): run just those files, for quick checks while fixing something.
-  .filter(name => !process.env.TEST_ONLY || name.includes(process.env.TEST_ONLY))
+  // Several: TEST_ONLY=chatReliability,browserChatVoice
+  .filter(name => !process.env.TEST_ONLY || process.env.TEST_ONLY.split(',').some(part => part && name.includes(part)))
   .map(name => path.join('tests', folder, name)));
 const code = await new Promise(resolve => {
   const child = spawn(process.execPath, ['--test', '--test-concurrency=1', '--test-reporter=spec', ...(process.env.TEST_NAME ? [`--test-name-pattern=${process.env.TEST_NAME}`] : []), ...files], { cwd: ROOT, stdio: 'inherit' });

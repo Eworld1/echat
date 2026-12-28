@@ -200,7 +200,8 @@ const TEXT_LIMITS: Record<string, number> = {
   title: 200, description: 10000, bio: 500, name: 100, note: 1000, location: 300, reason: 1000
 };
 /** A media file sent as text: optional [VOICE] / [IMAGE] tag, then a base64 data URL of audio, image or video. */
-const MEDIA_PAYLOAD = /^(\[(VOICE|AUDIO|IMAGE|VIDEO)\])?data:(audio|image|video)\/[a-z0-9.+-]+(;[a-z0-9=.+-]+)*;base64,[A-Za-z0-9+/=]+$/i;
+// Some browsers write the type with a space ("audio/ogg; codecs=opus"): still a recording, not words.
+const MEDIA_PAYLOAD = /^(\[(VOICE|AUDIO|IMAGE|VIDEO)\])?data:(audio|image|video)\/[a-z0-9.+-]+(; ?[a-z0-9=.+-]+)*;base64,[A-Za-z0-9+/=]+$/i;
 const MONEY_FIELDS = ['price', 'amount', 'total', 'unitPrice', 'totalPrice'];
 const COUNT_FIELDS = ['quantity', 'qty'];
 

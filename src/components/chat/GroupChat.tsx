@@ -17,6 +17,7 @@ import { ForwardSheet } from './ForwardSheet';
 import { ChatWallpaperLayer, MuteSheet, WallpaperSheet, muteLabel, saveChatSettings } from './ChatSettingsSheets';
 import { isChatMuted, useChatSettings, wallpaperFor } from '../../services/chatSettings';
 import { enqueueMessage, newClientId, onQueuedMessageSent, useOutbox } from '../../services/outbox';
+import { categoryOf, noteIssue } from '../../services/diag';
 import { OfflineQueueBanner, QueuedBubble } from './OfflineQueue';
 import { readCachedMessages, saveCachedMessages } from '../../services/chatCache';
 import { readInlineMedia } from '../../services/inlineMediaStore';
@@ -289,7 +290,8 @@ const ReadInfoSheet: React.FC<{ message: GroupMessage; group: ChatGroupView; myI
   </div>;
 };
 
-const isConnectionProblem = (err: unknown) => { const status = (err as { status?: number })?.status; return !navigator.onLine || !status || status >= 500 || status === 408 || status === 429; };
+// 409: the same message is already on its way (a double send): the queue finds it saved and stops.
+const isConnectionProblem = (err: unknown) => { const status = (err as { status?: number })?.status; return !navigator.onLine || !status || status >= 500 || status === 408 || status === 409 || status === 429; };
 
 /** The group chat itself (fills the chat side of Messages / Echat Chat). */
 /** Messages per page in a group chat (slow networks). */
@@ -611,17 +613,19 @@ export const GroupChatView: React.FC<{
     const temp = { _id: tempId, groupId, senderId: myId, receiverId: groupId, senderName: me.name, text, createdAt: Date.now(), readAt: null, ...(reply ? { replyTo: quoteOf(reply) } : {}) } as GroupMessage;
     nearBottomRef.current = true; setMessages(p => [...p, temp]);
     try { const sent = await api.sendGroupMessage(groupId, text, undefined, reply?._id, clientId); setMessages(p => dedupeMessages([...p.filter(m => m._id !== tempId), sent]) as GroupMessage[]); }
-    catch (err) { setMessages(p => p.filter(m => m._id !== tempId)); if (isConnectionProblem(err)) queueForLater(clientId, text, reply); else sendRefused(err, text, reply); }
+    catch (err) {
+      setMessages(p => p.filter(m => m._id !== tempId));
+      noteIssue({ feature: 'chat-group', op: 'send', category: categoryOf(err), status: (err as { status?: number })?.status, opId: clientId, attempts: 1, outcome: isConnectionProblem(err) ? 'queued' : 'refused' });
+      if (isConnectionProblem(err)) queueForLater(clientId, text, reply); else sendRefused(err, text, reply);
+    }
     finally { sendingRef.current = false; setSending(false); }
   };
+  // Voice notes and camera photos (WhatsApp style): straight into the message queue. Shown at once with a
+  // clock, kept on this phone until the server has it, sent in the background (a long note is uploaded
+  // first) and never twice (one clientId). A refusal (admins only…) shows on the queued bubble with the reason.
   const sendMedia = async (text: string): Promise<boolean> => {
-    if (sending) return false;
-    const clientId = newClientId(); const reply = replyTo;
-    if (!navigator.onLine) { queueForLater(clientId, text, reply); setReplyTo(null); return true; }
-    setSending(true); setSendError('');
-    try { const sent = await api.sendGroupMessage(groupId, text, undefined, reply?._id, clientId); nearBottomRef.current = true; setMessages(p => dedupeMessages([...p, sent]) as GroupMessage[]); setReplyTo(null); return true; }
-    catch (err) { if (isConnectionProblem(err)) { queueForLater(clientId, text, reply); setReplyTo(null); return true; } setSendError(friendlyError(err, 'Media could not be sent. Please try again.')); return false; }
-    finally { setSending(false); }
+    queueForLater(newClientId(), text, replyTo); setReplyTo(null); setSendError('');
+    return true;
   };
   /** Documents (and photos in older screens): the upload queue shows progress, Retry and Cancel above the box. */
   const sendAttachments = async (files: File[], caption: string): Promise<number> => {

@@ -183,7 +183,8 @@ describe('Echat Chat camera, gallery, media library and events (real browser)', 
       assert.deepEqual([album.attachments[1].width, album.attachments[1].height], [60, 80], 'turned and cropped (zoom 2x) on the phone: 120x160 → 60x80');
       assert.ok(await waitFor(async () => (await bodyText(desk.page)).includes(`Red one ${stamp}`), 10000), 'captions show in the chat');
 
-      // 4) Documents: a web page is refused; a PDF that fails to upload gets Retry, then goes once.
+      // 4) Documents: a web page is refused; a PDF whose upload is cut off waits ("Waiting…") and goes by
+      //    itself a moment later, once (nothing for the person to tap).
       const docs = await page.$('[data-testid=document-input]');
       await docs.uploadFile(path.join(FILES, 'page.html'));
       assert.ok(await waitFor(async () => /can't be sent in a chat/.test(await bodyText(page)), 5000), 'unsafe file refused on the phone');
@@ -192,10 +193,10 @@ describe('Echat Chat camera, gallery, media library and events (real browser)', 
       await docs.uploadFile(path.join(FILES, 'minutes.pdf'));
       await page.waitForSelector('button[aria-label="Send message"]', { timeout: 5000 });
       await page.evaluate(() => document.querySelector('button[aria-label="Send message"]').click());
-      await page.waitForSelector('[data-testid=upload-job][data-status=failed] [data-testid=upload-retry]', { timeout: 15000 });
-      await page.screenshot({ path: path.join(SHOTS, 'upload-retry-phone.png') });
-      await click(page, '[data-testid=upload-retry]');
-      assert.ok(await waitFor(async () => (await dmOf(kofi, ama)).some(m => m.attachments?.[0]?.name === 'minutes.pdf'), 15000), 'sent after Retry');
+      await page.waitForSelector('[data-testid=upload-job][data-status=waiting]', { timeout: 15000 });
+      await page.screenshot({ path: path.join(SHOTS, 'upload-waiting-phone.png') });
+      assert.equal(await has(page, '[data-testid=upload-job][data-status=failed]'), false, 'never "failed" for a dropped connection');
+      assert.ok(await waitFor(async () => (await dmOf(kofi, ama)).some(m => m.attachments?.[0]?.name === 'minutes.pdf'), 20000), 'sent by itself a moment later');
       await sleep(800);
       assert.equal((await dmOf(kofi, ama)).filter(m => m.attachments?.[0]?.name === 'minutes.pdf').length, 1, 'only once');
       assert.equal(phone.cdn.uploads.length - uploadsBefore, 1, 'uploaded once (the failed try never reached the store)');

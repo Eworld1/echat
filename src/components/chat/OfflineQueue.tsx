@@ -19,12 +19,16 @@ export function useOnlineStatus(): boolean {
 export const queuedPreview = (text: string) => /^\[(VOICE|AUDIO)\]/.test(text) ? 'Voice message' : /^\[IMAGE\]/.test(text) ? 'Photo' : text;
 
 const STATE_LABEL: Record<OutboxItem['state'], string> = { pending: 'Pending', sending: 'Sending', failed: 'Failed' };
-export const QueueState: React.FC<{ item: OutboxItem }> = ({ item }) => (
-  <span data-testid="queue-state" className={`inline-flex items-center gap-1 text-[12px] font-semibold ${item.state === 'failed' ? 'text-[#C62828]' : 'text-[#667781]'}`}>
-    {item.state === 'sending' ? <Loader2 size={13} className="animate-spin" /> : item.state === 'failed' ? <AlertCircle size={13} /> : <Clock3 size={13} />}
-    {STATE_LABEL[item.state]}
-  </span>
-);
+/** Pending / Sending / Failed; a waiting message says "Waiting for connection" while the phone is offline. */
+export const QueueState: React.FC<{ item: OutboxItem }> = ({ item }) => {
+  const online = useOnlineStatus();
+  return (
+    <span data-testid="queue-state" className={`inline-flex items-center gap-1 text-[12px] font-semibold ${item.state === 'failed' ? 'text-[#C62828]' : 'text-[#667781]'}`}>
+      {item.state === 'sending' ? <Loader2 size={13} className="animate-spin" /> : item.state === 'failed' ? <AlertCircle size={13} /> : <Clock3 size={13} />}
+      {item.state === 'pending' && !online ? 'Waiting for connection' : STATE_LABEL[item.state]}
+    </span>
+  );
+};
 
 /**
  * Top of the chat list (and above the message box): offline notice + View queue, or what the queue is doing.
@@ -42,7 +46,7 @@ export const OfflineQueueBanner: React.FC<{ uid?: string; compact?: boolean }> =
   return (
     <>
       {!online ? (
-        <div role="status" data-testid="offline-banner" className={`flex items-center gap-3 bg-[#FDECEC] px-3 text-[#8A1C1C] ${compact ? 'py-2' : 'mx-2 my-2 rounded-lg py-2.5'}`}>
+        <div role="status" data-testid="offline-banner" className={`flex items-center gap-3 bg-[#F0F2F5] px-3 text-[#3B4A54] ${compact ? 'py-2' : 'mx-2 my-2 rounded-lg py-2.5'}`}>
           <CloudOff size={20} className="shrink-0" />
           <p className="min-w-0 flex-1 text-[13px] leading-4"><span className="block font-semibold">You are offline.</span>Messages will send when you are back online.</p>
           {viewButton}
