@@ -212,9 +212,13 @@ These are tests in a real Chrome browser on this computer with simulated network
    - kept on the phone, so they survive closing the app;
    - sent once, in order, when the connection returns, each with its own ID (a cut-off send is saved once).
 
+   **Event photos offline (also done, 2026-12-28):**
+   - A photo picked with no connection, or whose upload is cut off, stays on the phone. The form says "Uploads when you're back online".
+   - The event waits in the queue with its photo. When the connection returns, the photo is uploaded once and the event is sent once with it.
+   - Changing the photo of an existing event still needs a connection, and it says so.
+
    Tested in `browserChatCardsOffline`. Still needs a connection:
    - **a live location:** it shares your position as it moves, so it can't start later. It says "Live location needs a connection. Share your current location instead…";
-   - **an event's photo:** the photo uploads when it is picked, so offline it can't be added. The event itself queues;
    - **the map, place search and street address** in the location sheet. "Current location" still works from the phone's GPS.
 5. **Main Echat screens that showed a pop-up on any failure (done after the report, 2026-12-28).**
    - Now retried quietly:

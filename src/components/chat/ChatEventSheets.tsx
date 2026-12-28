@@ -8,6 +8,10 @@ import { useBackButton } from '../../hooks/useBackButton';
 import { UserAvatar } from '../UserAvatar';
 import { echatConfirm } from '../EchatDialog';
 import { friendlyError } from '../../services/friendlyError';
+import { isNetworkErrorText } from '../../services/connection';
+
+/** The upload failed because of the connection (not a refused photo). */
+const isConnectionError = (err: unknown) => { const status = (err as { status?: number } | null)?.status; const message = err instanceof Error ? err.message : String(err ?? ''); return !status && (isNetworkErrorText(message) || /internet|connection|offline|network/i.test(message)); };
 import { assetUrl } from '../../services/apiBase';
 import {
   EVENT_MAX_DESCRIPTION, EVENT_MAX_EXTRA, EVENT_MAX_PLACE, EVENT_MAX_TITLE, RSVP_LABEL, cancelEvent, editEvent, eventIcs, eventProblem, eventStatusNow,
@@ -24,7 +28,11 @@ const field = 'mt-1 block w-full rounded-lg border border-slate-300 bg-white px-
 const labelClass = 'block text-[13px] font-semibold text-[#54656F]';
 
 /** Create (no `initial`) or edit an event. */
-export const EventSheet: React.FC<{ initial?: ChatEvent; onSubmit: (draft: EventDraft) => Promise<void>; onClose: () => void }> = ({ initial, onSubmit, onClose }) => {
+/**
+ * `onSubmit` gets the photo itself (extra.photo) when it could not be uploaded yet because there is no
+ * connection: a new event then waits in the message queue with its photo, and both go when back online.
+ */
+export const EventSheet: React.FC<{ initial?: ChatEvent; onSubmit: (draft: EventDraft, extra?: { photo?: File }) => Promise<void>; onClose: () => void }> = ({ initial, onSubmit, onClose }) => {
   useBackButton(true, onClose);
   const nextHour = useMemo(() => { const d = new Date(Date.now() + 60 * 60_000); d.setMinutes(0, 0, 0); return d.getTime(); }, []);
   const start0 = initial?.startAt ?? nextHour;
@@ -40,6 +48,8 @@ export const EventSheet: React.FC<{ initial?: ChatEvent; onSubmit: (draft: Event
   const [extra, setExtra] = useState(initial?.extra || '');
   const [imageUrl, setImageUrl] = useState(initial?.imageUrl || '');
   const [imagePreview, setImagePreview] = useState('');
+  /** A photo kept on this phone because there was no connection to upload it (goes with the event later). */
+  const [waitingPhoto, setWaitingPhoto] = useState<File | null>(null);
   const [uploading, setUploading] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -53,24 +63,43 @@ export const EventSheet: React.FC<{ initial?: ChatEvent; onSubmit: (draft: Event
     const endAt = hasEnd ? at(endDate, endTime) : undefined;
     return { title: title.trim(), startAt, ...(endAt !== undefined ? { endAt } : {}), ...(location.trim() ? { location: location.trim() } : {}), ...(link.trim() ? { link: link.trim() } : {}), ...(description.trim() ? { description: description.trim() } : {}), ...(extra.trim() ? { extra: extra.trim() } : {}), ...(imageUrl ? { imageUrl } : {}) };
   };
+  const noConnection = (err?: unknown) => navigator.onLine === false || (err !== undefined && isConnectionError(err));
   const pickImage = async (file: File) => {
-    setError('');
+    setError(''); setWaitingPhoto(null); setImageUrl('');
+    setImagePreview(URL.createObjectURL(file));
+    // No connection: the photo stays on this phone and is uploaded with the event when the internet is back.
+    if (noConnection()) { setWaitingPhoto(file); return; }
     const controller = new AbortController();
     abortRef.current = controller;
-    setImagePreview(URL.createObjectURL(file));
     setUploading(0);
     try {
       const { uploadPhoto } = await import('../../services/photoUpload');
       setImageUrl(await uploadPhoto(file, 'echat/chat', { onProgress: setUploading, signal: controller.signal }));
-    } catch (err) { setImagePreview(''); setImageUrl(''); if ((err as { kind?: string })?.kind !== 'cancelled') setError(friendlyError(err, 'The photo could not be uploaded. Please try again.')); }
+    } catch (err) {
+      if ((err as { kind?: string })?.kind === 'cancelled') { setImagePreview(''); return; }
+      if (noConnection(err)) { setWaitingPhoto(file); return; } // the connection dropped: kept, goes later
+      setImagePreview(''); setError(friendlyError(err, 'The photo could not be uploaded. Please try again.'));
+    }
     finally { setUploading(null); }
   };
+  const removePhoto = () => { abortRef.current?.abort(); setImageUrl(''); setImagePreview(''); setWaitingPhoto(null); };
   const submit = async () => {
     const value = draft();
     const problem = eventProblem(value, Date.now(), initial?.startAt);
     if (problem) { setError(problem); return; }
     setBusy(true); setError('');
-    try { await onSubmit(value); onClose(); }
+    try {
+      let photo = waitingPhoto;
+      // Back online since the photo was picked: upload it now, so the event goes at once.
+      if (photo && !noConnection()) {
+        try { const { uploadPhoto } = await import('../../services/photoUpload'); value.imageUrl = await uploadPhoto(photo, 'echat/chat'); photo = null; }
+        catch (err) { if (!noConnection(err)) throw err; }
+      }
+      // Changing an existing event needs a connection (only new events wait in the queue).
+      if (photo && initial) throw new Error('You are offline. Connect to the internet to change the event photo.');
+      await onSubmit(value, photo ? { photo } : undefined);
+      onClose();
+    }
     catch (err) { setError(friendlyError(err, 'Could not save the event. Please try again.')); }
     finally { setBusy(false); }
   };
@@ -89,7 +118,8 @@ export const EventSheet: React.FC<{ initial?: ChatEvent; onSubmit: (draft: Event
           {imagePreview || imageUrl
             ? <div className="relative overflow-hidden rounded-lg"><img src={imagePreview || assetUrl(imageUrl)} alt="Event" className="max-h-44 w-full object-cover" />
               {uploading !== null && <span className="absolute inset-0 grid place-items-center bg-black/40 text-sm font-semibold text-white">Uploading {uploading}%</span>}
-              <button type="button" onClick={() => { abortRef.current?.abort(); setImageUrl(''); setImagePreview(''); }} aria-label="Remove photo" className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-black/60 text-white"><X size={16} /></button></div>
+              {waitingPhoto && <span data-testid="event-photo-waiting" className="absolute inset-x-0 bottom-0 bg-black/55 px-3 py-1.5 text-[12.5px] font-semibold text-white">Uploads when you're back online</span>}
+              <button type="button" onClick={removePhoto} aria-label="Remove photo" className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-black/60 text-white"><X size={16} /></button></div>
             : <button type="button" onClick={() => fileRef.current?.click()} data-testid="event-image" className="flex h-24 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 text-[14px] font-semibold text-[#54656F] hover:bg-[#F7F8FA]"><ImagePlus size={20} />Add a photo (optional)</button>}
         </div>
         <label className={labelClass}>Event name

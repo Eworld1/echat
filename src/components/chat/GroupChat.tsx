@@ -582,11 +582,11 @@ export const GroupChatView: React.FC<{
   const share = async (item: ChatAttachmentItem) => { try { if (await shareChatAttachment(item) === 'shared') setNotice('Shared'); } catch (err) { if (!(err instanceof DOMException && err.name === 'AbortError')) setNotice(friendlyError(err, 'Could not share this media.')); } };
 
   const quoteOf = (m: GroupMessage) => ({ id: m._id, senderId: m.senderId, senderName: m.senderId === myId ? (me?.name || '') : m.senderName, preview: messagePreview(m) });
-  const queueForLater = (clientId: string, text: string, reply: GroupMessage | null, card?: QueuedCard) => {
+  const queueForLater = (clientId: string, text: string, reply: GroupMessage | null, card?: QueuedCard, cardPhoto?: Blob) => {
     if (!myId) return;
     // A shared Echat contact is only an id in the card: the waiting bubble shows the person's name.
     const contactName = card && 'contact' in card && card.contact.kind === 'echat' ? people.find(person => person.id === (card.contact as { userId: string }).userId)?.name : undefined;
-    void enqueueMessage({ id: clientId, uid: myId, partnerId: groupId, partnerName: group?.name || 'Group', text, ...(card ? { card, ...(contactName ? { preview: `Contact: ${contactName}` } : {}) } : {}), ...(reply ? { replyToId: reply._id, replyTo: quoteOf(reply) } : {}) });
+    void enqueueMessage({ id: clientId, uid: myId, partnerId: groupId, partnerName: group?.name || 'Group', text, ...(card ? { card, ...(contactName ? { preview: `Contact: ${contactName}` } : {}), ...(cardPhoto ? { cardPhoto } : {}) } : {}), ...(reply ? { replyToId: reply._id, replyTo: quoteOf(reply) } : {}) });
     nearBottomRef.current = true;
   };
   const sendRefused = (err: unknown, text: string, reply: GroupMessage | null) => {
@@ -716,13 +716,15 @@ export const GroupChatView: React.FC<{
   // Echat Chat: Location and Poll in this group.
   const [cardSheet, setCardSheet] = useState<'location' | 'poll' | 'contact' | 'event' | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const sendCard = async (card: { location: LocationDraft } | { poll: PollDraft } | { contact: ContactDraft } | { event: EventDraft }) => {
+  const sendCard = async (card: { location: LocationDraft } | { poll: PollDraft } | { contact: ContactDraft } | { event: EventDraft }, extra: { photo?: File } = {}) => {
     const reply = replyTo;
     // A live location streams the position now: it needs a connection. Every other card waits in the
     // message queue when offline (or when the connection drops on the way) and is sent once when back.
     const live = 'location' in card && card.location.source === 'live';
     const clientId = newClientId();
-    const queue = () => { queueForLater(clientId, '', reply, card); if (reply) setReplyTo(null); };
+    const queue = () => { queueForLater(clientId, '', reply, card, extra.photo); if (reply) setReplyTo(null); };
+    // An event whose photo could not upload yet (no connection): it waits with its photo, both go together.
+    if (extra.photo) { queue(); return; }
     if (!navigator.onLine) { if (live) throw new Error('Live location needs a connection. Share your current location instead: it sends when you are back online.'); queue(); return; }
     let sent: GroupMessage;
     try { sent = await sendChatCard<GroupMessage>({ kind: 'group', id: groupId }, card, { replyToId: reply?._id, clientId }); }
@@ -852,7 +854,7 @@ export const GroupChatView: React.FC<{
           quickReplies={chatApp && myId ? { uid: myId, recipientName: null } : undefined} /></div>}
     {cardSheet === 'location' && <Suspense fallback={null}><LocationSheet onSend={draft => sendCard({ location: draft })} onClose={() => setCardSheet(null)} /></Suspense>}
     {cardSheet === 'poll' && <Suspense fallback={null}><PollSheet onSend={draft => sendCard({ poll: draft })} onClose={() => setCardSheet(null)} /></Suspense>}
-    {cardSheet === 'event' && <Suspense fallback={null}><EventSheet onSubmit={draft => sendCard({ event: draft })} onClose={() => setCardSheet(null)} /></Suspense>}
+    {cardSheet === 'event' && <Suspense fallback={null}><EventSheet onSubmit={(draft, extra) => sendCard({ event: draft }, extra)} onClose={() => setCardSheet(null)} /></Suspense>}
     {libraryOpen && <Suspense fallback={null}><ChatMediaLibrary chat={{ kind: 'group', id: groupId }} title={group?.name || 'Group'} refreshKey={messages[messages.length - 1]?._id} onClose={() => setLibraryOpen(false)} /></Suspense>}
     {cardSheet === 'contact' && <Suspense fallback={null}><ContactSheet people={people} loading={loadingPeople} myId={myId} onSend={async drafts => { for (const contact of drafts) await sendCard({ contact }); }} onClose={() => setCardSheet(null)} /></Suspense>}
     {actionFor && <MessageActionSheet

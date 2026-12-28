@@ -1229,11 +1229,11 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   /** No internet, or the connection broke on the way (not a "no" from the server): the queue sends it later. */
   // 409: the same message is already on its way (a double send): the queue finds it saved and stops.
   const isConnectionProblem = (err: unknown) => { const status=(err as {status?:number})?.status; return !navigator.onLine || !status || status>=500 || status===408 || status===409 || status===429; };
-  const queueForLater = (clientId:string, text:string, reply:DirectMessage|null, card?:QueuedCard) => {
+  const queueForLater = (clientId:string, text:string, reply:DirectMessage|null, card?:QueuedCard, cardPhoto?:Blob) => {
     if(!currentUser?.id||!selectedUserId) return;
     // A shared Echat contact is only an id in the card: the waiting bubble shows the person's name.
     const contactName = card && 'contact' in card && card.contact.kind==='echat' ? forwardPeople.find(person=>person.id===(card.contact as {userId:string}).userId)?.name : undefined;
-    void enqueueMessage({ id:clientId, uid:currentUser.id, partnerId:selectedUserId, partnerName:selectedUser?.name||'', text, ...(card?{card, ...(contactName?{preview:`Contact: ${contactName}`}:{})}:{}),
+    void enqueueMessage({ id:clientId, uid:currentUser.id, partnerId:selectedUserId, partnerName:selectedUser?.name||'', text, ...(card?{card, ...(contactName?{preview:`Contact: ${contactName}`}:{}), ...(cardPhoto?{cardPhoto}:{})}:{}),
       ...(reply?{ replyToId:reply._id, replyTo:{ id:reply._id, senderId:reply.senderId, senderName:reply.senderId===currentUser.id?(currentUser.name||''):(selectedUser?.name||''), preview:messagePreview(reply) } }:{}) });
     isNearBottomRef.current=true;
   };
@@ -1325,7 +1325,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const [cardSheet, setCardSheet] = useState<'location'|'poll'|'contact'|'event'|null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   useEffect(() => { setCardSheet(null); setLibraryOpen(false); }, [selectedUserId]);
-  const sendCard = async (card:{location:LocationDraft}|{poll:PollDraft}|{contact:ContactDraft}|{event:EventDraft}) => {
+  const sendCard = async (card:{location:LocationDraft}|{poll:PollDraft}|{contact:ContactDraft}|{event:EventDraft}, extra:{ photo?:File }={}) => {
     const to = selectedUserIdRef.current;
     if(!to) throw new Error('Choose a chat first.');
     const reply = replyTo;
@@ -1333,7 +1333,9 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     // message queue when offline (or when the connection drops on the way) and is sent once when back.
     const live = 'location' in card && card.location.source === 'live';
     const clientId = newClientId();
-    const queue = () => { queueForLater(clientId, '', reply, card); if(reply) setReplyTo(null); };
+    const queue = () => { queueForLater(clientId, '', reply, card, extra.photo); if(reply) setReplyTo(null); };
+    // An event whose photo could not upload yet (no connection): it waits with its photo, both go together.
+    if(extra.photo){ queue(); return; }
     if(!navigator.onLine){ if(live) throw new Error('Live location needs a connection. Share your current location instead: it sends when you are back online.'); queue(); return; }
     let sent:DirectMessage;
     try { sent = await sendChatCard<DirectMessage>({ kind:'dm', id:to }, card, { replyToId: reply?._id, clientId }); }
@@ -1679,7 +1681,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
             onSendMediaItems={sendMediaItems} mediaRecipient={selectedUser?.name} quickReplies={isMessenger && currentUser?.id ? { uid: currentUser.id, recipientName: selectedUser?.name } : undefined}/></div>}
           {cardSheet==='location' && <Suspense fallback={null}><LocationSheet onSend={draft=>sendCard({location:draft})} onClose={()=>setCardSheet(null)} /></Suspense>}
           {cardSheet==='poll' && <Suspense fallback={null}><PollSheet onSend={draft=>sendCard({poll:draft})} onClose={()=>setCardSheet(null)} /></Suspense>}
-          {cardSheet==='event' && <Suspense fallback={null}><EventSheet onSubmit={draft=>sendCard({event:draft})} onClose={()=>setCardSheet(null)} /></Suspense>}
+          {cardSheet==='event' && <Suspense fallback={null}><EventSheet onSubmit={(draft, extra)=>sendCard({event:draft}, extra)} onClose={()=>setCardSheet(null)} /></Suspense>}
           {contactInfoOpen && currentUser && <Suspense fallback={null}><ContactInfo person={selectedUser} myId={currentUser.id} presence={lastSeenLabel(onlineSet.has(selectedUser.id), selectedUser.lastSeen) || ''} blocked={iBlocked} refreshKey={messages[messages.length-1]?._id}
             onClose={()=>setContactInfoOpen(false)}
             onCall={type=>{ setContactInfoOpen(false); startDmCall(type); }}

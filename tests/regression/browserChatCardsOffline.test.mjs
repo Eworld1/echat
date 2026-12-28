@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import puppeteer from 'puppeteer-core';
 import { RUN } from '../harness/stack.mjs';
 import { call, newAccount, resign, sleep, stack, waitFor } from '../harness/client.mjs';
@@ -15,6 +16,20 @@ const CHROME = process.env.CHROME_PATH || ['/Applications/Google Chrome.app/Cont
 const SHOTS = path.join(RUN, 'screens');
 fs.mkdirSync(SHOTS, { recursive: true });
 const PHONE = { width: 390, height: 844, isMobile: true, hasTouch: true };
+/** A real PNG of one colour (for the event photo). */
+function png(width, height, [r, g, b]) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = buf => { let c = 0xffffffff; for (const byte of buf) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const body = Buffer.concat([Buffer.from(type), data]); const sum = Buffer.alloc(4); sum.writeUInt32BE(crc(body)); return Buffer.concat([len, body, sum]); };
+  const header = Buffer.alloc(13); header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 2;
+  const rows = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) rows.set([r, g, b], y * (width * 3 + 1) + 1 + x * 3);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+const PHOTO = path.join(RUN, 'event-photo.png');
+fs.writeFileSync(PHOTO, png(200, 120, [240, 160, 40]));
+/** The media store's upload address, answered here (counts the uploads). */
+const cdn = { uploads: 0 };
 
 async function openPage(browser) {
   const page = await browser.newPage();
@@ -36,6 +51,13 @@ async function openPage(browser) {
   await page.setRequestInterception(true);
   page.on('request', request => {
     const url = request.url();
+    const cors = { 'access-control-allow-origin': '*' };
+    if (url.startsWith('https://api.cloudinary.com/')) {
+      if (request.method() === 'OPTIONS') return request.respond({ status: 204, headers: { ...cors, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST' } });
+      cdn.uploads += 1;
+      return request.respond({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ secure_url: `https://res.cloudinary.com/gcsxnba1/image/upload/v1/echat/test/event-${cdn.uploads}.jpg`, resource_type: 'image' }) });
+    }
+    if (url.startsWith('https://res.cloudinary.com/')) return request.respond({ status: 200, contentType: 'image/png', headers: cors, body: fs.readFileSync(PHOTO) });
     if (/^https?:/.test(url) && !/localhost|127\.0\.0\.1/.test(url)) return request.abort();
     const headers = { ...request.headers() };
     if (headers['x-firebase-id-token']) headers['x-firebase-id-token'] = resign(headers['x-firebase-id-token']);
@@ -181,6 +203,68 @@ describe('Echat Chat message cards offline (real browser)', { skip: (!CHROME && 
       assert.ok(await waitFor(async () => (await groupPolls()).length === 1, 20000), 'sent in the group when back online');
       await sleep(2000);
       assert.equal((await groupPolls()).length, 1, 'exactly once');
+      assert.deepEqual(allErrors.flat(), [], 'no app errors');
+    } finally {
+      await browser.close();
+    }
+  });
+  it('an event photo picked offline waits with its event, survives a restart, and both arrive once (photo uploaded once)', async () => {
+    const ama = await newAccount('Ama Event Photo');
+    const kofi = await newAccount('Kofi Event Photo');
+    const stamp = Date.now().toString(36);
+    await call(kofi, 'POST', `/api/dm/${ama.uid}`, { text: `Event photo test ${stamp}` });
+    const events = async () => { const data = (await call(kofi, 'GET', `/api/dm/${ama.uid}`)).json; return (Array.isArray(data) ? data : data.messages).filter(m => m.event); };
+    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+    const allErrors = [];
+    try {
+      let { page, errors } = await openPage(browser);
+      allErrors.push(errors);
+      await page.goto(`${stack.webUrl}/chat?from=echat&chat=${kofi.uid}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#echat-login-email', { timeout: 20000 });
+      await page.type('#echat-login-email', ama.email);
+      await page.type('#echat-current-password', ama.password);
+      await page.evaluate(() => document.querySelector('#echat-current-password').closest('form').requestSubmit());
+      assert.ok(await waitFor(async () => (await bodyText(page)).includes(`Event photo test ${stamp}`), 20000), 'Ama sees the chat');
+      await closePrompts(page);
+
+      // Offline: pick a photo (kept on the phone, "Uploads when you're back online"), fill in, Send.
+      await goOffline(page);
+      await openAttach(page, 'attach-event');
+      await page.waitForSelector('[data-testid=event-sheet]', { timeout: 10000 });
+      const uploadsBefore = cdn.uploads;
+      await (await page.$('[data-testid=event-image-input]')).uploadFile(PHOTO);
+      assert.ok(await waitFor(() => page.$('[data-testid=event-photo-waiting]'), 8000), 'the photo waits ("Uploads when you\'re back online")');
+      assert.ok(!(await page.$('[data-testid=event-sheet-error]')), 'no error');
+      const tomorrow = new Date(Date.now() + 24 * 60 * 60_000);
+      await setValue(page, '[data-testid=event-title-input]', `Photo picnic ${stamp}`);
+      await setValue(page, '[data-testid=event-date]', `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`);
+      await setValue(page, '[data-testid=event-time]', '16:00');
+      await page.screenshot({ path: path.join(SHOTS, 'event-photo-offline-sheet.png') });
+      await click(page, '[data-testid=event-save]');
+      assert.ok(await waitFor(async () => !(await page.$('[data-testid=event-sheet]')), 8000), 'the event sheet closes');
+      assert.ok(await waitFor(async () => (await queuedTexts(page)).some(text => text.includes(`Event: Photo picnic ${stamp}`) && /Waiting for connection/.test(text)), 8000), 'the event waits');
+      const keptPhoto = await page.evaluate(() => new Promise(resolve => { const r = indexedDB.open('echat-offline'); r.onsuccess = () => { const q = r.result.transaction('outbox').objectStore('outbox').getAll(); q.onsuccess = () => resolve(q.result.filter(item => item.card?.event).map(item => ({ photo: item.cardPhoto instanceof Blob ? item.cardPhoto.size : 0, url: item.card.event.imageUrl || '' }))); }; r.onerror = () => resolve([]); }));
+      assert.equal(keptPhoto.length, 1);
+      assert.ok(keptPhoto[0].photo > 0 && !keptPhoto[0].url, 'the photo itself is kept on the phone with the event');
+      assert.equal(cdn.uploads, uploadsBefore, 'nothing uploaded while offline');
+      assert.equal((await events()).length, 0, 'nothing sent while offline');
+
+      // The app is closed and opened again online: the photo uploads once, the event arrives once with it.
+      await page.close();
+      ({ page, errors } = await openPage(browser));
+      allErrors.push(errors);
+      await page.goto(`${stack.webUrl}/chat?chat=${kofi.uid}`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => (await events()).length === 1, 30000), 'the event arrives after the restart');
+      await sleep(2500);
+      const sent = await events();
+      assert.equal(sent.length, 1, 'exactly once');
+      assert.equal(sent[0].event.title, `Photo picnic ${stamp}`);
+      assert.match(sent[0].event.imageUrl || '', /^https:\/\/res\.cloudinary\.com\/.+event-\d+\.jpg$/, 'with its photo');
+      assert.equal(cdn.uploads - uploadsBefore, 1, 'the photo was uploaded once');
+      assert.ok(await waitFor(async () => (await queuedTexts(page)).length === 0, 15000), 'nothing left waiting');
+      await closePrompts(page);
+      assert.ok(await waitFor(async () => (await bodyText(page)).includes(`Photo picnic ${stamp}`), 15000), 'the event shows in the chat');
+      await page.screenshot({ path: path.join(SHOTS, 'event-photo-sent.png') });
       assert.deepEqual(allErrors.flat(), [], 'no app errors');
     } finally {
       await browser.close();

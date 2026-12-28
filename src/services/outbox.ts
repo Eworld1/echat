@@ -33,6 +33,8 @@ export interface OutboxItem {
   card?: QueuedCard;
   /** What the waiting bubble says for a card (e.g. the shared contact's name, which the card itself only has as an id). */
   preview?: string;
+  /** An event's photo picked with no connection: kept here and uploaded just before the event is sent. */
+  cardPhoto?: Blob;
   replyToId?: string;
   replyTo?: DirectMessage['replyTo'];
   createdAt: number;
@@ -151,6 +153,14 @@ export async function flushOutbox(): Promise<void> {
           const group = item.partnerId.startsWith('grp_');
           let message: DirectMessage;
           if (item.card) {
+            // An event whose photo waits on this phone: the photo is uploaded first and its link kept
+            // (a retry never uploads it again), then the event is sent with it.
+            if (item.cardPhoto && 'event' in item.card && !item.card.event.imageUrl) {
+              const imageUrl = await uploadEventPhoto(item.cardPhoto);
+              item.card = { event: { ...item.card.event, imageUrl } };
+              delete item.cardPhoto;
+              save(item);
+            }
             // A card: sent with this item's id as its clientId (a repeat finds the one already saved).
             const { sendChatCard } = await import('./chatCards');
             message = await sendChatCard<DirectMessage>({ kind: group ? 'group' : 'dm', id: item.partnerId }, item.card, { replyToId: item.replyToId, clientId: item.id });
@@ -226,6 +236,19 @@ const getSnapshot = () => snapshot;
 export function useOutbox(uid: string | undefined, partnerId?: string): OutboxItem[] {
   const all = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   return all.filter(item => item.uid === uid && (!partnerId || item.partnerId === partnerId));
+}
+
+/** Upload a waiting event photo. A photo that can never be used (wrong type, too big) is a refusal (shown with
+ * the reason, Retry / Delete), not a network problem to try again forever. */
+async function uploadEventPhoto(photo: Blob): Promise<string> {
+  const { uploadPhoto } = await import('./photoUpload');
+  const file = photo instanceof File ? photo : new File([photo], 'event-photo.jpg', { type: photo.type || 'image/jpeg' });
+  try { return await uploadPhoto(file, 'echat/chat'); }
+  catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (/not supported|too large|could not be (read|opened)|not a photo/i.test(message)) throw Object.assign(new Error(`The event photo could not be used: ${message}`), { status: 415 });
+    throw error;
+  }
 }
 
 /** What a waiting card says in the queue and in its bubble (never the raw data). */
