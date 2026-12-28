@@ -284,17 +284,38 @@
     return null;
   }
 
-  async function sendWaiting() {
+  /**
+   * Each time the phone wakes this sender, how far it got, kept on the phone (last 8, times and counts only). The
+   * app reports it to developers when it opens (services/backgroundSend.ts): even when this sender could not reach
+   * the server at all, developers then see whether the phone woke it, and what stopped it.
+   */
+  async function trace(entry) {
+    try {
+      if (!(await exists('echat-bg'))) return;
+      var db = await openDb('echat-bg', 1, function (d) { if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'id' }); });
+      try {
+        var rows = await all(db, 'meta');
+        var list = ((rows.find(function (row) { return row.id === 'runs'; }) || {}).list || []).filter(function (row) { return row.at !== entry.at; });
+        list.push(entry);
+        await write(db, 'meta', function (store) { store.put({ id: 'runs', list: list.slice(-8) }); });
+      } finally { db.close(); }
+    } catch (e) { /* never matters */ }
+  }
+
+  async function sendWaiting(step) {
     // An Echat window open and visible sends by itself.
     var windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (windows.some(function (w) { return w.visibilityState === 'visible'; })) return;
+    if (windows.some(function (w) { return w.visibilityState === 'visible'; })) { step.step = 'window-open'; return; }
     var info = await meta();
-    if (!info || !info.uid || !info.apiUrl) return;
-    if (!(await exists('echat-offline'))) return;
+    if (!info || !info.uid || !info.apiUrl) { step.step = 'no-sign-in'; return; }
+    if (!(await exists('echat-offline'))) { step.step = 'no-queue'; return; }
+    step.step = 'server'; await trace(step);
     var run = { info: info, started: Date.now(), serverTries: 0, storeOk: undefined, uploadsAllowed: false };
     var config = await serverConfig(run);
-    if (!config) throw new Error('offline'); // still no connection: Chrome tries again later
-    if (config.backgroundSend !== true) return; // the server's off switch
+    step.tries = run.serverTries;
+    if (!config) { step.step = 'server-unreachable'; throw new Error('offline'); } // still no connection: Chrome tries again later
+    if (config.backgroundSend !== true) { step.step = 'switched-off'; return; } // the server's off switch
+    step.step = 'sending'; await trace(step);
     var db = await openDb('echat-offline');
     var temporaryTrouble = false;
     var sent = 0;
@@ -302,9 +323,9 @@
       var items = (await all(db, 'outbox'))
         .filter(function (item) { return item && item.uid === info.uid && typeof item.partnerId === 'string' && typeof item.id === 'string'; })
         .sort(function (a, b) { return a.createdAt - b.createdAt; });
-      if (!items.length) return;
+      if (!items.length) { step.step = 'nothing-waiting'; return; }
       var token = signInToken(info);
-      if (!token) { note(info, { op: 'sign-in', outcome: 'gave-up', category: 'auth', detail: 'sign-in ended ' + Math.max(0, Math.round((Date.now() - (info.tokenExpires || 0)) / 60000)) + ' min ago, ' + items.length + ' waiting' }); return; } // expired: the app sends it when it opens
+      if (!token) { step.step = 'sign-in-ended'; note(info, { op: 'sign-in', outcome: 'gave-up', category: 'auth', detail: 'sign-in ended ' + Math.max(0, Math.round((Date.now() - (info.tokenExpires || 0)) / 60000)) + ' min ago, ' + items.length + ' waiting' }); return; } // expired: the app sends it when it opens
       run.uploadsAllowed = config.backgroundUploads === true && !saveData();
       var held = {};
       var waiting = {};
@@ -325,6 +346,7 @@
         if (outcome === 'offline') { temporaryTrouble = true; break; }
       }
     } finally { db.close(); }
+    step.step = temporaryTrouble ? 'retry-later' : 'done'; step.sent = sent;
     // One line in the developer log per run (counts only: never message text or the token).
     if (counted) {
       var reasons = Object.keys(waiting).map(function (key) { return key + ':' + waiting[key]; }).join(' ');
@@ -339,6 +361,10 @@
 
   self.addEventListener('sync', function (event) {
     if (event.tag !== TAG) return;
-    event.waitUntil(sendWaiting());
+    var step = { at: Date.now(), step: 'woke', last: Boolean(event.lastChance) };
+    event.waitUntil(trace(step).then(function () { return sendWaiting(step); }).then(
+      function () { return trace(step); },
+      function (error) { if (step.step === 'sending' || step.step === 'server') step.step = 'error'; return trace(step).then(function () { throw error; }); }
+    ));
   });
 })();

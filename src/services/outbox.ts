@@ -5,7 +5,7 @@ import { readyToSend } from './voiceSend';
 import type { ContactDraft, EventDraft, LocationDraft, PollDraft } from './chatCards';
 import { friendlyError } from './friendlyError';
 import { categoryOf, noteIssue } from './diag';
-import { forgetBackgroundSend, requestBackgroundSend } from './backgroundSend';
+import { forgetBackgroundSend, reportBackgroundSend, requestBackgroundSend } from './backgroundSend';
 
 /**
  * Offline message queue (WhatsApp style). A message written with no internet, or whose send was cut off,
@@ -280,6 +280,8 @@ export function startOutbox(uid: string) {
     });
   }
   void flushOutbox();
+  // With messages still waiting from before: tell developers what happened in the background meanwhile.
+  void load().then(() => { if (items.some(item => item.uid === uid)) void reportBackgroundSend(); });
 }
 
 const subscribe = (listener: () => void) => { listeners.add(listener); void load(); return () => { listeners.delete(listener); }; };

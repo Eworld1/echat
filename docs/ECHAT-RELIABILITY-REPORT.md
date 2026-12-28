@@ -237,6 +237,11 @@ These are tests in a real Chrome browser on this computer with simulated network
        - It stops starting new items near Chrome's 3-minute limit.
        - It writes one developer-log line per run (`[diag]`, op `run`) with counts only: waiting, sent, why held, server tries, seconds.
        - The app also leaves a fresh sign-in token if less than 30 minutes is left.
+     - **Repeat (2026-12-28), same result.** No access to the Render log from the development computer. Added a self-check:
+       - The phone records when the app asked for a background send. If the request could not be made, it records why: not supported, background sync off, not "remember me", or an error.
+       - It also records each time the phone woke the background sender and how far it got: window open, server unreachable (with tries), sign-in ended, done (with how many were sent).
+       - The next time Echat Chat opens with messages still waiting, one `[diag]` line (op `report`) gives this. For example: `asked 6m ago offline: asked; woke 0x: never` means the phone never woke the sender.
+       - Times and counts only.
      - The voice note arriving as "view once" came from the account's **View Once** switch (Advanced Security), which applies to every voice note and photo sent. It was not caused by the queue.
    - Off switch: set `BACKGROUND_SEND=off` on Render (checked at `/api/client-config`).
    - iPhone and Firefox are unchanged.

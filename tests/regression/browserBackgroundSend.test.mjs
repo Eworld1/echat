@@ -161,6 +161,12 @@ describe('Background sending, Stage A (real browser, service worker)', { skip: (
       assert.ok(await waitFor(async () => (await thread(binta)).filter(m => m.text === `After the voice note ${stamp}`).length === 1, 30000), 'the app sends the rest when it opens');
       await sleep(1500);
       assert.equal((await thread(kofi)).filter(m => m.text === `Sent in the background ${stamp}`).length, 1, 'still exactly once');
+      // The app tells developers what happened in the background meanwhile: asked while offline, the phone woke
+      // the sender, and how far it got (times and counts only).
+      const report = await waitFor(() => fs.readFileSync(path.join(RUN, 'server.log'), 'utf8').split('\n').find(line => line.startsWith('[diag] ') && line.includes('"bg-send"') && line.includes('"op":"report"')), 30000);
+      assert.ok(report, 'the app reports the background runs when it opens');
+      assert.match(report, /asked \d+m ago offline: asked; woke [1-9]\d*x: .*done( t\d+)? sent2/, report);
+      assert.ok(!/Sent in the background|Background poll|VOICE|eyJ/.test(report), 'no message content or sign-in token in the report');
       assert.deepEqual(errors, [], 'no app errors');
     } finally {
       await browser.close();
