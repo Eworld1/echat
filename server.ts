@@ -998,7 +998,9 @@ function looksLikeImage(buffer: Buffer): boolean {
 // here before it sends anything. On unless BACKGROUND_SEND=off is set on the server (no app update needed).
 app.get('/api/client-config', (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ backgroundSend: String(process.env.BACKGROUND_SEND || '').toLowerCase() !== 'off' });
+  const send = String(process.env.BACKGROUND_SEND || '').toLowerCase() !== 'off';
+  // Stage B (uploads in the background: long voice notes, event photos) has its own switch: BACKGROUND_UPLOADS=off.
+  res.json({ backgroundSend: send, backgroundUploads: send && String(process.env.BACKGROUND_UPLOADS || '').toLowerCase() !== 'off' });
 });
 
 // Private developer log: short notes from both apps about background failures and crashes (server/diagLog.ts).

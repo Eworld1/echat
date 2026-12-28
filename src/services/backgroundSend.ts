@@ -11,6 +11,7 @@
 import { auth } from './firebase';
 import { LEGACY_API_URL } from './apiBase';
 import { deviceId } from './api';
+import { CLOUDINARY_CLOUD_NAME, CLOUDINARY_UPLOAD_PRESET } from './upload';
 
 const TAG = 'echat-outbox';
 const DB = 'echat-bg';
@@ -56,6 +57,9 @@ export async function requestBackgroundSend(uid: string): Promise<void> {
       apiUrl: LEGACY_API_URL || window.location.origin,
       deviceId: deviceId(),
       token: result.token,
+      // Stage B: where background uploads go (public settings, the same the app uses). Upload folder per kind.
+      uploadUrl: `https://api.cloudinary.com/v1_1/${encodeURIComponent(CLOUDINARY_CLOUD_NAME)}/auto/upload`,
+      uploadPreset: CLOUDINARY_UPLOAD_PRESET,
       tokenExpires: Date.parse(result.expirationTime) || Date.now() + 30 * 60_000,
       app: /^\/(chat|messenger)(\/|$)/.test(window.location.pathname) ? 'chat' : 'main',
       at: Date.now()

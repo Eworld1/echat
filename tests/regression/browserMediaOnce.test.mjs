@@ -32,7 +32,7 @@ const GREEN = png(120, 90, [20, 150, 60]);
 fs.writeFileSync(path.join(FILES, 'beach.png'), png(180, 320, [40, 120, 220]));
 
 async function openBrowser() {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
   const page = await browser.newPage();
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   const errors = [];

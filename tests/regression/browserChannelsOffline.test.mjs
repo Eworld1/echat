@@ -87,7 +87,7 @@ describe('Echat Chat channels offline (real browser)', { skip: (!CHROME && 'Chro
     assert.ok(channel?.id, 'channel made');
     const posts = async () => ((await call(ama, 'GET', `/api/channels/${channel.id}/posts`)).json.posts || []).slice().sort((a, b) => a.createdAt - b.createdAt);
     const statuses = async () => ((await call(ama, 'GET', '/api/channels/statuses')).json.channels || []).find(group => group.channel.id === channel.id)?.statuses || [];
-    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
     const allErrors = [];
     try {
       let { page, errors } = await openPage(browser);

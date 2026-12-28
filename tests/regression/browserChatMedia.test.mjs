@@ -40,7 +40,7 @@ fs.writeFileSync(path.join(FILES, 'page.html'), '<script>alert(1)</script>');
 
 /** One browser. The media store's upload address is answered here; `cdn.fail` makes the next uploads fail. */
 async function openBrowser(viewport, { fakeMedia = true } = {}) {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', ...(fakeMedia ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] : [])] });
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1', ...(fakeMedia ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] : [])] });
   const page = await browser.newPage();
   await page.setViewport(viewport);
   const errors = [];

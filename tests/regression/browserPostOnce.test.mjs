@@ -35,7 +35,7 @@ fs.writeFileSync(path.join(FILES, 'sunset.png'), png(160, 120, [220, 120, 40]));
 
 /** net.blockPosts: new posts can't reach the server (no internet). net.holdUploads: photo uploads never answer. */
 async function openBrowser() {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
   const page = await browser.newPage();
   await page.setViewport(PHONE);
   const errors = [];

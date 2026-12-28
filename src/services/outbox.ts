@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { api, invalidateApiReadCache, type DirectMessage } from './api';
-import { outboxAll, outboxDelete, outboxPut } from './offlineDb';
+import { outboxAll, outboxDelete, outboxGet, outboxPut } from './offlineDb';
 import { readyToSend } from './voiceSend';
 import type { ContactDraft, EventDraft, LocationDraft, PollDraft } from './chatCards';
 import { friendlyError } from './friendlyError';
@@ -36,6 +36,8 @@ export interface OutboxItem {
   preview?: string;
   /** An event's photo picked with no connection: kept here and uploaded just before the event is sent. */
   cardPhoto?: Blob;
+  /** The photo was already shrunk when it was queued (the background worker can't shrink photos). */
+  cardPhotoPrepared?: boolean;
   /** A change to an event already sent (instead of a new message): saved when the connection is back. */
   edit?: { messageId: string; event: EventDraft };
   replyToId?: string;
@@ -84,6 +86,14 @@ export const newClientId = () => (crypto.randomUUID?.() || `${Date.now()}-${Math
 /** Put a message in the queue and try to send it at once if online. */
 export async function enqueueMessage(input: Omit<OutboxItem, 'state' | 'tries' | 'createdAt'> & { createdAt?: number }): Promise<OutboxItem> {
   await load();
+  // An event photo waits shrunk, like every Echat photo (less data, and the background worker can upload it as is).
+  if (input.cardPhoto && !input.cardPhotoPrepared) {
+    try {
+      const { preparePhoto } = await import('./photoUpload');
+      const source = input.cardPhoto instanceof File ? input.cardPhoto : new File([input.cardPhoto], 'event-photo.jpg', { type: input.cardPhoto.type || 'image/jpeg' });
+      input = { ...input, cardPhoto: await preparePhoto(source), cardPhotoPrepared: true };
+    } catch { /* kept as picked: shrunk later by the app */ }
+  }
   const item: OutboxItem = { ...input, createdAt: input.createdAt || Date.now(), state: 'pending', tries: 0 };
   items.push(item);
   changed();
@@ -137,6 +147,18 @@ const isTemporary = (error: unknown) => {
   return !status || status >= 500 || status === 401 || status === 408 || status === 409 || status === 429;
 };
 
+/** The same lock the background worker takes for this item (public/bg-send.js): never both at once. */
+function holdItemLock(id: string): Promise<(() => void) | null> {
+  const locks = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
+  if (!locks?.request) return Promise.resolve(() => {});
+  return new Promise(resolve => {
+    void locks.request(`echat-outbox:${id}`, { ifAvailable: true }, lock => {
+      if (!lock) { resolve(null); return undefined; }
+      return new Promise<void>(done => resolve(() => done()));
+    }).catch(() => resolve(() => {}));
+  });
+}
+
 let flushing = false;
 let again = false;
 /** Send every waiting message of the signed-in account, oldest first. Safe to call any time. */
@@ -155,6 +177,13 @@ export async function flushOutbox(): Promise<void> {
         if (blockedPartners.has(item.partnerId)) continue;
         if (item.state === 'failed' || (item.nextTryAt && item.nextTryAt > Date.now())) { blockedPartners.add(item.partnerId); continue; }
         if (!online()) return;
+        // The background worker (Android) may be on this one right now: same lock, try again in a few seconds.
+        const release = await holdItemLock(item.id);
+        if (!release) { item.nextTryAt = Date.now() + 5_000; blockedPartners.add(item.partnerId); continue; }
+        // What the worker may have done meanwhile: sent it already (gone), or uploaded its file (link kept).
+        const saved = await outboxGet(item.id) as OutboxItem | null | undefined;
+        if (saved === null && !item.notSaved) { release(); items = items.filter(row => row.id !== item.id); changed(); continue; }
+        if (saved && saved.id === item.id) { item.text = saved.text; if (saved.card) item.card = saved.card; if (saved.edit) item.edit = saved.edit; if (!saved.cardPhoto) { delete item.cardPhoto; delete item.cardPhotoPrepared; } }
         item.state = 'sending'; item.tries += 1; save(item);
         try {
           const group = item.partnerId.startsWith('grp_');
@@ -162,8 +191,8 @@ export async function flushOutbox(): Promise<void> {
           if (item.edit) {
             // A change to an event: its photo first (if any, link kept), then the change (a repeat changes nothing).
             if (item.cardPhoto && !item.edit.event.imageUrl) {
-              item.edit = { ...item.edit, event: { ...item.edit.event, imageUrl: await uploadEventPhoto(item.cardPhoto) } };
-              delete item.cardPhoto;
+              item.edit = { ...item.edit, event: { ...item.edit.event, imageUrl: await uploadEventPhoto(item.cardPhoto, item.cardPhotoPrepared) } };
+              delete item.cardPhoto; delete item.cardPhotoPrepared;
               save(item);
             }
             const { editEvent } = await import('./chatCards');
@@ -172,9 +201,9 @@ export async function flushOutbox(): Promise<void> {
             // An event whose photo waits on this phone: the photo is uploaded first and its link kept
             // (a retry never uploads it again), then the event is sent with it.
             if (item.cardPhoto && 'event' in item.card && !item.card.event.imageUrl) {
-              const imageUrl = await uploadEventPhoto(item.cardPhoto);
+              const imageUrl = await uploadEventPhoto(item.cardPhoto, item.cardPhotoPrepared);
               item.card = { event: { ...item.card.event, imageUrl } };
-              delete item.cardPhoto;
+              delete item.cardPhoto; delete item.cardPhotoPrepared;
               save(item);
             }
             // A card: sent with this item's id as its clientId (a repeat finds the one already saved).
@@ -211,6 +240,8 @@ export async function flushOutbox(): Promise<void> {
             noteIssue({ feature: 'chat-queue', op, category: categoryOf(error), status, opId: item.id, attempts: item.tries, outcome: 'refused', detail: message });
           }
           save(item);
+        } finally {
+          release();
         }
       }
     } while (again);
@@ -261,10 +292,10 @@ export function useOutbox(uid: string | undefined, partnerId?: string): OutboxIt
 
 /** Upload a waiting event photo. A photo that can never be used (wrong type, too big) is a refusal (shown with
  * the reason, Retry / Delete), not a network problem to try again forever. */
-async function uploadEventPhoto(photo: Blob): Promise<string> {
+async function uploadEventPhoto(photo: Blob, prepared = false): Promise<string> {
   const { uploadPhoto } = await import('./photoUpload');
   const file = photo instanceof File ? photo : new File([photo], 'event-photo.jpg', { type: photo.type || 'image/jpeg' });
-  try { return await uploadPhoto(file, 'echat/chat'); }
+  try { return await uploadPhoto(file, 'echat/chat', { prepared }); }
   catch (error) {
     const message = error instanceof Error ? error.message : '';
     if (/not supported|too large|could not be (read|opened)|not a photo/i.test(message)) throw Object.assign(new Error(`The event photo could not be used: ${message}`), { status: 415 });

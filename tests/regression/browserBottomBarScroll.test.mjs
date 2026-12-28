@@ -16,7 +16,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
 const CDN = 'https://res.cloudinary.com/gcsxnba1/image/upload/v1/echat/test';
 
 async function openBrowser(viewport) {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
   const page = await browser.newPage();
   await page.setViewport(viewport);
   const errors = [];

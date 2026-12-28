@@ -15,7 +15,7 @@ const SIZES = { phone: { width: 390, height: 844, isMobile: true, hasTouch: true
 
 async function openBrowser(viewport, { learningOff = false, fakeMedia = false } = {}) {
   // fakeMedia: a pretend camera and microphone, allowed without a prompt (for real calls between two browsers).
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', ...(fakeMedia ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] : [])] });
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1', ...(fakeMedia ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] : [])] });
   const page = await browser.newPage();
   await page.setViewport(viewport);
   const errors = [];

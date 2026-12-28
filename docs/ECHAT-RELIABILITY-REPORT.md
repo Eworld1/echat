@@ -214,6 +214,19 @@ These are tests in a real Chrome browser on this computer with simulated network
      - with the same IDs as the app, so never twice, and in the order written.
    - It uses the short-lived sign-in token the app leaves when you leave the app, which expires within an hour. No password or long-lived key is copied. After that hour, messages go when the app opens.
    - Uploads (long voice notes, event photos) still wait for the app, which is Stage B.
+
+   **Stage B1 + B2 of background sending (2026-12-28, Echat Chat):**
+   - **B1:** an event photo picked offline is made smaller when it is queued (at most 1920×1080, JPEG), not later when it is sent.
+   - **B2:** the background sender now also uploads long voice notes and event photos up to **5 MB**, then sends the message once with the link.
+     - It uses the normal media store first, then the Echat server's upload relay.
+     - It works on mobile data, but not when Data Saver is on.
+     - Anything over 5 MB still waits for the app.
+     - Each queued item is locked while it is sent, so the app and the background sender never send it twice.
+     - A finished upload's link is saved on the phone, so it is never uploaded again.
+   - Off switch for uploads only: `BACKGROUND_UPLOADS=off` on Render. `BACKGROUND_SEND=off` also turns uploads off.
+   - Chat photos, videos, documents (B3) and channels (B4) are not done yet.
+   - Tested in `browserBackgroundUploads`.
+   - All test browsers now block real internet addresses. One earlier test run had sent a fake, empty voice file to the real media store.
    - Off switch: set `BACKGROUND_SEND=off` on Render (checked at `/api/client-config`).
    - iPhone and Firefox are unchanged.
    - Tested in `browserBackgroundSend`, and on a real Android phone on 2026-12-28: a text and a poll sent offline arrived once each after the connection returned, without reopening Echat. It also worked with battery saver on: the message arrived once, without reopening Echat.

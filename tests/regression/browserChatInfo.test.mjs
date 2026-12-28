@@ -16,7 +16,7 @@ const CDN = 'https://res.cloudinary.com/gcsxnba1/image/upload/v1/echat/test';
 
 /** One browser. `hold` = requests (by URL part) the test holds back or fails, to act like a bad connection. */
 async function openBrowser(viewport, { fakeMedia = false } = {}) {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', ...(fakeMedia ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] : [])] });
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1', ...(fakeMedia ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] : [])] });
   const page = await browser.newPage();
   await page.setViewport(viewport);
   const errors = [];

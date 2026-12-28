@@ -33,7 +33,7 @@ const reelDoc = (creator, extra) => ({ ...EDIT, mediaType: 'video', mediaUrl: `$
 const storyDoc = (owner, viewers, extra) => ({ ...EDIT, userId: owner.uid, userName: owner.name, userAvatar: '', mediaUrl: `${CDN}/${owner.uid}.jpg`, mediaType: 'image', coverUrl: `${CDN}/${owner.uid}.jpg`, stickers: [], allowedViewers: viewers.map(p => p.uid), views: 0, createdAt: Date.now(), expiresAt: Date.now() + 3600_000, fromReelId: '', caption: '', ...extra });
 
 async function recordVideo() {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--autoplay-policy=no-user-gesture-required'] });
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1', '--autoplay-policy=no-user-gesture-required'] });
   try {
     const page = await browser.newPage();
     const b64 = await page.evaluate(() => new Promise((resolve, reject) => {
@@ -51,7 +51,7 @@ async function recordVideo() {
 }
 
 async function openBrowser(viewport) {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
   const page = await browser.newPage();
   await page.setViewport(viewport);
   const errors = [];

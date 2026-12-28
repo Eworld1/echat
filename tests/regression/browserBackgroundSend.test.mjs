@@ -3,7 +3,8 @@
 // - Offline, a text and a poll wait in the queue; the app asks Chrome for a background send ("echat-outbox").
 // - While Echat Chat is open and visible, the worker sends nothing (the app sends itself).
 // - The app is closed (its tab leaves Echat): the worker sends both once, in order; the phone's queue is empty.
-// - A voice note too big to go without an upload is left for the app (Stage B), and the ones behind it wait too.
+// - A voice note over 5 MB is left for the app (too big for the worker), and the ones behind it wait too.
+// Every outside address is blocked for the whole browser (the service worker included): nothing leaves this computer.
 // - The server's off switch (/api/client-config) says on by default.
 // Chrome's own "sync" event is fired by the test (DevTools), as Chrome does when the connection comes back.
 import { describe, it } from 'node:test';
@@ -45,7 +46,7 @@ describe('Background sending, Stage A (real browser, service worker)', { skip: (
     await call(binta, 'POST', `/api/dm/${ama.uid}`, { text: `Binta here ${stamp}` });
     const thread = async who => { const data = (await call(who, 'GET', `/api/dm/${ama.uid}`)).json; return Array.isArray(data) ? data : data.messages; };
 
-    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] }); // every outside address blocked (the service worker too)
     const errors = [];
     try {
       const page = await browser.newPage();
@@ -130,7 +131,7 @@ describe('Background sending, Stage A (real browser, service worker)', { skip: (
           const store = r.result.transaction('outbox', 'readwrite').objectStore('outbox');
           const uid = localStorage.getItem('echat_user_id');
           const base = { uid, partnerId: binta, partnerName: 'Binta', state: 'pending', tries: 0 };
-          store.put({ ...base, id: `bglong${stampValue}`, text: `[VOICE]data:audio/webm;base64,${'A'.repeat(2_200_000)}`, createdAt: Date.now() });
+          store.put({ ...base, id: `bglong${stampValue}`, text: `[VOICE]data:audio/webm;base64,${'A'.repeat(7_400_000)}`, createdAt: Date.now() });
           store.put({ ...base, id: `bgafter${stampValue}`, text: `After the voice note ${stampValue}`, createdAt: Date.now() + 1 }).onsuccess = () => { r.result.close(); resolve(); };
         };
       }), binta.uid, stamp);

@@ -26,7 +26,7 @@ const SLOW = { offline: false, latency: 400, downloadThroughput: 50 * 1024, uplo
 const ALARM = /could not be sent|something went wrong|network error|request failed|upload failed|server error|not saved|failed/i;
 
 async function openPhone() {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   const page = await browser.newPage();
   await page.setViewport(PHONE);
   const errors = [];

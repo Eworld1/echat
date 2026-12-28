@@ -29,7 +29,7 @@ const DESKTOP = { width: 1366, height: 900, deviceScaleFactor: 1 };
 const PHOTO = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#D8DADF"/><text x="400" y="310" font-family="Arial" font-size="40" fill="#8A8D91" text-anchor="middle">Photo</text></svg>');
 
 async function openBrowser(viewport) {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
   const page = await browser.newPage();
   await page.setViewport(viewport);
   const errors = [];

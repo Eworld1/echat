@@ -100,7 +100,7 @@ describe('Echat Chat message cards offline (real browser)', { skip: (!CHROME && 
     await call(fatmata, 'POST', `/api/dm/${ama.uid}`, { text: `Hello from Fatmata ${stamp}` });
     const group = (await call(ama, 'POST', '/api/chat-groups', { name: `Cards group ${stamp}`, memberIds: [kofi.uid] })).json.group;
     const thread = async () => { const data = (await call(kofi, 'GET', `/api/dm/${ama.uid}`)).json; return (Array.isArray(data) ? data : data.messages).filter(m => m.location || m.poll || m.contact || m.event); };
-    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
     const allErrors = [];
     try {
       let { page, errors } = await openPage(browser);
@@ -216,7 +216,7 @@ describe('Echat Chat message cards offline (real browser)', { skip: (!CHROME && 
     const stamp = Date.now().toString(36);
     await call(kofi, 'POST', `/api/dm/${ama.uid}`, { text: `Event photo test ${stamp}` });
     const events = async () => { const data = (await call(kofi, 'GET', `/api/dm/${ama.uid}`)).json; return (Array.isArray(data) ? data : data.messages).filter(m => m.event); };
-    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
     const allErrors = [];
     try {
       let { page, errors } = await openPage(browser);
@@ -279,7 +279,7 @@ describe('Echat Chat message cards offline (real browser)', { skip: (!CHROME && 
     const made = await call(ama, 'POST', `/api/dm/${kofi.uid}`, { event: { title: `Beach day ${stamp}`, startAt: Date.now() + 2 * 24 * 60 * 60_000 }, clientId: `evt-photo-edit-${stamp}` });
     assert.equal(made.status, 201);
     const eventNow = async () => ((await call(kofi, 'GET', `/api/dm/${ama.uid}`)).json.messages || (await call(kofi, 'GET', `/api/dm/${ama.uid}`)).json).find(m => m._id === made.json._id)?.event;
-    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
     try {
       const { page, errors } = await openPage(browser);
       await page.goto(`${stack.webUrl}/chat?from=echat&chat=${kofi.uid}`, { waitUntil: 'domcontentloaded' });

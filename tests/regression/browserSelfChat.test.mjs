@@ -34,7 +34,7 @@ fs.writeFileSync(path.join(FILES, 'receipt.png'), png(160, 120, [200, 30, 30]));
 fs.writeFileSync(path.join(FILES, 'notes.pdf'), Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'));
 
 async function openBrowser(viewport) {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
   const page = await browser.newPage();
   await page.setViewport(viewport);
   const errors = [];

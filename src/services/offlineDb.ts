@@ -78,6 +78,18 @@ export async function outboxAll(): Promise<unknown[]> {
   } catch { return []; }
 }
 
+/** One queued message as saved on the phone now (the background worker may have changed it), null if gone, undefined if unknown. */
+export async function outboxGet(id: string): Promise<unknown | null | undefined> {
+  try {
+    const db = await openDb();
+    return await new Promise(resolve => {
+      const request = db.transaction(OUTBOX, 'readonly').objectStore(OUTBOX).get(id);
+      request.onsuccess = () => resolve(request.result ?? null);
+      request.onerror = () => resolve(undefined);
+    });
+  } catch { return undefined; }
+}
+
 /** Saves a queued message. Returns false if this phone can't keep it (it then lives only until the app closes). */
 export async function outboxPut(item: { id: string; uid: string }): Promise<boolean> {
   try { const db = await openDb(); const tx = db.transaction(OUTBOX, 'readwrite'); tx.objectStore(OUTBOX).put(item); await done(tx); return true; } catch { return false; }

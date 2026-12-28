@@ -20,7 +20,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
 const SIZES = { phone: { width: 390, height: 844, isMobile: true, hasTouch: true }, small: { width: 360, height: 740, isMobile: true, hasTouch: true }, tablet: { width: 820, height: 1180, isMobile: true, hasTouch: true }, desktop: { width: 1366, height: 900 } };
 
 async function openBrowser(viewport) {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
   const page = await browser.newPage();
   await page.setViewport(viewport);
   const errors = [];

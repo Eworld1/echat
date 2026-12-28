@@ -80,7 +80,7 @@ describe('Echat Chat sends survive closing the app (real browser)', { skip: (!CH
     const kofi = await newAccount('Kofi Resume');
     const marker = `Resume test ${Date.now().toString(36)}`;
     await call(kofi, 'POST', `/api/dm/${ama.uid}`, { text: marker });
-    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
     try {
       let { page } = await openPage(browser);
       await page.goto(`${stack.webUrl}/chat?from=echat&chat=${kofi.uid}`, { waitUntil: 'domcontentloaded' });

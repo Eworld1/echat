@@ -27,7 +27,7 @@ describe('Main Echat: quiet retries (real browser)', { skip: (!CHROME && 'Chrome
     const postId = made.json.id || made.json.post?.id;
     const myReaction = async () => ((await call(me, 'GET', `/api/posts/${postId}`)).json?.reactions || []).find(r => r.userId === me.uid) || null;
 
-    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
     const api = { failReact: 0, reactPosts: 0, failSave: 0, savePosts: 0 };
     const errors = [];
     try {
@@ -140,7 +140,7 @@ describe('Main Echat: quiet retries (real browser)', { skip: (!CHROME && 'Chrome
     const me = await newAccount('Kemi Settings');
     const pest = await newAccount('Blocked Person');
     assert.ok((await call(me, 'POST', `/api/users/${pest.uid}/block`, { blocked: true })).status < 300, 'blocked first');
-    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run'] });
+    const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
     const api = { failProfile: 0, profilePuts: 0 };
     const errors = [];
     try {
