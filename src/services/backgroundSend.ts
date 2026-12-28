@@ -50,8 +50,8 @@ export async function requestBackgroundSend(uid: string): Promise<void> {
     const user = auth.currentUser;
     if (!remembered || !user || user.uid !== uid) return;
     let result = await user.getIdTokenResult();
-    // About to expire and still online: a fresh one, so the phone has up to an hour to send.
-    if (navigator.onLine !== false && (Date.parse(result.expirationTime) || 0) - Date.now() < 10 * 60_000) result = await user.getIdTokenResult(true).catch(() => result);
+    // Less than half an hour left and still online: a fresh one, so the phone has up to an hour to send.
+    if (navigator.onLine !== false && (Date.parse(result.expirationTime) || 0) - Date.now() < 30 * 60_000) result = await user.getIdTokenResult(true).catch(() => result);
     await put({
       uid,
       apiUrl: LEGACY_API_URL || window.location.origin,

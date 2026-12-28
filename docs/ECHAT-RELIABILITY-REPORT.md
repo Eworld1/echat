@@ -227,6 +227,17 @@ These are tests in a real Chrome browser on this computer with simulated network
    - Chat photos, videos, documents (B3) and channels (B4) are not done yet.
    - Tested in `browserBackgroundUploads`.
    - All test browsers now block real internet addresses. One earlier test run had sent a fake, empty voice file to the real media store.
+   - **Real-phone test 1 (2026-12-28):**
+     - Result: a 2-minute voice note queued offline did not arrive within 3 minutes with Echat closed. It went when Echat was reopened.
+     - Likely cause: the background sender's first try failed because the connection was not quite back yet, or the server was still waking up. After a failed try, Chrome waits 5 minutes or more before the next.
+     - Fix:
+       - The background sender now tries again by itself within the same run (after 3, 8 and 15 s).
+       - Every request has a time limit.
+       - It checks quickly whether the media store can be reached before uploading, so a blocked network can't make it hang.
+       - It stops starting new items near Chrome's 3-minute limit.
+       - It writes one developer-log line per run (`[diag]`, op `run`) with counts only: waiting, sent, why held, server tries, seconds.
+       - The app also leaves a fresh sign-in token if less than 30 minutes is left.
+     - The voice note arriving as "view once" came from the account's **View Once** switch (Advanced Security), which applies to every voice note and photo sent. It was not caused by the queue.
    - Off switch: set `BACKGROUND_SEND=off` on Render (checked at `/api/client-config`).
    - iPhone and Firefox are unchanged.
    - Tested in `browserBackgroundSend`, and on a real Android phone on 2026-12-28: a text and a poll sent offline arrived once each after the connection returned, without reopening Echat. It also worked with battery saver on: the message arrived once, without reopening Echat.

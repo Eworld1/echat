@@ -147,8 +147,11 @@ describe('Background sending, Stage A (real browser, service worker)', { skip: (
       assert.equal(sent[0].text, `Sent in the background ${stamp}`, 'in the order written');
       assert.equal(sent[1].poll?.question, `Background poll ${stamp}?`);
       assert.equal((await thread(binta)).filter(m => /After the voice note|^\[VOICE\]/.test(m.text || '')).length, 0, 'the long voice note (and the text behind it) wait for the app');
-      const logged = await waitFor(() => fs.readFileSync(path.join(RUN, 'server.log'), 'utf8').split('\n').find(line => line.startsWith('[diag] ') && line.includes('"bg-send"') && line.includes('"recovered"')), 8000);
+      const logged = await waitFor(() => fs.readFileSync(path.join(RUN, 'server.log'), 'utf8').split('\n').find(line => line.startsWith('[diag] ') && line.includes('"bg-send"') && line.includes('"op":"run"')), 8000);
       assert.ok(logged, 'developers see the background send');
+      // Counts only: the two sent, the long voice note (and the text behind it) held for the app.
+      assert.match(logged, /sent 2/, logged);
+      assert.ok(!/Sent in the background|Background poll|VOICE|eyJ/.test(logged), 'no message content or sign-in token in the log');
 
       // 4) Echat Chat opens again: what was sent is gone from the queue; the app sends the rest itself.
       await page.goto(`${stack.webUrl}/chat?chat=${kofi.uid}`, { waitUntil: 'domcontentloaded' });

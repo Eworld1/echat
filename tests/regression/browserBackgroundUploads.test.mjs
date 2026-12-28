@@ -48,6 +48,7 @@ function startStore() {
   const server = http.createServer((req, res) => {
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST' };
     if (req.method === 'OPTIONS') { res.writeHead(204, cors); res.end(); return; }
+    if (req.method === 'GET') { store.checks = (store.checks || 0) + 1; res.writeHead(404, cors); res.end(); return; } // "can it be reached?"
     const chunks = [];
     req.on('data', chunk => chunks.push(chunk));
     req.on('end', () => {
@@ -65,13 +66,35 @@ function startStore() {
 const bodyText = page => page.evaluate(() => document.body.innerText);
 const closePrompts = page => page.evaluate(() => [...document.querySelectorAll('button')].filter(b => /stay here|not now|remind me later/i.test(b.textContent || '') || /dismiss|close install/i.test(b.getAttribute('aria-label') || '')).forEach(b => b.click()));
 /** Point the worker at the test's media store and re-sign its short-lived token for the test server. */
-async function prepareWorker(page, uploadUrl, firstTime = false) {
+async function prepareWorker(page, uploadUrl, firstTime = false, apiUrl = '') {
   const meta = await page.evaluate(() => new Promise(resolve => { const r = indexedDB.open('echat-bg'); r.onsuccess = () => { if (!r.result.objectStoreNames.contains('meta')) { resolve(null); return; } const q = r.result.transaction('meta').objectStore('meta').get('send'); q.onsuccess = () => { resolve(q.result || null); r.result.close(); }; }; r.onerror = () => resolve(null); }));
   assert.ok(meta?.token, 'the app left what the worker needs');
   if (firstTime) assert.match(meta.uploadUrl || '', /^https:\/\/api\.cloudinary\.com\/v1_1\/[^/]+\/auto\/upload$/, 'the app left the real upload address (public)');
   assert.ok(meta.uploadPreset, 'the upload preset (public)');
-  await page.evaluate((token, url) => new Promise(resolve => { const r = indexedDB.open('echat-bg'); r.onsuccess = () => { const store = r.result.transaction('meta', 'readwrite').objectStore('meta'); const q = store.get('send'); q.onsuccess = () => { store.put({ ...q.result, token, uploadUrl: url }).onsuccess = () => { r.result.close(); resolve(); }; }; }; }), resign(meta.token), uploadUrl);
+  await page.evaluate((token, url, api) => new Promise(resolve => { const r = indexedDB.open('echat-bg'); r.onsuccess = () => { const store = r.result.transaction('meta', 'readwrite').objectStore('meta'); const q = store.get('send'); q.onsuccess = () => { store.put({ ...q.result, token, uploadUrl: url, ...(api ? { apiUrl: api } : {}) }).onsuccess = () => { r.result.close(); resolve(); }; }; }; }), resign(meta.token), uploadUrl, apiUrl);
 }
+/**
+ * The Echat server, as the phone sees it right after the connection comes back: the first two tries do not get
+ * through (connection not ready yet, or the server still waking up). Everything else is passed on as it is.
+ */
+function startFlakyServer(target) {
+  const seen = { configTries: 0, diag: [] };
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/api/client-config') && req.method === 'GET' && ++seen.configTries <= 2) { req.socket.destroy(); return; }
+    const chunks = [];
+    req.on('data', chunk => chunks.push(chunk));
+    req.on('end', () => {
+      const body = Buffer.concat(chunks);
+      if (req.url.startsWith('/api/diag')) seen.diag.push(body.toString('utf8'));
+      const url = new URL(req.url, target);
+      const forward = http.request(url, { method: req.method, headers: { ...req.headers, host: url.host } }, answer => { res.writeHead(answer.statusCode, answer.headers); answer.pipe(res); });
+      forward.on('error', () => { res.writeHead(502); res.end(); });
+      forward.end(body);
+    });
+  });
+  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({ seen, url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() })));
+}
+
 /** Put waiting items in the phone's queue as the app does (used for the voice notes of chosen sizes). */
 const queueItems = (page, rows) => page.evaluate(list => new Promise(resolve => {
   const r = indexedDB.open('echat-offline');
@@ -218,6 +241,31 @@ describe('Background sending, Stage B1 + B2: uploads by the service worker (real
       assert.ok(await waitFor(async () => (await voices()).length === 3, 40000), 'the app sends the big voice note when it opens');
       await sleep(2000);
       assert.equal((await voices()).length, 3, 'exactly three voice notes in all');
+      assert.ok((mediaStore.store.checks || 0) >= 1, 'the worker checked the media store could be reached');
+
+      // Right after the connection comes back it is often not ready yet (or the server is waking up): the worker
+      // tries again by itself in the same run (Chrome would wait 5 minutes or more), and still sends once.
+      await page.waitForSelector('form textarea', { timeout: 20000 });
+      await page.setOfflineMode(true);
+      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+      await queueItems(page, [{ id: `bglate${stamp}`, partnerId: kofi.uid, voiceBytes: 40_000 }]);
+      const flaky = await startFlakyServer(stack.apiUrl);
+      try {
+        await prepareWorker(page, mediaStore.url, false, flaky.url);
+        await page.setOfflineMode(false);
+        await page.goto('about:blank');
+        const started = Date.now();
+        await fireSync();
+        assert.ok(await waitFor(async () => (await voices()).length === 4, 40000), 'sent in the same run, without waiting for Chrome to try again');
+        assert.ok(flaky.seen.configTries >= 3, `tried again by itself (${flaky.seen.configTries} tries)`);
+        assert.ok(Date.now() - started < 40000);
+        assert.ok(await waitFor(() => flaky.seen.diag.some(body => body.includes('"op":"run"')), 10000), 'one developer-log line for the run');
+        const line = flaky.seen.diag.find(body => body.includes('"op":"run"'));
+        assert.match(line, /server tries 3/);
+        assert.ok(!/VOICE|data:|base64|eyJ/.test(line), 'no message content or sign-in token in the log line');
+        await sleep(1500);
+        assert.equal((await voices()).length, 4, 'exactly once');
+      } finally { flaky.close(); }
       assert.deepEqual(errors, [], 'no app errors');
     } finally {
       await browser.close();
