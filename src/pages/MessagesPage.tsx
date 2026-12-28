@@ -27,7 +27,7 @@ import { friendlyError } from '../services/friendlyError';
 import { savedMessage } from '../utils/saveMedia';
 import { readInlineMedia } from '../services/inlineMediaStore';
 import { useBackButton } from '../hooks/useBackButton';
-import { enqueueMessage, newClientId, onQueuedMessageSent, useOutbox } from '../services/outbox';
+import { enqueueMessage, newClientId, onQueuedMessageSent, useOutbox, type QueuedCard } from '../services/outbox';
 import { voiceNoteText, voiceRecorder } from '../services/voiceSend';
 import { categoryOf, noteIssue } from '../services/diag';
 import { OfflineQueueBanner, QueuedBubble } from '../components/chat/OfflineQueue';
@@ -1229,9 +1229,11 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   /** No internet, or the connection broke on the way (not a "no" from the server): the queue sends it later. */
   // 409: the same message is already on its way (a double send): the queue finds it saved and stops.
   const isConnectionProblem = (err: unknown) => { const status=(err as {status?:number})?.status; return !navigator.onLine || !status || status>=500 || status===408 || status===409 || status===429; };
-  const queueForLater = (clientId:string, text:string, reply:DirectMessage|null) => {
+  const queueForLater = (clientId:string, text:string, reply:DirectMessage|null, card?:QueuedCard) => {
     if(!currentUser?.id||!selectedUserId) return;
-    void enqueueMessage({ id:clientId, uid:currentUser.id, partnerId:selectedUserId, partnerName:selectedUser?.name||'', text,
+    // A shared Echat contact is only an id in the card: the waiting bubble shows the person's name.
+    const contactName = card && 'contact' in card && card.contact.kind==='echat' ? forwardPeople.find(person=>person.id===(card.contact as {userId:string}).userId)?.name : undefined;
+    void enqueueMessage({ id:clientId, uid:currentUser.id, partnerId:selectedUserId, partnerName:selectedUser?.name||'', text, ...(card?{card, ...(contactName?{preview:`Contact: ${contactName}`}:{})}:{}),
       ...(reply?{ replyToId:reply._id, replyTo:{ id:reply._id, senderId:reply.senderId, senderName:reply.senderId===currentUser.id?(currentUser.name||''):(selectedUser?.name||''), preview:messagePreview(reply) } }:{}) });
     isNearBottomRef.current=true;
   };
@@ -1326,9 +1328,16 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const sendCard = async (card:{location:LocationDraft}|{poll:PollDraft}|{contact:ContactDraft}|{event:EventDraft}) => {
     const to = selectedUserIdRef.current;
     if(!to) throw new Error('Choose a chat first.');
-    if(!navigator.onLine) throw new Error('You are offline. Connect to the internet to send this.');
     const reply = replyTo;
-    const sent = await sendChatCard<DirectMessage>({ kind:'dm', id:to }, card, { replyToId: reply?._id });
+    // A live location streams the position now: it needs a connection. Every other card waits in the
+    // message queue when offline (or when the connection drops on the way) and is sent once when back.
+    const live = 'location' in card && card.location.source === 'live';
+    const clientId = newClientId();
+    const queue = () => { queueForLater(clientId, '', reply, card); if(reply) setReplyTo(null); };
+    if(!navigator.onLine){ if(live) throw new Error('Live location needs a connection. Share your current location instead: it sends when you are back online.'); queue(); return; }
+    let sent:DirectMessage;
+    try { sent = await sendChatCard<DirectMessage>({ kind:'dm', id:to }, card, { replyToId: reply?._id, clientId }); }
+    catch(err){ if(!live && isConnectionProblem(err)){ noteIssue({ feature:'chat-card', op:'send-dm', category:categoryOf(err), status:(err as {status?:number})?.status, opId:clientId, attempts:1, outcome:'queued' }); queue(); return; } throw err; }
     isNearBottomRef.current=true;
     if(to===selectedUserIdRef.current) setMessages(p=>dedupeMessages([...p,sent]));
     updateConversationPreview(sent);

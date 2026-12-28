@@ -164,9 +164,9 @@ async function call<T>(path: string, method: 'GET' | 'POST' | 'PATCH', body: Rec
 }
 
 /** Send a location or a poll into a chat. Returns the saved message (shaped like any chat message). */
-export async function sendChatCard<M>(chat: CardChat, card: { location: LocationDraft } | { poll: PollDraft } | { contact: ContactDraft } | { event: EventDraft }, options: { replyToId?: string; forwarded?: boolean; forwardOf?: string } = {}): Promise<M> {
+export async function sendChatCard<M>(chat: CardChat, card: { location: LocationDraft } | { poll: PollDraft } | { contact: ContactDraft } | { event: EventDraft }, options: { replyToId?: string; forwarded?: boolean; forwardOf?: string; /** From the message queue: the same id on every try (saved once). */ clientId?: string } = {}): Promise<M> {
   // The location travels as `sharedLocation` (the server's form checks treat `location` as a profile text field).
-  const body = { ...('location' in card ? { sharedLocation: card.location } : 'poll' in card ? { poll: card.poll } : 'event' in card ? { event: card.event } : { contact: card.contact }), clientId: newClientId(), ...(options.replyToId ? { replyToId: options.replyToId } : {}), ...(options.forwarded ? { forwarded: true } : {}), ...(options.forwarded && options.forwardOf ? { forwardOf: options.forwardOf } : {}) };
+  const body = { ...('location' in card ? { sharedLocation: card.location } : 'poll' in card ? { poll: card.poll } : 'event' in card ? { event: card.event } : { contact: card.contact }), clientId: options.clientId || newClientId(), ...(options.replyToId ? { replyToId: options.replyToId } : {}), ...(options.forwarded ? { forwarded: true } : {}), ...(options.forwarded && options.forwardOf ? { forwardOf: options.forwardOf } : {}) };
   const path = chat.kind === 'group' ? `/api/chat-groups/${encodeURIComponent(chat.id)}/messages` : `/api/dm/${encodeURIComponent(chat.id)}`;
   const sent = await call<M>(path, 'POST', body, 'Could not send. Please try again.');
   if (chat.kind === 'dm') { invalidateApiReadCache('dm:conversations'); invalidateApiReadCache(`dm:conversation:${chat.id}`); }

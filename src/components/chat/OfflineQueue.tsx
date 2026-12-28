@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, Clock3, CloudOff, Loader2, RotateCcw, Trash2, X } from 'lucide-react';
-import { deleteQueued, retryAll, retryMessage, useOutbox, type OutboxItem } from '../../services/outbox';
+import { cardPreview, deleteQueued, retryAll, retryMessage, useOutbox, type OutboxItem } from '../../services/outbox';
 import { useBackButton } from '../../hooks/useBackButton';
 
 /** Online / offline as the phone reports it, live. */
@@ -17,6 +17,8 @@ export function useOnlineStatus(): boolean {
 
 /** What a queued message says, short (voice notes and photos are never shown as raw data). */
 export const queuedPreview = (text: string) => /^\[(VOICE|AUDIO)\]/.test(text) ? 'Voice message' : /^\[IMAGE\]/.test(text) ? 'Photo' : text;
+/** The same for a whole queued item (a card shows what it is: Location, Poll, Contact, Event). */
+const itemPreview = (item: OutboxItem) => (item.card ? item.preview || cardPreview(item.card) : queuedPreview(item.text));
 
 const STATE_LABEL: Record<OutboxItem['state'], string> = { pending: 'Pending', sending: 'Sending', failed: 'Failed' };
 /** Pending / Sending / Failed; a waiting message says "Waiting for connection" while the phone is offline. */
@@ -83,7 +85,7 @@ export const QueueSheet: React.FC<{ uid?: string; onClose: () => void }> = ({ ui
             <li key={item.id} data-testid="queue-item" className="flex items-start gap-3 rounded-lg px-2 py-2.5 hover:bg-[#F7F8FA]">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[15px] font-semibold text-[#1A1A1A]">To {item.partnerName || 'Echat user'}</p>
-                <p className="truncate text-[14px] text-[#4B4F56]">{queuedPreview(item.text)}</p>
+                <p className="truncate text-[14px] text-[#4B4F56]">{itemPreview(item)}</p>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2"><QueueState item={item} />{item.error && <span className="text-[12px] text-[#C62828]">{item.error}</span>}{item.notSaved && <span className="text-[12px] text-[#65676B]">Keep Echat open until it sends.</span>}</div>
               </div>
               {item.state === 'failed' && <button type="button" onClick={() => retryMessage(item.id)} aria-label="Retry" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#0B5C3F] hover:bg-[#E7F1EC]"><RotateCcw size={18} /></button>}
@@ -102,7 +104,7 @@ export const QueuedBubble: React.FC<{ item: OutboxItem; className?: string }> = 
   <div data-testid="queued-bubble" className={`mt-0.5 flex flex-col items-end ${className}`}>
     <div className={`max-w-[85%] rounded-lg bg-[#D9FDD3] px-2 pb-1.5 pt-1.5 text-[14.5px] leading-[19px] text-[#111B21] shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] ${item.state === 'failed' ? 'ring-1 ring-[#C62828]/40' : ''}`}>
       {item.replyTo && <p className="mb-1 truncate rounded border-l-4 border-[#0B5C3F] bg-black/5 px-2 py-1 text-[12.5px] text-[#4B4F56]">{item.replyTo.preview}</p>}
-      <p className="whitespace-pre-wrap break-words">{queuedPreview(item.text)}</p>
+      <p className="whitespace-pre-wrap break-words">{itemPreview(item)}</p>
       <div className="mt-0.5 flex justify-end"><QueueState item={item} /></div>
     </div>
     {item.state === 'failed' && (

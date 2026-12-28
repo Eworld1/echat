@@ -207,6 +207,14 @@ These are tests in a real Chrome browser on this computer with simulated network
 1. **Nothing to set up for this work.** No new keys, no paid services, no database changes, no Firebase changes. The developer log uses the existing Render log.
 2. **Background sending needs the app open.** Waiting messages and uploads are sent while Echat or Echat Chat is open (in front or in a background tab). Phones do not reliably let websites send with the app fully closed. They go the next time the app is opened.
 3. **Older app versions on phones** keep their old behaviour until they take the update. Their voice notes may still fail over 3 MB, but they can play the new long voice notes sent as links.
-4. **Echat Chat message cards:** locations, polls, contacts and events still need a connection when sent. They say so plainly ("You are offline. Connect to the internet to send this.") and are not queued.
+4. **Echat Chat message cards (done after the report, 2026-12-28).** Locations, polls, contacts and events now wait in the message queue like normal messages:
+   - "Waiting for connection", with what they are ("Poll: …", "Contact: …");
+   - kept on the phone, so they survive closing the app;
+   - sent once, in order, when the connection returns, each with its own ID (a cut-off send is saved once).
+
+   Tested in `browserChatCardsOffline`. Still needs a connection:
+   - **a live location:** it shares your position as it moves, so it can't start later. It says "Live location needs a connection. Share your current location instead…";
+   - **an event's photo:** the photo uploads when it is picked, so offline it can't be added. The event itself queues;
+   - **the map, place search and street address** in the location sheet. "Current location" still works from the phone's GPS.
 5. **Not yet changed (main Echat):** some less-used admin, Settings, Groups and Pages screens still show a short pop-up on failure. The words are friendly, but there is no automatic retry.
 6. **Account IDs inside the live video room** remain a separate later stage (see `docs/ECHAT-CHAT-GOLIVE-SELFCHAT.md`, section 11).

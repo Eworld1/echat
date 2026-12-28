@@ -17,7 +17,7 @@ import { ConfirmDialog, DeleteMessageModal, ForwardedLabel, MessageActionSheet, 
 import { ForwardSheet } from './ForwardSheet';
 import { ChatWallpaperLayer, MuteSheet, WallpaperSheet, muteLabel, saveChatSettings } from './ChatSettingsSheets';
 import { isChatMuted, useChatSettings, wallpaperFor } from '../../services/chatSettings';
-import { enqueueMessage, newClientId, onQueuedMessageSent, useOutbox } from '../../services/outbox';
+import { enqueueMessage, newClientId, onQueuedMessageSent, useOutbox, type QueuedCard } from '../../services/outbox';
 import { categoryOf, noteIssue } from '../../services/diag';
 import { OfflineQueueBanner, QueuedBubble } from './OfflineQueue';
 import { readCachedMessages, saveCachedMessages } from '../../services/chatCache';
@@ -582,9 +582,11 @@ export const GroupChatView: React.FC<{
   const share = async (item: ChatAttachmentItem) => { try { if (await shareChatAttachment(item) === 'shared') setNotice('Shared'); } catch (err) { if (!(err instanceof DOMException && err.name === 'AbortError')) setNotice(friendlyError(err, 'Could not share this media.')); } };
 
   const quoteOf = (m: GroupMessage) => ({ id: m._id, senderId: m.senderId, senderName: m.senderId === myId ? (me?.name || '') : m.senderName, preview: messagePreview(m) });
-  const queueForLater = (clientId: string, text: string, reply: GroupMessage | null) => {
+  const queueForLater = (clientId: string, text: string, reply: GroupMessage | null, card?: QueuedCard) => {
     if (!myId) return;
-    void enqueueMessage({ id: clientId, uid: myId, partnerId: groupId, partnerName: group?.name || 'Group', text, ...(reply ? { replyToId: reply._id, replyTo: quoteOf(reply) } : {}) });
+    // A shared Echat contact is only an id in the card: the waiting bubble shows the person's name.
+    const contactName = card && 'contact' in card && card.contact.kind === 'echat' ? people.find(person => person.id === (card.contact as { userId: string }).userId)?.name : undefined;
+    void enqueueMessage({ id: clientId, uid: myId, partnerId: groupId, partnerName: group?.name || 'Group', text, ...(card ? { card, ...(contactName ? { preview: `Contact: ${contactName}` } : {}) } : {}), ...(reply ? { replyToId: reply._id, replyTo: quoteOf(reply) } : {}) });
     nearBottomRef.current = true;
   };
   const sendRefused = (err: unknown, text: string, reply: GroupMessage | null) => {
@@ -715,9 +717,16 @@ export const GroupChatView: React.FC<{
   const [cardSheet, setCardSheet] = useState<'location' | 'poll' | 'contact' | 'event' | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const sendCard = async (card: { location: LocationDraft } | { poll: PollDraft } | { contact: ContactDraft } | { event: EventDraft }) => {
-    if (!navigator.onLine) throw new Error('You are offline. Connect to the internet to send this.');
     const reply = replyTo;
-    const sent = await sendChatCard<GroupMessage>({ kind: 'group', id: groupId }, card, { replyToId: reply?._id });
+    // A live location streams the position now: it needs a connection. Every other card waits in the
+    // message queue when offline (or when the connection drops on the way) and is sent once when back.
+    const live = 'location' in card && card.location.source === 'live';
+    const clientId = newClientId();
+    const queue = () => { queueForLater(clientId, '', reply, card); if (reply) setReplyTo(null); };
+    if (!navigator.onLine) { if (live) throw new Error('Live location needs a connection. Share your current location instead: it sends when you are back online.'); queue(); return; }
+    let sent: GroupMessage;
+    try { sent = await sendChatCard<GroupMessage>({ kind: 'group', id: groupId }, card, { replyToId: reply?._id, clientId }); }
+    catch (err) { if (!live && isConnectionProblem(err)) { noteIssue({ feature: 'chat-card', op: 'send-group', category: categoryOf(err), status: (err as { status?: number })?.status, opId: clientId, attempts: 1, outcome: 'queued' }); queue(); return; } throw err; }
     nearBottomRef.current = true;
     setMessages(p => dedupeMessages([...p, sent]) as GroupMessage[]);
     if (reply) setReplyTo(null);

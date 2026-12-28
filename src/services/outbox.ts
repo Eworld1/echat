@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { api, invalidateApiReadCache, type DirectMessage } from './api';
 import { outboxAll, outboxDelete, outboxPut } from './offlineDb';
 import { readyToSend } from './voiceSend';
+import type { ContactDraft, EventDraft, LocationDraft, PollDraft } from './chatCards';
 import { friendlyError } from './friendlyError';
 import { categoryOf, noteIssue } from './diag';
 
@@ -20,12 +21,18 @@ import { categoryOf, noteIssue } from './diag';
  * Sending happens while Echat is open (foreground); phones don't reliably let websites send in the background.
  */
 export type OutboxState = 'pending' | 'sending' | 'failed';
+/** Echat Chat cards wait in the same queue (a shared location, a poll, a contact or an event). */
+export type QueuedCard = { location: LocationDraft } | { poll: PollDraft } | { contact: ContactDraft } | { event: EventDraft };
 export interface OutboxItem {
   id: string;
   uid: string;
   partnerId: string;
   partnerName: string;
   text: string;
+  /** A card instead of text (text is then ''). Sent with this item's id, so it is saved once. */
+  card?: QueuedCard;
+  /** What the waiting bubble says for a card (e.g. the shared contact's name, which the card itself only has as an id). */
+  preview?: string;
   replyToId?: string;
   replyTo?: DirectMessage['replyTo'];
   createdAt: number;
@@ -53,7 +60,7 @@ const sentListeners = new Set<(item: OutboxItem, message: DirectMessage) => void
 const changed = () => { snapshot = [...items].sort((a, b) => a.createdAt - b.createdAt); listeners.forEach(listener => listener()); };
 const isValid = (row: unknown): row is OutboxItem => {
   const item = row as OutboxItem;
-  return Boolean(item && typeof item.id === 'string' && typeof item.uid === 'string' && typeof item.partnerId === 'string' && typeof item.text === 'string' && item.text);
+  return Boolean(item && typeof item.id === 'string' && typeof item.uid === 'string' && typeof item.partnerId === 'string' && typeof item.text === 'string' && (item.text || (item.card && typeof item.card === 'object')));
 };
 
 function load(): Promise<void> {
@@ -141,13 +148,21 @@ export async function flushOutbox(): Promise<void> {
         if (!online()) return;
         item.state = 'sending'; item.tries += 1; save(item);
         try {
-          // A long voice note: uploaded first, and the link kept (a retry never uploads it again).
-          const text = await readyToSend(item.text);
-          if (text !== item.text) { item.text = text; save(item); }
-          // Group chats (grp_…) go to the group; everything else is a private chat.
-          const message = item.partnerId.startsWith('grp_')
-            ? await api.sendGroupMessage(item.partnerId, item.text, undefined, item.replyToId, item.id)
-            : await api.sendDm(item.partnerId, item.text, undefined, item.uid, item.replyToId, item.id);
+          const group = item.partnerId.startsWith('grp_');
+          let message: DirectMessage;
+          if (item.card) {
+            // A card: sent with this item's id as its clientId (a repeat finds the one already saved).
+            const { sendChatCard } = await import('./chatCards');
+            message = await sendChatCard<DirectMessage>({ kind: group ? 'group' : 'dm', id: item.partnerId }, item.card, { replyToId: item.replyToId, clientId: item.id });
+          } else {
+            // A long voice note: uploaded first, and the link kept (a retry never uploads it again).
+            const text = await readyToSend(item.text);
+            if (text !== item.text) { item.text = text; save(item); }
+            // Group chats (grp_…) go to the group; everything else is a private chat.
+            message = group
+              ? await api.sendGroupMessage(item.partnerId, item.text, undefined, item.replyToId, item.id)
+              : await api.sendDm(item.partnerId, item.text, undefined, item.uid, item.replyToId, item.id);
+          }
           if (item.tries > 1) noteIssue({ feature: 'chat-queue', op: item.partnerId.startsWith('grp_') ? 'send-group' : 'send-dm', opId: item.id, attempts: item.tries, outcome: 'recovered' });
           items = items.filter(row => row.id !== item.id);
           changed();
@@ -211,4 +226,12 @@ const getSnapshot = () => snapshot;
 export function useOutbox(uid: string | undefined, partnerId?: string): OutboxItem[] {
   const all = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   return all.filter(item => item.uid === uid && (!partnerId || item.partnerId === partnerId));
+}
+
+/** What a waiting card says in the queue and in its bubble (never the raw data). */
+export function cardPreview(card: QueuedCard): string {
+  if ('location' in card) return `Location${card.location.name ? `: ${card.location.name}` : ''}`;
+  if ('poll' in card) return `Poll: ${card.poll.question}`;
+  if ('contact' in card) return `Contact: ${card.contact.name || 'Contact'}`;
+  return `Event: ${card.event.title}`;
 }
