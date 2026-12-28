@@ -163,7 +163,7 @@ export async function startStack({ web = false, env = {} } = {}) {
     stdio: ['ignore', serverLog, serverLog],
     env: {
       ...process.env,
-      NODE_ENV: 'production', PORT: String(apiPort), CORS_ORIGIN: webUrl || 'http://localhost',
+      NODE_ENV: 'production', PORT: String(apiPort), CORS_ORIGIN: webUrl || 'http://localhost', ECHAT_OWN_HOSTS: `localhost:${apiPort},127.0.0.1:${apiPort}`,
       FIREBASE_PROJECT_ID: 'demo-echat', FIREBASE_DATABASE_ID: '(default)',
       FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099', FIRESTORE_EMULATOR_HOST: '127.0.0.1:8085',
       FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(keys.serviceAccount),

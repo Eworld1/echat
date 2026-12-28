@@ -80,4 +80,29 @@ describe('Echat Chat reliability (server)', () => {
     assert.equal(notes.length, 20);
     assert.ok(notes.every(note => !('password' in note) && !('status' in note)));
   });
+  it('event photo kept by the Echat server (upload relay fallback) is accepted and stored as /uploads/…; strangers\' links are still refused', async () => {
+    const ama = await newAccount('Ama Event Relay');
+    const kofi = await newAccount('Kofi Event Relay');
+    // A real PNG through the relay; in tests Cloudinary can't be reached, so the server keeps it itself.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const relay = await fetch(`${stack.apiUrl}/api/upload-relay?folder=echat/chat`, { method: 'POST', headers: { 'content-type': 'image/png', 'x-user-id': ama.uid, 'x-firebase-id-token': tokenFor(ama) }, body: png });
+    const relayed = await relay.json();
+    assert.equal(relay.status, 201, JSON.stringify(relayed));
+    assert.equal(relayed.via, 'server', 'kept by the Echat server (the fallback)');
+    assert.match(relayed.url, /^https?:\/\/[^/]+\/uploads\/[A-Za-z0-9._-]+$/);
+    const event = imageUrl => ({ title: `Relay picnic ${Date.now()}`, startAt: Date.now() + 24 * 60 * 60_000, imageUrl });
+    const made = await call(ama, 'POST', `/api/dm/${kofi.uid}`, { event: event(relayed.url), clientId: `evt-relay-${Date.now()}` });
+    assert.equal(made.status, 201, JSON.stringify(made.json));
+    const path = new URL(relayed.url).pathname;
+    assert.equal(made.json.event.imageUrl, path, 'stored as /uploads/<name>');
+    assert.equal((await fetch(`${stack.apiUrl}${path}`)).status, 200, 'the photo loads from the Echat server');
+    // Still refused: a stranger's address, our address with extra query text, a path outside /uploads.
+    for (const bad of [`https://evil.example${path}`, `${relayed.url}?track=1`, relayed.url.replace('/uploads/', '/api/')]) {
+      const refused = await call(ama, 'POST', `/api/dm/${kofi.uid}`, { event: event(bad), clientId: `evt-bad-${Math.random().toString(36).slice(2)}` });
+      assert.equal(refused.status, 400, `refused: ${bad}`);
+    }
+    // Cloudinary photos work as before.
+    const cdn = await call(ama, 'POST', `/api/dm/${kofi.uid}`, { event: event('https://res.cloudinary.com/demo/image/upload/v1/echat/chat/picnic.jpg'), clientId: `evt-cdn-${Date.now()}` });
+    assert.equal(cdn.status, 201);
+  });
 });

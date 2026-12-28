@@ -95,6 +95,15 @@ function cleanLink(value: unknown): string | null {
     return url.href;
   } catch { return null; }
 }
+/**
+ * This Echat server's own public addresses (host[:port]). When the phone can't reach Cloudinary, the server's
+ * upload relay may keep a photo itself and answer https://<this server>/uploads/<name>: that is an Echat upload
+ * too. Render gives the address (RENDER_EXTERNAL_HOSTNAME); ECHAT_OWN_HOSTS can add more (comma separated).
+ */
+function ownHosts(): Set<string> {
+  return new Set([process.env.RENDER_EXTERNAL_HOSTNAME, ...String(process.env.ECHAT_OWN_HOSTS || '').split(',')]
+    .map(host => String(host || '').trim().toLowerCase()).filter(Boolean));
+}
 /** Event photos come from Echat's own uploads only (never a stranger's image that could track who opened it). */
 function cleanImage(value: unknown): string | null {
   if (value === undefined || value === null || value === '') return '';
@@ -102,7 +111,12 @@ function cleanImage(value: unknown): string | null {
   if (/^\/uploads\/[^\s]+$/.test(value)) return value;
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && url.hostname === 'res.cloudinary.com' ? url.href : null;
+    if (url.protocol === 'https:' && url.hostname === 'res.cloudinary.com') return url.href;
+    // A photo this server keeps itself (the upload relay's fallback): kept as /uploads/<name>, which the app
+    // shows from the Echat server (and keeps working if the server's address ever changes).
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && ownHosts().has(url.host.toLowerCase())
+      && /^\/uploads\/[A-Za-z0-9._-]{1,160}$/.test(url.pathname) && !url.search && !url.hash && !url.username) return url.pathname;
+    return null;
   } catch { return null; }
 }
 
