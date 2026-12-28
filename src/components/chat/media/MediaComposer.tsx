@@ -8,7 +8,7 @@
  */
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Crop, Play, Plus, RotateCcw, Scissors, SendHorizontal, Trash2, X } from 'lucide-react';
+import { Eye, ChevronLeft, ChevronRight, Crop, Play, Plus, RotateCcw, Scissors, SendHorizontal, Trash2, X } from 'lucide-react';
 import { useBackButton } from '../../../hooks/useBackButton';
 import { MAX_MEDIA_PICK, durationLabel, fileProblem, kindOfFile, probeMedia, sizeLabel, type OutgoingMedia } from '../../../services/mediaSend';
 
@@ -25,9 +25,11 @@ export const MediaComposer: React.FC<{
   /** Known length of a camera video (MediaRecorder files often have none in their header). */
   cameraDuration?: number;
   recipientName?: string;
+  /** View Once is on (Advanced Security): photos sent here can be opened once. */
+  viewOnceOn?: boolean;
   onSend: (items: OutgoingMedia[]) => void;
   onClose: () => void;
-}> = ({ files, onRetake, cameraDuration, recipientName, onSend, onClose }) => {
+}> = ({ files, onRetake, cameraDuration, recipientName, viewOnceOn = false, onSend, onClose }) => {
   useBackButton(true, onClose);
   const [items, setItems] = useState<Picked[]>([]);
   const [index, setIndex] = useState(0);
@@ -134,6 +136,10 @@ export const MediaComposer: React.FC<{
         <button type="button" onClick={() => move(index, index - 1)} disabled={index === 0} data-testid="media-move-earlier" className="rounded-full bg-white/10 px-3 py-1 font-semibold hover:bg-white/20 disabled:opacity-40">Move earlier</button>
         <button type="button" onClick={() => move(index, index + 1)} disabled={index === items.length - 1} data-testid="media-move-later" className="rounded-full bg-white/10 px-3 py-1 font-semibold hover:bg-white/20 disabled:opacity-40">Move later</button>
       </div>}
+      {viewOnceOn && items.some(item => item.kind === 'image') && <p role="note" data-testid="view-once-note" className="mx-1 mb-2 flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1.5 text-[12.5px] text-white/85">
+        <Eye size={15} strokeWidth={2.4} className="shrink-0" aria-hidden="true" />
+        <span><b className="font-semibold">View once is on.</b> Photos you send can be opened once. Change it in Settings, Security &amp; Privacy, Advanced Security.</span>
+      </p>}
       <div className="flex items-end gap-2">
         <textarea value={current?.caption || ''} onChange={event => current && update(current.id, { caption: event.target.value.slice(0, 1024) })} rows={1} dir="auto" placeholder="Add a caption…" aria-label="Add a caption" data-testid="media-caption"
           className="max-h-24 min-h-11 min-w-0 flex-1 resize-none rounded-3xl bg-white/12 px-4 py-2.5 text-[15px] text-white outline-none placeholder:text-white/55 focus:ring-2 focus:ring-[#25A36F]/60" />

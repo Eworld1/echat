@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { Radio, Archive, ArchiveRestore, Heart, ArrowLeft, Ban, ChevronRight, CalendarDays, FolderOpen, Star, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Languages, MessageSquare, Paperclip, SquarePen, MapPin, BarChart3, Zap, Phone, Play, SendHorizontal, Smile, Video, X , Plus } from 'lucide-react';
+import { Eye, Radio, Archive, ArchiveRestore, Heart, ArrowLeft, Ban, ChevronRight, CalendarDays, FolderOpen, Star, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Languages, MessageSquare, Paperclip, SquarePen, MapPin, BarChart3, Zap, Phone, Play, SendHorizontal, Smile, Video, X , Plus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
@@ -350,6 +350,8 @@ interface ComposerProps {
   cardActions?:{ onLocation:()=>void; onPoll:()=>void; onContact:()=>void; onEvent?:()=>void };
   /** Photos / videos from the gallery or camera, checked and captioned in the media screen, go here (upload queue). */
   onSendMediaItems?:(items:OutgoingMedia[])=>void;
+  /** View Once is on (Advanced Security) and this is a private chat: voice notes and photos can be opened once. */
+  viewOnceOn?:boolean;
   /** Shown on the media screen ("To Ama"). */
   mediaRecipient?:string;
   /** Echat Chat only: the quick reply button and "/" shortcuts. recipientName fills {{name}} (none in groups). */
@@ -362,7 +364,15 @@ const iconButton = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-
 /** Chats list (Echat Chat): instead of the last message while that person / group is live (Echat Live Connect). */
 const LiveNowLine: React.FC = () => <span data-testid="chat-row-live" className="flex min-w-0 items-center gap-1 font-semibold text-[#E41E3F]"><Radio size={13} className="shrink-0" />Live now</span>;
 
-export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, onSend, onSendMedia, onSendAttachments, sending, uploadStatus, onTyping, onRecording, topBar, editing, focusSignal, enterIsSend = true, cardActions, quickReplies, onSendMediaItems, mediaRecipient, chatApp = false }) => {
+/** "View once is on": shown while recording or before sending a voice note or photo, so it is never a surprise. */
+export const ViewOnceNote: React.FC<{ what: 'voice' | 'photo' }> = ({ what }) => (
+  <p role="note" data-testid="view-once-note" className="mb-1.5 flex items-center gap-1.5 rounded-lg bg-[#E7F1EC] px-2.5 py-1.5 text-[12.5px] text-[#0B5C3F] dark:bg-white/10 dark:text-white/85">
+    <Eye size={15} strokeWidth={2.4} className="shrink-0" aria-hidden="true" />
+    <span><b className="font-semibold">View once is on.</b> {what === 'voice' ? 'This voice note can be played once.' : 'Photos you send can be opened once.'} Change it in Settings, Security &amp; Privacy, Advanced Security.</span>
+  </p>
+);
+
+export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setValue, onSend, onSendMedia, onSendAttachments, sending, uploadStatus, onTyping, onRecording, topBar, editing, focusSignal, enterIsSend = true, cardActions, quickReplies, onSendMediaItems, mediaRecipient, chatApp = false, viewOnceOn = false }) => {
   // Android keyboards can re-insert the word they were composing right after the box is cleared
   // (the "Ok bro" stays in the box). Ignore that echo, and remount the textarea so the keyboard restarts empty.
   const lastSentRef = useRef<{ text: string; at: number } | null>(null);
@@ -534,7 +544,7 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
         {cardActions?.onEvent && <button type="button" role="menuitem" data-testid="attach-event" onClick={()=>{setAttachSheetOpen(false);cardActions.onEvent?.();}} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><CalendarDays size={18}/>Event</button>}
       </div>}
       {cameraOpen && <Suspense fallback={null}><ChatCamera onCapture={(files, meta)=>void captured(files, meta)} onClose={()=>setCameraOpen(false)} allowVideo={Boolean(onSendMediaItems)} /></Suspense>}
-      {picked && onSendMediaItems && <Suspense fallback={null}><MediaComposer files={picked.files} cameraDuration={picked.duration} recipientName={mediaRecipient}
+      {picked && onSendMediaItems && <Suspense fallback={null}><MediaComposer files={picked.files} cameraDuration={picked.duration} recipientName={mediaRecipient} viewOnceOn={viewOnceOn}
         onRetake={picked.fromCamera ? ()=>{ setPicked(null); setCameraOpen(true); } : undefined}
         onSend={items=>{ setPicked(null); onSendMediaItems(items); }} onClose={()=>setPicked(null)} /></Suspense>}
       {notice && <p role="status" className="mb-2 px-1 text-xs text-slate-500">{notice}</p>}
@@ -576,6 +586,7 @@ export const MessageComposer: React.FC<ComposerProps> = ({ value, onChange: setV
       </div>}
       <input ref={photoVideoFileRef} type="file" accept="image/*,video/*" multiple className="hidden" disabled={sending} onChange={pickMedia} data-testid="gallery-input" />
       <input ref={fileRef} type="file" accept="*/*" multiple className="hidden" disabled={sending} onChange={addFiles} data-testid="document-input" />
+      {viewOnceOn && (recording || voicePreview || pendingAttachments.some(item=>item.file.type.startsWith('image/'))) && <ViewOnceNote what={recording || voicePreview ? 'voice' : 'photo'} />}
       {recording ? <VoiceRecordingBar seconds={recSecs} stream={recStream} onCancel={()=>stopRecording('discard')} onStop={()=>stopRecording('preview')} onSend={()=>stopRecording('send')} />
       : voicePreview ? <VoiceNotePreview blob={voicePreview.blob} seconds={voicePreview.seconds} sending={voiceSending||sending} onSend={()=>void sendVoicePreview()} onDelete={()=>setVoicePreview(null)} /> :
       (() => {
@@ -1678,7 +1689,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
             <button type="button" onClick={()=>void toggleBlock(false)} disabled={chatActionBusy} className="rounded-md px-3 py-1.5 text-sm font-semibold text-[#0B5C3F] hover:bg-[#F0F2F5] disabled:opacity-60">{chatActionBusy ? 'Unblocking…' : 'Unblock'}</button>
           </div> :
           <div className="z-10 shrink-0">{isMessenger && <ChatActivityIndicator activity={partnerActivity} className="ec-typing shrink-0 px-3" />}<div className="md:hidden"><OfflineQueueBanner uid={currentUser?.id} compact /></div><UploadTray chat={selectedUserId ? { kind:'dm', id:selectedUserId } : null} /><MessageComposer chatApp={isMessenger} enterIsSend={chatSettings.enterIsSend !== false} key={selectedUserId||'none'} focusSignal={focusSignal} editing={Boolean(editing)} topBar={editing ? <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#E7F1EC] px-3 py-2 ring-1 ring-[#0B5C3F]/25"><Pencil size={16} className="shrink-0 text-[#0B5C3F]"/><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#0B5C3F]">Editing message</span><span className="block truncate text-xs text-slate-600">{editing.text}</span></span><button type="button" onClick={cancelEdit} aria-label="Cancel editing" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-500 hover:bg-[#E4E6EB]"><X size={16}/></button></div> : replyTo ? <ReplyQuote name={replyTo.senderId===currentUser?.id ? 'You' : (selectedUser?.name || 'Message')} preview={`Replying to ${replyTo.senderId===currentUser?.id ? 'yourself' : (selectedUser?.name?.split(' ')[0] || 'message')}: ${messagePreview(replyTo)}`} onClose={()=>setReplyTo(null)} /> : null} value={draft} onChange={setDraft} onSend={()=>{ myActivity.sent(); return send(); }} onSendMedia={text=>{ myActivity.sent(); return sendMedia(text); }} onSendAttachments={(files,caption)=>{ myActivity.sent(); return sendAttachments(files,caption); }} sending={sending} uploadStatus={uploadStatus} onTyping={myActivity.typed} onRecording={myActivity.recording} cardActions={isMessenger ? { onLocation:()=>setCardSheet('location'), onPoll:()=>setCardSheet('poll'), onContact:()=>{ setPeopleWanted(true); setCardSheet('contact'); }, onEvent:()=>setCardSheet('event') } : undefined}
-            onSendMediaItems={sendMediaItems} mediaRecipient={selectedUser?.name} quickReplies={isMessenger && currentUser?.id ? { uid: currentUser.id, recipientName: selectedUser?.name } : undefined}/></div>}
+            onSendMediaItems={sendMediaItems} mediaRecipient={selectedUser?.name} viewOnceOn={Boolean(advancedSecurity?.viewOnce) && !isSelfChat && selectedUserId!==currentUser?.id} quickReplies={isMessenger && currentUser?.id ? { uid: currentUser.id, recipientName: selectedUser?.name } : undefined}/></div>}
           {cardSheet==='location' && <Suspense fallback={null}><LocationSheet onSend={draft=>sendCard({location:draft})} onClose={()=>setCardSheet(null)} /></Suspense>}
           {cardSheet==='poll' && <Suspense fallback={null}><PollSheet onSend={draft=>sendCard({poll:draft})} onClose={()=>setCardSheet(null)} /></Suspense>}
           {cardSheet==='event' && <Suspense fallback={null}><EventSheet onSubmit={(draft, extra)=>sendCard({event:draft}, extra)} onClose={()=>setCardSheet(null)} /></Suspense>}
