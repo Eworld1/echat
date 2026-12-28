@@ -1,5 +1,5 @@
 // eChat Home Stories + Reels, Facebook style, in a real browser with real data: the Stories section (header with
-// +, more, hide for this visit; ~110x200 cards, 12px corners, 40px photo in a blue ring, name bottom-left, sideways
+// +, more, hide for this visit; ~110x200 cards, 12px corners, 40px photo in an Echat-green ring, name bottom-left, sideways
 // scroll, Create story, opening a friend's story), the Reels section (header; 160x280 cards with only a play sign
 // and the real view count), and the full-screen player (vertical swipe, one video playing and looping, mute,
 // like / unlike with the real count, comments, share, follow, search, camera, caption "more", no music line
@@ -152,13 +152,13 @@ describe('eChat Home Stories + Reels, Facebook style (real browser)', { skip: !C
       assert.equal(section.blur, 'none', 'no glass');
       assert.match(section.header, /Stories/);
       for (const id of ['stories-header-create', 'stories-more', 'stories-hide']) assert.ok(await page.$(`[data-testid=${id}]`), id);
-      assert.equal(await page.$eval('[data-testid=stories-header-create]', el => getComputedStyle(el).backgroundColor), 'rgb(24, 119, 242)', 'blue +');
+      assert.equal(await page.$eval('[data-testid=stories-header-create]', el => getComputedStyle(el).backgroundColor), 'rgb(11, 92, 63)', 'Echat-green + (branding 2026-12-27)');
       const card = await box(page, '[data-testid=feed-stories] [data-testid=story-card]');
       assert.ok(card.w >= 96 && card.w <= 110 && Math.abs(card.h - card.w * 20 / 11) <= 2, `story card ~110x200 (${JSON.stringify(card)})`);
       assert.equal(card.radius, '12px');
       const ring = await page.$eval('[data-testid=feed-stories] [data-testid=story-card][data-seen=false] [data-testid=story-ring]', el => ({ size: el.getBoundingClientRect().width, bg: getComputedStyle(el).backgroundColor, inner: getComputedStyle(el.firstElementChild).borderTopColor }));
       assert.equal(Math.round(ring.size), 40);
-      assert.equal(ring.bg, 'rgb(24, 119, 242)', 'Facebook-blue ring');
+      assert.equal(ring.bg, 'rgb(11, 92, 63)', 'Echat-green ring (branding 2026-12-27)');
       assert.equal(ring.inner, 'rgb(255, 255, 255)', 'thin white separation');
       const names = await page.$$eval('[data-testid=feed-stories] [data-testid=story-name]', els => els.map(el => ({ text: el.innerText, size: getComputedStyle(el).fontSize, clamp: getComputedStyle(el).webkitLineClamp, h: el.getBoundingClientRect().height })));
       assert.ok(names.every(n => n.size === '13px' && n.clamp === '2'), 'names 13px bold, max two lines');

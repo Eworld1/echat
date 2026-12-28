@@ -20,7 +20,8 @@ import { saveAdvanced } from '../../services/advancedSecurity';
  * the 2-step code or the PIN.
  */
 
-const BLUE = '#1877F2';
+// The main Echat app sets --ec-accent to Echat green; Echat Chat (no value) keeps this blue.
+const BLUE = 'var(--ec-accent, #1877F2)';
 type Screen = 'main' | 'twostep' | 'sessions' | 'password' | 'blocked' | 'report' | 'pin' | 'advanced';
 
 const timeAgo = (at: number) => {

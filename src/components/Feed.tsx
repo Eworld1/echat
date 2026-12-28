@@ -308,7 +308,7 @@ export const Feed: React.FC<FeedProps> = ({
         </div>
         {/* Photo | Video | Voice Note | Go Live — all four, always (do not remove any of them). */}
         <div className="mt-3 grid grid-cols-4 gap-1 border-t border-[#E4E6EB] pt-1 dark:border-white/10 max-[359px]:gap-0 max-[359px]:text-[12px] max-[359px]:[&>*]:gap-1 max-[359px]:[&>*]:px-0.5 max-[359px]:[&_svg]:h-[17px] max-[359px]:[&_svg]:w-[17px] text-[13px] font-semibold text-[#65676B] sm:text-[15px] dark:text-slate-300" data-testid="composer-actions">
-          {([['photo', 'Photo', 'Photo', 'image/*', <Image key="i" size={21} className="shrink-0 text-[#45BD62]" />], ['video', 'Video', 'Video', 'video/*', <Video key="v" size={21} className="shrink-0" style={{ color: '#1877F2' }} />]] as const).map(([kind, label, short, accept, icon]) => (
+          {([['photo', 'Photo', 'Photo', 'image/*', <Image key="i" size={21} className="shrink-0 text-[#0B5C3F] dark:text-[#6fcf9f]" />], ['video', 'Video', 'Video', 'video/*', <Video key="v" size={21} className="shrink-0 text-[#0B5C3F] dark:text-[#6fcf9f]" />]] as const).map(([kind, label, short, accept, icon]) => (
             <label key={kind} className="flex h-10 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-md px-1 hover:bg-[#F0F2F5] dark:hover:bg-white/10">
               {icon}<span className="truncate"><span className="sm:hidden">{short}</span><span className="hidden sm:inline">{label}</span></span>
               <input type="file" accept={accept} multiple={kind === 'photo'} className="hidden" data-testid={`composer-${kind}`} onChange={event => {

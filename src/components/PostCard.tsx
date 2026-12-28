@@ -111,7 +111,7 @@ if (typeof document !== 'undefined' && !likeCss) {
 }
 
 const REACTIONS: { type: ReactionType; label: string; emoji: string; color: string }[] = [
-  { type: 'like', label: 'Like', emoji: '👍', color: 'text-blue-600' },
+  { type: 'like', label: 'Like', emoji: '👍', color: 'text-[#0B5C3F] dark:text-[#6FCF9F]' },
   { type: 'love', label: 'Love', emoji: '❤️', color: 'text-rose-500' },
   { type: 'haha', label: 'Haha', emoji: '😂', color: 'text-amber-500' },
   { type: 'wow', label: 'Wow', emoji: '😮', color: 'text-amber-500' },
@@ -678,7 +678,7 @@ const PostCardBody: React.FC<PostCardProps> = ({
             <LinkPreviewCard text={comment.content} compact />
             {likes.length > 0 && (
               <span title={likeText} aria-label={likeText} className="absolute -bottom-2.5 right-0 flex items-center gap-1 rounded-full bg-white py-0.5 pl-0.5 pr-1.5 text-[12px] text-[#65676B] shadow-[0_1px_3px_rgba(0,0,0,0.2)]">
-                <span className="grid h-4 w-4 place-items-center rounded-full text-white" style={{ background: '#1877F2' }}><ThumbsUp size={9} className="fill-current" /></span>{likes.length}
+                <span className="grid h-4 w-4 place-items-center rounded-full text-white" style={{ background: '#0B5C3F' }}><ThumbsUp size={9} className="fill-current" /></span>{likes.length}
               </span>
             )}
           </div>
@@ -1054,7 +1054,7 @@ const PostCardBody: React.FC<PostCardProps> = ({
           onClick={() => { setLikePop(value => value + 1); handleReact(myReaction ? myReaction.type : 'like'); }}
           aria-pressed={Boolean(myReaction)}
           className={`min-w-0 flex-1 py-2 flex items-center justify-center gap-1.5 rounded-xl transition cursor-pointer ${reelMode ? 'hover:bg-white/15' : 'hover:bg-slate-50'} ${
-            currentReactionMeta ? `${currentReactionMeta.color} font-bold` : reelMode ? 'text-white' : 'text-slate-600'
+            currentReactionMeta ? `${reelMode && currentReactionMeta.type === 'like' ? 'text-[#6FCF9F]' : currentReactionMeta.color} font-bold` : reelMode ? 'text-white' : 'text-slate-600'
           }`}
         >
           <span key={likePop} className="inline-flex" style={likePop ? { animation: 'echatLikePop .38s ease-out' } : undefined}>

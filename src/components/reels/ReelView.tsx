@@ -50,8 +50,8 @@ interface ReelViewProps {
   hold?: boolean;
 }
 
-/** Facebook blue, set inline (the Echat theme repaints blue classes green). */
-const FB_BLUE = '#1877F2';
+/** Echat green for a liked reel (was Facebook blue); the white outline keeps it readable on any video. */
+const LIKE_GREEN = '#0B5C3F';
 
 /** One full-screen Reel (TikTok-style): double-tap like, right action bar, creator + caption + sound marquee. */
 export const ReelView: React.FC<ReelViewProps> = ({ reel, active, autoplay: autoplayPref = true, nearby, muted, viewer, liked, onLike, onComments, onShare, onSound, onMore, onViewProfile, onSoundBlocked, onActivePlayer, hold = false }) => {
@@ -156,12 +156,12 @@ export const ReelView: React.FC<ReelViewProps> = ({ reel, active, autoplay: auto
       <div className="absolute inset-0 z-10 select-none" onClick={onTap} onContextMenu={event => event.preventDefault()} data-testid="reel-tap-area" aria-hidden="true" />
       {paused && active && !gated && <PauseBars className="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2" />}
 
-      {hearts.map(heart => <ThumbsUp key={heart.id} size={96} className="pointer-events-none absolute z-30" style={{ color: FB_BLUE, fill: FB_BLUE, left: `${heart.x}%`, top: `${heart.y}%`, animation: 'echatHeartPop 1s ease-out forwards' }} />)}
+      {hearts.map(heart => <ThumbsUp key={heart.id} size={96} className="pointer-events-none absolute z-30" style={{ color: '#FFFFFF', fill: LIKE_GREEN, left: `${heart.x}%`, top: `${heart.y}%`, animation: 'echatHeartPop 1s ease-out forwards' }} />)}
 
       {/* right action bar */}
       <div className="absolute bottom-5 right-1.5 z-30 flex flex-col items-center gap-4" data-testid="reel-actions">
         {/* Facebook Reels rail: Like · Comment · Share · More. Save is in More (unchanged). */}
-        {actionButton(liked ? 'Unlike' : 'Like', <ThumbsUp size={31} strokeWidth={2.2} style={liked ? { color: FB_BLUE, fill: FB_BLUE } : { fill: 'white' }} />, () => onLike(!liked), compact(reel.likesCount), liked)}
+        {actionButton(liked ? 'Unlike' : 'Like', <ThumbsUp size={31} strokeWidth={2.2} style={liked ? { color: '#FFFFFF', fill: LIKE_GREEN } : { fill: 'white' }} />, () => onLike(!liked), compact(reel.likesCount), liked)}
         {actionButton('Comments', <MessageCircle size={31} strokeWidth={2.2} />, onComments, compact(reel.commentsCount))}
         {actionButton('Share', <Forward size={32} strokeWidth={2.2} />, onShare, 'Share')}
         {actionButton('More', <MoreHorizontal size={30} strokeWidth={2.4} />, onMore)}

@@ -16,7 +16,7 @@ const befriend = async (a, b) => {
   assert.ok((await call(b, 'POST', '/api/friends/accept', { fromUserId: a.uid })).status < 300);
 };
 const visitor = async (method, pathname, key) => {
-  const res = await fetch(`${stack.apiUrl}${pathname}`, { method, headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.77.0.1', ...(key ? { 'x-live-guest-key': key } : {}) }, ...(method === 'POST' ? { body: '{}' } : {}) });
+  const res = await fetch(`${stack.apiUrl}${pathname}`, { method, headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.88.0.1', ...(key ? { 'x-live-guest-key': key } : {}) }, ...(method === 'POST' ? { body: '{}' } : {}) });
   return { status: res.status, json: await res.json().catch(() => null) };
 };
 

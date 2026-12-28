@@ -11,7 +11,8 @@ import { avatarSrc } from '../UserAvatar';
  * card per setting, light-blue circle icons, blue switches. Every switch is saved on the Echat server and
  * enforced there (server.ts "Advanced Security").
  */
-const BLUE = '#1877F2';
+// The main Echat app sets --ec-accent to Echat green; Echat Chat (no value) keeps this blue.
+const BLUE = 'var(--ec-accent, #1877F2)';
 const TIMERS: [number, string][] = [[24 * 3600, '24 hours'], [7 * 24 * 3600, '7 days'], [90 * 24 * 3600, '90 days'], [0, 'Off']];
 
 const Circle: React.FC<{ children: React.ReactNode }> = ({ children }) => (

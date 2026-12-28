@@ -4,7 +4,8 @@ import { useAuth } from '../../context/AuthContext';
 import { PIN_REQUEST_EVENT, type PinRequest } from '../../services/advancedSecurity';
 import { hashPin, hasDeviceBiometric, readLockConfig, verifyBiometric } from '../../services/appLock';
 
-const BLUE = '#1877F2';
+// The main Echat app sets --ec-accent to Echat green; Echat Chat (no value) keeps this blue.
+const BLUE = 'var(--ec-accent, #1877F2)';
 
 /**
  * The one "Enter your PIN" dialog of the app: Locked Chats (PIN or fingerprint), Go Live and payments

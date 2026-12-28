@@ -1,0 +1,68 @@
+/*
+ * Echat MAIN platform only: green and white, no Facebook blue (branding update 2026-12-27).
+ * Imported by src/main.tsx only. Echat Chat (src/messenger/main.tsx) never loads this file, so it keeps its own look.
+ *
+ * Only colours that already belong to Echat are used: the official green #0B5C3F, its dark #08472F, and the
+ * tints the app already uses (#094A33, #E7F3EE, #D7EEE3, #B9DFCD, #6FCF9F for green on dark backgrounds).
+ * Live red, white backgrounds, greys, and warning / error colours are not touched here.
+ */
+:root {
+  /* Shared components (also used by Echat Chat) take their accent from this; Echat Chat falls back to its blue. */
+  --ec-accent: #0B5C3F;
+  --ec-accent-dark: #08472F;
+  --ec-accent-soft: #E7F3EE;
+  --ec-accent-on-dark: #6FCF9F;
+
+  /* Every Tailwind "blue" class in the main app becomes the Echat green family (text, backgrounds, borders, rings,
+     hover / focus states, in pop-ups too). Unlayered, so it wins over Tailwind's own theme values. */
+  --color-blue-50: #E7F3EE;
+  --color-blue-100: #D7EEE3;
+  --color-blue-200: #B9DFCD;
+  --color-blue-300: #6FCF9F;
+  --color-blue-400: #6FCF9F;
+  --color-blue-500: #0B5C3F;
+  --color-blue-600: #0B5C3F;
+  --color-blue-700: #08472F;
+  --color-blue-800: #094A33;
+  --color-blue-900: #08472F;
+  --color-blue-950: #08472F;
+}
+
+/* Facebook blue written as exact colours in class names. */
+:is(.bg-\[\#1877F2\], .bg-\[\#1877f2\], .bg-\[\#0A2A6B\]) { background-color: #0B5C3F; }
+:is(.hover\:bg-\[\#166FE5\], .hover\:bg-\[\#1877F2\]):hover { background-color: #08472F; }
+:is(.text-\[\#1877F2\], .text-\[\#1877f2\], .text-\[\#0A2A6B\]) { color: #0B5C3F; }
+.text-\[\#4599FF\] { color: #6FCF9F; } /* on dark photo / video viewers */
+:is(.border-\[\#1877F2\]) { border-color: #0B5C3F; }
+:is(.focus\:border-\[\#1877F2\]):focus { border-color: #0B5C3F; }
+.focus-within\:ring-\[\#1877F2\]\/40:focus-within { --tw-ring-color: rgba(11, 92, 63, 0.4); }
+:is(.bg-\[\#E7F3FF\], .bg-\[\#E7F0FD\], .bg-\[\#DCE8FB\]) { background-color: #E7F3EE; }
+.hover\:bg-\[\#E7F0FD\]:hover { background-color: #E7F3EE; }
+html.dark :is(.bg-\[\#E7F3FF\], .bg-\[\#E7F0FD\], .bg-\[\#DCE8FB\]) { background-color: rgba(11, 92, 63, 0.3); }
+html.dark .dark\:bg-\[\#1877F2\]\/20 { background-color: rgba(11, 92, 63, 0.3); }
+
+/* Dark mode: the shared dark.css paints blue shades; in the main app they are green. */
+html.dark .bg-blue-100, html.dark .hover\:bg-blue-100:hover { background-color: rgba(11, 92, 63, 0.3); }
+html.dark :is(.bg-blue-50, .hover\:bg-blue-50:hover) { background-color: rgba(11, 92, 63, 0.22); }
+html.dark :is(.bg-blue-50\/50, .bg-blue-50\/60, .hover\:bg-blue-50\/60:hover, .hover\:bg-blue-50\/70:hover) { background-color: rgba(11, 92, 63, 0.12); }
+html.dark :is(.border-blue-100, .border-blue-200, .border-blue-200\/80, .hover\:border-blue-100:hover) { border-color: rgba(111, 207, 159, 0.4); }
+html.dark :is(.text-blue-500, .text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900, .hover\:text-blue-600:hover, .hover\:text-blue-700:hover) { color: #6FCF9F; }
+
+/* #hashtags, @mentions, names in comments and the liked "Like": Echat green (were blue). */
+:is(.ec-tag, .ec-human .ec-tag) { color: #0B5C3F; }
+:is(.ec-tag-dark, .ec-human .ec-tag-dark) { color: #6FCF9F; }
+html.dark :is(.ec-tag, .ec-human .ec-tag) { color: #6FCF9F; }
+
+/* Marketplace "Message" / "Publish" / "Create new listing": Echat green. */
+:is(.ec-btn-blue, .ec-human .ec-btn-blue) { background-color: #0B5C3F; color: #FFFFFF; }
+:is(.ec-btn-blue, .ec-human .ec-btn-blue):hover { background-color: #08472F; }
+
+/* Unread notifications: green dot and a light green row until tapped. */
+.ec-unread-dot { background-color: #0B5C3F; }
+.ec-unread-row { background-color: #E7F3EE; }
+:is(button, div).ec-unread-row:hover { background-color: #D7EEE3; }
+html.dark .ec-unread-row { background-color: rgba(11, 92, 63, 0.22); }
+html.dark :is(button, div).ec-unread-row:hover { background-color: rgba(11, 92, 63, 0.32); }
+
+/* Selected text and the keyboard focus ring. */
+::selection { background-color: #B9DFCD; color: #1A1A1A; }

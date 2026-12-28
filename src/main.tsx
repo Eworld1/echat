@@ -5,6 +5,8 @@ import { ConnectionScreen } from './components/ConnectionScreen.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { PreferencesProvider } from './context/PreferencesContext.tsx';
 import './index.css';
+// Main platform only (never Echat Chat): Echat green and white instead of Facebook blue.
+import './styles/echat-main-green.css';
 import { installAvatarFallback } from './utils/avatar';
 import { installConnectionWatcher } from './services/connection';
 import { preloadEchatLogo } from './components/EchatLogo';

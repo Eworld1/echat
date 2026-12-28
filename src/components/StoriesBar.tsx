@@ -62,7 +62,6 @@ const statusExtras = (story: { closeFriends?: boolean; allowSharing?: boolean; r
   ...(story.sharedPost ? { sharedPost: story.sharedPost } : {})
 });
 
-// Facebook blue (set inline: the Echat theme turns blue Tailwind classes green).
 /** The one Echat brand colour: the Create story + and the unseen-story ring. */
 const BRAND_GREEN = '#0B5C3F';
 const SEEN_GREY = '#BCC0C4';
@@ -72,10 +71,9 @@ const CARD = 'relative h-auto w-[clamp(80px,23vw,160px)] shrink-0 snap-start ove
 const CARD_STYLE: React.CSSProperties = { borderRadius: 16 };
 
 /**
- * Echat Home (Facebook Stories): flat white section, ~110 x 200 cards (a bit narrower on small phones so part
- * of the 4th card shows), 12px corners, Facebook-blue ring and +. Echat Chat Updates keeps its own cards.
+ * Echat Home (Facebook-style Stories layout): flat white section, ~110 x 200 cards (a bit narrower on small phones
+ * so part of the 4th card shows), 12px corners, Echat-green ring and +. Echat Chat Updates keeps its own cards.
  */
-const FB_BLUE = '#1877F2';
 const FB_CARD = 'relative w-[clamp(96px,27vw,110px)] shrink-0 snap-start overflow-hidden aspect-[11/20]';
 const FB_CARD_STYLE: React.CSSProperties = { borderRadius: 12 };
 /** "Hide" (the X) lasts for this visit only; nothing is deleted. */
@@ -337,8 +335,9 @@ export const StoriesBar: React.FC<StoriesBarProps> = ({ surface = 'eworld', crea
   const ownGroup = ownGroupIndex >= 0 ? groups[ownGroupIndex] : null;
   const card = fb ? FB_CARD : CARD;
   const cardStyle = fb ? FB_CARD_STYLE : CARD_STYLE;
-  const plusColor = fb ? FB_BLUE : BRAND_GREEN;
-  const ringColor = fb ? FB_BLUE : BRAND_GREEN;
+  // Echat green everywhere now (Home used Facebook blue until the 2026-12-27 branding update).
+  const plusColor = BRAND_GREEN;
+  const ringColor = BRAND_GREEN;
   const chatApi: ChatStatusApi | null = renderChat ? {
     me: user, ownGroup, otherGroups,
     isSeen: story => seen.has(story.key) || Boolean(story.source === 'legacy' && story.legacyViewers?.some(view => view.userId === user.id)),
@@ -456,7 +455,7 @@ const StoriesSection: React.FC<{ fb: boolean; onCreate: () => void; onOptions: (
   return (
     <section aria-label="Stories" data-testid="feed-stories" className="rounded-lg border border-[#E4E6EB] bg-white px-3 pt-2.5 dark:border-white/10 dark:bg-[#242526]">
       <div className="mb-2 flex items-center gap-2" data-testid="stories-header">
-        <button type="button" onClick={onCreate} aria-label="Create story" data-testid="stories-header-create" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white" style={{ background: FB_BLUE }}><Plus size={20} strokeWidth={2.8} /></button>
+        <button type="button" onClick={onCreate} aria-label="Create story" data-testid="stories-header-create" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white" style={{ background: BRAND_GREEN }}><Plus size={20} strokeWidth={2.8} /></button>
         <h2 className="flex-1 text-[17px] font-bold text-[#1A1A1A] dark:text-white">Stories</h2>
         <button type="button" onClick={onOptions} aria-label="Stories options" data-testid="stories-more" className="grid h-9 w-9 place-items-center rounded-full text-[#65676B] hover:bg-[#F0F2F5] dark:text-slate-300 dark:hover:bg-white/10"><MoreHorizontal size={22} /></button>
         <button type="button" onClick={onHide} aria-label="Hide stories" data-testid="stories-hide" className="grid h-9 w-9 place-items-center rounded-full text-[#65676B] hover:bg-[#F0F2F5] dark:text-slate-300 dark:hover:bg-white/10"><X size={22} /></button>

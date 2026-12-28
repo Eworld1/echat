@@ -1,0 +1,28 @@
+{
+  "phase": "after",
+  "like": {
+    "before": {
+      "color": "rgb(101, 103, 107)",
+      "text": "Like",
+      "icon": "rgb(101, 103, 107)"
+    },
+    "liked": {
+      "color": "rgb(11, 92, 63)",
+      "text": "Like",
+      "icon": "rgb(11, 92, 63)"
+    }
+  },
+  "tick": "rgb(11, 92, 63)",
+  "storyRing": "rgb(11, 92, 63)",
+  "createPlus": [
+    "rgb(11, 92, 63)",
+    "rgb(11, 92, 63)"
+  ],
+  "composerIcons": [
+    "rgb(11, 92, 63)",
+    "rgb(11, 92, 63)",
+    "rgb(11, 92, 63)",
+    "rgb(228, 30, 63)"
+  ],
+  "blue": {}
+}
