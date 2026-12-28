@@ -14,6 +14,7 @@ import { db } from '../services/firebase';
 import { LiveConfirm, LiveToast } from './live/LiveConfirm';
 import { LiveHostTools, useLiveRoomDoc } from './live/LiveHostTools';
 import { LiveStudio, type StreamHealth } from './live/LiveStudio';
+import { cameraSize, useUpright, useVideoAspect } from './live/videoShape';
 import { LiveEndSummary, type ReplayProgress } from './live/LiveReplay';
 import { LiveReplayRecorder, canRecordReplay } from '../services/liveRecorder';
 import { cloudinaryVideoPoster } from '../services/upload';
@@ -235,6 +236,9 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   const signedIn = Boolean(user || firebaseUser);
 
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
+  // The camera's real shape (upright phone 9:16, sideways 16:9): the host's preview box takes it.
+  const previewAspect = useVideoAspect(videoPreviewRef);
+  const upright = useUpright();
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const livePeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const livePendingCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
@@ -412,8 +416,10 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             ...(selectedCameraId ? { deviceId: { exact: selectedCameraId } } : { facingMode: { ideal: facingModeRef.current } }),
-            width: { ideal: QUALITY_DIMENSIONS[videoQualityRef.current].width },
-            height: { ideal: QUALITY_DIMENSIONS[videoQualityRef.current].height },
+            // Upright phone: an upright (9:16) picture. Asking a phone held upright for a wide one made it crop
+            // the camera (the face zoomed in and cut off). Capture cards keep their own shape.
+            width: { ideal: (selectedCameraId ? QUALITY_DIMENSIONS[videoQualityRef.current] : cameraSize(QUALITY_DIMENSIONS[videoQualityRef.current])).width },
+            height: { ideal: (selectedCameraId ? QUALITY_DIMENSIONS[videoQualityRef.current] : cameraSize(QUALITY_DIMENSIONS[videoQualityRef.current])).height },
             frameRate: { ideal: QUALITY_DIMENSIONS[videoQualityRef.current].fps }
           },
           audio: micConstraints(musicModeRef.current, selectedMicrophoneId || undefined)
@@ -589,6 +595,20 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     };
   }, [isBroadcasting, onLiveComment, onLiveReaction, onLiveViewersUpdated]);
 
+  // The host turns the phone: the same camera is asked for the new shape (upright 9:16, sideways 16:9). Same track,
+  // so the live keeps going and viewers simply get the new shape. Not for screen sharing or a capture card.
+  const firstShapeRef = useRef(true);
+  useEffect(() => {
+    if (firstShapeRef.current) { firstShapeRef.current = false; return; }
+    if (studioMode !== 'camera' || screenStreamRef.current || selectedCameraId) return;
+    const track = mediaStreamRef.current?.getVideoTracks()[0];
+    if (!track || track.readyState !== 'live') return;
+    const dims = QUALITY_DIMENSIONS[videoQualityRef.current];
+    const size = cameraSize(dims, upright);
+    void track.applyConstraints({ width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: dims.fps } })
+      .catch(error => console.warn('[Go Live] Could not turn the camera picture', error));
+  }, [upright, studioMode, selectedCameraId]);
+
   // Stream duration timer
   useEffect(() => {
     if (isBroadcasting) {
@@ -629,8 +649,9 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     setSwitchingCamera(true);
     setSourceError('');
     const dims = QUALITY_DIMENSIONS[videoQualityRef.current];
+    const size = cameraSize(dims); // the shape the phone is held in
     const getCamera = (facing: 'user' | 'environment') => navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: facing }, width: { ideal: dims.width }, height: { ideal: dims.height }, frameRate: { ideal: dims.fps } },
+      video: { facingMode: { ideal: facing }, width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: dims.fps } },
       audio: false
     });
     try {
@@ -1268,6 +1289,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     return (
       <>
         <LiveStudio
+          previewAspect={obs ? undefined : previewAspect}
           streamId={session.id}
           host={{ id: user?.id || firebaseUser?.uid || '', name: user?.name || 'You', avatar: user?.avatar || '' }}
           startedAt={session.startedAt || Date.now()}
@@ -1276,7 +1298,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
           preview={obs
             ? (firebaseUser?.uid ? <SoftwareLivePreview streamId={session.id} hostId={firebaseUser.uid} /> : null)
             : <>
-                <video ref={videoPreviewRef} autoPlay playsInline muted className="absolute inset-0 h-full w-full object-cover" />
+                <video ref={videoPreviewRef} autoPlay playsInline muted className="absolute inset-0 h-full w-full object-contain" />
                 {isVideoMuted && <div className="absolute inset-0 grid place-items-center bg-[#1A1A1A] text-sm text-white/70">Camera is off</div>}
                 <GuestTiles tiles={hostGuestTiles} />
                 {(hostOffline || hostConn !== 'ok') && <div data-testid="live-host-conn" data-state={hostOffline ? 'offline' : hostConn} role="status" className="absolute inset-x-2 top-2 z-20 flex items-center justify-center gap-2 rounded-md bg-black/80 px-3 py-2 text-center text-xs font-semibold text-white">
@@ -1316,8 +1338,9 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     const track = mediaStreamRef.current?.getVideoTracks()[0];
     if (!track) return;
     const dimensions = QUALITY_DIMENSIONS[quality];
+    const size = selectedCameraId || screenStreamRef.current ? dimensions : cameraSize(dimensions);
     try {
-      await track.applyConstraints({ width: { ideal: dimensions.width }, height: { ideal: dimensions.height }, frameRate: { ideal: dimensions.fps } });
+      await track.applyConstraints({ width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: dimensions.fps } });
       // While live, cap the published bitrate to the new quality too (Data Saver really saves data).
       const publication = liveKitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera);
       const sender = (publication?.track as { sender?: RTCRtpSender } | undefined)?.sender;
@@ -1526,8 +1549,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                 autoPlay
                 playsInline
                 muted
-                className={`absolute inset-0 w-full h-full object-cover object-center ${isVideoMuted ? 'hidden' : 'block'}`}
-                style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center' }}
+                className={`absolute inset-0 w-full h-full object-contain object-center ${isVideoMuted ? 'hidden' : 'block'}`}
               />
               {isBroadcasting && <>
                 <LiveFloatingComments comments={comments} hostId={user?.id} className="bottom-20" />

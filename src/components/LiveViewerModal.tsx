@@ -23,6 +23,7 @@ import { LiveUserActions } from './LiveUserActions';
 import { isLowDataMode } from '../services/lowData';
 import { Ban, Bookmark, Clock, Flag, ChevronDown, CircleDollarSign, Gift, HelpCircle, Maximize, MessageSquareOff, Minimize, MoreVertical, Pause, Pin, Play, RotateCw, Settings2, ShoppingBag, ThumbsDown, Trash2, Video as VideoIcon } from 'lucide-react';
 import { ConnectionQuality, ParticipantEvent, Room, RoomEvent, Track, VideoQuality } from 'livekit-client';
+import { videoBoxStyle } from './live/videoShape';
 import {
   X,
   Users,
@@ -195,6 +196,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       const video = videoRef.current;
       const height = video?.videoHeight || 0;
       if (video?.videoWidth && video.videoHeight) setVideoAspect(video.videoWidth / video.videoHeight);
+      if (video && !video.dataset.shapeWatched) { video.dataset.shapeWatched = '1'; video.addEventListener('resize', () => { if (video.videoWidth && video.videoHeight) setVideoAspect(video.videoWidth / video.videoHeight); }); }
       setStats({ height, kbps: Math.round((videoTrackRef.current?.currentBitrate || 0) / 1000) });
     }, 2000);
     return () => window.clearInterval(timer);
@@ -791,7 +793,6 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   const handle = `@${(hostName || 'echat').toLowerCase().replace(/[^a-z0-9]+/g, '')}`;
   const isHost = user?.id === currentStream.hostId;
   const latestComment = visibleComments[visibleComments.length - 1];
-  const portraitVideo = videoAspect < 1.2;
 
   const vote = async (value: 1 | -1) => {
     if (!user) { setToast('Sign in to like this live'); return; }
@@ -925,11 +926,11 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
 
           {/* ===== VIDEO ===== */}
           <div data-testid="live-video-pane" onClick={onVideoTap} onMouseMove={layout === 'desktop' ? showControls : undefined}
-            className={`relative select-none overflow-hidden bg-black ${layout === 'landscape' ? 'h-full w-full' : `w-full ${layout === 'desktop' ? 'rounded-lg' : ''}`}`}
-            style={layout === 'landscape' ? undefined : { aspectRatio: '16 / 9' }}>
-            {/* Portrait phone cameras: blurred fill behind so the 16:9 player has no black bars and no cut-off faces. */}
-            
-            <video ref={videoRef} autoPlay playsInline muted={currentStream.liveKitRoom ? true : isMuted} className={`absolute h-full ${guestTiles.length ? 'inset-y-0 left-0 w-1/2 object-cover' : `inset-0 w-full ${portraitVideo ? 'object-contain' : 'object-cover'}`} ${remoteVideo ? 'block' : 'hidden'}`} />
+            className={`@container relative select-none overflow-hidden bg-black ${layout === 'landscape' ? 'h-full w-full' : `w-full ${layout === 'desktop' ? 'rounded-lg' : ''}`}`}
+            style={layout === 'landscape' || guestTiles.length ? (layout === 'landscape' ? undefined : { aspectRatio: '16 / 9' }) : videoBoxStyle(videoAspect, layout === 'desktop' ? '75vh' : '72dvh')}>
+            {/* The box takes the host's video shape (upright phone 9:16, sideways 16:9): the whole picture fills it,
+                never cropped (the face stays whole), never stretched. Phone turned sideways: as big as the screen allows. */}
+            <video ref={videoRef} autoPlay playsInline muted={currentStream.liveKitRoom ? true : isMuted} data-testid="live-viewer-video" className={`absolute h-full ${guestTiles.length ? 'inset-y-0 left-0 w-1/2 object-cover' : 'inset-0 w-full object-contain'} ${remoteVideo ? 'block' : 'hidden'}`} />
             {remoteVideo && <GuestTiles tiles={guestTiles} />}
             {remoteVideo && qualityPref === 'audio' && <div className="absolute inset-0 grid place-items-center bg-neutral-950 text-center"><div><UserAvatar src={hostAvatar} name={hostName} size={64} className="mx-auto block ring-4 ring-rose-500/70" /><p className="mt-2 text-sm font-bold">🎧 Audio only</p></div></div>}
             {showCaptions && liveCaption && <div className={`absolute bottom-16 left-1/2 z-30 line-clamp-2 max-w-[85%] -translate-x-1/2 rounded bg-black/80 px-3 py-1.5 text-center font-semibold ${captionSize === 'sm' ? 'text-sm' : captionSize === 'lg' ? 'text-xl' : 'text-base'}`}>{liveCaption}</div>}
@@ -969,11 +970,11 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
             {/* Top bar (always shown): host, Subscribe, LIVE, viewers, how long it has been live */}
             <div className="absolute left-2 right-12 top-2 z-30 flex min-w-0 items-center gap-1.5" onClick={event => event.stopPropagation()}>
               <UserAvatar src={hostAvatar} name={hostName} size={28} className="shrink-0 ring-2 ring-white/60" />
-              <span className="hidden min-w-0 items-center gap-1 rounded bg-black/50 px-1.5 py-0.5 text-xs font-bold min-[420px]:flex"><span className="truncate">{hostName}</span>{hostVerified && <VerifiedBadge size={12} />}</span>
+              <span className="hidden min-w-0 items-center gap-1 rounded bg-black/50 px-1.5 py-0.5 text-xs font-bold @min-[380px]:flex"><span className="truncate">{hostName}</span>{hostVerified && <VerifiedBadge size={12} />}</span>
               {!isHost && <button type="button" onClick={() => void toggleFollow()} aria-pressed={following} className={`h-6 shrink-0 rounded-full px-2.5 text-[11px] font-bold ${following ? 'bg-white/25 text-white' : 'bg-white text-neutral-900'}`}>{following ? 'Subscribed' : 'Subscribe'}</button>}
               <span className="flex shrink-0 items-center gap-1 rounded bg-[#E41E3F] px-1.5 py-0.5 text-[11px] font-black uppercase"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />Live</span>
               <span className="flex shrink-0 items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[11px] font-bold" aria-label={`${viewers} watching`}><Users size={11} />{compact(viewers)}</span>
-              {clock && <span className="shrink-0 rounded bg-black/60 px-1.5 py-0.5 font-mono text-[11px] font-bold" aria-label="Live for">{clock}</span>}
+              {clock && <span className="hidden shrink-0 rounded bg-black/60 px-1.5 py-0.5 font-mono text-[11px] font-bold @min-[300px]:block" aria-label="Live for">{clock}</span>}
             </div>
 
             {/* New comments float over the video (Facebook / TikTok Live style), 5 s each */}
@@ -989,14 +990,14 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
                 <div className="flex items-center gap-1">
                   <button type="button" onClick={() => { setPaused(value => !value); showControls(); }} aria-label={paused ? 'Play' : 'Pause'} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10">{paused ? <Play size={18} fill="white" /> : <Pause size={18} fill="white" />}</button>
                   <button type="button" onClick={() => { setIsMuted(value => !value); showControls(); }} aria-label={isMuted ? 'Unmute' : 'Mute'} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10">{isMuted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}</button>
-                  <input type="range" min={0} max={1} step={0.05} value={isMuted ? 0 : volume} aria-label="Volume" onChange={event => { const next = Number(event.target.value); setVolume(next); setIsMuted(next === 0); showControls(); }} className="hidden h-1 w-20 accent-white sm:block" />
-                  <span className="ml-1 flex items-center gap-1 text-xs font-bold"><span className="h-2 w-2 rounded-full bg-rose-600" />LIVE</span>
+                  <input type="range" min={0} max={1} step={0.05} value={isMuted ? 0 : volume} aria-label="Volume" onChange={event => { const next = Number(event.target.value); setVolume(next); setIsMuted(next === 0); showControls(); }} className="hidden h-1 w-20 accent-white @min-[480px]:block" />
+                  <span className="ml-1 hidden items-center gap-1 text-xs font-bold @min-[340px]:flex"><span className="h-2 w-2 rounded-full bg-rose-600" />LIVE</span>
                   <span className="ml-auto" />
-                  <button type="button" onClick={() => setShowCaptions(value => !value)} aria-label="Captions" className={`h-9 rounded-full px-2 text-xs font-black hover:bg-white/10 ${showCaptions ? 'text-white' : 'text-neutral-400'}`}>CC</button>
+                  <button type="button" onClick={() => setShowCaptions(value => !value)} aria-label="Captions" className={`hidden h-9 rounded-full px-2 text-xs font-black hover:bg-white/10 @min-[300px]:block ${showCaptions ? 'text-white' : 'text-neutral-400'}`}>CC</button>
                   {/* Quality: Auto / 1080p / 720p / 480p / 360p / Audio only */}
                   <div className="relative">
                     <button type="button" onClick={() => { setQualityMenuOpen(open => !open); showControls(); }} aria-label="Video quality" aria-expanded={qualityMenuOpen} className="flex h-9 items-center gap-1 rounded-full px-2 text-xs font-bold hover:bg-white/10">
-                      <Settings2 size={16} />{qualityPref === 'auto' ? `Auto${stats.height ? ` (${stats.height}p)` : ''}` : qualityPref === 'audio' ? 'Audio' : `${qualityPref}p`}
+                      <Settings2 size={16} /><span className="hidden @min-[340px]:inline">{qualityPref === 'auto' ? `Auto${stats.height ? ` (${stats.height}p)` : ''}` : qualityPref === 'audio' ? 'Audio' : `${qualityPref}p`}</span>
                       {stats.height >= 1080 && qualityPref !== 'audio' && <span className="rounded bg-rose-600 px-1 text-[9px] font-black">HD</span>}
                     </button>
                     {qualityMenuOpen && <div role="menu" className="absolute bottom-11 right-0 z-40 w-52 rounded-md bg-neutral-900 p-1.5 ring-1 ring-white/10">

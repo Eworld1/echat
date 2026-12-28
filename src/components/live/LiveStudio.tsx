@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { Ban, Check, Clock, HelpCircle, Mic, MicOff, Pin, Radio, Reply, Search, Send, Shield, SwitchCamera, Trash2, UserPlus, Users, Video, VideoOff, X } from 'lucide-react';
 import type { LocalVideoTrack } from 'livekit-client';
+import { videoBoxStyle } from './videoShape';
 import { db } from '../../services/firebase';
 import { api } from '../../services/api';
 import { addLiveComment, blockLiveViewer, deleteLiveComment, listenFollowerCount, timeoutLiveUser } from '../../services/liveDiscovery';
@@ -56,6 +57,8 @@ export const LiveStudio: React.FC<{
   title: string;
   isObs: boolean;
   preview: React.ReactNode;
+  /** The camera's real shape (width / height): the video box takes it (no crop, no empty borders). */
+  previewAspect?: number;
   comments: LiveComment[];
   controls?: { micOn: boolean; camOn: boolean; onToggleMic: () => void; onToggleCam: () => void; onFlip: () => void };
   health: StreamHealth | null;
@@ -66,7 +69,7 @@ export const LiveStudio: React.FC<{
   onMessage: (text: string) => void;
   /** New followers since the live started (for the summary). */
   onNewFollowers?: (count: number) => void;
-}> = ({ streamId, host, startedAt, title, isObs, preview, comments, controls, health, replayNote, onEnd, getCameraTrack, previewEl, onMessage, onNewFollowers }) => {
+}> = ({ streamId, host, startedAt, title, isObs, preview, previewAspect, comments, controls, health, replayNote, onEnd, getCameraTrack, previewEl, onMessage, onNewFollowers }) => {
   const { room, features, productIds, live } = useLiveRoomDoc(streamId);
   const [tab, setTab] = useState<'stream' | 'chat' | 'analytics'>('stream');
   const [now, setNow] = useState(Date.now());
@@ -159,7 +162,7 @@ export const LiveStudio: React.FC<{
   const streamColumn = (
     <div className="space-y-3">
       <section className="overflow-hidden rounded-lg bg-[#1A1A1A] text-white">
-        <div className="relative aspect-video w-full bg-black">
+        <div className="relative bg-black" style={videoBoxStyle(previewAspect ?? 16 / 9, '62dvh')} data-testid="live-host-video-box">
           {preview}
           {/* New comments float over the video for the host, 5 s each (Facebook / TikTok Live style) */}
           <LiveFloatingComments comments={comments} hostId={host.id} className="bottom-3" />

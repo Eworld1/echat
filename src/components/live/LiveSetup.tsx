@@ -9,6 +9,7 @@ import { uploadToCloudinary } from '../../services/upload';
 import { api, type LiveSetupPayload } from '../../services/api';
 import { LIVE_CATEGORIES, LIVE_LOCATIONS } from '../../services/liveDiscovery';
 import { friendlyError } from '../../services/friendlyError';
+import { useVideoAspect, videoBoxStyle } from './videoShape';
 
 /** Everything the host chooses before going live (saved as a draft on this device). */
 export interface LiveSetupData extends LiveSetupPayload {
@@ -116,6 +117,7 @@ export const LiveSetup: React.FC<Props> = props => {
   const [torchOn, setTorchOn] = useState(false);
   const [products, setProducts] = useState<{ id: string; title: string; price: number; currency: string; photo: string }[] | null>(null);
   const previewRef = useRef<HTMLVideoElement | null>(null);
+  const previewAspect = useVideoAspect(previewRef); // the camera's real shape: the preview box takes it
   const fileRef = useRef<HTMLInputElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
@@ -381,8 +383,8 @@ export const LiveSetup: React.FC<Props> = props => {
               </Section>
             ) : (
               <Section title="Camera and microphone">
-                <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-[#1A1A1A]">
-                  <video ref={previewRef} muted playsInline autoPlay className={`h-full w-full object-cover ${facingMode === 'user' ? '-scale-x-100' : ''}`} />
+                <div className="relative overflow-hidden rounded-lg bg-[#1A1A1A]" style={videoBoxStyle(previewAspect, '60dvh')} data-testid="live-setup-video-box">
+                  <video ref={previewRef} muted playsInline autoPlay className={`h-full w-full object-contain ${facingMode === 'user' ? '-scale-x-100' : ''}`} />
                   {!videoTrack && <p className="absolute inset-0 grid place-items-center px-6 text-center text-sm text-white/80">Allow camera and microphone in your browser to see the preview.</p>}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
