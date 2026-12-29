@@ -24,6 +24,7 @@ import { isLowDataMode } from '../services/lowData';
 import { Ban, Bookmark, Clock, Flag, ChevronDown, CircleDollarSign, Gift, HelpCircle, Maximize, MessageCircle, MessageSquareOff, Minimize, MoreHorizontal, MoreVertical, Pause, Pin, Play, RotateCw, Settings2, ShoppingBag, ThumbsDown, Trash2, Video as VideoIcon } from 'lucide-react';
 import { ConnectionQuality, ParticipantEvent, Room, RoomEvent, Track, VideoQuality } from 'livekit-client';
 import { fitFor, isUprightDevice, useBoxSize, videoBoxStyle } from './live/videoShape';
+import { BlurFill } from './live/BlurFill';
 import {
   X,
   Users,
@@ -572,6 +573,8 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     });
 
     const unsubViewers = onLiveViewersUpdated((count) => {
+      // Older socket lives only: a LiveKit live's count comes from its record (the server's presence count).
+      if (currentStream.liveKitRoom) return;
       setLiveData(prev => ({ ...prev, viewersCount: count }));
     });
 
@@ -950,6 +953,9 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
             style={layout === 'desktop' ? (guestTiles.length ? { aspectRatio: '16 / 9' } : videoBoxStyle(videoAspect, '75vh')) : undefined}>
             {/* The box takes the host's video shape (upright phone 9:16, sideways 16:9): the whole picture fills it,
                 never cropped (the face stays whole), never stretched. Phone turned sideways: as big as the screen allows. */}
+            {/* A picture that doesn't fill the phone (upright live, phone sideways; 16:9 on a longer phone): the same
+                video blurred behind it instead of black bars. The real picture stays whole and centred. */}
+            <BlurFill source={videoRef} active={Boolean(remoteVideo) && viewerFit === 'contain' && layout !== 'desktop' && !guestTiles.length && qualityPref !== 'audio'} />
             <video ref={videoRef} autoPlay playsInline muted={currentStream.liveKitRoom ? true : isMuted} data-testid="live-viewer-video" className={`absolute h-full ${guestTiles.length ? 'inset-y-0 left-0 w-1/2 object-cover' : `inset-0 w-full ${viewerFit === 'cover' ? 'object-cover' : 'object-contain'}`} ${remoteVideo ? 'block' : 'hidden'}`} />
             {remoteVideo && <GuestTiles tiles={guestTiles} />}
             {remoteVideo && qualityPref === 'audio' && <div className="absolute inset-0 grid place-items-center bg-neutral-950 text-center"><div><UserAvatar src={hostAvatar} name={hostName} size={64} className="mx-auto block ring-4 ring-rose-500/70" /><p className="mt-2 text-sm font-bold">🎧 Audio only</p></div></div>}

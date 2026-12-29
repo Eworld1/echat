@@ -10,6 +10,7 @@ import { api, type LiveSetupPayload } from '../../services/api';
 import { LIVE_CATEGORIES, LIVE_LOCATIONS } from '../../services/liveDiscovery';
 import { friendlyError } from '../../services/friendlyError';
 import { fitFor, useBoxSize, useCameraReport, useVideoAspect } from './videoShape';
+import { BlurFill } from './BlurFill';
 
 /** Everything the host chooses before going live (saved as a draft on this device). */
 export interface LiveSetupData extends LiveSetupPayload {
@@ -469,6 +470,7 @@ export const LiveSetup: React.FC<Props> = props => {
           <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-8 text-center text-white/80"><Monitor size={40} /><p className="text-sm">You choose the screen to share when you press Go Live.</p></div>
         ) : (
           <>
+            <BlurFill source={previewRef} active={previewFit === 'contain' && Boolean(videoTrack)} />
             <video ref={previewRef} muted playsInline autoPlay data-testid="live-setup-video" className={`absolute inset-0 h-full w-full ${previewFit === 'cover' ? 'object-cover' : 'object-contain'} ${facingMode === 'user' ? '-scale-x-100' : ''}`} />
             {!videoTrack && <p className="absolute inset-0 grid place-items-center px-8 text-center text-sm text-white/80">Allow camera and microphone in your browser to see the preview.</p>}
           </>

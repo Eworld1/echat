@@ -19,7 +19,7 @@ const SMALL_ANDROID = { width: 360, height: 640, isMobile: true, hasTouch: true 
 
 /** The host's camera as captured (what is sent to viewers). */
 const hostCamera = page => page.evaluate(() => {
-  const video = document.querySelector('[data-testid=live-host-video-box] video');
+  const video = document.querySelector('[data-testid=live-host-video-box] video:not([data-testid=live-blur-fill])');
   const track = video?.srcObject?.getVideoTracks?.()[0];
   const settings = track?.getSettings?.() || {};
   return { id: track?.id || '', state: track?.readyState || '', width: settings.width || 0, height: settings.height || 0, shown: video ? `${video.videoWidth}x${video.videoHeight}` : '' };
@@ -27,7 +27,7 @@ const hostCamera = page => page.evaluate(() => {
 /** A video box and the video in it: the box must have the video's shape, and the video is shown whole (contain). */
 const boxOf = (page, boxSelector, videoSelector) => page.evaluate((boxSel, videoSel) => {
   const box = document.querySelector(boxSel);
-  const video = videoSel ? document.querySelector(videoSel) : box?.querySelector('video');
+  const video = videoSel ? document.querySelector(videoSel) : box?.querySelector('video:not([data-testid=live-blur-fill])');
   if (!box || !video) return null;
   const rect = box.getBoundingClientRect();
   return { width: rect.width, height: rect.height, videoAspect: video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 0, fit: getComputedStyle(video).objectFit, screenW: innerWidth, screenH: innerHeight };
@@ -62,6 +62,14 @@ const fillsScreen = box => Math.round(box.width) >= box.screenW - 2 && Math.roun
 /** Shown and inside the screen (not pushed off by the keyboard or the video). */
 const onScreen = (page, selector) => page.evaluate(sel => { const el = document.querySelector(sel); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1; }, selector);
 const viewerBox = page => boxOf(page, '[data-testid=live-video-pane]', '[data-testid=live-viewer-video]');
+/** The blurred copy of the video behind a picture that doesn't fill the screen: shown, playing, edge to edge. */
+const blurIn = (page, scope) => page.evaluate(sel => {
+  const blur = document.querySelector(`${sel} [data-testid=live-blur-fill]`);
+  if (!blur || blur.offsetParent === null) return { shown: false };
+  const r = blur.getBoundingClientRect();
+  return { shown: true, playing: blur.readyState >= 2 && blur.videoWidth > 0, fills: r.width >= innerWidth - 2 && r.height >= innerHeight - 2, blurred: /blur/.test(getComputedStyle(blur).filter) };
+}, scope);
+const blurFills = blur => blur.shown && blur.playing && blur.fills && blur.blurred;
 
 describe('Echat Live camera framing: upright and sideways, host and viewers (real video, local LiveKit)', { skip: LIVE_BROWSER_SKIP }, () => {
   let stop;
@@ -184,7 +192,17 @@ describe('Echat Live camera framing: upright and sideways, host and viewers (rea
       assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box && fillsScreen(box); }, 8000), `fills the sideways screen: ${JSON.stringify(box)}`);
       assert.equal(box.fit, 'contain');
       assert.ok(await waitFor(() => videoMoving(V.page), 10000), 'still playing after turning');
+      // The upright picture stays whole and centred; the sides are the same video blurred, not black bars.
+      let blur = null;
+      assert.ok(await waitFor(async () => blurFills(blur = await blurIn(V.page, '[data-testid=live-video-pane]')), 8000), `blurred sides behind the upright picture: ${JSON.stringify(blur)}`);
       await V.page.screenshot({ path: path.join(SHOTS, 'live-framing-viewer-sideways-host-upright.png') });
+      // The viewer turns back upright: full-screen portrait again, no blur, no reload, still the same video.
+      await V.page.setViewport(PHONE);
+      assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box && box.videoAspect < 1 && fillsScreen(box) && box.fit === 'cover'; }, 8000), `upright again: ${JSON.stringify(box)}`);
+      assert.equal((await blurIn(V.page, '[data-testid=live-video-pane]')).shown, false, 'no blur when the picture fills the screen');
+      assert.ok(await waitFor(() => videoMoving(V.page), 10000), 'still playing (no reconnect)');
+      await V.page.setViewport(PHONE_SIDEWAYS);
+      assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box && fillsScreen(box) && box.fit === 'contain'; }, 8000), 'sideways again');
 
       // 6. The host turns the phone sideways: the same camera turns to 16:9, full screen, the live goes on, viewers follow.
       await H.page.setViewport(PHONE_SIDEWAYS);
@@ -194,6 +212,7 @@ describe('Echat Live camera framing: upright and sideways, host and viewers (rea
       assert.equal(turned.state, 'live');
       assert.ok(await waitFor(async () => { hostBox = await boxOf(H.page, '[data-testid=live-host-video-box]'); return hostBox?.videoAspect > 1 && fillsScreen(hostBox); }, 10000), `host sideways: full screen 16:9: ${JSON.stringify(hostBox)}`);
       assert.equal(hostBox.fit, 'contain', 'sideways: the whole 16:9 picture (covering would cut the head)');
+      assert.ok(await waitFor(async () => blurFills(blur = await blurIn(H.page, '[data-testid=live-host-video-box]')), 8000), `host sideways: the narrow side strips are blurred video, not black: ${JSON.stringify(blur)}`);
       assert.ok(await onScreen(H.page, '[data-testid=live-host-end]'), 'End Live on screen sideways');
       assert.ok(await onScreen(H.page, '[data-testid=live-host-stage] [aria-label="Flip camera"]'), 'Flip on screen sideways');
       await H.page.screenshot({ path: path.join(SHOTS, 'live-framing-host-sideways.png') });
@@ -201,7 +220,8 @@ describe('Echat Live camera framing: upright and sideways, host and viewers (rea
       assert.ok(await waitFor(() => videoMoving(V.page), 10000), 'still playing');
       // 16:9 on a wider phone: thin bars at the sides are the only way to keep it whole; no more than that.
       const needed = 1 - Math.min(box.videoAspect, box.screenW / box.screenH) / Math.max(box.videoAspect, box.screenW / box.screenH);
-      assert.ok(needed < 0.2 && box.fit === 'contain', `only the side bars a 16:9 picture needs on a 19.5:9 phone (${needed.toFixed(2)}), never cropped`);
+      assert.ok(needed < 0.2 && box.fit === 'contain', `only the side strips a 16:9 picture needs on a 19.5:9 phone (${needed.toFixed(2)}), never cropped`);
+      assert.ok(await waitFor(async () => blurFills(blur = await blurIn(V.page, '[data-testid=live-video-pane]')), 8000), `those strips are blurred video, not black: ${JSON.stringify(blur)}`);
       await V.page.screenshot({ path: path.join(SHOTS, 'live-framing-viewer-sideways.png') });
 
       // 7. Host sideways, viewer upright: full screen, the whole sideways picture (no crop).
@@ -211,10 +231,13 @@ describe('Echat Live camera framing: upright and sideways, host and viewers (rea
       // 8. The host goes back upright and flips the camera: upright again, still the live.
       await H.page.setViewport(PHONE);
       assert.ok(await waitFor(async () => { const cam = await hostCamera(H.page); return cam.height > cam.width; }, 15000), 'upright again');
+      assert.ok(await waitFor(async () => { hostBox = await boxOf(H.page, '[data-testid=live-host-video-box]'); return hostBox?.videoAspect < 1 && fillsScreen(hostBox) && hostBox.fit === 'cover'; }, 10000), `host upright again: full-screen portrait: ${JSON.stringify(hostBox)}`);
+      assert.equal((await blurIn(H.page, '[data-testid=live-host-video-box]')).shown, false, 'host upright: no blur');
       await H.page.evaluate(() => document.querySelector('[data-testid=live-host-stage] [aria-label="Flip camera"]')?.click());
       await sleep(2500);
       assert.ok(await waitFor(async () => { const cam = await hostCamera(H.page); return cam.state === 'live' && cam.height > cam.width; }, 15000), `after Flip the camera is still upright (${JSON.stringify(await hostCamera(H.page))})`);
       assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box?.videoAspect < 1 && fillsScreen(box) && box.fit === 'cover' && framedRight(box); }, 20000), `the viewer gets the upright picture again: ${JSON.stringify(box)}`);
+      assert.equal((await blurIn(V.page, '[data-testid=live-video-pane]')).shown, false, 'viewer upright, host upright: no blur');
       assert.ok(await waitFor(() => videoMoving(V.page), 10000), 'still playing after Flip');
 
       // 9. A small Android screen and a computer.

@@ -63,6 +63,9 @@ const handlers: Record<string, (req: ApiRequest, res: ApiResponse) => Promise<vo
   'stream-key/reset': (req, res) => handleStreamKey(req, res, true)
 };
 
+/** Every /api/live/<route> this function answers (a test checks that Vercel delivers each one here). */
+export const liveRouteNames = Object.keys(handlers);
+
 /**
  * Work out which /api/live/<route> was requested.
  * The URL path is the reliable source: outside Next.js, Vercel does not always fill

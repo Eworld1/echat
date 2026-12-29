@@ -14,7 +14,8 @@ import { liveDb } from '../services/firebase';
 import { LiveConfirm, LiveToast } from './live/LiveConfirm';
 import { LiveHostTools, useLiveRoomDoc } from './live/LiveHostTools';
 import { LiveStudio, type StreamHealth } from './live/LiveStudio';
-import { cameraSize, fitCameraShape, fitFor, shapeOf, useUpright, useVideoAspect, useWindowSize, type CameraReport } from './live/videoShape';
+import { BlurFill } from './live/BlurFill';
+import { cameraSize, fitCameraShape, fitFor, isUprightDevice, shapeOf, useUpright, useVideoAspect, useWindowSize, type CameraReport } from './live/videoShape';
 import { noteIssue } from '../services/diag';
 import { LiveEndSummary, type ReplayProgress } from './live/LiveReplay';
 import { LiveReplayRecorder, canRecordReplay } from '../services/liveRecorder';
@@ -239,9 +240,12 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
   /** The live screen's <video>: whenever it is (re)created (phone turned, studio opened), it gets the camera at once. */
   /** Measure the camera's real frames and make them match how the phone is held (see fitCameraShape). */
+  // One check at a time (each changes the camera's settings): a second one waits for the first.
+  const cameraCheckRef = useRef<Promise<unknown>>(Promise.resolve());
   const checkCameraShape = useCallback((track: MediaStreamTrack | undefined, upright?: boolean) => {
     if (!track || track.kind !== 'video') return;
-    void fitCameraShape(track, QUALITY_DIMENSIONS[videoQualityRef.current], upright).then((report: CameraReport | null) => {
+    // `upright` left out: decided when the check runs (the phone may have finished turning by then).
+    cameraCheckRef.current = cameraCheckRef.current.then(() => fitCameraShape(track, QUALITY_DIMENSIONS[videoQualityRef.current], upright ?? isUprightDevice())).then((report: CameraReport | null) => {
       if (!report) return;
       // Numbers only (no names, no ids): to the Echat developer log, so real-phone results can be read there too.
       noteIssue({ feature: 'live-camera', op: 'shape', outcome: report.ok ? 'recovered' : 'failed', detail: `${report.upright ? 'upright' : 'sideways'} ${report.orientation}; frames ${report.frames}; settings ${report.settings}; ${report.steps.join(' | ')}` });
@@ -602,6 +606,8 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     });
 
     const unsubViewers = onLiveViewersUpdated((count) => {
+      // Older socket lives only: a LiveKit live's count comes from its record (the server's presence count).
+      if (sessionRef.current?.liveKitRoom) return;
       setCurrentSession(prev => prev ? { ...prev, viewersCount: count } : null);
       setPeakViewers(prev => Math.max(prev, count));
     });
@@ -621,8 +627,12 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     if (studioMode !== 'camera' || screenStreamRef.current || selectedCameraId) return;
     const track = mediaStreamRef.current?.getVideoTracks()[0];
     if (!track || track.readyState !== 'live') return;
-    // Measured: the frames must really turn (phones differ in which request they follow).
+    // Measured: the frames must really turn (phones differ in which request they follow). Again once the turn has
+    // settled: phones turn their camera picture a moment after the screen, and a check that ran too early (it saw
+    // the old upright frames) left a narrow upright picture on a sideways screen.
     checkCameraShape(track, upright);
+    const settled = window.setTimeout(() => { if (track.readyState === 'live') checkCameraShape(track); }, 1500);
+    return () => window.clearTimeout(settled);
   }, [upright, studioMode, selectedCameraId, checkCameraShape]);
 
   // Stream duration timer
@@ -1315,6 +1325,8 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
           preview={obs
             ? (firebaseUser?.uid ? <SoftwareLivePreview streamId={session.id} hostId={firebaseUser.uid} fill /> : null)
             : <>
+                {/* Upright picture on a phone turned sideways (or 16:9 on a longer phone): blurred fill, not black bars */}
+                <BlurFill source={videoPreviewRef} active={!isVideoMuted} className="hidden group-data-[fit=contain]:block" />
                 <video ref={attachLivePreview} autoPlay playsInline muted data-testid="live-host-video" className={`absolute inset-0 h-full w-full object-contain group-data-[fit=cover]:object-cover ${facingMode === 'user' && !screenStreamRef.current ? '-scale-x-100' : ''}`} />
                 {isVideoMuted && <div className="absolute inset-0 grid place-items-center bg-[#1A1A1A] text-sm text-white/70">Camera is off</div>}
                 <GuestTiles tiles={hostGuestTiles} />

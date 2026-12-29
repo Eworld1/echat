@@ -350,14 +350,14 @@ describe('Echat Live stage 3 with real video (local LiveKit): no internet, camer
 
       // 6. The camera stops by itself (another app took it): host sees it and turns it back on; viewers get video again.
       await H.page.evaluate(() => {
-        const track = document.querySelector('video')?.srcObject?.getVideoTracks()[0];
+        const track = document.querySelector('video:not([data-testid=live-blur-fill])')?.srcObject?.getVideoTracks()[0];
         track.stop(); track.dispatchEvent(new Event('ended')); // what the browser does when another app takes the camera
       });
       assert.ok(await waitFor(async () => Boolean(await H.page.$('[data-testid=live-device-lost]')), 5000), 'host: "Your camera stopped"');
       assert.match(await H.page.$eval('[data-testid=live-device-lost]', el => el.innerText), /camera stopped[\s\S]*Turn camera back on/i);
       assert.ok(await H.page.evaluate(() => { const button = document.querySelector('[data-testid=live-device-restore]'); button?.click(); return Boolean(button); }), 'the "Turn camera back on" button');
       assert.ok(await waitFor(async () => !(await H.page.$('[data-testid=live-device-lost]')), 10000), 'camera back');
-      assert.ok(await waitFor(() => H.page.evaluate(() => document.querySelector('video')?.srcObject?.getVideoTracks()[0]?.readyState === 'live'), 5000), 'a live camera track');
+      assert.ok(await waitFor(() => H.page.evaluate(() => document.querySelector('video:not([data-testid=live-blur-fill])')?.srcObject?.getVideoTracks()[0]?.readyState === 'live'), 5000), 'a live camera track');
       await sleep(2000);
       const videoState = page => page.evaluate(() => [...document.querySelectorAll('video')].map(v => `${v.videoWidth}x${v.videoHeight} t=${v.currentTime.toFixed(1)} rs=${v.readyState} src=${Boolean(v.srcObject)} tracks=${v.srcObject?.getTracks().map(t => `${t.kind}:${t.readyState}:${t.enabled}:${t.muted}`).join(',')}`).join(' | '));
       for (const side of [P, D]) assert.ok(await waitFor(() => videoMoving(side.page), 20000), `viewers see the new camera\nviewer: ${await videoState(side.page)}\nhost: ${await videoState(H.page)}\nhost logs:\n${H.logs.slice(-10).join('\n')}\nviewer logs:\n${side.logs.slice(-8).join('\n')}`);

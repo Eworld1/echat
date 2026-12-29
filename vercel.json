@@ -32,6 +32,10 @@
       "destination": "/api/live/webhook?route=webhook"
     },
     {
+      "source": "/api/live/:first/:second",
+      "destination": "/api/live/route?route=:first/:second"
+    },
+    {
       "source": "/post/:id",
       "destination": "/api/preview?kind=post&id=:id"
     },

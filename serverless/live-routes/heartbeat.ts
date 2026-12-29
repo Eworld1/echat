@@ -1,4 +1,5 @@
 import type { ApiRequest, ApiResponse } from '../live.js';
+import { syncViewersWithRoom } from '../live-viewers.js';
 import { applyLiveCors, handleError, handleLiveOptions, hostLiveRef, lives, LIVE_POINTER_WRITE_MS, LIVE_STREAM_BEAT_WRITE_MS, LIVE_VIEWER_COUNT_WRITE_MS, sendJson, sweepStaleLives, verifyLiveUid, viewerCountUpdate } from '../live.js';
 
 /**
@@ -27,7 +28,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return sendJson(res, 410, { error: 'This live has ended.', code: 'live-ended' });
     }
     const now = Date.now();
-    const count = viewers.data().count;
+    let count = viewers.data().count;
+    // Every 15 s (with the lives/{hostId} write): drop viewers who left without saying so, add ones not yet counted.
+    if (now - Number(live.updatedAt || 0) >= LIVE_POINTER_WRITE_MS && await syncViewersWithRoom(streamId, record, count)) {
+      count = (await lives.doc(streamId).collection('viewers').count().get()).data().count;
+    }
     const writes: Array<Promise<unknown>> = [];
     let wrote = false;
     if (now - Number(live.updatedAt || 0) >= LIVE_POINTER_WRITE_MS) {
