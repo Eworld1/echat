@@ -6,15 +6,13 @@
 //   when the host goes live the scheduled live becomes that live and the people who asked are told once.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, newAccount, stack, waitFor } from '../harness/client.mjs';
-import { fsMerge, fsMergeApp, fsRead, liveFn } from '../harness/liveBrowser.mjs';
+import { call, newAccount, platformAdmin, stack, waitFor } from '../harness/client.mjs';
+import { fsMerge, fsMergeApp, fsRead, fsReadApp, liveFn } from '../harness/liveBrowser.mjs';
 
-/** A follow: saved by the app's Follow button in the app's database (the bell notifier reads it there); the Go Live
- * functions' Live-tab notice reads followers in the live database, so it is there too. */
+/** A follow: saved ONLY where the app's Follow button saves it, the app's database (like production). The Go Live
+ * functions (lives in the live database) and the Echat server's bell must both find it there. */
 const follow = async (follower, host) => {
-  const data = { followerId: follower.uid, followingId: host.uid, createdAt: Date.now() - 86_400_000 };
-  await fsMergeApp('followers', `${follower.uid}_${host.uid}`, data);
-  await fsMerge('followers', `${follower.uid}_${host.uid}`, data);
+  await fsMergeApp('followers', `${follower.uid}_${host.uid}`, { followerId: follower.uid, followingId: host.uid, createdAt: Date.now() - 86_400_000 });
 };
 const start = async (host, extra = {}) => {
   await fsMerge('users', host.uid, { liveAccess: 'approved', name: host.name, email: host.email });
@@ -22,8 +20,8 @@ const start = async (host, extra = {}) => {
   assert.equal(started.status, 200, JSON.stringify(started.json));
   return started.json.live.id;
 };
-/** The Live tab notice (Firestore) for this person and live. */
-const liveTabNotice = (streamId, who) => fsRead('notifications', `live_${streamId}_${who.uid}`);
+/** The Live tab notice for this person and live: in the app's database, where the Live tab reads it. */
+const liveTabNotice = (streamId, who) => fsReadApp('notifications', `live_${streamId}_${who.uid}`);
 /** The bell (Echat server) notices about this live. */
 const bell = async (who, streamId) => ((await call(who, 'GET', '/api/notifications')).json || []).filter?.(n => n.type === 'live_stream' && n.targetId === streamId) || [];
 
@@ -32,13 +30,17 @@ describe('Echat Live stage 5: notifications once, scheduled lives with "Notify m
     const host = await newAccount('Notify Host');
     const [fan, friend, blockedFan] = await Promise.all(['Notify Fan', 'Notify Friend', 'Notify Blocked'].map(name => newAccount(name)));
     for (const who of [fan, friend, blockedFan]) await follow(who, host);
-    await fsMerge('blocks', `${host.uid}_${blockedFan.uid}`, { blockerId: host.uid, blockedId: blockedFan.uid, createdAt: Date.now() });
+    const banned = await newAccount('Notify Banned');
+    await follow(banned, host);
+    // An account block (Settings, the app's database) and a ban made in an earlier live (the live database).
     await fsMergeApp('blocks', `${host.uid}_${blockedFan.uid}`, { blockerId: host.uid, blockedId: blockedFan.uid, createdAt: Date.now() });
+    await fsMerge('blocks', `${host.uid}_${banned.uid}`, { blockerId: host.uid, blockedId: banned.uid, createdAt: Date.now(), source: 'live' });
 
     const first = await start(host);
     assert.ok(await liveTabNotice(first, fan), 'fan told in the Live tab');
     assert.ok(await liveTabNotice(first, friend));
     assert.equal(await liveTabNotice(first, blockedFan), null, 'a blocked person is never told');
+    assert.equal(await liveTabNotice(first, banned), null, 'a person banned in a live is never told');
     assert.ok(await waitFor(async () => (await bell(fan, first)).length === 1, 15000), 'one bell notice');
 
     // The phone crashed: the host goes live again 1 minute later. Nobody is told a second time.
@@ -111,6 +113,40 @@ describe('Echat Live stage 5: notifications once, scheduled lives with "Notify m
     assert.equal((await liveFn(host, `schedule?hostId=${host.uid}`)).json.scheduled.some(item => item.id === id), false, 'no countdown any more');
     assert.equal((await liveFn(viewer, 'schedule', { action: 'remind', id })).status, 404, 'started: no more reminders');
     assert.equal((await fsRead('scheduledLives', hidden.json.scheduled.id)).status, 'scheduled', 'the later private one is untouched');
+    await liveFn(host, 'end', { streamId });
+  });
+
+  it('report a live: saved for the admins, once per person, 3 reports put it under review, an admin dismisses', async () => {
+    const host = await newAccount('Report Host');
+    const viewers = await Promise.all(['Report One', 'Report Two', 'Report Three'].map(name => newAccount(name)));
+    const streamId = await start(host);
+    const report = (who, body) => call(who, 'POST', `/api/live/${streamId}/report`, { targetUserId: host.uid, reason: 'Spam', ...body });
+
+    assert.equal((await report(viewers[0])).status, 201);
+    const saved = await fsReadApp('reports', `${streamId}_${viewers[0].uid}`);
+    assert.deepEqual([saved?.reporterId, saved?.targetUserId, saved?.streamId, saved?.status], [viewers[0].uid, host.uid, streamId, 'pending'], 'in the admins\' list (app database)');
+    assert.equal((await fsRead('liveStreams', streamId)).reportCount, 1, 'counted on the live (live database)');
+    assert.equal((await report(viewers[0])).status, 409, 'only once per person');
+    assert.equal((await report(host)).status, 400, 'not your own live');
+    assert.equal((await report(viewers[1], { reason: 'Because' })).status, 400, 'a known reason only');
+    assert.equal((await call(viewers[1], 'POST', '/api/live/live_not-a-live/report', { reason: 'Spam' })).status, 404);
+    assert.equal((await call(null, 'POST', `/api/live/${streamId}/report`, { reason: 'Spam' })).status, 401);
+
+    assert.equal((await report(viewers[1])).status, 201);
+    assert.equal((await report(viewers[2])).status, 201);
+    const live = await fsRead('liveStreams', streamId);
+    assert.deepEqual([live.reportCount, live.underReview], [3, true], '3 reports: under review');
+
+    // Only admins resolve; dismissing the last open report takes the live off review.
+    const ids = viewers.map(who => `${streamId}_${who.uid}`);
+    assert.equal((await call(viewers[0], 'POST', `/api/live/reports/${ids[0]}/resolve`, { status: 'dismissed' })).status, 403);
+    const admin = await platformAdmin();
+    assert.equal((await call(admin, 'POST', `/api/live/reports/${ids[0]}/resolve`, { status: 'dismissed' })).status, 200);
+    assert.equal((await call(admin, 'POST', `/api/live/reports/${ids[1]}/resolve`, { status: 'reviewed' })).status, 200);
+    assert.equal((await fsRead('liveStreams', streamId)).underReview, true, 'one still open');
+    assert.equal((await call(admin, 'POST', `/api/live/reports/${ids[2]}/resolve`, { status: 'dismissed' })).status, 200);
+    assert.equal((await fsRead('liveStreams', streamId)).underReview, false, 'none open: off review');
+    assert.equal((await fsReadApp('reports', ids[0])).status, 'dismissed');
     await liveFn(host, 'end', { streamId });
   });
 });

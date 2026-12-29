@@ -162,7 +162,8 @@ export async function startStack({ web = false, env = {} } = {}) {
     const liveLog = fs.openSync(path.join(RUN, 'live-functions.log'), 'w');
     const liveFunctions = spawn(process.execPath, ['--import', path.join(ROOT, 'tests', 'harness', 'preload.mjs'), path.join(ROOT, 'tests', 'harness', 'liveFunctions.mjs'), liveFile, String(livePort)], {
       cwd: path.join(RUN, 'app'), stdio: ['ignore', liveLog, liveLog],
-      env: { ...process.env, NODE_ENV: 'production', CORS_ORIGIN: webUrl, ...testEnv, ...env }
+      // Lives in (default) like production's Vercel; follows, account blocks and Live-tab notices in the app's database.
+      env: { ...process.env, NODE_ENV: 'production', CORS_ORIGIN: webUrl, ...testEnv, APP_FIREBASE_DATABASE_ID: APP_DB, ...env }
     });
     children.push(liveFunctions);
   }

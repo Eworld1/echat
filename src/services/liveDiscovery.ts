@@ -10,7 +10,6 @@ import {
   onSnapshot,
   orderBy,
   query,
-  runTransaction,
   setDoc,
   updateDoc,
   where,
@@ -422,17 +421,8 @@ export async function reportLiveTarget(input: { reporterId: string; targetUserId
     });
     return;
   }
-  const reportRef = doc(db, 'reports', pairId(streamId, reporterId));
-  const streamRef = doc(db, 'liveStreams', streamId);
-  await runTransaction(db, async transaction => {
-    const [report, stream] = await Promise.all([transaction.get(reportRef), transaction.get(streamRef)]);
-    if (report.exists()) throw new Error('You have already reported this live.');
-    if (!stream.exists()) throw new Error('This live stream is no longer available.');
-    const data = stream.data();
-    const reportCount = Number(data.reportCount || 0) + 1;
-    transaction.set(reportRef, { reporterId, targetUserId, streamId, reason, status: 'pending', createdAt: Date.now() });
-    transaction.update(streamRef, { reportCount, underReview: reportCount >= 3 });
-  });
+  // Through the Echat server: the live is in the live database and the admins' report list in the app's one.
+  await api.reportLive(streamId, targetUserId, reason);
 }
 
 /* ------------------------------------------------------------------ live chat
@@ -613,16 +603,8 @@ export function listenAdminLiveReports(onReports: (reports: Array<{ id: string; 
 }
 
 export async function resolveLiveReport(reportId: string, status: 'reviewed' | 'dismissed'): Promise<void> {
-  const reportRef = doc(db, 'reports', reportId);
-  const report = await getDoc(reportRef);
-  const streamId = report.data()?.streamId;
-  await updateDoc(reportRef, { status, reviewedAt: Date.now() });
-  if (status === 'dismissed' && typeof streamId === 'string' && streamId) {
-    const pending = await getDocs(query(collection(db, 'reports'), where('streamId', '==', streamId)));
-    if (!pending.docs.some(item => item.id !== reportId && item.data().status === 'pending')) {
-      await updateDoc(doc(db, 'liveStreams', streamId), { underReview: false, reviewedAt: Date.now() });
-    }
-  }
+  // Through the Echat server (admins only): the report is in the app's database, the live in the live database.
+  await api.resolveLiveReport(reportId, status);
 }
 
 export async function banLiveUser(userId: string): Promise<void> {

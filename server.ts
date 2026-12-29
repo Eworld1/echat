@@ -6069,6 +6069,67 @@ app.post('/api/live/:streamId/comments/:commentId/report', async (req: Request, 
   } catch (error) { liveChatFail(req, res, error, authUser.id, 'Could not send the report. Please try again.'); }
 });
 
+/**
+ * Report a live (the host) to the Echat admins. The live is in the live database and the reports list the admins
+ * read is in the app's database; Firestore rules can't check one against the other, so this is done here.
+ * One report per person per live; 3 reports put the live under review.
+ */
+const LIVE_REPORT_REASONS = ['Spam', 'Harassment', 'Inappropriate / Sexual Content', 'Violence', 'False Information'];
+app.post('/api/live/:streamId/report', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  if (!firestore || !liveFirestore) return res.status(503).json({ error: 'Reports are not available right now. Please try again.' });
+  try {
+    const streamId = String(req.params.streamId).slice(0, 128);
+    const reason = String((req.body || {}).reason || '');
+    if (!LIVE_REPORT_REASONS.includes(reason)) return res.status(400).json({ error: 'Choose why you are reporting.' });
+    const streamRef = liveFirestore.collection('liveStreams').doc(streamId);
+    const stream = await streamRef.get();
+    if (!/^[\w-]{1,128}$/.test(streamId) || !stream.exists) return res.status(404).json({ error: 'This live stream is no longer available.', code: 'live-not-found' });
+    const hostId = String(stream.get('hostId') || '');
+    const ids = await liveIdsOf(req, authUser);
+    const target = String((req.body || {}).targetUserId || hostId);
+    if (!hostId || target !== hostId || ids.includes(hostId)) return res.status(400).json({ error: 'This report could not be submitted.' });
+    const reporterId = (await firebaseUidOf(req)) || authUser.id;
+    try {
+      await firestore.collection('reports').doc(`${streamId}_${reporterId}`).create({ reporterId, targetUserId: hostId, streamId, reason, status: 'pending', createdAt: Date.now() });
+    } catch (error) {
+      if ((error as { code?: number }).code === 6) return res.status(409).json({ error: 'You have already reported this live.' });
+      throw error;
+    }
+    await liveFirestore.runTransaction(async tx => {
+      const reportCount = Number((await tx.get(streamRef)).get('reportCount') || 0) + 1;
+      tx.update(streamRef, { reportCount, underReview: reportCount >= 3 });
+    });
+    res.status(201).json({ success: true });
+  } catch (error) { liveChatFail(req, res, error, authUser.id, 'This report could not be submitted.'); }
+});
+
+/** Admins: mark a live report reviewed / dismissed. Dismissing the last open one takes the live off review. */
+app.post('/api/live/reports/:reportId/resolve', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  if (!isLiveAdmin(authUser)) return res.status(403).json({ error: 'Only Echat admins can do this.' });
+  if (!firestore || !liveFirestore) return res.status(503).json({ error: 'Reports are not available right now. Please try again.' });
+  try {
+    const status = String((req.body || {}).status || '');
+    if (status !== 'reviewed' && status !== 'dismissed') return res.status(400).json({ error: 'Choose reviewed or dismissed.' });
+    const reportRef = firestore.collection('reports').doc(String(req.params.reportId).slice(0, 300));
+    const report = await reportRef.get();
+    if (!report.exists) return res.status(404).json({ error: 'That report was not found.' });
+    await reportRef.update({ status, reviewedAt: Date.now() });
+    const streamId = report.get('streamId');
+    if (status === 'dismissed' && typeof streamId === 'string' && streamId) {
+      const others = await firestore.collection('reports').where('streamId', '==', streamId).get();
+      if (!others.docs.some(item => item.id !== report.id && item.get('status') === 'pending')) {
+        const streamRef = liveFirestore.collection('liveStreams').doc(streamId);
+        if ((await streamRef.get()).exists) await streamRef.update({ underReview: false, reviewedAt: Date.now() });
+      }
+    }
+    res.json({ success: true });
+  } catch (error) { liveChatFail(req, res, error, authUser.id, 'Could not update the report. Please try again.'); }
+});
+
 app.post('/api/live/reaction', (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });

@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { call, newAccount, sleep, stack, waitFor } from '../harness/client.mjs';
 import {
-  DESKTOP, LIVE_BROWSER_SKIP, PHONE, SHOTS, approveCreator, bodyText, clickText, fsMerge, fsRead, goLive, goLiveFromScreen, liveFn, login, openBrowser, startLocalLiveKit
+  DESKTOP, LIVE_BROWSER_SKIP, PHONE, SHOTS, approveCreator, bodyText, clickText, fsMerge, fsMergeApp, fsRead, goLive, goLiveFromScreen, liveFn, login, openBrowser, startLocalLiveKit
 } from '../harness/liveBrowser.mjs';
 
 const near = (value, expected, slack = 8000) => value >= expected - 500 && value <= expected + slack;
@@ -45,8 +45,8 @@ describe('Echat Live stage 4: honest numbers and the host\'s people lists (Go Li
     }
     assert.equal((await liveFn(kofi, 'like', { streamId, value: 1 })).status, 200);
     assert.equal((await liveFn(ama, 'room', { streamId, action: 'share' })).status, 200);
-    await fsMerge('followers', `${fatu.uid}_${host.uid}`, { followerId: fatu.uid, followingId: host.uid, createdAt: Date.now() });
-    await fsMerge('followers', `${kofi.uid}_${host.uid}`, { followerId: kofi.uid, followingId: host.uid, createdAt: live0.startedAt - 3_600_000 });
+    await fsMergeApp('followers', `${fatu.uid}_${host.uid}`, { followerId: fatu.uid, followingId: host.uid, createdAt: Date.now() });
+    await fsMergeApp('followers', `${kofi.uid}_${host.uid}`, { followerId: kofi.uid, followingId: host.uid, createdAt: live0.startedAt - 3_600_000 });
 
     const { status, json } = await liveFn(host, `stats?streamId=${streamId}`);
     assert.equal(status, 200, JSON.stringify(json));

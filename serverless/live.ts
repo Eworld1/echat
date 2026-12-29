@@ -37,9 +37,15 @@ export function handleLiveOptions(req: ApiRequest, res: ApiResponse): boolean {
 
 const projectId = (process.env.FIREBASE_PROJECT_ID || 'echat-studio-6e215').trim();
 const databaseId = (process.env.FIREBASE_DATABASE_ID || 'ai-studio-echat-134f096e-b18d-4bb7-870d-d4f7fa96d17d').trim();
+/**
+ * The app's own database (follows, account blocks, Live-tab notices, reports): the website and the Echat server
+ * save them there. Lives stay in FIREBASE_DATABASE_ID. Same instance when both ids are the same.
+ */
+const appDatabaseId = (process.env.APP_FIREBASE_DATABASE_ID || 'ai-studio-echat-134f096e-b18d-4bb7-870d-d4f7fa96d17d').trim();
 const rawCredential = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim() || '';
 let adminApp: App | null = null;
 let firestoreInstance: Firestore | null = null;
+let appFirestoreInstance: Firestore | null = null;
 if (rawCredential) {
   try {
     const parsed = JSON.parse(rawCredential.startsWith('{') ? rawCredential : Buffer.from(rawCredential, 'base64').toString('utf8'));
@@ -48,6 +54,7 @@ if (rawCredential) {
     const appName = 'echat-vercel-live-service-account';
     adminApp = appSdk.getApps().find(app => app.name === appName) || appSdk.initializeApp({ projectId, credential: appSdk.cert(parsed) }, appName);
     firestoreInstance = firestoreSdk.getFirestore(adminApp, databaseId);
+    appFirestoreInstance = appDatabaseId === databaseId ? firestoreInstance : firestoreSdk.getFirestore(adminApp, appDatabaseId);
   } catch (error) {
     console.warn('[Vercel Live API] FIREBASE_SERVICE_ACCOUNT_JSON is invalid; Firestore live APIs will return a configuration error.', error instanceof Error ? error.message : error);
   }
@@ -274,18 +281,24 @@ export async function notifyLiveAudience(host: { uid: string; name: string }, st
     tx.set(noticeRef, { at: now, streamId });
     return true;
   });
-  const [followers, blocksByHost, blocksAgainstHost] = await Promise.all([
-    announceFollowers ? database.collection('followers').where('followingId', '==', host.uid).limit(1000).get().then(result => result.docs.map(item => String(item.get('followerId') || ''))) : Promise.resolve([] as string[]),
-    database.collection('blocks').where('blockerId', '==', host.uid).get(),
-    database.collection('blocks').where('blockedId', '==', host.uid).get()
+  // Follows and account blocks are saved by the app in its own database; bans made in a live are in the live
+  // database. The Live tab reads its notices from the app's database, so they are written there.
+  const appDatabase = requireAppFirestore();
+  const blockDatabases = appDatabase === database ? [database] : [database, appDatabase];
+  const [followers, ...blockLists] = await Promise.all([
+    announceFollowers ? appDatabase.collection('followers').where('followingId', '==', host.uid).limit(1000).get().then(result => result.docs.map(item => String(item.get('followerId') || ''))) : Promise.resolve([] as string[]),
+    ...blockDatabases.flatMap(store => [
+      store.collection('blocks').where('blockerId', '==', host.uid).get().then(result => result.docs.map(item => String(item.get('blockedId') || ''))),
+      store.collection('blocks').where('blockedId', '==', host.uid).get().then(result => result.docs.map(item => String(item.get('blockerId') || '')))
+    ])
   ]);
-  const blocked = new Set([...blocksByHost.docs.map(item => String(item.get('blockedId') || '')), ...blocksAgainstHost.docs.map(item => String(item.get('blockerId') || ''))]);
+  const blocked = new Set(blockLists.flat());
   const audience = [...new Set([...followers, ...reminderIds])].filter(id => id && id !== host.uid && !blocked.has(id));
   for (let start = 0; start < audience.length; start += 400) {
-    const batch = database.batch();
+    const batch = appDatabase.batch();
     for (const userId of audience.slice(start, start + 400)) {
       // One id per person per live: a retried request overwrites instead of adding a second notice.
-      batch.set(database.collection('notifications').doc(`live_${streamId}_${userId}`.slice(0, 1400)), { userId, actorId: host.uid, type: 'live_stream', targetId: streamId, message: `${host.name} is live: ${title}`, read: false, createdAt: now });
+      batch.set(appDatabase.collection('notifications').doc(`live_${streamId}_${userId}`.slice(0, 1400)), { userId, actorId: host.uid, type: 'live_stream', targetId: streamId, message: `${host.name} is live: ${title}`, read: false, createdAt: now });
     }
     await batch.commit();
   }
@@ -365,7 +378,8 @@ export async function computeLiveStats(streamId: string, live: DocumentData): Pr
     ref.collection('comments').count().get(),
     ref.collection('comments').where('held', '==', true).count().get(),
     live.hostId
-      ? database.collection('followers').where('followingId', '==', String(live.hostId)).where('createdAt', '>=', startedAt).where('createdAt', '<=', until).count().get()
+      // Follows are saved in the app's database (the Follow button).
+      ? requireAppFirestore().collection('followers').where('followingId', '==', String(live.hostId)).where('createdAt', '>=', startedAt).where('createdAt', '<=', until).count().get()
         .then(result => result.data().count as number)
         .catch(error => { console.warn('[Vercel Live API] new followers count failed (index missing?)', error instanceof Error ? error.message : error); return null; })
       : Promise.resolve(0),
@@ -496,6 +510,11 @@ export function hostLiveToStream(hostId: string, data: Record<string, any>) {
 function requireFirestore(): Firestore {
   if (!firestoreInstance) throw Object.assign(new Error('Firebase Admin is not configured. Set FIREBASE_SERVICE_ACCOUNT_JSON for live stream storage.'), { status: 503, code: 'firebase-admin-not-configured' });
   return firestoreInstance;
+}
+/** The app's own database (follows, account blocks, Live-tab notices). */
+function requireAppFirestore(): Firestore {
+  requireFirestore();
+  return appFirestoreInstance as Firestore;
 }
 // Lazy proxies keep missing production secrets from crashing module initialization/build.
 const firestore = new Proxy({} as Firestore, {

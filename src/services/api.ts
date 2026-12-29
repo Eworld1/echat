@@ -1705,6 +1705,18 @@ export const api = {
     await readResponse(res, 'Could not send the report. Please try again.');
   },
 
+  /** Report a live (its host) to the Echat admins: one report per person per live. */
+  async reportLive(streamId: string, targetUserId: string, reason: string): Promise<void> {
+    const res = await fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/report`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ targetUserId, reason }) });
+    await readResponse(res, 'This report could not be submitted.');
+  },
+
+  /** Admins: mark a live report reviewed or dismissed. */
+  async resolveLiveReport(reportId: string, status: 'reviewed' | 'dismissed'): Promise<void> {
+    const res = await fetch(apiUrl(`/api/live/reports/${encodeURIComponent(reportId)}/resolve`), { method: 'POST', headers: getHeaders(), body: JSON.stringify({ status }) });
+    await readResponse(res, 'Could not update the report. Please try again.');
+  },
+
   /** Host only: the live's real numbers (and, with people, who is watching / banned / timed out). */
   async liveStats(streamId: string, people = false): Promise<{ stats: LiveStats; people?: LivePeople }> {
     const res = await fetch(apiUrl(`/api/live/stats?streamId=${encodeURIComponent(streamId)}${people ? '&people=1' : ''}`), { headers: await getVercelLiveHeaders(), cache: 'no-store' });

@@ -37,6 +37,12 @@ export const fsRead = async (collection, id) => {
   if (res.status !== 200) return null;
   return fromValue({ mapValue: (await res.json()) });
 };
+/** Read from the app's own database (Live-tab notices, reports, follows). */
+export const fsReadApp = async (collection, id) => {
+  const res = await fetch(`${FS_APP}/${collection}/${id}`, { headers: { authorization: 'Bearer owner' } });
+  if (res.status !== 200) return null;
+  return fromValue({ mapValue: (await res.json()) });
+};
 /** Call a Go Live function (Vercel in production, the local stand-in here). GET when there is no body. */
 export const liveFn = async (account, route, body) => {
   const res = await fetch(`${stack.webUrl}/api/live/${route}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...(account ? { 'x-firebase-id-token': tokenFor(account) } : {}), origin: stack.webUrl }, ...(body ? { body: JSON.stringify(body) } : {}) });
