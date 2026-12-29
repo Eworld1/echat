@@ -1006,7 +1006,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
             {/* New comments float over the video (Facebook / TikTok Live style), 5 s each */}
             {layout === 'portrait'
               ? <LiveCommentOverlay comments={visibleComments} hostId={currentStream.hostId} max={5} className="bottom-[calc(4.25rem+env(safe-area-inset-bottom))]" />
-              : !(layout === 'landscape' && commentsOpen) && <LiveFloatingComments comments={visibleComments} hostId={currentStream.hostId} max={4} />}
+              : !(layout === 'landscape' && commentsOpen) && <LiveFloatingComments comments={visibleComments} hostId={currentStream.hostId} max={5} />}
             {layout === 'portrait' && room?.pinned && <div className="absolute inset-x-3 z-30 overflow-hidden rounded-lg bg-black/60" style={{ top: 'calc(max(0.5rem, env(safe-area-inset-top)) + 2.5rem)' }} onClick={event => event.stopPropagation()}><PinnedBar room={room} canModerate={isModerator} onUnpin={() => roomAction('unpin')} /></div>}
 
             {/* ===== CONTROLS (auto-hide after 3 s, tap to show) ===== */}
