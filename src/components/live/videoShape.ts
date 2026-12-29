@@ -7,9 +7,19 @@ import { useEffect, useState, type CSSProperties, type RefObject } from 'react';
  * empty borders), and nothing is ever stretched.
  */
 
-/** A phone or tablet held upright (computers keep the usual 16:9 camera). */
-export const isUprightDevice = (): boolean =>
-  typeof window !== 'undefined' && Boolean(window.matchMedia?.('(orientation: portrait) and (pointer: coarse)').matches);
+/**
+ * A phone or tablet held upright (computers keep the usual 16:9 camera). From the phone's real orientation, NOT the
+ * page's shape: the on-screen keyboard (typing a title or a comment) makes the page wider than tall, and that must
+ * never turn the camera sideways (it cropped the host's face for viewers).
+ */
+export const isUprightDevice = (): boolean => {
+  if (typeof window === 'undefined' || !window.matchMedia?.('(pointer: coarse)').matches) return false;
+  const type = typeof screen !== 'undefined' ? screen.orientation?.type : undefined;
+  if (type) return type.startsWith('portrait');
+  const angle = (window as Window & { orientation?: number }).orientation; // older iPhones
+  if (typeof angle === 'number') return angle === 0 || angle === 180;
+  return typeof screen !== 'undefined' ? screen.height >= screen.width : true;
+};
 
 /** The camera size to ask for: the quality's long side along the phone's long side. */
 export function cameraSize(dims: { width: number; height: number }, upright = isUprightDevice()): { width: number; height: number } {
@@ -58,12 +68,12 @@ export function useVideoAspect(ref: RefObject<HTMLVideoElement | null>, fallback
 export function useUpright(): boolean {
   const [upright, setUpright] = useState(isUprightDevice);
   useEffect(() => {
-    const query = window.matchMedia?.('(orientation: portrait) and (pointer: coarse)');
-    if (!query) return;
-    const change = () => setUpright(query.matches);
-    query.addEventListener?.('change', change);
+    const change = () => setUpright(isUprightDevice());
+    const orientation = typeof screen !== 'undefined' ? screen.orientation : undefined;
+    orientation?.addEventListener?.('change', change);
     window.addEventListener('orientationchange', change);
-    return () => { query.removeEventListener?.('change', change); window.removeEventListener('orientationchange', change); };
+    window.addEventListener('resize', change); // cheap: the value only changes when the phone turns
+    return () => { orientation?.removeEventListener?.('change', change); window.removeEventListener('orientationchange', change); window.removeEventListener('resize', change); };
   }, []);
   return upright;
 }

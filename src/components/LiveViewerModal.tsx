@@ -23,7 +23,7 @@ import { LiveUserActions } from './LiveUserActions';
 import { isLowDataMode } from '../services/lowData';
 import { Ban, Bookmark, Clock, Flag, ChevronDown, CircleDollarSign, Gift, HelpCircle, Maximize, MessageSquareOff, Minimize, MoreVertical, Pause, Pin, Play, RotateCw, Settings2, ShoppingBag, ThumbsDown, Trash2, Video as VideoIcon } from 'lucide-react';
 import { ConnectionQuality, ParticipantEvent, Room, RoomEvent, Track, VideoQuality } from 'livekit-client';
-import { videoBoxStyle } from './live/videoShape';
+import { isUprightDevice, videoBoxStyle } from './live/videoShape';
 import {
   X,
   Users,
@@ -249,7 +249,9 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     const landscapeQuery = window.matchMedia('(orientation: landscape) and (max-height: 540px)');
     const wideQuery = window.matchMedia('(min-width: 768px)');
     const update = () => {
-      const next = landscapeQuery.matches ? 'landscape' : wideQuery.matches ? 'desktop' : 'portrait';
+      // A phone held upright stays upright even when the keyboard (typing a comment) makes the page wide and short.
+      const sideways = landscapeQuery.matches && !(window.matchMedia('(pointer: coarse)').matches && isUprightDevice());
+      const next = sideways ? 'landscape' : wideQuery.matches ? 'desktop' : 'portrait';
       const previous = layoutRef.current;
       if (next === previous) return;
       layoutRef.current = next;
@@ -271,6 +273,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     landscapeQuery.addEventListener('change', update);
     wideQuery.addEventListener('change', update);
     window.addEventListener('orientationchange', update);
+    screen.orientation?.addEventListener?.('change', update);
     // Some browsers skip media-query change events during quick rotations; resize always fires.
     window.addEventListener('resize', update);
     const onFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -279,6 +282,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       landscapeQuery.removeEventListener('change', update);
       wideQuery.removeEventListener('change', update);
       window.removeEventListener('orientationchange', update);
+      screen.orientation?.removeEventListener?.('change', update);
       window.removeEventListener('resize', update);
       document.removeEventListener('fullscreenchange', onFullscreen);
     };

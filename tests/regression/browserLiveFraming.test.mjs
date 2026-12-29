@@ -13,6 +13,8 @@ import { newAccount, sleep, stack, waitFor } from '../harness/client.mjs';
 import { DESKTOP, LIVE_BROWSER_SKIP, PHONE, SHOTS, approveCreator, bodyText, goLiveFromScreen, login, openBrowser, startLocalLiveKit } from '../harness/liveBrowser.mjs';
 
 const PHONE_SIDEWAYS = { width: 844, height: 390, isMobile: true, hasTouch: true, isLandscape: true };
+// The phone still upright, but the on-screen keyboard is open: the page is wider than tall.
+const PHONE_KEYBOARD = { width: 390, height: 300, isMobile: true, hasTouch: true };
 const SMALL_ANDROID = { width: 360, height: 640, isMobile: true, hasTouch: true };
 
 /** The host's camera as captured (what is sent to viewers). */
@@ -66,7 +68,23 @@ describe('Echat Live camera framing: upright and sideways, host and viewers (rea
       await login(H.page, host, H.logs);
       await approveCreator(host);
       assert.equal(await H.page.evaluate(() => matchMedia('(orientation: portrait) and (pointer: coarse)').matches), true, 'an upright phone');
-      await goLiveFromScreen(H, host, 'Framing live', 'live-framing-golive-fail');
+      // Setup step 2 (camera preview): the same upright framing as the live screen, as big as the screen allows.
+      let setupBox = null;
+      await goLiveFromScreen(H, host, 'Framing live', 'live-framing-golive-fail', async step => {
+        if (step === 1) {
+          // Typing the title: the keyboard makes the page wide and short. The camera must stay upright.
+          await H.page.setViewport(PHONE_KEYBOARD);
+          await sleep(1500);
+          await H.page.setViewport(PHONE);
+          await sleep(500);
+          return;
+        }
+        if (step !== 2) return;
+        assert.ok(await waitFor(async () => { setupBox = await boxOf(H.page, '[data-testid=live-setup-video-box]'); return setupBox?.videoAspect > 0 && setupBox.videoAspect < 1 && emptyShare(setupBox) < 0.04; }, 10000), `setup preview has the upright shape: ${JSON.stringify(setupBox)}`);
+        assert.equal(setupBox.fit, 'contain');
+        assert.ok(setupBox.height >= setupBox.screenH * 0.5, `setup preview uses the screen: ${Math.round(setupBox.height)} of ${setupBox.screenH}`);
+        await H.page.screenshot({ path: path.join(SHOTS, 'live-framing-setup-upright.png') });
+      });
       assert.ok(await waitFor(async () => { const cam = await hostCamera(H.page); return cam.width > 0 && cam.height > cam.width; }, 15000), `the camera is upright (${JSON.stringify(await hostCamera(H.page))})`);
       const firstCamera = await hostCamera(H.page);
       let hostBox = null;
@@ -75,6 +93,15 @@ describe('Echat Live camera framing: upright and sideways, host and viewers (rea
       assert.ok(hostBox.height > hostBox.width, 'an upright box on the upright phone');
       assert.ok(await H.page.$eval('[aria-label="Flip camera"]', el => el.getBoundingClientRect().bottom <= innerHeight), 'the host\'s camera buttons stay on screen under the video');
       await H.page.screenshot({ path: path.join(SHOTS, 'live-framing-host-upright.png') });
+
+      // 1b. The host types with the keyboard open during the live: the camera stays upright (it used to turn sideways
+      // and crop the face for viewers), the same camera, the live goes on.
+      await H.page.setViewport(PHONE_KEYBOARD);
+      await sleep(2500);
+      const typing = await hostCamera(H.page);
+      assert.ok(typing.height > typing.width, `still upright with the keyboard open (${JSON.stringify(typing)})`);
+      assert.equal(typing.id, firstCamera.id, 'the same camera');
+      await H.page.setViewport(PHONE);
 
       // 2. A viewer on an upright phone: the host's upright video uses the screen.
       await login(V.page, viewer, V.logs);
@@ -85,6 +112,13 @@ describe('Echat Live camera framing: upright and sideways, host and viewers (rea
       assert.equal(box.fit, 'contain', 'never cropped, never stretched');
       assert.ok(box.height >= box.screenH * 0.6, `uses the screen: ${Math.round(box.height)} of ${box.screenH} px high`);
       await V.page.screenshot({ path: path.join(SHOTS, 'live-framing-viewer-upright.png') });
+
+      // 2b. The viewer types a comment (keyboard open): still the upright screen, not the sideways one.
+      await V.page.setViewport(PHONE_KEYBOARD);
+      await sleep(1500);
+      assert.equal(await V.page.$('[aria-label="Show chat"], [aria-label="Hide chat"]'), null, 'stays in the upright layout with the keyboard open');
+      await V.page.setViewport(PHONE);
+      await sleep(800);
 
       // 3. The viewer turns the phone sideways: as big as the screen allows, the whole picture, still moving.
       await V.page.setViewport(PHONE_SIDEWAYS);

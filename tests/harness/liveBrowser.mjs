@@ -135,7 +135,8 @@ export async function approveCreator(host) {
 }
 
 /** From the home page: Go Live → setup (title, Freetown) → GO LIVE NOW → the studio. Returns the streamId. */
-export async function goLiveFromScreen(side, host, title, shot = 'live-golive-fail') {
+/** `onStep(step)` (optional) runs on setup steps 1, 2 and 3, before going on. */
+export async function goLiveFromScreen(side, host, title, shot = 'live-golive-fail', onStep = null) {
   const { page, logs } = side;
   await page.reload({ waitUntil: 'domcontentloaded' });
   assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=composer-live]')), 25000), 'home with Go Live');
@@ -146,7 +147,8 @@ export async function goLiveFromScreen(side, host, title, shot = 'live-golive-fa
   await page.type('[aria-label="Live title"]', title);
   await closePrompts(page);
   await clickText(page, /^Freetown$/);
-  for (let i = 0; i < 2; i++) { assert.ok(await clickText(page, /^Next$/), 'Next'); await sleep(400); }
+  if (onStep) await onStep(1);
+  for (let i = 0; i < 2; i++) { assert.ok(await clickText(page, /^Next$/), 'Next'); await sleep(400); if (onStep) await onStep(i + 2); }
   assert.ok(await waitFor(async () => clickText(page, /^GO LIVE NOW$/), 10000), 'GO LIVE NOW');
   const studioOn = await waitFor(async () => Boolean(await page.$('[aria-label="Live Studio"]')), 30000);
   if (!studioOn) await page.screenshot({ path: path.join(SHOTS, `${shot}.png`) });
