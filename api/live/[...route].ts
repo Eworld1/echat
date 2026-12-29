@@ -18,7 +18,7 @@ import status from '../../serverless/live-routes/status.js';
 import { viewerPresence } from '../../serverless/live-routes/viewer.js';
 import watch from '../../serverless/live-routes/watch.js';
 import webhook from '../../serverless/live-routes/webhook.js';
-import { getOrCreateLiveStreamIngress, resetLiveStreamIngress } from '../../serverless/live-stream-key.js';
+import { auditStreamKeys, findLiveStreamIngress, getOrCreateLiveStreamIngress, resetLiveStreamIngress } from '../../serverless/live-stream-key.js';
 
 async function handleStreamKey(req: ApiRequest, res: ApiResponse, reset = false): Promise<void> {
   applyLiveCors(req, res);
@@ -30,6 +30,12 @@ async function handleStreamKey(req: ApiRequest, res: ApiResponse, reset = false)
   }
   try {
     const { user } = await verifyLiveUser(req);
+    // ?create=0: only show a key the person already has (opening the laptop page must not use up one of the
+    // project's few stream keys). Without it (the "Create stream key" button, older apps): make one if needed.
+    if (!reset && String(req.query?.create || '') === '0') {
+      const existing = await findLiveStreamIngress(user.uid);
+      return sendJson(res, 200, { success: true, ...(existing || { streamKey: '', serverUrl: '', ingestConfigured: false }) });
+    }
     const ingress = reset
       ? await resetLiveStreamIngress(user.uid)
       : await getOrCreateLiveStreamIngress(user.uid);
@@ -39,7 +45,28 @@ async function handleStreamKey(req: ApiRequest, res: ApiResponse, reset = false)
   }
 }
 
+/**
+ * GET/POST /api/live/stream-keys — Echat admins: every stream key (LiveKit ingress) in the project, which account
+ * it belongs to, whether it is streaming, and which are orphans. POST { action: 'remove-orphans' } deletes only
+ * those (see auditStreamKeys). Ids are shortened; keys are never sent.
+ */
+async function handleStreamKeyAudit(req: ApiRequest, res: ApiResponse): Promise<void> {
+  applyLiveCors(req, res);
+  res.setHeader('Cache-Control', 'no-store');
+  if (handleLiveOptions(req, res)) return;
+  if (req.method !== 'GET' && req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed', code: 'method-not-allowed' });
+  try {
+    const { user } = await verifyLiveUser(req);
+    if (!['admin', 'super_admin', 'developer'].includes(String(user.role)) && !user.isAdmin) return sendJson(res, 403, { error: 'Only Echat admins can see stream keys.', code: 'not-admin' });
+    const remove = req.method === 'POST' && (req.body as { action?: string } | undefined)?.action === 'remove-orphans';
+    return sendJson(res, 200, { success: true, ...(await auditStreamKeys(remove)) });
+  } catch (error) {
+    return handleError(res, error, 'stream-keys');
+  }
+}
+
 const handlers: Record<string, (req: ApiRequest, res: ApiResponse) => Promise<void>> = {
+  'stream-keys': handleStreamKeyAudit,
   auth,
   current,
   end,

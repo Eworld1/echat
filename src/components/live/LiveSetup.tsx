@@ -62,7 +62,9 @@ export const setupPayload = (data: LiveSetupData): LiveSetupPayload => ({
   streamType: data.streamType, quality: data.quality, latency: data.latency, features: data.features, productIds: data.features.shopping ? data.productIds : []
 });
 
-interface StreamKeyInfo { key: string; serverUrl: string; loading: boolean; error: string; notice: string; visible: boolean; onToggleVisible: () => void; onCopy: (value: string, label: string) => void; onRegenerate: () => void; onRetry: () => void }
+interface StreamKeyInfo { key: string; serverUrl: string; loading: boolean; error: string; notice: string; visible: boolean; onToggleVisible: () => void; onCopy: (value: string, label: string) => void; onRegenerate: () => void; onRetry: () => void;
+  /** No key yet (opening this page never makes one): show "Create my stream key". */
+  missing?: boolean; onCreate?: () => void }
 
 interface Props {
   userId: string;
@@ -393,7 +395,7 @@ export const LiveSetup: React.FC<Props> = props => {
     </div>
   );
 
-  const keyShown = streamKey.key ? (streamKey.visible ? streamKey.key : '•'.repeat(Math.min(20, streamKey.key.length))) : (streamKey.error ? 'Not loaded' : 'Loading…');
+  const keyShown = streamKey.key ? (streamKey.visible ? streamKey.key : '•'.repeat(Math.min(20, streamKey.key.length))) : (streamKey.error ? 'Not loaded' : streamKey.missing && !streamKey.loading ? 'No key yet' : 'Loading…');
   const laptop = (
     <div className="absolute inset-0 z-40 flex flex-col bg-white text-[#1A1A1A]" role="dialog" aria-label="Stream from Laptop" data-testid="live-laptop">
       <header className="flex items-center gap-2 border-b border-[#E4E6EB] px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -410,7 +412,7 @@ export const LiveSetup: React.FC<Props> = props => {
           <div>
             <p className="text-sm font-semibold">Server URL</p>
             <div className="mt-1 flex gap-2">
-              <code data-testid="live-laptop-server" className="flex min-w-0 flex-1 items-center gap-2 truncate rounded-lg border border-[#DADDE1] bg-[#F7F8FA] px-3 py-2.5 text-sm"><Link2 size={15} className="shrink-0 text-[#65676B]" /><span className="truncate">{streamKey.serverUrl || (streamKey.error ? 'Not loaded' : 'Loading…')}</span></code>
+              <code data-testid="live-laptop-server" className="flex min-w-0 flex-1 items-center gap-2 truncate rounded-lg border border-[#DADDE1] bg-[#F7F8FA] px-3 py-2.5 text-sm"><Link2 size={15} className="shrink-0 text-[#65676B]" /><span className="truncate">{streamKey.serverUrl || (streamKey.error ? 'Not loaded' : streamKey.missing && !streamKey.loading ? 'Shown after you create a key' : 'Loading…')}</span></code>
               <button type="button" onClick={() => streamKey.onCopy(streamKey.serverUrl, 'Server URL')} disabled={!streamKey.serverUrl} className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-[#0B5C3F] px-3 text-sm font-semibold text-white disabled:opacity-50"><Copy size={15} />Copy</button>
             </div>
           </div>
@@ -423,7 +425,9 @@ export const LiveSetup: React.FC<Props> = props => {
             </div>
             <p className="mt-1 text-xs text-[#65676B]">Keep your stream key private. Only you can see it. Anyone who has it can stream as you.</p>
           </div>
-          <button type="button" onClick={streamKey.onRegenerate} disabled={streamKey.loading || !streamKey.key} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#E41E3F] text-sm font-semibold text-[#E41E3F] disabled:opacity-50"><RefreshCw size={15} />Reset Key</button>
+          {streamKey.missing && !streamKey.key
+            ? <button type="button" data-testid="live-laptop-create" onClick={streamKey.onCreate} disabled={streamKey.loading} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#0B5C3F] text-sm font-semibold text-white disabled:opacity-50"><Link2 size={15} />Create my stream key</button>
+            : <button type="button" onClick={streamKey.onRegenerate} disabled={streamKey.loading || !streamKey.key} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#E41E3F] text-sm font-semibold text-[#E41E3F] disabled:opacity-50"><RefreshCw size={15} />Reset Key</button>}
           {streamKey.notice && <p role="status" className="text-sm font-semibold text-[#0B5C3F]">{streamKey.notice}</p>}
           {streamKey.error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#FFF4E5] px-3 py-2 text-sm">
             <span className="min-w-0 flex-1">{streamKey.error}</span>

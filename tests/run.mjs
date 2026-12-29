@@ -27,6 +27,8 @@ const TEST_ADMIN = { email: 'learning.admin@gmail.com', password: 'Test-Admin-On
 // Lesson files go to a local stand-in for Cloudflare R2 (never the real bucket).
 const fakeR2 = await startFakeR2();
 const fakeLiveKit = await startFakeLiveKit();
+// Tests read the stand-in's stream keys (ingresses) at FAKE_LIVEKIT_URL/__ingress.
+process.env.FAKE_LIVEKIT_URL = fakeLiveKit.url.replace(/^ws:/, 'http:');
 // Translation goes to a local stand-in for Google Cloud Translation (never the real one); tests read its calls.
 const fakeTranslate = await startFakeTranslate();
 process.env.FAKE_TRANSLATE_URL = fakeTranslate.url;

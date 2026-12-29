@@ -17,13 +17,49 @@ export const FAKE_LIVEKIT_KEYS = { LIVEKIT_API_KEY: 'APItestclasses', LIVEKIT_AP
 export async function startFakeLiveKit() {
   fs.rmSync(FORWARD_FILE, { force: true }); // never left on from an earlier run
   const verifier = new TokenVerifier(FAKE_LIVEKIT_KEYS.LIVEKIT_API_KEY, FAKE_LIVEKIT_KEYS.LIVEKIT_API_SECRET);
-  const state = { mode: 'ok', calls: [] };
+  const state = { mode: 'ok', calls: [], ingresses: [], ingressCalls: [] };
+  // LiveKit's free Build plan: at most 2 RTMP ingresses may exist in a project (streaming or not).
+  const INGRESS_LIMIT = 2;
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', chunk => chunks.push(chunk));
     req.on('end', async () => {
-      const method = (req.url || '').match(/^\/twirp\/livekit\.RoomService\/(\w+)$/)?.[1];
       const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+      // Tests read (GET) or set (POST, e.g. a leftover key, one "streaming") the stand-in's ingresses here.
+      if (req.url === '/__ingress') {
+        if (req.method === 'POST') { const body = JSON.parse(Buffer.concat(chunks).toString() || '{}'); if (Array.isArray(body.ingresses)) state.ingresses = body.ingresses; if (body.resetCalls) state.ingressCalls = []; }
+        return send(200, { ingresses: state.ingresses, calls: state.ingressCalls });
+      }
+      // The Ingress service (stream keys for OBS): handled here, never forwarded (a local LiveKit has no ingress).
+      const ingressMethod = (req.url || '').match(/^\/twirp\/livekit\.Ingress\/(\w+)$/)?.[1];
+      if (ingressMethod) {
+        const token = String(req.headers.authorization || '').replace(/^Bearer /, '');
+        try { await verifier.verify(token); } catch { return send(401, { code: 'unauthenticated', msg: 'invalid token' }); }
+        let body = {};
+        try { body = JSON.parse(Buffer.concat(chunks).toString() || '{}'); } catch { /* empty */ }
+        state.ingressCalls.push(ingressMethod);
+        if (ingressMethod === 'ListIngress') {
+          const roomName = body.roomName || body.room_name; const ingressId = body.ingressId || body.ingress_id;
+          return send(200, { items: state.ingresses.filter(item => (!roomName || item.roomName === roomName) && (!ingressId || item.ingressId === ingressId)) });
+        }
+        if (ingressMethod === 'CreateIngress') {
+          if (state.ingresses.length >= INGRESS_LIMIT) return send(400, { code: 'resource_exhausted', msg: 'total ingress object limit exceeded' });
+          const id = `IN_${Math.random().toString(36).slice(2, 14)}`;
+          const item = { ingressId: id, name: body.name, streamKey: `sk_${Math.random().toString(36).slice(2, 18)}`, url: 'rtmp://fake-ingress.test/x', inputType: 0, roomName: body.roomName || body.room_name, participantIdentity: body.participantIdentity || body.participant_identity, participantName: body.participantName || body.participant_name, state: { status: 0 } };
+          state.ingresses.push(item);
+          return send(200, item);
+        }
+        if (ingressMethod === 'UpdateIngress') return send(200, state.ingresses.find(item => item.ingressId === (body.ingressId || body.ingress_id)) || {});
+        if (ingressMethod === 'DeleteIngress') {
+          const id = body.ingressId || body.ingress_id;
+          const item = state.ingresses.find(entry => entry.ingressId === id);
+          if (!item) return send(404, { code: 'not_found', msg: 'ingress not found' });
+          state.ingresses = state.ingresses.filter(entry => entry !== item);
+          return send(200, item);
+        }
+        return send(404, { code: 'not_found', msg: 'unknown' });
+      }
+      const method = (req.url || '').match(/^\/twirp\/livekit\.RoomService\/(\w+)$/)?.[1];
       if (!method) return send(404, { code: 'not_found', msg: 'unknown' });
       const token = String(req.headers.authorization || '').replace(/^Bearer /, '');
       let grants;

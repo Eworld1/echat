@@ -100,8 +100,14 @@ describe('Echat Live camera framing: upright and sideways, host and viewers (rea
           // Stream from Laptop: a private page with the Server URL, the key (hidden), Copy, Show, Reset and the OBS steps.
           await H.page.$eval('[data-testid=live-setup-laptop]', el => el.click());
           assert.ok(await waitFor(async () => Boolean(await H.page.$('[data-testid=live-laptop]')), 5000), 'the laptop page opens');
+          // No key yet: opening the page makes none (each key is a LiveKit ingress; the free plan allows 2).
+          assert.ok(await waitFor(async () => (await H.page.$eval('[data-testid=live-laptop]', el => el.innerText)).includes('Create my stream key'), 10000), 'offers "Create my stream key"');
           const laptopText = await H.page.$eval('[data-testid=live-laptop]', el => el.innerText);
-          for (const words of ['Server URL', 'Stream Key', 'Reset Key', 'Use this key in OBS', 'Start Streaming', 'Keep your stream key private']) assert.ok(laptopText.includes(words), `laptop page shows "${words}"`);
+          for (const words of ['Server URL', 'Stream Key', 'Create my stream key', 'Use this key in OBS', 'Start Streaming', 'Keep your stream key private']) assert.ok(laptopText.includes(words), `laptop page shows "${words}"`);
+          if (process.env.FAKE_LIVEKIT_URL) {
+            const keys = (await (await fetch(`${process.env.FAKE_LIVEKIT_URL}/__ingress`)).json()).ingresses;
+            assert.ok(!keys.some(item => String(item.roomName).endsWith(host.uid)), 'opening the laptop page made no stream key');
+          }
           assert.ok(await H.page.$('[aria-label="Show stream key"], [aria-label="Hide stream key"]'), 'Show / Hide key');
           await H.page.screenshot({ path: path.join(SHOTS, 'live-framing-laptop-page.png') });
           await H.page.$eval('[data-testid=live-laptop] button[aria-label="Back"]', el => el.click());

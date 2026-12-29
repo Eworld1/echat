@@ -1733,12 +1733,21 @@ export const api = {
     return readResponse(res, 'Could not update the live');
   },
 
-  async getLiveStreamKey(): Promise<{ success: boolean; streamKey: string; serverUrl: string; ingestConfigured: boolean }> {
-    const res = await fetch(apiUrl('/api/live/stream-key'), {
+  /** create=false: only a key this person already has (empty if none); true: make one if needed. */
+  async getLiveStreamKey(create = true): Promise<{ success: boolean; streamKey: string; serverUrl: string; ingestConfigured: boolean }> {
+    const res = await fetch(apiUrl(`/api/live/stream-key${create ? '' : '?create=0'}`), {
       headers: await getVercelLiveHeaders(),
       cache: 'no-store'
     });
     return readResponse(res, 'Could not load your stream key');
+  },
+
+  /** Echat admins: the project's stream keys (LiveKit ingresses); remove=true deletes the orphans only. */
+  async liveStreamKeyAudit(remove = false): Promise<{ success: boolean; removed: number; limit: number; items: Array<{ id: string; ownerUid: string; ownerName: string; status: string; streaming: boolean; inUse: boolean; orphan: boolean; echat: boolean }> }> {
+    const res = await fetch(apiUrl('/api/live/stream-keys'), remove
+      ? { method: 'POST', headers: await getVercelLiveHeaders(), body: JSON.stringify({ action: 'remove-orphans' }) }
+      : { headers: await getVercelLiveHeaders(), cache: 'no-store' });
+    return readResponse(res, 'Could not load the stream keys');
   },
 
   async resetLiveStreamKey(): Promise<{ success: boolean; streamKey: string; serverUrl: string; ingestConfigured: boolean }> {

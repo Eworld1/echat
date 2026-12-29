@@ -141,6 +141,9 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   const [streamKey, setStreamKey] = useState('');
   const [streamKeyServerUrl, setStreamKeyServerUrl] = useState('');
   const [streamKeyIngestConfigured, setStreamKeyIngestConfigured] = useState(false);
+  /** This person has no stream key yet: one is made only when they tap "Create my stream key". */
+  const [streamKeyMissing, setStreamKeyMissing] = useState(false);
+  const createStreamKeyRef = useRef(false);
   const [streamKeyLoading, setStreamKeyLoading] = useState(false);
   const [streamKeyVisible, setStreamKeyVisible] = useState(false);
   const [streamKeyError, setStreamKeyError] = useState('');
@@ -510,9 +513,14 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     if (streamKeyLoadedForRef.current !== ownerId) { setStreamKey(''); setStreamKeyServerUrl(''); }
     setStreamKeyError('');
     setStreamKeyNotice('');
-    void api.getLiveStreamKey().then(result => {
+    // Opening the laptop page only shows a key the person already has: each key is a LiveKit ingress, and the
+    // free plan allows only 2 in the whole project. "Create my stream key" makes one.
+    const create = createStreamKeyRef.current;
+    createStreamKeyRef.current = false;
+    void api.getLiveStreamKey(create).then(result => {
       if (!active || streamKeyOwnerRef.current !== ownerId) return;
       streamKeyLoadedForRef.current = ownerId;
+      setStreamKeyMissing(!result.streamKey);
       setStreamKey(result.streamKey);
       setStreamKeyServerUrl(result.serverUrl);
       setStreamKeyIngestConfigured(result.ingestConfigured);
@@ -1494,7 +1502,8 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
           streamKey={{
             key: streamKey, serverUrl: streamKeyServerUrl, loading: streamKeyLoading, error: streamKeyError, notice: streamKeyNotice,
             visible: streamKeyVisible, onToggleVisible: () => setStreamKeyVisible(value => !value),
-            onCopy: (value, label) => void copyStreamValue(value, label), onRegenerate: handleResetStreamKey, onRetry: () => setStreamKeyRetry(value => value + 1)
+            onCopy: (value, label) => void copyStreamValue(value, label), onRegenerate: handleResetStreamKey, onRetry: () => setStreamKeyRetry(value => value + 1),
+            missing: streamKeyMissing, onCreate: () => { createStreamKeyRef.current = true; setStreamKeyRetry(value => value + 1); }
           }}
           onClose={onClose}
           onGoLive={goLiveFromSetup}
@@ -1816,11 +1825,13 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
                   <div>
                     <p className="text-xs font-bold text-slate-400">Stream key</p>
                     <div className="mt-1 flex gap-2">
-                      <code className="min-w-0 flex-1 truncate rounded-lg bg-slate-800 px-3 py-2.5 font-mono text-sm text-white">{streamKey ? (streamKeyVisible ? streamKey : '•'.repeat(Math.min(24, streamKey.length))) : (streamKeyLoading ? 'Loading…' : 'Not loaded')}</code>
+                      <code className="min-w-0 flex-1 truncate rounded-lg bg-slate-800 px-3 py-2.5 font-mono text-sm text-white">{streamKey ? (streamKeyVisible ? streamKey : '•'.repeat(Math.min(24, streamKey.length))) : (streamKeyLoading ? 'Loading…' : streamKeyMissing ? 'No key yet' : 'Not loaded')}</code>
                       <button type="button" disabled={!streamKey} onClick={() => setStreamKeyVisible(value => !value)} aria-label={streamKeyVisible ? 'Hide stream key' : 'Show stream key'} className="grid min-h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-700 hover:bg-slate-800 disabled:opacity-40">{streamKeyVisible ? <EyeOff size={15}/> : <Eye size={15}/>}</button>
                       <button type="button" disabled={!streamKey} onClick={() => void copyStreamValue(streamKey, 'Stream key')} className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 px-3 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"><Copy size={14}/>Copy Key</button>
                     </div>
-                    <button type="button" onClick={handleResetStreamKey} disabled={streamKeyLoading} className="mt-2 inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-700 px-3 text-xs font-bold text-slate-200 hover:bg-slate-800 disabled:opacity-50"><RotateCcw size={14}/>Reset Key</button>
+                    {streamKeyMissing && !streamKey
+                      ? <button type="button" onClick={() => { createStreamKeyRef.current = true; setStreamKeyRetry(value => value + 1); }} disabled={streamKeyLoading} className="mt-2 inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#0B5C3F] px-3 text-xs font-bold text-white disabled:opacity-50">Create my stream key</button>
+                      : <button type="button" onClick={handleResetStreamKey} disabled={streamKeyLoading} className="mt-2 inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-700 px-3 text-xs font-bold text-slate-200 hover:bg-slate-800 disabled:opacity-50"><RotateCcw size={14}/>Reset Key</button>}
                   </div>
                   {streamKeyError && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-800 p-3 text-xs text-amber-200">
                     <span className="min-w-0 flex-1">{streamKeyError}</span>
