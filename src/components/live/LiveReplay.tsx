@@ -2,7 +2,7 @@ import { shareableAvatar } from '../../services/myPrivacy';
 import React, { useEffect, useRef, useState } from 'react';
 import { collection, doc, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import { BarChart3, Download, Film, Play, Radio, Trash2, X } from 'lucide-react';
-import { db } from '../../services/firebase';
+import { db, liveDb } from '../../services/firebase';
 import { api } from '../../services/api';
 import { cloudinaryVideoPoster } from '../../services/upload';
 import { createReel, DEFAULT_EDIT, MAX_REEL_SECONDS } from '../../services/reels/reelsStore';
@@ -27,7 +27,7 @@ export function useLiveRecord(streamId: string): LiveRecord | null {
   const [live, setLive] = useState<LiveRecord | null>(null);
   useEffect(() => {
     if (!streamId) { setLive(null); return; }
-    return onSnapshot(doc(db, 'liveStreams', streamId), snapshot => setLive(snapshot.exists() ? { ...(snapshot.data() as Omit<LiveRecord, 'id'>), id: snapshot.id } : null), () => {});
+    return onSnapshot(doc(liveDb, 'liveStreams', streamId), snapshot => setLive(snapshot.exists() ? { ...(snapshot.data() as Omit<LiveRecord, 'id'>), id: snapshot.id } : null), () => {});
   }, [streamId]);
   return live;
 }
@@ -206,7 +206,7 @@ export function usePastLives(hostId: string, includePrivate: boolean): LiveRecor
   useEffect(() => {
     if (!hostId) { setItems([]); return; }
     let alive = true;
-    void getDocs(query(collection(db, 'liveStreams'), where('hostId', '==', hostId))).then(snapshot => {
+    void getDocs(query(collection(liveDb, 'liveStreams'), where('hostId', '==', hostId))).then(snapshot => {
       if (!alive) return;
       setItems(snapshot.docs.map(item => ({ ...(item.data() as Omit<LiveRecord, 'id'>), id: item.id }))
         .filter(live => !live.isActive && (includePrivate || (live.replay?.status === 'ready' && (live.visibility || 'public') === 'public')))

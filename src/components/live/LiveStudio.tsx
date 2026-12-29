@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { ArrowLeft, Ban, Check, Clock, Eye, HelpCircle, LayoutGrid, MessageCircle, Mic, MicOff, Pin, Radio, Reply, Search, Send, Shield, SwitchCamera, Trash2, UserPlus, Users, Video, VideoOff, X } from 'lucide-react';
 import type { LocalVideoTrack } from 'livekit-client';
-import { videoBoxStyle } from './videoShape';
+import { fitFor, useBoxSize, useCameraReport, videoBoxStyle } from './videoShape';
 import { db } from '../../services/firebase';
 import { api } from '../../services/api';
 import { addLiveComment, blockLiveViewer, deleteLiveComment, listenFollowerCount, timeoutLiveUser } from '../../services/liveDiscovery';
@@ -87,6 +87,10 @@ export const LiveStudio: React.FC<{
   /** Phones: the live fills the screen; the studio (chat tools, analytics, settings) opens over it. */
   const [studioOpen, setStudioOpen] = useState(false);
   const [stageDraft, setStageDraft] = useState('');
+  const stageBoxRef = useRef<HTMLDivElement | null>(null);
+  const stageSize = useBoxSize(stageBoxRef);
+  const stageFit = fitFor(previewAspect ?? 0, stageSize.width, stageSize.height);
+  const cameraReport = useCameraReport();
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
@@ -178,6 +182,12 @@ export const LiveStudio: React.FC<{
   const phoneToolsColumn = (
     <div className="space-y-3">
       <section className="overflow-hidden rounded-lg bg-[#1A1A1A] text-white">{healthBlock}{toolsBlock}</section>
+      {cameraReport && <section data-testid="live-camera-check" className="rounded-lg border border-[#DADDE1] bg-white p-3 text-xs">
+        <p className="text-sm font-semibold">Camera check</p>
+        <p className={`mt-1 font-semibold ${cameraReport.ok ? 'text-[#0B5C3F]' : 'text-[#E41E3F]'}`}>{cameraReport.ok ? 'Matches how the phone is held' : 'The camera did not turn to match the phone'}</p>
+        <p className="mt-1">{cameraReport.upright ? 'Upright' : 'Sideways'} ({cameraReport.orientation}) · frames {cameraReport.frames} · camera says {cameraReport.settings}</p>
+        <p className="mt-1 break-words text-[#65676B]">{cameraReport.steps.join(' · ')}</p>
+      </section>}
       <LiveDetailsCard streamId={streamId} hostId={host.id} title={live?.title || title} description={live?.description || ''} onMessage={onMessage} />
     </div>
   );
@@ -366,9 +376,9 @@ export const LiveStudio: React.FC<{
   // ===== Phones and small tablets: full-screen live (like Facebook / YouTube Live on a phone) =====
   if (!wide) {
     return (
-      <div className="ec-human fixed inset-0 z-50 overflow-hidden bg-black text-white" role="dialog" aria-label="Live Studio" data-testid="live-host-stage">
+      <div className="ec-human fixed inset-0 z-50 overflow-hidden bg-black text-white" role="dialog" aria-label="Live Studio" data-testid="live-host-stage" data-live-id={streamId}>
         {/* The camera fills the screen: upright 9:16, sideways 16:9, never cropped, never stretched */}
-        <div className="absolute inset-0" data-testid="live-host-video-box">
+        <div ref={stageBoxRef} className="group absolute inset-0" data-testid="live-host-video-box" data-fit={stageFit}>
           {preview}
           <GiftLayer comments={comments} room={room} />
           <QuestionOverlay room={room} />

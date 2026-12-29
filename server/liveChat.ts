@@ -64,7 +64,10 @@ export interface LiveChatAuthor {
 }
 
 export interface LiveChatDeps {
+  /** Echat Live's database: liveStreams/{id} (+ comments) and liveTimeouts, where the Go Live functions write. */
   firestore: Firestore | null;
+  /** The app's database: blocks and followers (the same as `firestore` when there is only one). */
+  appFirestore?: Firestore | null;
   limits: LiveChatLimits;
   /** Blocked in Echat itself (either direction). */
   isBlockedBetween: (a: string, b: string) => boolean;
@@ -147,22 +150,29 @@ export function createLiveChat(deps: LiveChatDeps) {
       if (!hostId || mod.hostId === hostId && unsubscribers.includes(mod.stop)) return;
       mod.stop();
       mod.hostId = hostId;
-      const byBlocker = new Set<string>();
-      const byBlocked = new Set<string>();
-      const loaded = { blocker: false, blocked: false, timeouts: false };
+      // Blocks in both databases: bans made in a live (the live's database, where the host lists and lifts
+      // them) and Echat-wide blocks (the app's database). Each list is kept per listener and joined.
+      const lists = new Map<string, Set<string>>();
+      const blockStores = [...new Set([database, deps.appFirestore || database])];
+      const needed = blockStores.length * 2;
+      let timeoutsLoaded = false;
       const update = () => {
-        if (loaded.blocker && loaded.blocked) mod.blocked = new Set([...byBlocker, ...byBlocked]);
-        if (loaded.blocker && loaded.blocked && loaded.timeouts) mod.ready = true;
+        if (lists.size === needed) mod.blocked = new Set([...lists.values()].flatMap(list => [...list]));
+        if (lists.size === needed && timeoutsLoaded) mod.ready = true;
         remember(room);
       };
       const failed = (what: string) => (error: unknown) => console.warn('[LiveChat] moderation listener stopped (last known list kept)', JSON.stringify({ streamId, what, ...describe(error) }));
-      const blocks = database.collection('blocks');
       const stops = [
-        blocks.where('blockerId', '==', hostId).onSnapshot(snapshot => { byBlocker.clear(); snapshot.docs.forEach(item => byBlocker.add(String(item.get('blockedId') || ''))); loaded.blocker = true; update(); }, failed('blocks-by-host')),
-        blocks.where('blockedId', '==', hostId).onSnapshot(snapshot => { byBlocked.clear(); snapshot.docs.forEach(item => byBlocked.add(String(item.get('blockerId') || ''))); loaded.blocked = true; update(); }, failed('blocks-of-host')),
+        ...blockStores.flatMap((store, index) => {
+          const blocks = store.collection('blocks');
+          return [
+            blocks.where('blockerId', '==', hostId).onSnapshot(snapshot => { lists.set(`by-host-${index}`, new Set(snapshot.docs.map(item => String(item.get('blockedId') || '')))); update(); }, failed('blocks-by-host')),
+            blocks.where('blockedId', '==', hostId).onSnapshot(snapshot => { lists.set(`of-host-${index}`, new Set(snapshot.docs.map(item => String(item.get('blockerId') || '')))); update(); }, failed('blocks-of-host'))
+          ];
+        }),
         database.collection('liveTimeouts').where('streamId', '==', streamId).onSnapshot(snapshot => {
           mod.timeouts = new Map(snapshot.docs.map(item => [String(item.get('userId') || ''), Number(item.get('expiresAt')) || 0]));
-          loaded.timeouts = true; update();
+          timeoutsLoaded = true; update();
         }, failed('timeouts'))
       ];
       mod.stop = () => stops.forEach(stop => stop());
@@ -303,13 +313,14 @@ export function createLiveChat(deps: LiveChatDeps) {
     const cached = checks.get(key);
     if (cached && now() - cached.at < CHECK_TTL_MS) return cached.problem;
     const database = deps.firestore!;
+    const app = deps.appFirestore || database;
     let problem: LiveChatError | null = null;
     try {
       const pairs = author.ids.flatMap(id => [`${hostId}_${id}`, `${id}_${hostId}`]);
       const [blocks, timeouts, follows] = await Promise.all([
-        database.getAll(...pairs.map(id => database.collection('blocks').doc(id))),
+        Promise.all([...new Set([database, app])].map(store => store.getAll(...pairs.map(id => store.collection('blocks').doc(id))))).then(all => all.flat()),
         database.getAll(...author.ids.map(id => database.collection('liveTimeouts').doc(`${streamId}_${id}`))),
-        subscribersOnly ? database.getAll(...author.ids.map(id => database.collection('followers').doc(`${id}_${hostId}`))) : Promise.resolve([])
+        subscribersOnly ? app.getAll(...author.ids.map(id => app.collection('followers').doc(`${id}_${hostId}`))) : Promise.resolve([])
       ]);
       const timeout = timeouts.find(item => item.exists && Number(item.get('expiresAt')) > now());
       if (blocks.some(item => item.exists)) problem = denied;

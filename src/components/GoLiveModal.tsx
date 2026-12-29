@@ -10,11 +10,12 @@ import { LiveStream, LiveComment, LiveCategory, LiveLocation } from '../types';
 import { addLiveComment, blockLiveViewer, deleteLiveComment, listenLiveComments, onLiveStreamNews, LIVE_LOCATIONS, timeoutLiveUser } from '../services/liveDiscovery';
 import { collection, query, where } from 'firebase/firestore';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { db } from '../services/firebase';
+import { liveDb } from '../services/firebase';
 import { LiveConfirm, LiveToast } from './live/LiveConfirm';
 import { LiveHostTools, useLiveRoomDoc } from './live/LiveHostTools';
 import { LiveStudio, type StreamHealth } from './live/LiveStudio';
-import { cameraSize, shapeOf, useUpright, useVideoAspect } from './live/videoShape';
+import { cameraSize, fitCameraShape, fitFor, shapeOf, useUpright, useVideoAspect, useWindowSize, type CameraReport } from './live/videoShape';
+import { noteIssue } from '../services/diag';
 import { LiveEndSummary, type ReplayProgress } from './live/LiveReplay';
 import { LiveReplayRecorder, canRecordReplay } from '../services/liveRecorder';
 import { cloudinaryVideoPoster } from '../services/upload';
@@ -237,6 +238,15 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
 
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
   /** The live screen's <video>: whenever it is (re)created (phone turned, studio opened), it gets the camera at once. */
+  /** Measure the camera's real frames and make them match how the phone is held (see fitCameraShape). */
+  const checkCameraShape = useCallback((track: MediaStreamTrack | undefined, upright?: boolean) => {
+    if (!track || track.kind !== 'video') return;
+    void fitCameraShape(track, QUALITY_DIMENSIONS[videoQualityRef.current], upright).then((report: CameraReport | null) => {
+      if (!report) return;
+      // Numbers only (no names, no ids): to the Echat developer log, so real-phone results can be read there too.
+      noteIssue({ feature: 'live-camera', op: 'shape', outcome: report.ok ? 'recovered' : 'failed', detail: `${report.upright ? 'upright' : 'sideways'} ${report.orientation}; frames ${report.frames}; settings ${report.settings}; ${report.steps.join(' | ')}` });
+    }).catch(() => {});
+  }, []);
   const attachLivePreview = useCallback((el: HTMLVideoElement | null) => {
     videoPreviewRef.current = el;
     const stream = mediaStreamRef.current;
@@ -444,6 +454,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
             videoPreviewRef.current.play().catch(() => {});
           }
           setHasCameraPermission(true);
+          if (!selectedCameraId) checkCameraShape(liveTrack);
         }
       } catch (err) {
         console.warn('Camera or microphone access is unavailable:', err);
@@ -610,11 +621,9 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     if (studioMode !== 'camera' || screenStreamRef.current || selectedCameraId) return;
     const track = mediaStreamRef.current?.getVideoTracks()[0];
     if (!track || track.readyState !== 'live') return;
-    const dims = QUALITY_DIMENSIONS[videoQualityRef.current];
-    const size = cameraSize(dims, upright);
-    void track.applyConstraints({ width: { ideal: size.width }, height: { ideal: size.height }, aspectRatio: { ideal: shapeOf(size) }, frameRate: { ideal: dims.fps } })
-      .catch(error => console.warn('[Go Live] Could not turn the camera picture', error));
-  }, [upright, studioMode, selectedCameraId]);
+    // Measured: the frames must really turn (phones differ in which request they follow).
+    checkCameraShape(track, upright);
+  }, [upright, studioMode, selectedCameraId, checkCameraShape]);
 
   // Stream duration timer
   useEffect(() => {
@@ -675,6 +684,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
       }
       const newTrack = camera.getVideoTracks()[0];
       await applyNewVideoTrack(newTrack, oldTrack);
+      checkCameraShape(newTrack);
       facingModeRef.current = next;
       setFacingMode(next);
       setSelectedCameraId('');
@@ -1142,7 +1152,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   useEffect(() => {
     if (!isBroadcasting || !currentSession?.id) { setStreamUnderReview(false); return; }
     lastReactionCountRef.current = null;
-    const stopDoc = onSnapshot(doc(db, 'liveStreams', currentSession.id), snapshot => {
+    const stopDoc = onSnapshot(doc(liveDb, 'liveStreams', currentSession.id), snapshot => {
       const data = snapshot.data();
       setStreamUnderReview(data?.underReview === true);
       const viewers = Number(data?.viewersCount || 0);
@@ -1193,7 +1203,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   useEffect(() => {
     const hostId = firebaseUser?.uid || '';
     if (!isOpen || studioMode !== 'software' || !hostId) { setSoftwareLive(null); return; }
-    return onSnapshot(query(collection(db, 'liveStreams'), where('hostId', '==', hostId), where('isActive', '==', true)), snapshot => {
+    return onSnapshot(query(collection(liveDb, 'liveStreams'), where('hostId', '==', hostId), where('isActive', '==', true)), snapshot => {
       const live = snapshot.docs.map(item => ({ ...item.data(), id: item.id } as LiveStream & { source?: string })).find(item => item.source === 'rtmp');
       setSoftwareLive(live || null);
     }, () => setSoftwareLive(null));
@@ -1305,7 +1315,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
           preview={obs
             ? (firebaseUser?.uid ? <SoftwareLivePreview streamId={session.id} hostId={firebaseUser.uid} fill /> : null)
             : <>
-                <video ref={attachLivePreview} autoPlay playsInline muted data-testid="live-host-video" className={`absolute inset-0 h-full w-full object-contain ${facingMode === 'user' && !screenStreamRef.current ? '-scale-x-100' : ''}`} />
+                <video ref={attachLivePreview} autoPlay playsInline muted data-testid="live-host-video" className={`absolute inset-0 h-full w-full object-contain group-data-[fit=cover]:object-cover ${facingMode === 'user' && !screenStreamRef.current ? '-scale-x-100' : ''}`} />
                 {isVideoMuted && <div className="absolute inset-0 grid place-items-center bg-[#1A1A1A] text-sm text-white/70">Camera is off</div>}
                 <GuestTiles tiles={hostGuestTiles} />
                 {(hostOffline || hostConn !== 'ok') && <div data-testid="live-host-conn" data-state={hostOffline ? 'offline' : hostConn} role="status" className="absolute inset-x-2 top-2 z-20 flex items-center justify-center gap-2 rounded-md bg-black/80 px-3 py-2 text-center text-xs font-semibold text-white">
@@ -1348,6 +1358,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     const size = selectedCameraId || screenStreamRef.current ? dimensions : cameraSize(dimensions);
     try {
       await track.applyConstraints({ width: { ideal: size.width }, height: { ideal: size.height }, aspectRatio: { ideal: shapeOf(size) }, frameRate: { ideal: dimensions.fps } });
+      if (!selectedCameraId && !screenStreamRef.current) checkCameraShape(track);
       // While live, cap the published bitrate to the new quality too (Data Saver really saves data).
       const publication = liveKitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera);
       const sender = (publication?.track as { sender?: RTCRtpSender } | undefined)?.sender;

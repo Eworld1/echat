@@ -63,6 +63,13 @@ async function buildServer() {
   return outfile;
 }
 
+/**
+ * The app's database. Production has TWO: the app (and the Echat server) use a named database, the Go Live
+ * functions keep lives in (default). ECHAT_TEST_APP_DB=<name> runs the tests the same way (Live tests must
+ * pass like that: reading live data from the app's database is what broke comments in production).
+ */
+const APP_DB = (process.env.ECHAT_TEST_APP_DB || '(default)').trim();
+
 async function buildWeb(apiUrl) {
   const outDir = path.join(RUN, 'web');
   const { build } = await import('vite');
@@ -73,7 +80,9 @@ async function buildWeb(apiUrl) {
   // The same Firebase project and database as the test server (as in production, where both use the real
   // project): what the app writes in Firestore (calls, profiles) is what the server reads.
   process.env.VITE_FIREBASE_PROJECT_ID = 'demo-echat';
-  process.env.VITE_FIREBASE_DATABASE_ID = '(default)';
+  process.env.VITE_FIREBASE_DATABASE_ID = APP_DB;
+  // Echat Live's data is where the Go Live functions write: (default), as in production.
+  process.env.VITE_LIVE_FIREBASE_DATABASE_ID = '(default)';
   await build({
     root: ROOT, configFile: false, logLevel: 'warn', cacheDir: path.join(RUN, 'vite-cache'),
     build: { outDir, emptyOutDir: true, minify: false, rollupOptions: { input: { main: path.join(ROOT, 'index.html'), messenger: path.join(ROOT, 'messenger.html'), chat: path.join(ROOT, 'chat.html') } } },
@@ -82,7 +91,7 @@ async function buildWeb(apiUrl) {
       // The test website signs in to the emulators, never to the real Firebase project.
       transform(code, id) {
         if (!id.endsWith('src/services/firebase.ts')) return null;
-        return `${code}\nimport { connectAuthEmulator } from 'firebase/auth';\nimport { connectFirestoreEmulator } from 'firebase/firestore';\nconnectAuthEmulator(auth, 'http://localhost:9099', { disableWarnings: true });\nconnectFirestoreEmulator(firestoreInstance, 'localhost', 8085);`;
+        return `${code}\nimport { connectAuthEmulator } from 'firebase/auth';\nimport { connectFirestoreEmulator } from 'firebase/firestore';\nconnectAuthEmulator(auth, 'http://localhost:9099', { disableWarnings: true });\nconnectFirestoreEmulator(firestoreInstance, 'localhost', 8085);\nif (liveFirestoreInstance !== firestoreInstance) connectFirestoreEmulator(liveFirestoreInstance, 'localhost', 8085);`;
       }
     }]
   });
@@ -164,7 +173,7 @@ export async function startStack({ web = false, env = {} } = {}) {
     env: {
       ...process.env,
       NODE_ENV: 'production', PORT: String(apiPort), CORS_ORIGIN: webUrl || 'http://localhost', ECHAT_OWN_HOSTS: `localhost:${apiPort},127.0.0.1:${apiPort}`,
-      FIREBASE_PROJECT_ID: 'demo-echat', FIREBASE_DATABASE_ID: '(default)',
+      FIREBASE_PROJECT_ID: 'demo-echat', FIREBASE_DATABASE_ID: APP_DB, LIVE_FIREBASE_DATABASE_ID: '(default)',
       FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099', FIRESTORE_EMULATOR_HOST: '127.0.0.1:8085',
       FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(keys.serviceAccount),
       BREVO_API_KEY: 'test-only', EMAIL_FROM: 'eChat Tests <tests@echat.test>',

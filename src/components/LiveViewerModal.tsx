@@ -18,12 +18,12 @@ import { liveModCan, type LiveModPerm } from '../config/liveModeration';
 import { onLiveStreamNews, addLiveComment, blockLiveViewer, deleteLiveComment, followCreator, listenFollowerCount, listenFollowingState, listenHostLive, listenLiveComments, timeoutLiveUser, unfollowCreator, type HostLiveState } from '../services/liveDiscovery';
 import { useLiveProfile, withLive } from '../services/liveProfiles';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { db } from '../services/firebase';
+import { liveDb } from '../services/firebase';
 import { LiveUserActions } from './LiveUserActions';
 import { isLowDataMode } from '../services/lowData';
 import { Ban, Bookmark, Clock, Flag, ChevronDown, CircleDollarSign, Gift, HelpCircle, Maximize, MessageCircle, MessageSquareOff, Minimize, MoreHorizontal, MoreVertical, Pause, Pin, Play, RotateCw, Settings2, ShoppingBag, ThumbsDown, Trash2, Video as VideoIcon } from 'lucide-react';
 import { ConnectionQuality, ParticipantEvent, Room, RoomEvent, Track, VideoQuality } from 'livekit-client';
-import { isUprightDevice, videoBoxStyle } from './live/videoShape';
+import { fitFor, isUprightDevice, useBoxSize, videoBoxStyle } from './live/videoShape';
 import {
   X,
   Users,
@@ -162,6 +162,10 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   const videoTrackRef = useRef<any>(null);
   const playerRef = useRef<HTMLDivElement | null>(null);
   const [videoAspect, setVideoAspect] = useState(16 / 9);
+  /** The size of the video really received (shown under More, to compare with the host's Camera check). */
+  const [videoSize, setVideoSize] = useState('');
+  const paneRef = useRef<HTMLDivElement | null>(null);
+  const paneSize = useBoxSize(paneRef);
   const [layout, setLayout] = useState<'portrait' | 'landscape' | 'desktop'>('portrait');
   const [chatOpen, setChatOpen] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -195,8 +199,8 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     const timer = window.setInterval(() => {
       const video = videoRef.current;
       const height = video?.videoHeight || 0;
-      if (video?.videoWidth && video.videoHeight) setVideoAspect(video.videoWidth / video.videoHeight);
-      if (video && !video.dataset.shapeWatched) { video.dataset.shapeWatched = '1'; video.addEventListener('resize', () => { if (video.videoWidth && video.videoHeight) setVideoAspect(video.videoWidth / video.videoHeight); }); }
+      if (video?.videoWidth && video.videoHeight) { setVideoAspect(video.videoWidth / video.videoHeight); setVideoSize(`${video.videoWidth}x${video.videoHeight}`); }
+      if (video && !video.dataset.shapeWatched) { video.dataset.shapeWatched = '1'; video.addEventListener('resize', () => { if (video.videoWidth && video.videoHeight) { setVideoAspect(video.videoWidth / video.videoHeight); setVideoSize(`${video.videoWidth}x${video.videoHeight}`); } }); }
       setStats({ height, kbps: Math.round((videoTrackRef.current?.currentBitrate || 0) / 1000) });
     }, 2000);
     return () => window.clearInterval(timer);
@@ -350,7 +354,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
     if (!currentStream || !isLiveKitStream || !streamId) return;
     lastReactionCountRef.current = null;
     const watchedId = streamId;
-    return onSnapshot(doc(db, 'liveStreams', watchedId), snapshot => {
+    return onSnapshot(doc(liveDb, 'liveStreams', watchedId), snapshot => {
       const data = snapshot.data();
       if (!snapshot.exists() || !data) return; // "ended" is decided by lives/{hostId} only
       setVotes(previous => ({ ...previous, likesCount: Number(data.likesCount || 0), dislikesCount: Number(data.dislikesCount || 0) }));
@@ -912,6 +916,9 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   })();
   const hostVerified = Boolean((liveData as { isVerified?: boolean } | null)?.isVerified || liveData?.isHostVerified);
 
+  // Phones: an upright video on an upright phone fills the screen (only the sides trimmed, at most 25%: the
+  // head and feet stay); a sideways video, or a computer, shows the whole picture.
+  const viewerFit = layout === 'desktop' || guestTiles.length ? 'contain' : fitFor(videoAspect, paneSize.width, paneSize.height);
   const railItem = (ariaLabel: string, icon: React.ReactNode, onClick: () => void, options: { label: string; pressed?: boolean }) => (
     <button type="button" onClick={onClick} aria-label={ariaLabel} aria-pressed={options.pressed} className="flex w-14 flex-col items-center gap-1 text-[11px] font-semibold text-white">
       <span className="grid h-11 w-11 place-items-center rounded-full bg-black/45">{icon}</span>
@@ -920,7 +927,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   );
 
   return (
-    <div ref={playerRef} data-layout={layout} className="fixed inset-0 z-50 bg-[#0f0f0f] text-white animate-in fade-in duration-200">
+    <div ref={playerRef} data-layout={layout} data-live-id={chatStreamId} className="fixed inset-0 z-50 bg-[#0f0f0f] text-white animate-in fade-in duration-200">
       {liveEnded && (
         <div role="status" className="absolute inset-0 z-[70] grid place-items-center bg-black/90 p-6 text-center text-white">
           <div className="max-w-sm">
@@ -938,12 +945,12 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
         <div className={layout === 'desktop' ? 'min-w-0 flex-1 overflow-y-auto p-6' : 'h-full w-full'}>
 
           {/* ===== VIDEO ===== */}
-          <div data-testid="live-video-pane" onClick={onVideoTap} onMouseMove={layout === 'desktop' ? showControls : undefined}
+          <div ref={paneRef} data-testid="live-video-pane" data-fit={viewerFit} onClick={onVideoTap} onMouseMove={layout === 'desktop' ? showControls : undefined}
             className={`@container relative select-none overflow-hidden bg-black ${layout === 'desktop' ? 'w-full rounded-lg' : 'h-full w-full'}`}
             style={layout === 'desktop' ? (guestTiles.length ? { aspectRatio: '16 / 9' } : videoBoxStyle(videoAspect, '75vh')) : undefined}>
             {/* The box takes the host's video shape (upright phone 9:16, sideways 16:9): the whole picture fills it,
                 never cropped (the face stays whole), never stretched. Phone turned sideways: as big as the screen allows. */}
-            <video ref={videoRef} autoPlay playsInline muted={currentStream.liveKitRoom ? true : isMuted} data-testid="live-viewer-video" className={`absolute h-full ${guestTiles.length ? 'inset-y-0 left-0 w-1/2 object-cover' : 'inset-0 w-full object-contain'} ${remoteVideo ? 'block' : 'hidden'}`} />
+            <video ref={videoRef} autoPlay playsInline muted={currentStream.liveKitRoom ? true : isMuted} data-testid="live-viewer-video" className={`absolute h-full ${guestTiles.length ? 'inset-y-0 left-0 w-1/2 object-cover' : `inset-0 w-full ${viewerFit === 'cover' ? 'object-cover' : 'object-contain'}`} ${remoteVideo ? 'block' : 'hidden'}`} />
             {remoteVideo && <GuestTiles tiles={guestTiles} />}
             {remoteVideo && qualityPref === 'audio' && <div className="absolute inset-0 grid place-items-center bg-neutral-950 text-center"><div><UserAvatar src={hostAvatar} name={hostName} size={64} className="mx-auto block ring-4 ring-rose-500/70" /><p className="mt-2 text-sm font-bold">🎧 Audio only</p></div></div>}
             {showCaptions && liveCaption && <div className={`absolute bottom-16 left-1/2 z-30 line-clamp-2 max-w-[85%] -translate-x-1/2 rounded bg-black/80 px-3 py-1.5 text-center font-semibold ${captionSize === 'sm' ? 'text-sm' : captionSize === 'lg' ? 'text-xl' : 'text-base'}`}>{liveCaption}</div>}
@@ -1065,6 +1072,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
             </button>
             {descOpen && <div className="mt-2 rounded-xl bg-white/10 p-3 text-sm text-neutral-200">
               <p>{liveData?.title}</p>
+              {videoSize && <p className="mt-1 text-xs text-neutral-400" data-testid="live-viewer-video-size">Video received: {videoSize}</p>}
               <p className="mt-1 text-xs text-neutral-400">{liveData?.category || 'Just Chatting'}{liveData?.location ? ` · ${liveData.location}` : ''}{startedAt ? ` · Live since ${new Date(startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}</p>
             </div>}
 

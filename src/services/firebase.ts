@@ -40,6 +40,21 @@ try {
 export const db = firestoreInstance;
 export const firestore = db;
 
+/**
+ * Echat Live's database. The Go Live functions (Vercel) keep every live there: liveStreams/{id} (the live, its
+ * room, viewers, comments) and lives/{hostId} (who is live). That is the project's (default) database, NOT the
+ * app's database above, so live screens must read it here, or they read an empty copy (comments said
+ * "This live was not found", the viewer count stayed at 0). Override with VITE_LIVE_FIREBASE_DATABASE_ID.
+ */
+const liveDatabaseId = (import.meta.env.VITE_LIVE_FIREBASE_DATABASE_ID || "(default)").trim();
+let liveFirestoreInstance: ReturnType<typeof getFirestore> = firestoreInstance;
+if (liveDatabaseId !== databaseId) {
+  try { liveFirestoreInstance = initializeFirestore(app, { experimentalAutoDetectLongPolling: true, localCache: memoryLocalCache() }, liveDatabaseId !== "(default)" ? liveDatabaseId : undefined); }
+  catch { liveFirestoreInstance = liveDatabaseId !== "(default)" ? getFirestore(app, liveDatabaseId) : getFirestore(app); }
+}
+export const liveDb = liveFirestoreInstance;
+export { firestoreInstance, liveFirestoreInstance };
+
 export const storage = getStorage(app);
 
 // Initialize analytics safely if supported in the current environment

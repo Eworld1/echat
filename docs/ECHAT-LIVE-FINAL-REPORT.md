@@ -209,3 +209,70 @@ Laptop). Echat Chat's live was not changed.
 
 **Limit:** while the free reads are used up, starting a new live and the viewer count still fail. They need
 Firestore. Only the chat has the backup. Upgrading the Firebase plan is the owner's decision.
+
+## 10. Root causes fixed (2026-12-29, second pass)
+
+### Comments: "This live was not found."
+
+**Root cause.** Production has two Firestore databases:
+
+| Part | Database |
+|---|---|
+| Web app, Echat server (Render) | named database `ai-studio-echat-…` |
+| Go Live functions (Vercel) | `(default)` |
+
+Lives are created by Vercel in `(default)` (`liveStreams/{id}`, `lives/{hostId}`). The live chat on Render
+looked the same id up in `ai-studio-…`, where `liveStreams` is empty, so every comment got 404.
+
+The live id itself was always the same everywhere.
+
+**Proof (production, read-only):**
+- `liveStreams` in `ai-studio-…`: 0 documents. In `(default)`: real lives `live_…`.
+- Render `GET /api/live/<a real past live>/comments` answered 404 "This live was not found."
+- The same split also kept the host's viewer count, room state and OBS detection at 0 / empty: the app
+  read them from `ai-studio-…`.
+
+**Fix.** One live database everywhere: `(default)`, where Go Live writes. Override with
+`LIVE_FIREBASE_DATABASE_ID` (Render) / `VITE_LIVE_FIREBASE_DATABASE_ID` (Vercel build).
+- Render (`server/firebase-admin.ts` `liveFirestore`) uses it for: the live chat and its comments, timeouts,
+  reactions, the live routes and the live notifier (`lives`, `scheduledLives`).
+- Blocks and followers stay in the app's database.
+- The web app uses `liveDb` (`src/services/firebase.ts`) for every live listener:
+  - `liveDiscovery`, `LiveViewerModal` room, `LiveHostTools` room;
+  - `GoLiveModal` session and OBS detection;
+  - `LiveReplay`.
+
+**Side effect.** The Render live notifier now sees real lives (before, it listened to an empty list).
+Followers get "X is live" in the bell. It still uses the existing once-per-30-minutes rule.
+
+**Tests.**
+- `ECHAT_TEST_APP_DB=<name>` runs the test stack with the same two-database split as production.
+- With Render pointed back at the app database, `liveChat` fails with exactly
+  `{"error":"This live was not found.","code":"live-not-found"}`. With the fix it passes.
+- `browserLiveFraming` checks that the host screen, the live record, the viewer and the comment request
+  use one id. It also checks "Hello from viewer" reaching the host, the host's reply reaching the viewer,
+  and the comment count (2).
+
+### Camera: landscape strip on an upright phone
+
+**Root cause.** The camera was asked for an upright size, but nothing checked what it really sent. Phones
+differ: Chrome on Android follows a portrait request, while iPhone Safari turns the sensor picture itself.
+When a phone sends 1920×1080 frames while held upright, the full-screen view can only show a strip.
+
+**Fix** (`fitCameraShape` in `src/components/live/videoShape.ts`):
+- After the camera opens, turns, flips or changes quality, the real frames are measured.
+- If they don't match how the phone is held, other requests are tried on the same track, so the live is
+  never cut: as held, then sensor numbers, then shape only, then camera default.
+- The result is shown as "Camera check" in Live settings (setup) and Studio → Stream, and is noted in the
+  developer log (`live-camera`).
+- The viewer's More sheet shows the received video size.
+
+**Framing** (`fitFor`):
+- An upright video on an upright phone fills the screen. Only the sides are trimmed, at most 25%, so the
+  head and feet are never cut and there are no bars above and below.
+- Sideways video, mixed shapes and computers show the whole picture.
+
+**Tests.**
+- `browserLiveCameraShape` simulates a phone that sends landscape frames for a portrait request:
+  `opened → 1920x1080 · as held → 1920x1080 · sensor numbers → 1080x1920`, and the preview ends upright.
+- **Real iPhone / Android numbers are NOT verified from here.** The Camera check shows them on the phone.

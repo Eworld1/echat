@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { BarChart3, HelpCircle, ImagePlus, MessageSquare, ShoppingBag, UserMinus, Users, Wand2, X } from 'lucide-react';
 import type { LocalVideoTrack } from 'livekit-client';
-import { db } from '../../services/firebase';
+import { liveDb } from '../../services/firebase';
 import { api } from '../../services/api';
 import { uploadToCloudinary } from '../../services/upload';
 import { SLOW_MODE_OPTIONS, formatLeones } from '../../config/liveMoney';
@@ -15,7 +15,7 @@ export function useLiveRoomDoc(streamId: string) {
   const [state, setState] = useState<{ room: LiveRoomState | null; features: Partial<LiveFeatures>; productIds: string[]; live: LiveRecord | null }>({ room: null, features: {}, productIds: [], live: null });
   useEffect(() => {
     if (!streamId) { setState({ room: null, features: {}, productIds: [], live: null }); return; }
-    return onSnapshot(doc(db, 'liveStreams', streamId), snapshot => {
+    return onSnapshot(doc(liveDb, 'liveStreams', streamId), snapshot => {
       const data = snapshot.data() || {};
       setState({ room: (data.room as LiveRoomState) || null, features: (data.features as Partial<LiveFeatures>) || {}, productIds: Array.isArray(data.productIds) ? data.productIds as string[] : [], live: snapshot.exists() ? { ...(data as Omit<LiveRecord, 'id'>), id: snapshot.id } : null });
     }, () => {});

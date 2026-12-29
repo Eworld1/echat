@@ -20,6 +20,18 @@ export const fsMerge = async (collection, id, data) => {
   const res = await fetch(`${FS}/${collection}/${id}?${mask}`, { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' }, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, fsValue(v)])) }) });
   assert.equal(res.status, 200, await res.text());
 };
+/**
+ * The app's own database (follows, Echat-wide blocks). The same as FS unless ECHAT_TEST_APP_DB runs the tests
+ * with production's two databases (lives in (default), the app's data in a named one).
+ */
+export const FS_APP = `http://127.0.0.1:8085/v1/projects/demo-echat/databases/${encodeURIComponent(process.env.ECHAT_TEST_APP_DB || '(default)')}/documents`;
+/** Write where the APP writes it (a follow from the Follow button, a block from Settings). */
+export const fsMergeApp = async (collection, id, data) => {
+  if (FS_APP === FS) return fsMerge(collection, id, data);
+  const mask = Object.keys(data).map(key => `updateMask.fieldPaths=${encodeURIComponent(key)}`).join('&');
+  const res = await fetch(`${FS_APP}/${collection}/${id}?${mask}`, { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' }, body: JSON.stringify({ fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, fsValue(v)])) }) });
+  assert.equal(res.status, 200, await res.text());
+};
 export const fsRead = async (collection, id) => {
   const res = await fetch(`${FS}/${collection}/${id}`, { headers: { authorization: 'Bearer owner' } });
   if (res.status !== 200) return null;

@@ -7,9 +7,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { call, newAccount, stack, waitFor } from '../harness/client.mjs';
-import { fsMerge, fsRead, liveFn } from '../harness/liveBrowser.mjs';
+import { fsMerge, fsMergeApp, fsRead, liveFn } from '../harness/liveBrowser.mjs';
 
-const follow = (follower, host) => fsMerge('followers', `${follower.uid}_${host.uid}`, { followerId: follower.uid, followingId: host.uid, createdAt: Date.now() - 86_400_000 });
+/** A follow: saved by the app's Follow button in the app's database (the bell notifier reads it there); the Go Live
+ * functions' Live-tab notice reads followers in the live database, so it is there too. */
+const follow = async (follower, host) => {
+  const data = { followerId: follower.uid, followingId: host.uid, createdAt: Date.now() - 86_400_000 };
+  await fsMergeApp('followers', `${follower.uid}_${host.uid}`, data);
+  await fsMerge('followers', `${follower.uid}_${host.uid}`, data);
+};
 const start = async (host, extra = {}) => {
   await fsMerge('users', host.uid, { liveAccess: 'approved', name: host.name, email: host.email });
   const started = await liveFn(host, 'start', { title: `${host.name} live`, category: 'Other', location: 'Freetown', ...extra });
@@ -27,6 +33,7 @@ describe('Echat Live stage 5: notifications once, scheduled lives with "Notify m
     const [fan, friend, blockedFan] = await Promise.all(['Notify Fan', 'Notify Friend', 'Notify Blocked'].map(name => newAccount(name)));
     for (const who of [fan, friend, blockedFan]) await follow(who, host);
     await fsMerge('blocks', `${host.uid}_${blockedFan.uid}`, { blockerId: host.uid, blockedId: blockedFan.uid, createdAt: Date.now() });
+    await fsMergeApp('blocks', `${host.uid}_${blockedFan.uid}`, { blockerId: host.uid, blockedId: blockedFan.uid, createdAt: Date.now() });
 
     const first = await start(host);
     assert.ok(await liveTabNotice(first, fan), 'fan told in the Live tab');

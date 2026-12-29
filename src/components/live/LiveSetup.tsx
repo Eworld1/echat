@@ -9,6 +9,7 @@ import { uploadToCloudinary } from '../../services/upload';
 import { api, type LiveSetupPayload } from '../../services/api';
 import { LIVE_CATEGORIES, LIVE_LOCATIONS } from '../../services/liveDiscovery';
 import { friendlyError } from '../../services/friendlyError';
+import { fitFor, useBoxSize, useCameraReport, useVideoAspect } from './videoShape';
 
 /** Everything the host chooses before going live (saved as a draft on this device). */
 export interface LiveSetupData extends LiveSetupPayload {
@@ -119,6 +120,11 @@ export const LiveSetup: React.FC<Props> = props => {
   const [torchOn, setTorchOn] = useState(false);
   const [products, setProducts] = useState<{ id: string; title: string; price: number; currency: string; photo: string }[] | null>(null);
   const previewRef = useRef<HTMLVideoElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const previewAspect = useVideoAspect(previewRef, 0);
+  const stageSize = useBoxSize(stageRef);
+  const previewFit = fitFor(previewAspect, stageSize.width, stageSize.height);
+  const cameraReport = useCameraReport();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
@@ -326,6 +332,17 @@ export const LiveSetup: React.FC<Props> = props => {
             ))}
           </div>
         </Section>
+        <Section title="Camera check" hint="What your camera really sends (send a screenshot of this to Echat support if the picture looks wrong).">
+          {cameraReport ? (
+            <dl data-testid="live-camera-check" className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+              <dt className="font-semibold">Result</dt><dd className={cameraReport.ok ? 'font-semibold text-[#0B5C3F]' : 'font-semibold text-[#E41E3F]'}>{cameraReport.ok ? 'Matches how the phone is held' : 'The camera did not turn to match the phone'}</dd>
+              <dt className="font-semibold">Phone</dt><dd>{cameraReport.upright ? 'Upright' : 'Sideways'} ({cameraReport.orientation})</dd>
+              <dt className="font-semibold">Frames</dt><dd>{cameraReport.frames}</dd>
+              <dt className="font-semibold">Camera says</dt><dd>{cameraReport.settings}</dd>
+              <dt className="font-semibold">Steps</dt><dd className="break-words">{cameraReport.steps.join(' · ')}</dd>
+            </dl>
+          ) : <p className="text-xs text-[#65676B]">Checking your camera…</p>}
+        </Section>
         <Section title="Test connection" hint="Checks how fast this device can send video.">
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={() => void testConnection()} disabled={netBusy} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#E4E6EB] px-3 text-sm font-semibold hover:bg-[#D8DADF] disabled:opacity-50"><Wifi size={16} />{netBusy ? 'Testing…' : net ? 'Test again' : 'Test connection'}</button>
@@ -444,7 +461,7 @@ export const LiveSetup: React.FC<Props> = props => {
   return (
     <div className="ec-human relative h-[100dvh] w-full overflow-hidden bg-black text-white sm:h-[92dvh] sm:max-w-3xl sm:rounded-lg" role="dialog" aria-modal="true" aria-label="Go Live setup" data-testid="main-live-setup">
       {/* The camera fills the screen (upright 9:16, sideways 16:9): whole face and body, never cropped or stretched */}
-      <div className="absolute inset-0" data-testid="live-setup-video-box">
+      <div ref={stageRef} className="absolute inset-0" data-testid="live-setup-video-box" data-fit={previewFit}>
         {isSoftware ? (
           <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-8 text-center text-white/80"><Laptop size={40} /><p className="text-sm">Live from your laptop with OBS. Your camera is off on this phone.</p>
             <div className="mt-1 flex gap-2"><button type="button" onClick={() => setPanel('laptop')} className="h-9 rounded-full bg-white/15 px-4 text-sm font-semibold">Server URL and Key</button><button type="button" onClick={() => update('streamType', 'camera')} className="h-9 rounded-full bg-white px-4 text-sm font-semibold text-[#1A1A1A]">Use phone camera</button></div></div>
@@ -452,7 +469,7 @@ export const LiveSetup: React.FC<Props> = props => {
           <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-8 text-center text-white/80"><Monitor size={40} /><p className="text-sm">You choose the screen to share when you press Go Live.</p></div>
         ) : (
           <>
-            <video ref={previewRef} muted playsInline autoPlay data-testid="live-setup-video" className={`absolute inset-0 h-full w-full object-contain ${facingMode === 'user' ? '-scale-x-100' : ''}`} />
+            <video ref={previewRef} muted playsInline autoPlay data-testid="live-setup-video" className={`absolute inset-0 h-full w-full ${previewFit === 'cover' ? 'object-cover' : 'object-contain'} ${facingMode === 'user' ? '-scale-x-100' : ''}`} />
             {!videoTrack && <p className="absolute inset-0 grid place-items-center px-8 text-center text-sm text-white/80">Allow camera and microphone in your browser to see the preview.</p>}
           </>
         )}

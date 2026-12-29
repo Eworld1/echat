@@ -10,7 +10,7 @@ import express, { Request, Response } from 'express';
 import { db, hashPassword, isLegacyPasswordHash, verifyPassword } from './server/db.js';
 import { SocketManager, privateProfilesFor } from './server/socket.js';
 import { viewerContext } from './server/viewerContext.js';
-import { firebaseProjectId, firestore, getFirebaseAdminAuth } from './server/firebase-admin.js';
+import { appDatabaseId, firebaseProjectId, firestore, getFirebaseAdminAuth, liveDatabaseId, liveFirestore } from './server/firebase-admin.js';
 import { cloudinaryDeleteConfigured, destroyCloudinaryImage, removeDuplicateProfilePhotoPostsIfDue } from './server/photoCleanup.js';
 import { deleteExpiredStoryViews } from './server/storyViewCleanup.js';
 import { firestoreGuard, isQuotaError, nextQuotaReset } from './server/firestoreGuard.js';
@@ -5886,8 +5886,11 @@ app.get('/api/market/payments', async (req: Request, res: Response) => {
 // (Admin SDK). The server checks the login, saves, and sends the comment to every screen at once over the
 // socket. Reads come from one listener per live (server/liveChat.ts), never from a query per phone.
 const liveText = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
+// Live data is in Echat Live's database (where the Go Live functions write), blocks and followers in the app's.
+console.info('[Live] databases', JSON.stringify({ live: liveDatabaseId, app: appDatabaseId }));
 const liveChat = createLiveChat({
-  firestore,
+  firestore: liveFirestore,
+  appFirestore: firestore,
   limits: limitsFromEnv(),
   isBlockedBetween: (a, b) => db.isBlockedBetween(a, b),
   broadcast: message => socketManager.broadcast(message),
@@ -5900,8 +5903,8 @@ async function firebaseUidOf(req: Request): Promise<string> {
   try { return (await verifyIdTokenCached(token)).uid; } catch { return ''; }
 }
 async function loadLiveStream(streamId: string) {
-  if (!firestore || !/^[\w-]{1,128}$/.test(streamId)) return null;
-  const ref = firestore.collection('liveStreams').doc(streamId);
+  if (!liveFirestore || !/^[\w-]{1,128}$/.test(streamId)) return null;
+  const ref = liveFirestore.collection('liveStreams').doc(streamId);
   const snap = await ref.get();
   return snap.exists ? { ref, data: snap.data() || {} } : null;
 }
@@ -5952,7 +5955,7 @@ app.delete('/api/live/:streamId/comments/:commentId', async (req: Request, res: 
     // The live and its comments from the chat's memory (no database reads; works when the daily reads are used up).
     const room = await liveChat.open(streamId).catch(error => { if (error instanceof LiveChatError && error.status === 404) return null; throw error; });
     if (!room?.data) return res.status(404).json({ error: 'This live was not found.' });
-    const liveRef = firestore!.collection('liveStreams').doc(streamId);
+    const liveRef = liveFirestore!.collection('liveStreams').doc(streamId);
     const commentId = String(req.params.commentId).slice(0, 128);
     const ref = liveRef.collection('comments').doc(commentId);
     let authorId = room.comments.get(commentId)?.userId;
@@ -5984,7 +5987,8 @@ app.post('/api/live/:streamId/block', async (req: Request, res: Response) => {
     const hostId = String(live.data.hostId || '');
     if (!target || target === hostId || ids.includes(target)) return res.status(400).json({ error: 'You cannot block this person.' });
     if (!ids.includes(hostId) && (live.data.room?.cohosts || []).includes(target)) return res.status(403).json({ error: 'Only the host can block a moderator.' });
-    await firestore!.collection('blocks').doc(`${hostId}_${target}`).set({ blockerId: hostId, blockedId: target, createdAt: Date.now(), source: 'live' });
+    // A ban made in a live: in the live's database, where the host's People list shows it and Unban lifts it.
+    await liveFirestore!.collection('blocks').doc(`${hostId}_${target}`).set({ blockerId: hostId, blockedId: target, createdAt: Date.now(), source: 'live' });
     liveChat.noteBlocked(streamId, target);
     const theirs = await live.ref.collection('comments').where('userId', '==', target).limit(200).get();
     await Promise.all(theirs.docs.map(item => item.ref.delete()));
@@ -6003,7 +6007,7 @@ const liveReactions = createLiveReactions({
   broadcast: message => socketManager.broadcast(message),
   persist: async (streamId, add) => {
     const { FieldValue } = await import('firebase-admin/firestore');
-    await firestore!.collection('liveStreams').doc(streamId).update({ reactionsCount: FieldValue.increment(add) });
+    await liveFirestore!.collection('liveStreams').doc(streamId).update({ reactionsCount: FieldValue.increment(add) });
   }
 });
 app.post('/api/live/:streamId/reactions', async (req: Request, res: Response) => {
@@ -6033,7 +6037,7 @@ app.post('/api/live/:streamId/timeout', async (req: Request, res: Response) => {
     if (!ids.includes(hostId) && (room.data.room?.cohosts || []).includes(target)) return res.status(403).json({ error: 'Only the host can time out a moderator.' });
     const minutes = [1, 5, 10, 30, 60].includes(Number((req.body || {}).minutes)) ? Number(req.body.minutes) : 10;
     const expiresAt = Date.now() + minutes * 60_000;
-    await firestore!.collection('liveTimeouts').doc(`${streamId}_${target}`).set({ streamId, hostId, userId: target, expiresAt, createdAt: Date.now(), by: authUser.id });
+    await liveFirestore!.collection('liveTimeouts').doc(`${streamId}_${target}`).set({ streamId, hostId, userId: target, expiresAt, createdAt: Date.now(), by: authUser.id });
     liveChat.noteTimeout(streamId, target, expiresAt);
     liveChat.recheck(streamId);
     socketManager.sendToUser(target, { type: 'live_timeout', streamId, expiresAt });
@@ -7740,6 +7744,7 @@ async function startServer() {
     // Bell notifications when someone goes live (camera or OBS), with a deep link to the player.
     startLiveNotifier({
       firestore,
+      liveFirestore,
       lookupUser: lookupProfileOwner,
       isBlockedBetween: (a, b) => db.isBlockedBetween(a, b),
       getAllNotifications: () => db.getAllNotificationsRef(),

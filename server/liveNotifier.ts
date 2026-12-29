@@ -9,7 +9,10 @@ import type { Notification, User } from './types.js';
 import { isQuotaError, type QuotaGuard } from './firestoreGuard.js';
 
 export interface LiveNotifierDeps {
+  /** The app's database (followers). */
   firestore: Firestore | null;
+  /** Echat Live's database (lives/{hostId}, scheduledLives), where the Go Live functions write. */
+  liveFirestore?: Firestore | null;
   lookupUser: (uid: string) => User | undefined;
   isBlockedBetween: (a: string, b: string) => boolean;
   getAllNotifications: () => Notification[];
@@ -28,11 +31,12 @@ const REPEAT_MS = 30 * 60 * 1000;
 export function startLiveNotifier(deps: LiveNotifierDeps): () => void {
   const { firestore } = deps;
   if (!firestore) return () => {};
+  const liveStore = deps.liveFirestore || firestore;
   const handled = new Map<string, string>(); // hostId -> "streamId:status"
 
   /** People who tapped "Notify me" on the scheduled live that became this live (the Go Live functions link it). */
   const remindersOf = async (hostUid: string, streamId: string): Promise<string[]> => {
-    const scheduled = await firestore.collection('scheduledLives').where('hostId', '==', hostUid).limit(40).get().catch(() => null);
+    const scheduled = await liveStore.collection('scheduledLives').where('hostId', '==', hostUid).limit(40).get().catch(() => null);
     const linked = scheduled?.docs.find(item => item.get('streamId') === streamId);
     if (!linked) return [];
     const reminders = await linked.ref.collection('reminders').limit(1000).get().catch(() => null);
@@ -104,7 +108,7 @@ export function startLiveNotifier(deps: LiveNotifierDeps): () => void {
   const listen = () => {
     retry = null;
     if (closed) return;
-    stop = firestore.collection('lives').onSnapshot(snapshot => {
+    stop = liveStore.collection('lives').onSnapshot(snapshot => {
       failures = 0;
       deps.guard?.reportOk();
       for (const change of snapshot.docChanges()) {

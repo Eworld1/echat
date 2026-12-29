@@ -18,7 +18,7 @@ import {
   type Unsubscribe
 } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { db } from './firebase';
+import { db, liveDb } from './firebase';
 import { apiUrl } from './apiBase';
 import { api } from './api';
 import type { LiveComment, LiveStream } from '../types';
@@ -29,7 +29,7 @@ export const LIVE_LOCATIONS = ['Freetown', 'Bo', 'Kenema', 'Makeni', 'Other'] as
 export type LiveReportReason = 'Spam' | 'Harassment' | 'Inappropriate / Sexual Content' | 'Violence' | 'False Information';
 export const LIVE_REPORT_REASONS: LiveReportReason[] = ['Spam', 'Harassment', 'Inappropriate / Sexual Content', 'Violence', 'False Information'];
 
-const livesRef = collection(db, 'liveStreams');
+const livesRef = collection(liveDb, 'liveStreams');
 const pairId = (first: string, second: string) => `${first}_${second}`;
 const LIVE_DISCOVERY_CACHE_TTL_MS = 30_000;
 type LiveDiscoveryUserData = { followingIds: string[]; blockedIds: string[]; blockedByIds: string[]; notificationCount: number };
@@ -50,7 +50,7 @@ export function invalidateLiveDiscoveryUserData(userId: string): void {
  * Until the lives/{hostId} read rule is published, it falls back to liveStreams with the same checks.
  */
 export const LIVE_STALE_MS = 90_000;
-const hostLivesRef = collection(db, 'lives');
+const hostLivesRef = collection(liveDb, 'lives');
 
 type RawLive = LiveStream & { updatedAt: number };
 
@@ -158,7 +158,7 @@ function startLivesSource() {
     livesListeners.forEach(listener => listener.onError(error));
   };
   const useLegacy = () => {
-    stopLivesSource = onSnapshot(query(collection(db, 'liveStreams'), where('isActive', '==', true)), snapshot => {
+    stopLivesSource = onSnapshot(query(collection(liveDb, 'liveStreams'), where('isActive', '==', true)), snapshot => {
       const newestPerHost = new Map<string, RawLive>();
       for (const item of snapshot.docs) {
         const stream = legacyToStream(item.id, item.data());
@@ -278,7 +278,7 @@ export function listenHostLive(hostId: string, fallbackStreamId: string, onState
   };
   if (!hostId) pollServer();
   else {
-    stopFirestore = onSnapshot(doc(db, 'lives', hostId), snapshot => {
+    stopFirestore = onSnapshot(doc(liveDb, 'lives', hostId), snapshot => {
       if (closed) return;
       if (!snapshot.exists()) { pollServer(); return; }
       const data = snapshot.data();
