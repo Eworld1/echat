@@ -28,6 +28,9 @@ export function cameraSize(dims: { width: number; height: number }, upright = is
   return upright ? { width: short, height: long } : { width: long, height: short };
 }
 
+/** width / height of a camera size (9:16 = 0.5625 upright, 16:9 sideways), asked of the camera with the size. */
+export const shapeOf = (size: { width: number; height: number }): number => Number((size.width / size.height).toFixed(4));
+
 /** Between a tall phone video (9:16) and a wide one (16:9). */
 export const clampAspect = (aspect: number): number => Math.min(16 / 9, Math.max(9 / 16, Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9));
 

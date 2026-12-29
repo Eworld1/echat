@@ -201,6 +201,10 @@ describe('Echat Live stage 4 in Chrome (local LiveKit): host panel on computer a
       // Phone width (a mobile-mode switch would reload the page; the studio layout follows the width).
       await H.page.setViewport({ width: PHONE.width, height: PHONE.height });
       await sleep(600);
+      // Phones: the live is full screen; the studio (Stream / Comments / Analytics) opens with the Studio button.
+      assert.ok(await waitFor(async () => Boolean(await H.page.$('[data-testid=live-host-studio]')), 5000), 'Studio button on the full-screen live');
+      await H.page.$eval('[data-testid=live-host-studio]', el => el.click());
+      assert.ok(await waitFor(async () => Boolean(await H.page.$('[data-testid=live-host-studio-sheet]')), 5000), 'the studio opens');
       assert.ok(await clickText(H.page, /^Analytics$/), 'Analytics tab');
       assert.ok(await waitFor(async () => (await statValue('Total views')) === '2', 10000), 'numbers on a phone');
       const fits = await H.page.evaluate(() => { const grid = document.querySelector('[data-testid=live-stats]'); return grid ? grid.getBoundingClientRect().right <= window.innerWidth + 1 : false; });
@@ -210,6 +214,7 @@ describe('Echat Live stage 4 in Chrome (local LiveKit): host panel on computer a
       assert.ok(await waitFor(async () => Boolean(await H.page.$('[data-testid=live-people]')) && (await H.page.$eval('[data-testid=live-people]', el => el.getBoundingClientRect().width)) > 0, 5000), 'People on the Comments tab');
 
       // End Live → the summary shows the server's final numbers.
+      await H.page.$eval('[aria-label="Back to live"]', el => el.click());
       await H.page.setViewport(DESKTOP);
       assert.ok(await clickText(H.page, /^End Live$/), 'End Live');
       await sleep(500);

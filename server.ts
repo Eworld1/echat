@@ -36,6 +36,7 @@ import { registerLearningRoutes } from './server/learning/routes.js';
 import { createFileStorage } from './server/learning/files.js';
 import { createClassVideoService } from './server/learning/video.js';
 import { LiveChatError, createLiveChat, describe, limitsFromEnv } from './server/liveChat.js';
+import { createLiveChatBackup } from './server/liveChatBackup.js';
 import { liveModCan, type LiveModPerm } from './src/config/liveModeration.js';
 import { createLiveReactions } from './server/liveReactions.js';
 import { DISAPPEARING_CHOICES, applyChatSettingsChange, isChatMuted } from './server/chatSettings.js';
@@ -5890,7 +5891,8 @@ const liveChat = createLiveChat({
   limits: limitsFromEnv(),
   isBlockedBetween: (a, b) => db.isBlockedBetween(a, b),
   broadcast: message => socketManager.broadcast(message),
-  sendToUsers: (userIds, message) => { for (const id of userIds) socketManager.sendToUser(id, message); }
+  sendToUsers: (userIds, message) => { for (const id of userIds) socketManager.sendToUser(id, message); },
+  backup: createLiveChatBackup(() => db.moduleStorage())
 });
 async function firebaseUidOf(req: Request): Promise<string> {
   const token = String(req.get('x-firebase-id-token') || '');

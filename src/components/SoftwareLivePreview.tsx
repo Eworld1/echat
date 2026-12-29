@@ -6,7 +6,7 @@ import { api } from '../services/api';
  * Host preview of what viewers see from the streaming app (OBS…): joins the live room as a
  * subscriber, muted (no echo), through the same /api/live/watch path viewers use.
  */
-export const SoftwareLivePreview: React.FC<{ streamId: string; hostId: string }> = ({ streamId, hostId }) => {
+export const SoftwareLivePreview: React.FC<{ streamId: string; hostId: string; /** Fill the live screen (the whole picture, never cropped). */ fill?: boolean }> = ({ streamId, hostId, fill = false }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [state, setState] = useState<'connecting' | 'playing' | 'waiting' | 'error'>('connecting');
 
@@ -39,7 +39,7 @@ export const SoftwareLivePreview: React.FC<{ streamId: string; hostId: string }>
   }, [streamId, hostId]);
 
   return (
-    <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black">
+    <div className={fill ? 'absolute inset-0 overflow-hidden bg-black' : 'relative aspect-video w-full overflow-hidden rounded-xl bg-black'}>
       <video ref={videoRef} muted playsInline autoPlay aria-label="Preview of your live" className="h-full w-full object-contain" />
       {state !== 'playing' && (
         <p className="absolute inset-0 grid place-items-center px-4 text-center text-xs font-semibold text-slate-300">

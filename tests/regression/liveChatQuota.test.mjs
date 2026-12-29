@@ -106,6 +106,67 @@ describe('Echat Live chat when the Firestore daily read limit is used up', () =>
     } finally { chat.close(); }
   });
 
+  it('server restarted (or never opened this live) after the limit ran out: the chat carries on from the backup, and bans still apply', async () => {
+    const fs = fakeFirestore();
+    // The backup (MongoDB on the real server), in memory here.
+    const lives = new Map(); const kept = new Map();
+    const backup = {
+      async saveLive(id, live) { lives.set(id, JSON.parse(JSON.stringify(live))); },
+      async loadLive(id) { return lives.get(id) || null; },
+      async saveComment(id, comment) { const list = kept.get(id) || []; if (!list.some(c => c.id === comment.id)) list.push(comment); kept.set(id, list); },
+      async loadComments(id, max) { return (kept.get(id) || []).slice(-max).reverse(); }
+    };
+    const first = createLiveChat({ firestore: fs, limits, isBlockedBetween: () => false, broadcast: () => {}, backup });
+    try {
+      fs.put('liveStreams', 'live9', { hostId: 'host', isActive: true, room: { slowMode: 0 }, secretField: 'not copied' });
+      fs.put('blocks', 'host_bad', { blockerId: 'host', blockedId: 'bad', createdAt: 1 });
+      // The host opens the chat while Firestore still reads (the start of the live).
+      await first.post('live9', { ...author('host') }, { text: 'Welcome everyone', clientId: 'host-welcome-01' });
+      await settle();
+      assert.equal(lives.get('live9')?.data.hostId, 'host', 'the live is copied to the backup');
+      assert.equal(lives.get('live9')?.data.secretField, undefined, 'only what the chat needs is copied');
+      assert.deepEqual(lives.get('live9')?.blocked, ['bad'], 'bans are copied too');
+    } finally { first.close(); }
+
+    // Reads used up, and the server restarted (nothing in memory).
+    fs.state.readsRefused = true;
+    const told = [];
+    const second = createLiveChat({ firestore: fs, limits, isBlockedBetween: () => false, broadcast: message => told.push(message), backup });
+    try {
+      const listed = await second.list('live9');
+      assert.ok(listed.some(c => c.text === 'Welcome everyone'), 'earlier comments come back from the backup');
+      const saved = await second.post('live9', author('viewer'), { text: 'Hi from the iPhone', clientId: 'iphone-hello-01' });
+      assert.ok(told.some(m => m.type === 'live_comment' && m.comment.id === saved.id), 'sent to the host and every viewer at once');
+      await assert.rejects(second.post('live9', author('bad'), { text: 'let me in', clientId: 'bad-again-001' }), error => error.status === 403, 'a banned person is still refused');
+    } finally { second.close(); }
+
+    // A live the backup never saw: still a clear "unavailable" (never a guess).
+    const third = createLiveChat({ firestore: fs, limits, isBlockedBetween: () => false, broadcast: () => {}, backup });
+    try { await assert.rejects(third.post('unknown-live', author('v'), { text: 'hi', clientId: 'unknown-live-01' }), error => error.status === 503 && error.code === 'chat-unavailable'); }
+    finally { third.close(); }
+  });
+
+  it('when Firestore also refuses to save a comment, the backup keeps it and it still reaches everyone', async () => {
+    const fs = fakeFirestore();
+    const kept = [];
+    const backup = { async saveLive() {}, async loadLive() { return null; }, async saveComment(id, comment) { kept.push(comment); }, async loadComments() { return []; } };
+    const told = [];
+    const chat = createLiveChat({ firestore: fs, limits, isBlockedBetween: () => false, broadcast: message => told.push(message), backup });
+    try {
+      fs.put('liveStreams', 'liveW', { hostId: 'host', isActive: true });
+      await chat.post('liveW', author('a'), { text: 'warm up', clientId: 'warm-up-00001' });
+      await settle();
+      // Writes refused from now on.
+      const original = fs.collection;
+      fs.collection = name => { const query = original(name); return { ...query, doc: id => { const ref = query.doc(id); return { ...ref, collection: sub => { const inner = ref.collection(sub); return { ...inner, doc: cid => ({ ...inner.doc(cid), create: async () => { throw Object.assign(new Error('8 RESOURCE_EXHAUSTED: write quota'), { code: 8 }); } }) }; } }; } }; };
+      const saved = await chat.post('liveW', author('b'), { text: 'still works', clientId: 'write-refused-1' });
+      assert.equal(saved.text, 'still works');
+      assert.ok(kept.some(c => c.id === saved.id), 'kept in the backup');
+      assert.ok(told.some(m => m.comment?.id === saved.id), 'sent to every screen');
+      assert.ok((await chat.list('liveW')).some(c => c.id === saved.id), 'in the list');
+    } finally { chat.close(); }
+  });
+
   it('checking who may comment costs no reads per comment (one set of listeners per live)', async () => {
     const fs = fakeFirestore();
     const chat = createLiveChat({ firestore: fs, limits, isBlockedBetween: () => false, broadcast: () => {} });

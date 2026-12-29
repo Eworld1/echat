@@ -69,3 +69,28 @@ export const LiveFloatingComments: React.FC<{ comments: LiveComment[]; hostId?: 
     </div>
   );
 };
+
+/**
+ * Full-screen live (phones): the latest comments stay over the bottom of the video, newest at the bottom,
+ * like Facebook / YouTube Live. Gifts and Super Chats have their own animation; held comments are not here.
+ */
+export const LiveCommentOverlay: React.FC<{ comments: LiveComment[]; hostId?: string; className?: string; max?: number }> = ({ comments, hostId, className = '', max = 5 }) => {
+  const list = comments.filter(c => (!c.kind || c.kind === 'question') && !c.held).slice(-max);
+  if (!list.length) return null;
+  return (
+    <div data-testid="live-comment-overlay" aria-live="polite" className={`pointer-events-none absolute left-3 z-20 flex w-[calc(100%-5.5rem)] max-w-sm flex-col items-start gap-1.5 ${className}`}>
+      {list.map(c => {
+        const host = c.isHost || (hostId && c.userId === hostId);
+        return (
+          <div key={c.id} data-testid="live-overlay-comment" style={{ background: 'rgba(0,0,0,0.55)', color: '#fff' }} className={`flex max-w-full items-start gap-2 rounded-2xl py-1.5 pl-1.5 pr-3 text-[13px] leading-snug animate-in fade-in slide-in-from-bottom-2 ${c.pending ? 'opacity-70' : ''}`}>
+            <UserAvatar src={c.userAvatar} name={c.userName} size={26} className="shrink-0" />
+            <p className="min-w-0 break-words">
+              <span className="mr-1 font-semibold" style={{ color: '#E4E6EB' }}>{c.userName}{host && <span className="ml-1 rounded px-1 py-px align-middle text-[9px] font-bold uppercase" style={{ background: '#E41E3F', color: '#fff' }}>Host</span>}:</span>
+              {c.text}
+            </p>
+          </div>
+        );
+      })}
+    </div>
+  );
+};

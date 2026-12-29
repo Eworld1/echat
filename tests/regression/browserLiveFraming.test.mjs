@@ -49,9 +49,13 @@ const overflowing = page => page.evaluate(() => {
   const pane = document.querySelector('[data-testid=live-video-pane]');
   if (!pane) return ['no pane'];
   const edge = pane.getBoundingClientRect();
-  return [...pane.querySelectorAll('button, span')].filter(el => el.getClientRects().length && !el.closest('[role=menu]') && !el.closest('[data-testid=live-floating-comments]')).map(el => ({ el, r: el.getBoundingClientRect() }))
+  return [...pane.querySelectorAll('button, span')].filter(el => el.getClientRects().length && !el.closest('[role=menu]') && !el.closest('[data-testid=live-floating-comments]') && !el.closest('[data-testid=live-comment-overlay]')).map(el => ({ el, r: el.getBoundingClientRect() }))
     .filter(({ r }) => r.width > 0 && (r.right > edge.right + 1 || r.left < edge.left - 1)).map(({ el }) => (el.getAttribute('aria-label') || el.innerText || el.tagName).slice(0, 30));
 });
+/** The box covers the whole screen (full-screen live). */
+const fillsScreen = box => Math.round(box.width) >= box.screenW - 2 && Math.round(box.height) >= box.screenH - 2;
+/** Shown and inside the screen (not pushed off by the keyboard or the video). */
+const onScreen = (page, selector) => page.evaluate(sel => { const el = document.querySelector(sel); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1; }, selector);
 const viewerBox = page => boxOf(page, '[data-testid=live-video-pane]', '[data-testid=live-viewer-video]');
 
 describe('Echat Live camera framing: upright and sideways, host and viewers (real video, local LiveKit)', { skip: LIVE_BROWSER_SKIP }, () => {
@@ -59,16 +63,15 @@ describe('Echat Live camera framing: upright and sideways, host and viewers (rea
   before(async () => { stop = await startLocalLiveKit(); });
   after(() => stop?.());
 
-  it('upright 9:16 and sideways 16:9 for the host, viewers get the host shape without crop, stretch or big borders', async () => {
+  it('full screen: setup, host and viewer upright and sideways, whole picture (never cropped), comments viewer → host at once, flip, laptop page', async () => {
     const host = await newAccount('Framing Host');
     const viewer = await newAccount('Framing Viewer');
     const H = await openBrowser(PHONE); const V = await openBrowser(PHONE); const D = await openBrowser(DESKTOP);
     try {
-      // 1. The host goes live holding the phone upright.
+      // 1. Setup, phone upright: the camera preview fills the screen, upright, whole.
       await login(H.page, host, H.logs);
       await approveCreator(host);
       assert.equal(await H.page.evaluate(() => matchMedia('(orientation: portrait) and (pointer: coarse)').matches), true, 'an upright phone');
-      // Setup step 2 (camera preview): the same upright framing as the live screen, as big as the screen allows.
       let setupBox = null;
       await goLiveFromScreen(H, host, 'Framing live', 'live-framing-golive-fail', async step => {
         if (step === 1) {
@@ -77,25 +80,34 @@ describe('Echat Live camera framing: upright and sideways, host and viewers (rea
           await sleep(1500);
           await H.page.setViewport(PHONE);
           await sleep(500);
-          return;
+          assert.ok(await waitFor(async () => { setupBox = await boxOf(H.page, '[data-testid=live-setup-video-box]'); return setupBox?.videoAspect > 0 && setupBox.videoAspect < 1 && fillsScreen(setupBox); }, 10000), `setup preview: full screen, upright camera: ${JSON.stringify(setupBox)}`);
+          assert.equal(setupBox.fit, 'contain', 'the whole picture, never cropped');
+          await H.page.screenshot({ path: path.join(SHOTS, 'live-framing-setup-upright.png') });
+          // Stream from Laptop: a private page with the Server URL, the key (hidden), Copy, Show, Reset and the OBS steps.
+          await H.page.$eval('[data-testid=live-setup-laptop]', el => el.click());
+          assert.ok(await waitFor(async () => Boolean(await H.page.$('[data-testid=live-laptop]')), 5000), 'the laptop page opens');
+          const laptopText = await H.page.$eval('[data-testid=live-laptop]', el => el.innerText);
+          for (const words of ['Server URL', 'Stream Key', 'Reset Key', 'Use this key in OBS', 'Start Streaming', 'Keep your stream key private']) assert.ok(laptopText.includes(words), `laptop page shows "${words}"`);
+          assert.ok(await H.page.$('[aria-label="Show stream key"], [aria-label="Hide stream key"]'), 'Show / Hide key');
+          await H.page.screenshot({ path: path.join(SHOTS, 'live-framing-laptop-page.png') });
+          await H.page.$eval('[data-testid=live-laptop] button[aria-label="Back"]', el => el.click());
+          // Back to the phone camera: the preview comes back.
+          assert.ok(await waitFor(async () => { setupBox = await boxOf(H.page, '[data-testid=live-setup-video-box]'); return setupBox?.videoAspect > 0 && setupBox.videoAspect < 1; }, 15000), `camera preview back after the laptop page: ${JSON.stringify(setupBox)}`);
         }
-        if (step !== 2) return;
-        assert.ok(await waitFor(async () => { setupBox = await boxOf(H.page, '[data-testid=live-setup-video-box]'); return setupBox?.videoAspect > 0 && setupBox.videoAspect < 1 && emptyShare(setupBox) < 0.04; }, 10000), `setup preview has the upright shape: ${JSON.stringify(setupBox)}`);
-        assert.equal(setupBox.fit, 'contain');
-        assert.ok(setupBox.height >= setupBox.screenH * 0.5, `setup preview uses the screen: ${Math.round(setupBox.height)} of ${setupBox.screenH}`);
-        await H.page.screenshot({ path: path.join(SHOTS, 'live-framing-setup-upright.png') });
       });
       assert.ok(await waitFor(async () => { const cam = await hostCamera(H.page); return cam.width > 0 && cam.height > cam.width; }, 15000), `the camera is upright (${JSON.stringify(await hostCamera(H.page))})`);
       const firstCamera = await hostCamera(H.page);
+
+      // 2. Host live, upright: full screen, LIVE, viewers, Flip / Mute / Camera / Comments / End Live on screen.
       let hostBox = null;
-      assert.ok(await waitFor(async () => { hostBox = await boxOf(H.page, '[data-testid=live-host-video-box]'); return hostBox?.videoAspect > 0 && hostBox.videoAspect < 1 && emptyShare(hostBox) < 0.04; }, 10000), `the host's box has the upright shape: ${JSON.stringify(hostBox)}`);
+      assert.ok(await waitFor(async () => { hostBox = await boxOf(H.page, '[data-testid=live-host-video-box]'); return hostBox?.videoAspect > 0 && hostBox.videoAspect < 1 && fillsScreen(hostBox); }, 10000), `host: full screen, upright: ${JSON.stringify(hostBox)}`);
       assert.equal(hostBox.fit, 'contain', 'the whole picture: never cropped');
-      assert.ok(hostBox.height > hostBox.width, 'an upright box on the upright phone');
-      assert.ok(await H.page.$eval('[aria-label="Flip camera"]', el => el.getBoundingClientRect().bottom <= innerHeight), 'the host\'s camera buttons stay on screen under the video');
+      for (const label of ['Flip camera', 'Mute microphone', 'Turn camera off', 'Open comments']) assert.ok(await onScreen(H.page, `[data-testid=live-host-stage] [aria-label="${label}"]`), `${label} on screen`);
+      assert.ok(await onScreen(H.page, '[data-testid=live-host-end]'), 'End Live on screen');
+      assert.match(await H.page.$eval('[data-testid=live-host-stage] header', el => el.innerText), /Live/i, 'LIVE badge');
       await H.page.screenshot({ path: path.join(SHOTS, 'live-framing-host-upright.png') });
 
-      // 1b. The host types with the keyboard open during the live: the camera stays upright (it used to turn sideways
-      // and crop the face for viewers), the same camera, the live goes on.
+      // 2b. The host types with the keyboard open: the camera stays upright, the same camera.
       await H.page.setViewport(PHONE_KEYBOARD);
       await sleep(2500);
       const typing = await hostCamera(H.page);
@@ -103,64 +115,82 @@ describe('Echat Live camera framing: upright and sideways, host and viewers (rea
       assert.equal(typing.id, firstCamera.id, 'the same camera');
       await H.page.setViewport(PHONE);
 
-      // 2. A viewer on an upright phone: the host's upright video uses the screen.
+      // 3. Viewer upright: full screen, whole person, comment box at the bottom, like / gift / share / subscribe.
       await login(V.page, viewer, V.logs);
       await V.page.goto(`${stack.webUrl}/live/${host.uid}`, { waitUntil: 'domcontentloaded' });
       assert.ok(await waitFor(() => videoMoving(V.page), 45000), `the viewer sees moving video\n${(await bodyText(V.page)).slice(0, 300)}\n${V.logs.slice(-8).join('\n')}`);
       let box = null;
-      assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box && box.videoAspect < 1 && emptyShare(box) < 0.04; }, 10000), `the viewer's box takes the upright shape: ${JSON.stringify(box)}`);
+      assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box && box.videoAspect < 1 && fillsScreen(box); }, 10000), `viewer: full screen, upright picture: ${JSON.stringify(box)}`);
       assert.equal(box.fit, 'contain', 'never cropped, never stretched');
-      assert.ok(box.height >= box.screenH * 0.6, `uses the screen: ${Math.round(box.height)} of ${box.screenH} px high`);
+      for (const selector of ['[data-testid=live-viewer-comment-input]', '[data-testid=live-viewer-rail] [aria-label="Like"]', '[data-testid=live-viewer-rail] [aria-label="Send a gift"]', '[data-testid=live-viewer-rail] [aria-label="Share"]']) assert.ok(await onScreen(V.page, selector), `${selector} on screen`);
+      assert.match(await bodyText(V.page), /Subscribe/, 'Subscribe');
       await V.page.screenshot({ path: path.join(SHOTS, 'live-framing-viewer-upright.png') });
 
-      // 2b. The viewer types a comment (keyboard open): still the upright screen, not the sideways one.
+      // 4. The viewer comments from the box at the bottom: it shows at once for the host and the viewer.
+      await V.page.type('[data-testid=live-viewer-comment-input]', 'Framing looks right');
+      await V.page.click('[data-testid=live-video-pane] button[aria-label="Send comment"]');
+      const sentAt = Date.now();
+      assert.ok(await waitFor(() => H.page.evaluate(() => [...document.querySelectorAll('[data-testid=live-overlay-comment]')].some(el => el.innerText.includes('Framing looks right'))), 15000), 'the host gets the comment over the video');
+      const hostGotIt = Date.now() - sentAt;
+      assert.ok(await waitFor(() => V.page.evaluate(() => [...document.querySelectorAll('[data-testid=live-overlay-comment]')].some(el => el.innerText.includes('Framing looks right') && !el.innerText.includes('Sending'))), 10000), 'the viewer sees it too');
+      assert.ok(hostGotIt < 5000, `at once (${hostGotIt} ms)`);
+      assert.equal(await V.page.$eval('[data-testid=live-viewer-comment-input]', el => el.value), '', 'the box is empty after sending');
+      // The host's studio has it too (with Reply / Pin / Hide…).
+      await H.page.$eval('[data-testid=live-host-comments]', el => el.click());
+      assert.ok(await waitFor(() => H.page.evaluate(() => [...document.querySelectorAll('[data-testid=studio-comment]')].some(el => el.innerText.includes('Framing looks right'))), 8000), 'in the studio comments');
+      await H.page.$eval('[aria-label="Back to live"]', el => el.click());
+
+      // 2c (after a comment). The viewer types with the keyboard open: still the upright screen.
       await V.page.setViewport(PHONE_KEYBOARD);
       await sleep(1500);
       assert.equal(await V.page.$('[aria-label="Show chat"], [aria-label="Hide chat"]'), null, 'stays in the upright layout with the keyboard open');
       await V.page.setViewport(PHONE);
       await sleep(800);
 
-      // 3. The viewer turns the phone sideways: as big as the screen allows, the whole picture, still moving.
+      // 5. The viewer turns the phone sideways: fills the screen, the whole picture, still moving.
       await V.page.setViewport(PHONE_SIDEWAYS);
-      assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box && Math.round(box.height) >= box.screenH - 2 && Math.round(box.width) >= box.screenW - 2; }, 8000), `fills the sideways screen: ${JSON.stringify(box)}`);
+      assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box && fillsScreen(box); }, 8000), `fills the sideways screen: ${JSON.stringify(box)}`);
       assert.equal(box.fit, 'contain');
       assert.ok(await waitFor(() => videoMoving(V.page), 10000), 'still playing after turning');
       await V.page.screenshot({ path: path.join(SHOTS, 'live-framing-viewer-sideways-host-upright.png') });
 
-      // 4. The host turns the phone sideways: the same camera turns to 16:9, the live goes on, viewers follow.
+      // 6. The host turns the phone sideways: the same camera turns to 16:9, full screen, the live goes on, viewers follow.
       await H.page.setViewport(PHONE_SIDEWAYS);
       assert.ok(await waitFor(async () => { const cam = await hostCamera(H.page); return cam.width > cam.height; }, 15000), `the camera turned (${JSON.stringify(await hostCamera(H.page))})`);
       const turned = await hostCamera(H.page);
       assert.equal(turned.id, firstCamera.id, 'the same camera: the live was not interrupted');
       assert.equal(turned.state, 'live');
-      assert.ok(await waitFor(async () => { hostBox = await boxOf(H.page, '[data-testid=live-host-video-box]'); return hostBox?.videoAspect > 1 && emptyShare(hostBox) < 0.04; }, 10000), `the host's box turns too: ${JSON.stringify(hostBox)}`);
+      assert.ok(await waitFor(async () => { hostBox = await boxOf(H.page, '[data-testid=live-host-video-box]'); return hostBox?.videoAspect > 1 && fillsScreen(hostBox); }, 10000), `host sideways: full screen 16:9: ${JSON.stringify(hostBox)}`);
+      assert.ok(await onScreen(H.page, '[data-testid=live-host-end]'), 'End Live on screen sideways');
+      assert.ok(await onScreen(H.page, '[data-testid=live-host-stage] [aria-label="Flip camera"]'), 'Flip on screen sideways');
       await H.page.screenshot({ path: path.join(SHOTS, 'live-framing-host-sideways.png') });
-      assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box?.videoAspect > 1; }, 20000), `the viewer gets the sideways picture: ${JSON.stringify(box)}`);
+      assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box?.videoAspect > 1 && fillsScreen(box); }, 20000), `the viewer gets the sideways picture, full screen: ${JSON.stringify(box)}`);
       assert.ok(await waitFor(() => videoMoving(V.page), 10000), 'still playing');
-      // A 16:9 picture on a wider phone: thin bars at the sides are the only way to keep it whole; no more than that.
+      // 16:9 on a wider phone: thin bars at the sides are the only way to keep it whole; no more than that.
       const needed = 1 - Math.min(box.videoAspect, box.screenW / box.screenH) / Math.max(box.videoAspect, box.screenW / box.screenH);
-      assert.ok(emptyShare(box) <= needed + 0.02, `no more empty space than the shapes require (${emptyShare(box).toFixed(2)}, needed ${needed.toFixed(2)})`);
+      assert.ok(needed < 0.2 && box.fit === 'contain', `only the side bars a 16:9 picture needs on a 19.5:9 phone (${needed.toFixed(2)}), never cropped`);
       await V.page.screenshot({ path: path.join(SHOTS, 'live-framing-viewer-sideways.png') });
 
-      // 5. Different orientations: host sideways, viewer back upright: a 16:9 box across the screen, no crop.
+      // 7. Host sideways, viewer upright: full screen, the whole sideways picture (no crop).
       await V.page.setViewport(PHONE);
-      assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box && box.videoAspect > 1 && emptyShare(box) < 0.04 && box.width >= box.screenW - 2; }, 8000), `16:9 box on the upright phone: ${JSON.stringify(box)}`);
+      assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box && box.videoAspect > 1 && fillsScreen(box) && box.fit === 'contain'; }, 8000), `sideways picture on the upright phone: ${JSON.stringify(box)}`);
 
-      // 6. The host goes back upright and flips the camera: upright again, still the live.
+      // 8. The host goes back upright and flips the camera: upright again, still the live.
       await H.page.setViewport(PHONE);
       assert.ok(await waitFor(async () => { const cam = await hostCamera(H.page); return cam.height > cam.width; }, 15000), 'upright again');
-      await H.page.evaluate(() => document.querySelector('[aria-label="Flip camera"]')?.click());
+      await H.page.evaluate(() => document.querySelector('[data-testid=live-host-stage] [aria-label="Flip camera"]')?.click());
       await sleep(2500);
       assert.ok(await waitFor(async () => { const cam = await hostCamera(H.page); return cam.state === 'live' && cam.height > cam.width; }, 15000), `after Flip the camera is still upright (${JSON.stringify(await hostCamera(H.page))})`);
-      assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box?.videoAspect < 1 && emptyShare(box) < 0.04; }, 20000), `the viewer gets the upright picture again: ${JSON.stringify(box)}`);
+      assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box?.videoAspect < 1 && fillsScreen(box); }, 20000), `the viewer gets the upright picture again: ${JSON.stringify(box)}`);
       assert.ok(await waitFor(() => videoMoving(V.page), 10000), 'still playing after Flip');
 
-      // 7. A small Android screen and a computer.
+      // 9. A small Android screen and a computer.
       await V.page.setViewport(SMALL_ANDROID);
-      assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box && emptyShare(box) < 0.04 && box.height >= box.screenH * 0.6; }, 8000), `small screen: ${JSON.stringify(box)}`);
+      assert.ok(await waitFor(async () => { box = await viewerBox(V.page); return box && fillsScreen(box); }, 8000), `small screen: ${JSON.stringify(box)}`);
       await V.page.evaluate(() => document.querySelector('[data-testid=live-video-pane]').click()); // the player controls
       await sleep(600);
       assert.deepEqual(await overflowing(V.page), [], 'nothing over the video is cut off on a small screen');
+      assert.ok(await onScreen(V.page, '[data-testid=live-viewer-comment-input]'), 'comment box on screen');
       await V.page.screenshot({ path: path.join(SHOTS, 'live-framing-viewer-small-android.png') });
       await login(D.page, await newAccount('Framing Desk'), D.logs);
       await D.page.goto(`${stack.webUrl}/live/${host.uid}`, { waitUntil: 'domcontentloaded' });
@@ -168,14 +198,6 @@ describe('Echat Live camera framing: upright and sideways, host and viewers (rea
       assert.ok(await waitFor(async () => { box = await viewerBox(D.page); return box && box.videoAspect < 1 && emptyShare(box) < 0.04 && box.height <= box.screenH * 0.8; }, 10000), `computer: upright box that fits the window: ${JSON.stringify(box)}`);
       assert.deepEqual(await overflowing(D.page), [], 'nothing over the video is cut off on a computer');
       await D.page.screenshot({ path: path.join(SHOTS, 'live-framing-viewer-desktop.png') });
-
-      // 8. Comments still work for the viewer, and the host gets them.
-      await V.page.setViewport(PHONE);
-      await V.page.click('button[aria-label="Open comments"]');
-      await V.page.waitForSelector('[data-testid=live-chat-pane] input[aria-label="Add a comment"]', { timeout: 10000 });
-      await V.page.type('[data-testid=live-chat-pane] input[aria-label="Add a comment"]', 'Framing looks right');
-      await V.page.click('[data-testid=live-chat-pane] button[aria-label="Send comment"]');
-      assert.ok(await waitFor(() => H.page.evaluate(() => [...document.querySelectorAll('[data-testid=studio-comment]')].some(el => el.innerText.includes('Framing looks right'))), 15000), 'the host gets the comment');
       for (const side of [H, V, D]) assert.deepEqual(side.errors, [], 'no app errors');
     } finally {
       for (const side of [H, V, D]) await side.browser.close().catch(() => {});

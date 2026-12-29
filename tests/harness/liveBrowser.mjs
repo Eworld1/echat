@@ -148,8 +148,15 @@ export async function goLiveFromScreen(side, host, title, shot = 'live-golive-fa
   await closePrompts(page);
   await clickText(page, /^Freetown$/);
   if (onStep) await onStep(1);
-  for (let i = 0; i < 2; i++) { assert.ok(await clickText(page, /^Next$/), 'Next'); await sleep(400); if (onStep) await onStep(i + 2); }
-  assert.ok(await waitFor(async () => clickText(page, /^GO LIVE NOW$/), 10000), 'GO LIVE NOW');
+  // The full-screen setup: everything else is under Live settings (opened and closed here, like a host checking it).
+  assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=live-setup-settings-open]')), 5000), 'Live settings button');
+  await page.$eval('[data-testid=live-setup-settings-open]', el => el.click());
+  assert.ok(await waitFor(async () => Boolean(await page.$('[data-testid=live-setup-settings]')), 5000), 'Live settings open');
+  if (onStep) await onStep(2);
+  assert.ok(await clickText(page, /^Done$/), 'Done');
+  await sleep(300);
+  if (onStep) await onStep(3);
+  assert.ok(await waitFor(async () => { const go = await page.$('[data-testid=live-setup-go]'); if (!go) return false; await go.click(); return true; }, 10000), 'Go Live');
   const studioOn = await waitFor(async () => Boolean(await page.$('[aria-label="Live Studio"]')), 30000);
   if (!studioOn) await page.screenshot({ path: path.join(SHOTS, `${shot}.png`) });
   assert.ok(studioOn, `the studio is on\n${logs.slice(-12).join('\n')}`);

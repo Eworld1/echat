@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { Firestore, DocumentData } from 'firebase-admin/firestore';
+import { chatPartOf, type LiveChatBackup, type SavedLive } from './liveChatBackup.js';
 
 /**
  * Live chat.
@@ -70,6 +71,8 @@ export interface LiveChatDeps {
   broadcast: (message: Record<string, unknown>) => void;
   /** Only to these people (a comment held by the word filter: its writer and the moderators). */
   sendToUsers?: (userIds: string[], message: Record<string, unknown>) => void;
+  /** A copy of each live's chat rules and comments (MongoDB): the chat keeps working when Firestore refuses. */
+  backup?: LiveChatBackup;
   now?: () => number;
 }
 
@@ -85,6 +88,8 @@ interface Room {
   lastAt: number;
   /** Who may not comment, kept current by listeners (no reads per comment). */
   mod: Moderation;
+  /** What was last copied to the backup (nothing is written again when nothing changed). */
+  savedKey: string;
 }
 
 /**
@@ -133,7 +138,7 @@ export function createLiveChat(deps: LiveChatDeps) {
   function listen(streamId: string, previous?: Room): Room {
     const database = deps.firestore!;
     const ref = database.collection('liveStreams').doc(streamId);
-    const room: Room = { streamId, data: previous?.data || null, comments: previous?.comments || new Map(), ready: Promise.resolve(), stop: () => {}, broken: 0, lastUsed: now(), lastAt: previous?.lastAt || 0, mod: previous?.mod || newModeration() };
+    const room: Room = { streamId, data: previous?.data || null, comments: previous?.comments || new Map(), ready: Promise.resolve(), stop: () => {}, broken: 0, lastUsed: now(), lastAt: previous?.lastAt || 0, mod: previous?.mod || newModeration(), savedKey: previous?.savedKey || '' };
     const unsubscribers: (() => void)[] = [];
     room.stop = () => { for (const stop of unsubscribers.splice(0)) stop(); room.mod.stop(); room.mod.stop = () => {}; };
     /** Start (once per listen) the block + timeout listeners for this live's host. */
@@ -148,6 +153,7 @@ export function createLiveChat(deps: LiveChatDeps) {
       const update = () => {
         if (loaded.blocker && loaded.blocked) mod.blocked = new Set([...byBlocker, ...byBlocked]);
         if (loaded.blocker && loaded.blocked && loaded.timeouts) mod.ready = true;
+        remember(room);
       };
       const failed = (what: string) => (error: unknown) => console.warn('[LiveChat] moderation listener stopped (last known list kept)', JSON.stringify({ streamId, what, ...describe(error) }));
       const blocks = database.collection('blocks');
@@ -176,7 +182,7 @@ export function createLiveChat(deps: LiveChatDeps) {
       };
       unsubscribers.push(ref.onSnapshot(snapshot => {
         room.data = snapshot.exists ? snapshot.data() || {} : null;
-        if (room.data) watchModeration(String(room.data.hostId || ''));
+        if (room.data) { watchModeration(String(room.data.hostId || '')); remember(room); }
         gotLive = true;
         done();
       }, fail));
@@ -188,6 +194,40 @@ export function createLiveChat(deps: LiveChatDeps) {
     });
     room.ready.catch(() => { /* handled by open() */ });
     return room;
+  }
+
+  /** Copy what the chat needs to the backup, when it changed (a few small writes per live, not per comment). */
+  function remember(room: Room) {
+    if (!deps.backup || !room.data) return;
+    const mod = room.mod;
+    const saved: Omit<SavedLive, 'savedAt'> = { data: chatPartOf(room.data), modReady: mod.ready, ...(mod.ready ? { blocked: [...mod.blocked].sort(), timeouts: [...mod.timeouts.entries()].sort() } : {}) };
+    const key = JSON.stringify(saved);
+    if (key === room.savedKey) return;
+    room.savedKey = key;
+    deps.backup.saveLive(room.streamId, { ...saved, savedAt: now() }).catch(error => {
+      if (room.savedKey === key) room.savedKey = '';
+      console.warn('[LiveChat] backup not saved', JSON.stringify({ streamId: room.streamId, ...describe(error) }));
+    });
+  }
+
+  /** Firestore refused: carry on from the backup (the live's rules, bans and the comments kept there). */
+  async function restore(streamId: string, room: Room): Promise<boolean> {
+    if (!deps.backup) return false;
+    const saved = await deps.backup.loadLive(streamId).catch(() => null);
+    if (!saved?.data?.hostId || now() - Number(saved.savedAt || 0) > 24 * 3600_000) return false;
+    const kept = await deps.backup.loadComments(streamId, KEEP).catch(() => [] as LiveComment[]);
+    room.data = saved.data;
+    for (const comment of kept) if (!room.comments.has(comment.id)) room.comments.set(comment.id, comment);
+    room.lastAt = Math.max(room.lastAt, ...kept.map(comment => Number(comment.createdAt) || 0));
+    if (!room.mod.ready && saved.modReady) {
+      room.mod.hostId = String(saved.data.hostId);
+      room.mod.blocked = new Set(saved.blocked || []);
+      room.mod.timeouts = new Map(saved.timeouts || []);
+      room.mod.ready = true;
+    }
+    room.savedKey = JSON.stringify({ data: saved.data, modReady: saved.modReady, ...(saved.modReady ? { blocked: saved.blocked, timeouts: saved.timeouts } : {}) });
+    console.warn('[LiveChat] database refused: chat carries on from the backup', JSON.stringify({ streamId, comments: kept.length }));
+    return true;
   }
 
   /** The live and its comments, from memory. 404 when there is no such live; 503 when the database refuses. */
@@ -206,8 +246,8 @@ export function createLiveChat(deps: LiveChatDeps) {
     room.lastUsed = now();
     try { await room.ready; }
     catch (error) {
-      // Never loaded: say so (and don't hammer the database). Loaded before: keep serving what we have.
-      if (!room.data) {
+      // Never loaded: the backup, else say so (and don't hammer the database). Loaded before: keep serving what we have.
+      if (!room.data && !(await restore(streamId, room))) {
         if (rooms.get(streamId) === room) rooms.delete(streamId);
         refused.set(streamId, { until: now() + RETRY_AFTER_FAILURE_MS, missing: false, cause: error });
         throw unavailable(error);
@@ -354,14 +394,19 @@ export function createLiveChat(deps: LiveChatDeps) {
       const saved: LiveComment = { ...comment, id };
       try { await ref.create(comment); }
       catch (error) {
-        release();
         if ((error as { code?: unknown })?.code === 6) { // already saved (retry after a restart)
+          release();
           const snapshot = await ref.get().catch(() => null);
           if (snapshot?.exists) return { ...snapshot.data(), id } as LiveComment;
+          throw new LiveChatError(503, 'save-failed', 'Your comment was not saved. Please try again.', 5, error);
         }
-        throw new LiveChatError(503, 'save-failed', 'Your comment was not saved. Please try again.', 5, error);
+        // Firestore refused the write: the backup keeps it and everyone still gets it at once.
+        const kept = deps.backup ? await deps.backup.saveComment(streamId, saved).then(() => true, () => false) : false;
+        if (!kept) { release(); throw new LiveChatError(503, 'save-failed', 'Your comment was not saved. Please try again.', 5, error); }
+        console.warn('[LiveChat] comment kept in the backup only', JSON.stringify({ streamId, commentId: id, ...describe(error) }));
       }
-      rooms.get(streamId)?.comments.set(id, saved);
+      deps.backup?.saveComment(streamId, saved).catch(() => { /* the Firestore copy is the main one */ });
+      (rooms.get(streamId) || room).comments.set(id, saved);
       // Saved is what counts: if telling the other screens fails, they pick it up on their next read.
       try {
         if (saved.held) deps.sendToUsers?.([...new Set([userId, ...moderatorIds(data)])], { type: 'live_comment', streamId, comment: saved });
@@ -383,9 +428,9 @@ export function createLiveChat(deps: LiveChatDeps) {
     /** A block / timeout just changed: check again on the next comment. */
     recheck(streamId: string) { for (const key of checks.keys()) if (key.startsWith(`${streamId}:`)) checks.delete(key); },
     /** The host just blocked someone here: refused at once (the listener confirms it a moment later). */
-    noteBlocked(streamId: string, userId: string) { rooms.get(streamId)?.mod.blocked.add(userId); },
+    noteBlocked(streamId: string, userId: string) { const room = rooms.get(streamId); if (room) { room.mod.blocked.add(userId); remember(room); } },
     /** Someone was just timed out here: refused at once. */
-    noteTimeout(streamId: string, userId: string, expiresAt: number) { rooms.get(streamId)?.mod.timeouts.set(userId, expiresAt); },
+    noteTimeout(streamId: string, userId: string, expiresAt: number) { const room = rooms.get(streamId); if (room) { room.mod.timeouts.set(userId, expiresAt); remember(room); } },
     close() { clearInterval(sweep); for (const room of rooms.values()) room.stop(); rooms.clear(); }
   };
 }

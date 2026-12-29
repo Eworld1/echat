@@ -1,7 +1,7 @@
 import { shareableAvatar } from '../../services/myPrivacy';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
-import { Ban, Check, Clock, HelpCircle, Mic, MicOff, Pin, Radio, Reply, Search, Send, Shield, SwitchCamera, Trash2, UserPlus, Users, Video, VideoOff, X } from 'lucide-react';
+import { ArrowLeft, Ban, Check, Clock, Eye, HelpCircle, LayoutGrid, MessageCircle, Mic, MicOff, Pin, Radio, Reply, Search, Send, Shield, SwitchCamera, Trash2, UserPlus, Users, Video, VideoOff, X } from 'lucide-react';
 import type { LocalVideoTrack } from 'livekit-client';
 import { videoBoxStyle } from './videoShape';
 import { db } from '../../services/firebase';
@@ -15,7 +15,7 @@ import { UserAvatar } from '../UserAvatar';
 import { LiveHostTools, useLiveRoomDoc } from './LiveHostTools';
 import { GiftLayer, QuestionOverlay, isPaid } from './LiveViewerExtras';
 import { LiveConfirm } from './LiveConfirm';
-import { LiveFloatingComments } from './LiveFloatingComments';
+import { LiveCommentOverlay, LiveFloatingComments } from './LiveFloatingComments';
 import { friendlyError } from '../../services/friendlyError';
 import { LiveDetailsCard, LivePeopleCard, LiveStatsGrid, useLiveStats } from './LiveHostPanel';
 
@@ -84,6 +84,9 @@ export const LiveStudio: React.FC<{
   const [followers, setFollowers] = useState<{ start: number | null; now: number }>({ start: null, now: 0 });
   const [sold, setSold] = useState<Array<{ title: string; count: number }>>([]);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  /** Phones: the live fills the screen; the studio (chat tools, analytics, settings) opens over it. */
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [stageDraft, setStageDraft] = useState('');
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
@@ -159,6 +162,25 @@ export const LiveStudio: React.FC<{
   const healthColour = health?.quality === 'Excellent' ? '#2E9E5B' : health?.quality === 'Good' ? '#E0A100' : health?.quality === 'Poor' ? '#E41E3F' : '#8A8D91';
 
   /* ---------------------------------------------------------- columns */
+  const healthBlock = (
+    <div className="border-t border-white/10 px-3 py-2.5 text-xs" role="status" aria-label="Stream health">
+      <p className="flex items-center gap-2 font-semibold"><span className="h-2.5 w-2.5 rounded-full" style={{ background: healthColour }} />Stream health: {health?.quality || 'Checking'}</p>
+      <p className="mt-1 text-white/70">{health ? `${(health.kbps / 1000).toFixed(1)} Mbps${health.fps !== undefined ? ` · ${health.fps} fps` : ''}${health.resolution ? ` · ${health.resolution}` : ''}${health.dropped !== undefined ? ` · ${health.dropped} dropped frames` : ''}` : 'Waiting for numbers…'}</p>
+      <p className="mt-1 text-white/70">{replayNote}</p>
+    </div>
+  );
+  const toolsBlock = (
+    <div className="border-t border-white/10 p-2">
+      <LiveHostTools streamId={streamId} comments={comments} room={room} features={features} productIds={productIds} getCameraTrack={getCameraTrack} previewEl={previewEl} onMessage={onMessage} />
+    </div>
+  );
+  /** Phones: what the Stream tab of the studio sheet shows (the video itself stays full screen behind it). */
+  const phoneToolsColumn = (
+    <div className="space-y-3">
+      <section className="overflow-hidden rounded-lg bg-[#1A1A1A] text-white">{healthBlock}{toolsBlock}</section>
+      <LiveDetailsCard streamId={streamId} hostId={host.id} title={live?.title || title} description={live?.description || ''} onMessage={onMessage} />
+    </div>
+  );
   const streamColumn = (
     <div className="space-y-3">
       <section className="overflow-hidden rounded-lg bg-[#1A1A1A] text-white">
@@ -177,14 +199,8 @@ export const LiveStudio: React.FC<{
           </>}
           <button type="button" onClick={() => setConfirmEnd(true)} className="ml-auto h-10 rounded-lg bg-[#E41E3F] px-4 text-sm font-semibold">End Live</button>
         </div>
-        <div className="border-t border-white/10 px-3 py-2.5 text-xs" role="status" aria-label="Stream health">
-          <p className="flex items-center gap-2 font-semibold"><span className="h-2.5 w-2.5 rounded-full" style={{ background: healthColour }} />Stream health: {health?.quality || 'Checking'}</p>
-          <p className="mt-1 text-white/70">{health ? `${(health.kbps / 1000).toFixed(1)} Mbps${health.fps !== undefined ? ` · ${health.fps} fps` : ''}${health.resolution ? ` · ${health.resolution}` : ''}${health.dropped !== undefined ? ` · ${health.dropped} dropped frames` : ''}` : 'Waiting for numbers…'}</p>
-          <p className="mt-1 text-white/70">{replayNote}</p>
-        </div>
-        <div className="border-t border-white/10 p-2">
-          <LiveHostTools streamId={streamId} comments={comments} room={room} features={features} productIds={productIds} getCameraTrack={getCameraTrack} previewEl={previewEl} onMessage={onMessage} />
-        </div>
+        {healthBlock}
+        {toolsBlock}
       </section>
       <LiveDetailsCard streamId={streamId} hostId={host.id} title={live?.title || title} description={live?.description || ''} onMessage={onMessage} />
     </div>
@@ -327,6 +343,95 @@ export const LiveStudio: React.FC<{
     </div>
   );
 
+  const endConfirm = <LiveConfirm open={confirmEnd} title="End Live?" text="Are you sure you want to end live? Viewers will see Live Ended." confirmLabel="End Live" onCancel={() => setConfirmEnd(false)} onConfirm={() => { setConfirmEnd(false); onEnd(); }} />;
+  const openStudio = (which: 'stream' | 'chat' | 'analytics') => { setTab(which); setStudioOpen(true); };
+  const sendFromStage = async () => {
+    const text = stageDraft.trim();
+    if (!text) return;
+    try {
+      await addLiveComment(streamId, { userId: host.id, userName: host.name, userAvatar: shareableAvatar(host.avatar), text: text.slice(0, 500), createdAt: Date.now(), isHost: true });
+      setStageDraft('');
+    } catch (error) { onMessage(friendlyError(error, 'Could not send your comment. Please try again.')); }
+  };
+  const railButton = (label: string, icon: React.ReactNode, onClick: () => void, options: { active?: boolean; testId?: string; badge?: number; ariaLabel?: string } = {}) => (
+    <button type="button" onClick={onClick} aria-label={options.ariaLabel || label} data-testid={options.testId} className="flex w-14 flex-col items-center gap-1 text-[11px] font-semibold text-white">
+      <span className={`relative grid h-11 w-11 place-items-center rounded-full [@media(max-height:540px)]:h-10 [@media(max-height:540px)]:w-10 ${options.active ? 'bg-[#E41E3F]' : 'bg-black/45'}`}>
+        {icon}
+        {Boolean(options.badge) && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-[#E41E3F] px-1 text-center text-[10px] font-bold leading-5">{compact(options.badge || 0)}</span>}
+      </span>
+      <span className="drop-shadow [@media(max-height:540px)]:hidden">{label}</span>
+    </button>
+  );
+
+  // ===== Phones and small tablets: full-screen live (like Facebook / YouTube Live on a phone) =====
+  if (!wide) {
+    return (
+      <div className="ec-human fixed inset-0 z-50 overflow-hidden bg-black text-white" role="dialog" aria-label="Live Studio" data-testid="live-host-stage">
+        {/* The camera fills the screen: upright 9:16, sideways 16:9, never cropped, never stretched */}
+        <div className="absolute inset-0" data-testid="live-host-video-box">
+          {preview}
+          <GiftLayer comments={comments} room={room} />
+          <QuestionOverlay room={room} />
+        </div>
+
+        <header className="absolute inset-x-0 top-0 z-30 flex items-start gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+          <div className="flex min-w-0 items-center gap-2 rounded-full bg-black/45 py-1 pl-1 pr-3">
+            <UserAvatar src={host.avatar} name={host.name} size={32} />
+            <div className="min-w-0">
+              <p className="max-w-[40vw] truncate text-[13px] font-semibold leading-tight">{live?.title || title || `${host.name} is live`}</p>
+              <p className="font-mono text-[11px] leading-tight text-white/80">{clockOf(now - startedAt)}{isObs ? ' · OBS' : ''}</p>
+            </div>
+          </div>
+          <span className="ml-auto flex h-7 shrink-0 items-center gap-1 rounded-md bg-[#E41E3F] px-2 text-xs font-bold uppercase"><span className="h-1.5 w-1.5 rounded-full bg-white" />Live</span>
+          <span className="flex h-7 shrink-0 items-center gap-1 rounded-md bg-black/45 px-2 text-xs font-semibold" aria-label={`${viewersNow} watching`}><Eye size={13} />{compact(viewersNow)}</span>
+          <button type="button" onClick={() => setConfirmEnd(true)} aria-label="End live" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-black/45"><X size={18} /></button>
+        </header>
+        {(health?.quality === 'Good' || health?.quality === 'Poor') && <p role="status" className="absolute left-3 top-[calc(max(0.75rem,env(safe-area-inset-top))+44px)] z-30 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-semibold"><span className="h-2 w-2 rounded-full" style={{ background: healthColour }} />{health?.quality === 'Poor' ? 'Weak connection' : 'Good connection'}</p>}
+
+        {/* Sideways (a short screen): smaller buttons without labels, from the top, so they all fit */}
+        <nav aria-label="Live controls" className="absolute bottom-36 right-2 z-30 flex flex-col items-center gap-3 [@media(max-height:540px)]:bottom-auto [@media(max-height:540px)]:top-14 [@media(max-height:540px)]:gap-1.5">
+          {controls && railButton('Flip', <SwitchCamera size={20} />, controls.onFlip, { ariaLabel: 'Flip camera', testId: 'live-host-flip' })}
+          {controls && railButton(controls.micOn ? 'Mute' : 'Unmute', controls.micOn ? <Mic size={20} /> : <MicOff size={20} />, controls.onToggleMic, { active: !controls.micOn, ariaLabel: controls.micOn ? 'Mute microphone' : 'Unmute microphone' })}
+          {controls && railButton(controls.camOn ? 'Camera' : 'Camera off', controls.camOn ? <Video size={20} /> : <VideoOff size={20} />, controls.onToggleCam, { active: !controls.camOn, ariaLabel: controls.camOn ? 'Turn camera off' : 'Turn camera on' })}
+          {railButton('Comments', <MessageCircle size={20} />, () => openStudio('chat'), { badge: comments.length, testId: 'live-host-comments', ariaLabel: 'Open comments' })}
+          {railButton('Studio', <LayoutGrid size={20} />, () => openStudio('stream'), { testId: 'live-host-studio', ariaLabel: 'Open studio tools' })}
+        </nav>
+
+        {/* New comments over the video, newest at the bottom */}
+        <LiveCommentOverlay comments={comments} hostId={host.id} max={5} className="bottom-36 [@media(max-height:540px)]:bottom-20 [@media(max-height:540px)]:max-w-xs" />
+
+        <div className="absolute inset-x-0 bottom-0 z-30 flex flex-col gap-3 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] [@media(max-height:540px)]:flex-row-reverse [@media(max-height:540px)]:items-center [@media(max-height:540px)]:pr-16">
+          <button type="button" onClick={() => setConfirmEnd(true)} data-testid="live-host-end" className="mx-auto flex h-12 w-full max-w-xs items-center justify-center gap-2 rounded-full bg-[#E41E3F] text-base font-bold [@media(max-height:540px)]:mx-0 [@media(max-height:540px)]:h-11 [@media(max-height:540px)]:w-auto [@media(max-height:540px)]:shrink-0 [@media(max-height:540px)]:px-5"><X size={18} />End Live</button>
+          <form onSubmit={event => { event.preventDefault(); void sendFromStage(); }} className="flex min-w-0 flex-1 items-center gap-2 [@media(max-height:540px)]:max-w-md">
+            <input value={stageDraft} onChange={event => setStageDraft(event.target.value)} maxLength={500} placeholder="Say something…" aria-label="Say something to your viewers" className="h-11 min-w-0 flex-1 rounded-full bg-black/50 px-4 text-sm text-white outline-none placeholder:text-white/70" />
+            <button type="submit" disabled={!stageDraft.trim()} aria-label="Send comment" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#0B5C3F] disabled:opacity-50"><Send size={17} /></button>
+          </form>
+        </div>
+
+        {studioOpen && (
+          <div className="fixed inset-0 z-[60] flex flex-col bg-[#F0F2F5] text-[#1A1A1A]" role="dialog" aria-label="Studio tools" data-testid="live-host-studio-sheet">
+            <header className="flex items-center gap-2 border-b border-[#DADDE1] bg-white px-2 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+              <button type="button" onClick={() => setStudioOpen(false)} aria-label="Back to live" className="grid h-10 w-10 place-items-center rounded-full hover:bg-[#F0F2F5]"><ArrowLeft size={20} /></button>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold">{live?.title || title || `${host.name} is live`}</p>
+                <p className="flex items-center gap-2 text-xs text-[#65676B]"><span className="flex items-center gap-1 rounded bg-[#E41E3F] px-1.5 py-0.5 text-[10px] font-bold uppercase text-white"><Radio size={10} />Live</span><span className="font-mono">{clockOf(now - startedAt)}</span><span>· {compact(viewersNow)} watching</span></p>
+              </div>
+            </header>
+            <nav className="grid grid-cols-3 border-b border-[#DADDE1] bg-white" role="tablist" aria-label="Studio sections">
+              {([['stream', 'Stream'], ['chat', `Comments ${comments.length}`], ['analytics', 'Analytics']] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`h-11 border-b-2 text-sm font-semibold ${tab === id ? 'border-[#0B5C3F] text-[#0B5C3F]' : 'border-transparent text-[#65676B]'}`}>{label}</button>)}
+            </nav>
+            <main className="min-h-0 flex-1 overflow-y-auto p-3">
+              <div className={tab === 'stream' ? '' : 'hidden'}>{phoneToolsColumn}</div>
+              <div className={`${tab === 'chat' ? 'flex' : 'hidden'} min-h-full flex-col`}>{chatColumn}</div>
+              <div className={tab === 'analytics' ? '' : 'hidden'}>{analyticsColumn}</div>
+            </main>
+          </div>
+        )}
+        {endConfirm}
+      </div>
+    );
+  }
+
   return (
     <div className="ec-human fixed inset-0 z-50 flex flex-col bg-[#F0F2F5] text-[#1A1A1A]" role="dialog" aria-label="Live Studio">
       <header className="flex items-center gap-3 border-b border-[#DADDE1] bg-white px-3 py-2.5 sm:px-4">
@@ -345,7 +450,7 @@ export const LiveStudio: React.FC<{
         <div className={`${tab === 'chat' ? 'flex' : 'hidden'} min-h-full flex-col lg:flex lg:min-h-0 lg:overflow-y-auto`}>{chatColumn}</div>
         <div className={`${tab === 'analytics' ? '' : 'hidden'} lg:block lg:min-h-0 lg:overflow-y-auto`}>{analyticsColumn}</div>
       </main>
-      <LiveConfirm open={confirmEnd} title="End Live?" text="Are you sure you want to end live? Viewers will see Live Ended." confirmLabel="End Live" onCancel={() => setConfirmEnd(false)} onConfirm={() => { setConfirmEnd(false); onEnd(); }} />
+      {endConfirm}
     </div>
   );
 };

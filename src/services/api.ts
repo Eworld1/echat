@@ -1667,7 +1667,11 @@ export const api = {
   async postLiveComment(streamId: string, comment: { text: string; clientId: string; kind?: 'question'; replyTo?: LiveComment['replyTo'] }): Promise<LiveComment> {
     const send = async (freshLogin = false) => {
       const token = freshLogin ? await auth.currentUser?.getIdToken(true).catch(() => '') : '';
-      return fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/comments`), { method: 'POST', headers: getHeaders(token ? { 'x-firebase-id-token': token } : {}), body: JSON.stringify(comment) });
+      // Never "Sending…" for ever: a send that hangs is stopped and tried again once (same clientId, no duplicate).
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25_000);
+      try { return await fetch(apiUrl(`/api/live/${encodeURIComponent(streamId)}/comments`), { method: 'POST', headers: getHeaders(token ? { 'x-firebase-id-token': token } : {}), body: JSON.stringify(comment), signal: controller.signal }); }
+      finally { clearTimeout(timer); }
     };
     let res: Response;
     try {

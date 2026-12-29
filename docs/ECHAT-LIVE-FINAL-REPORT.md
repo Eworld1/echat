@@ -148,3 +148,64 @@ the new screens are in the published app, and the Render server restarted health
   It can move to every 60 s once those versions are gone.
 - Tests run on this computer's test servers (Firestore emulator, a local LiveKit). They do not touch the real
   database or services.
+
+## 9. Full-screen rebuild and chat backup (2026-12-29)
+
+Echat Live on the main platform was rebuilt to the owner's preview image (Setup, Host Live, Viewer, Stream from
+Laptop). Echat Chat's live was not changed.
+
+**What was wrong on real phones:**
+- **Comments stuck on "Sending…", then "Live chat is temporarily unavailable".** The Firestore free daily
+  reads ran out again (checked with one read on 2026-12-29: refused with `resource-exhausted`). The chat
+  server could not load the live, so it refused every comment.
+- **Viewer count stayed at 0.** Counting viewers also needs those reads.
+- **Small wide box.** The video sat in a box under or above other content.
+
+**What changed:**
+- **Chat backup.** File `server/liveChatBackup.ts`, stored in MongoDB on the Echat server.
+  - It keeps a copy of what each live's chat needs: host, on/off, chat rules, bans, timeouts, and the comments.
+  - If Firestore refuses, or the server restarts, the chat carries on from this copy.
+  - Banned and timed-out people are still refused.
+  - If Firestore refuses to save a comment, the backup keeps it and everyone still gets it at once.
+  - Old copies are deleted after 3 days.
+  - A live the backup has never seen still gets a clear "unavailable" message. It is never a guess.
+- **No endless "Sending…".** A comment send that hangs is stopped after 25 s and tried once more, with no duplicate.
+- **Setup.**
+  - The camera fills the screen and keeps the whole picture (`object-fit: contain`).
+  - The bottom sheet has the title, privacy, category, location and Go Live.
+  - Every earlier option is under Live settings.
+  - The camera is asked for 9:16 upright or 16:9 sideways (size and aspect ratio).
+- **Host Live on phones.**
+  - The video is full screen, with LIVE, the clock and the viewer count.
+  - Flip, Mute, Camera, Comments and Studio buttons, End Live, and "Say something".
+  - Comments stay over the video.
+  - The whole studio (chat tools, moderators, analytics, polls, products) opens from Studio.
+  - Turned sideways, the buttons get smaller so they all fit.
+  - Computers keep the 3-column studio.
+- **Viewer on phones.**
+  - The video is full screen: upright or sideways, the whole person, never cropped.
+  - Right rail: Like, Gift, Share, Comments, More. Subscribe is at the top.
+  - Comments stay over the video, and the comment box is at the bottom.
+  - Title, channel, dislike, save, Q&A, shop and polls are under More.
+- **Stream from Laptop.**
+  - A private page showing Server URL, Stream Key (hidden by default), Copy, Show/Hide, Reset Key (with a
+    confirmation), the OBS steps and Go Live from Laptop.
+  - It uses the existing LiveKit ingress: each account only gets its own key.
+  - A laptop live shows to viewers like a phone live.
+
+**Tested:**
+- `browserLiveFraming` uses real video and a local LiveKit:
+  - setup upright and while typing;
+  - the laptop page;
+  - host upright, while typing, and sideways;
+  - viewer upright, sideways and on a small Android screen;
+  - a viewer comment reaching the host's screen at once;
+  - flip;
+  - a computer viewer.
+- `liveChatQuota` covers:
+  - the server restarting after the reads ran out;
+  - bans from the backup;
+  - Firestore refusing a write.
+
+**Limit:** while the free reads are used up, starting a new live and the viewer count still fail. They need
+Firestore. Only the chat has the backup. Upgrading the Firebase plan is the owner's decision.

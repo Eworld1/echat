@@ -1,5 +1,5 @@
 import { shareableAvatar } from '../services/myPrivacy';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { LiveSetup, setupPayload, type LiveSetupData } from './live/LiveSetup';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
@@ -14,7 +14,7 @@ import { db } from '../services/firebase';
 import { LiveConfirm, LiveToast } from './live/LiveConfirm';
 import { LiveHostTools, useLiveRoomDoc } from './live/LiveHostTools';
 import { LiveStudio, type StreamHealth } from './live/LiveStudio';
-import { cameraSize, useUpright, useVideoAspect } from './live/videoShape';
+import { cameraSize, shapeOf, useUpright, useVideoAspect } from './live/videoShape';
 import { LiveEndSummary, type ReplayProgress } from './live/LiveReplay';
 import { LiveReplayRecorder, canRecordReplay } from '../services/liveRecorder';
 import { cloudinaryVideoPoster } from '../services/upload';
@@ -236,6 +236,12 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
   const signedIn = Boolean(user || firebaseUser);
 
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
+  /** The live screen's <video>: whenever it is (re)created (phone turned, studio opened), it gets the camera at once. */
+  const attachLivePreview = useCallback((el: HTMLVideoElement | null) => {
+    videoPreviewRef.current = el;
+    const stream = mediaStreamRef.current;
+    if (el && stream && el.srcObject !== stream) { el.srcObject = stream; void el.play().catch(() => {}); }
+  }, []);
   // The camera's real shape (upright phone 9:16, sideways 16:9): the host's preview box takes it.
   const previewAspect = useVideoAspect(videoPreviewRef);
   const upright = useUpright();
@@ -420,6 +426,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
             // the camera (the face zoomed in and cut off). Capture cards keep their own shape.
             width: { ideal: (selectedCameraId ? QUALITY_DIMENSIONS[videoQualityRef.current] : cameraSize(QUALITY_DIMENSIONS[videoQualityRef.current])).width },
             height: { ideal: (selectedCameraId ? QUALITY_DIMENSIONS[videoQualityRef.current] : cameraSize(QUALITY_DIMENSIONS[videoQualityRef.current])).height },
+            ...(selectedCameraId ? {} : { aspectRatio: { ideal: shapeOf(cameraSize(QUALITY_DIMENSIONS[videoQualityRef.current])) } }),
             frameRate: { ideal: QUALITY_DIMENSIONS[videoQualityRef.current].fps }
           },
           audio: micConstraints(musicModeRef.current, selectedMicrophoneId || undefined)
@@ -605,7 +612,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     if (!track || track.readyState !== 'live') return;
     const dims = QUALITY_DIMENSIONS[videoQualityRef.current];
     const size = cameraSize(dims, upright);
-    void track.applyConstraints({ width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: dims.fps } })
+    void track.applyConstraints({ width: { ideal: size.width }, height: { ideal: size.height }, aspectRatio: { ideal: shapeOf(size) }, frameRate: { ideal: dims.fps } })
       .catch(error => console.warn('[Go Live] Could not turn the camera picture', error));
   }, [upright, studioMode, selectedCameraId]);
 
@@ -651,7 +658,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     const dims = QUALITY_DIMENSIONS[videoQualityRef.current];
     const size = cameraSize(dims); // the shape the phone is held in
     const getCamera = (facing: 'user' | 'environment') => navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: facing }, width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: dims.fps } },
+      video: { facingMode: { ideal: facing }, width: { ideal: size.width }, height: { ideal: size.height }, aspectRatio: { ideal: shapeOf(size) }, frameRate: { ideal: dims.fps } },
       audio: false
     });
     try {
@@ -1296,9 +1303,9 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
           title={session.title || streamTitle}
           isObs={obs}
           preview={obs
-            ? (firebaseUser?.uid ? <SoftwareLivePreview streamId={session.id} hostId={firebaseUser.uid} /> : null)
+            ? (firebaseUser?.uid ? <SoftwareLivePreview streamId={session.id} hostId={firebaseUser.uid} fill /> : null)
             : <>
-                <video ref={videoPreviewRef} autoPlay playsInline muted className="absolute inset-0 h-full w-full object-contain" />
+                <video ref={attachLivePreview} autoPlay playsInline muted data-testid="live-host-video" className={`absolute inset-0 h-full w-full object-contain ${facingMode === 'user' && !screenStreamRef.current ? '-scale-x-100' : ''}`} />
                 {isVideoMuted && <div className="absolute inset-0 grid place-items-center bg-[#1A1A1A] text-sm text-white/70">Camera is off</div>}
                 <GuestTiles tiles={hostGuestTiles} />
                 {(hostOffline || hostConn !== 'ok') && <div data-testid="live-host-conn" data-state={hostOffline ? 'offline' : hostConn} role="status" className="absolute inset-x-2 top-2 z-20 flex items-center justify-center gap-2 rounded-md bg-black/80 px-3 py-2 text-center text-xs font-semibold text-white">
@@ -1340,7 +1347,7 @@ export const GoLiveModal: React.FC<GoLiveModalProps> = ({
     const dimensions = QUALITY_DIMENSIONS[quality];
     const size = selectedCameraId || screenStreamRef.current ? dimensions : cameraSize(dimensions);
     try {
-      await track.applyConstraints({ width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: dimensions.fps } });
+      await track.applyConstraints({ width: { ideal: size.width }, height: { ideal: size.height }, aspectRatio: { ideal: shapeOf(size) }, frameRate: { ideal: dimensions.fps } });
       // While live, cap the published bitrate to the new quality too (Data Saver really saves data).
       const publication = liveKitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera);
       const sender = (publication?.track as { sender?: RTCRtpSender } | undefined)?.sender;

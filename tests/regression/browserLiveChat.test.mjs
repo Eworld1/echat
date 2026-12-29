@@ -139,8 +139,9 @@ describe('Echat Live chat in real browsers (main Echat)', { skip: !CHROME && 'Ch
       await side.page.goto(`${stack.webUrl}/live/${host.uid}`, { waitUntil: 'domcontentloaded' });
       assert.ok(await waitFor(async () => Boolean(await side.page.$('input[aria-label="Add a comment"], button[aria-label="Open comments"]')), 25000));
       await sleep(2000);
-      if (!(await side.page.$('input[aria-label="Add a comment"]'))) await side.page.click('button[aria-label="Open comments"]');
-      await side.page.waitForSelector('input[aria-label="Add a comment"]', { timeout: 8000 });
+      // The full chat (with the moderator menu and Report) is the comments sheet.
+      if (await side.page.$('button[aria-label="Open comments"]')) await side.page.click('button[aria-label="Open comments"]');
+      await side.page.waitForSelector('[data-testid=live-chat-pane] input[aria-label="Add a comment"]', { timeout: 8000 });
     };
     const lineWith = (side, words) => side.page.evaluate(text => Boolean([...document.querySelectorAll('[data-testid=live-comment]')].find(el => el.innerText.includes(text))), words);
     const clickIn = (side, words, testId) => side.page.evaluate((text, id) => { const line = [...document.querySelectorAll('[data-testid=live-comment]')].find(el => el.innerText.includes(text)); const button = line?.parentElement.querySelector(`[data-testid=${id}]`); button?.click(); return Boolean(button); }, words, testId);

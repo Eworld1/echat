@@ -304,8 +304,7 @@ describe('Echat Live stage 3 with real video (local LiveKit): no internet, camer
       await H.page.type('[aria-label="Live title"]', 'Reliability test live');
       await closePrompts(H.page);
       await clickText(H.page, /^Freetown$/);
-      for (let i = 0; i < 2; i++) { assert.ok(await clickText(H.page, /^Next$/), 'Next'); await sleep(400); }
-      assert.ok(await waitFor(async () => clickText(H.page, /^GO LIVE NOW$/), 10000), 'GO LIVE NOW');
+      assert.ok(await waitFor(async () => { const go = await H.page.$('[data-testid=live-setup-go]'); if (!go) return false; await go.click(); return true; }, 10000), 'Go Live');
       const studioOn = await waitFor(async () => /End Live/.test(await bodyText(H.page)), 30000);
       if (!studioOn) await H.page.screenshot({ path: path.join(SHOTS, 'live-reliable-golive-fail.png') });
       assert.ok(studioOn, `the studio is on\n${(await H.page.evaluate(() => [...document.querySelectorAll('[role=dialog],[role=alert]')].map(el => el.innerText).join('\n---\n'))).slice(0, 800)}\n${H.logs.slice(-12).join('\n')}`);

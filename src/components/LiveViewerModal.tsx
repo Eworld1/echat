@@ -2,7 +2,7 @@ import { shareableAvatar } from '../services/myPrivacy';
 import React, { useState, useEffect, useRef } from 'react';
 import { LiveToast } from './live/LiveConfirm';
 import { ChatLine, GiftLayer, GuestInvitePrompt, GuestTiles, PaySheet, PinnedBar, PollCard, ProductPopup, QaSheet, QuestionOverlay, ShopSheet, SuperChatTicker, isPaid, useLiveProducts, type GuestTile } from './live/LiveViewerExtras';
-import { LiveFloatingComments } from './live/LiveFloatingComments';
+import { LiveCommentOverlay, LiveFloatingComments } from './live/LiveFloatingComments';
 import { MarketChatBox } from './v2/chat/MarketChatBox';
 import { getV2Listing, type V2MarketListing } from '../services/v2Market';
 import { openWhatsAppOrder } from '../utils/whatsappOrder';
@@ -21,7 +21,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import { LiveUserActions } from './LiveUserActions';
 import { isLowDataMode } from '../services/lowData';
-import { Ban, Bookmark, Clock, Flag, ChevronDown, CircleDollarSign, Gift, HelpCircle, Maximize, MessageSquareOff, Minimize, MoreVertical, Pause, Pin, Play, RotateCw, Settings2, ShoppingBag, ThumbsDown, Trash2, Video as VideoIcon } from 'lucide-react';
+import { Ban, Bookmark, Clock, Flag, ChevronDown, CircleDollarSign, Gift, HelpCircle, Maximize, MessageCircle, MessageSquareOff, Minimize, MoreHorizontal, MoreVertical, Pause, Pin, Play, RotateCw, Settings2, ShoppingBag, ThumbsDown, Trash2, Video as VideoIcon } from 'lucide-react';
 import { ConnectionQuality, ParticipantEvent, Room, RoomEvent, Track, VideoQuality } from 'livekit-client';
 import { isUprightDevice, videoBoxStyle } from './live/videoShape';
 import {
@@ -598,6 +598,8 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   const controlsTimerRef = useRef<number | null>(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [descOpen, setDescOpen] = useState(false);
+  /** Phones: title, channel, like / dislike, save, Q&A, shop, poll (the video stays full screen behind). */
+  const [infoOpen, setInfoOpen] = useState(false);
   const [votes, setVotes] = useState({ myVote: 0, likesCount: 0, dislikesCount: 0 });
   const [following, setFollowing] = useState(false);
   const [followerCount, setFollowerCount] = useState(0);
@@ -910,6 +912,13 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
   })();
   const hostVerified = Boolean((liveData as { isVerified?: boolean } | null)?.isVerified || liveData?.isHostVerified);
 
+  const railItem = (ariaLabel: string, icon: React.ReactNode, onClick: () => void, options: { label: string; pressed?: boolean }) => (
+    <button type="button" onClick={onClick} aria-label={ariaLabel} aria-pressed={options.pressed} className="flex w-14 flex-col items-center gap-1 text-[11px] font-semibold text-white">
+      <span className="grid h-11 w-11 place-items-center rounded-full bg-black/45">{icon}</span>
+      <span className="drop-shadow">{options.label}</span>
+    </button>
+  );
+
   return (
     <div ref={playerRef} data-layout={layout} className="fixed inset-0 z-50 bg-[#0f0f0f] text-white animate-in fade-in duration-200">
       {liveEnded && (
@@ -924,14 +933,14 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
       )}
       {toast && <div role="status" className="absolute bottom-6 left-1/2 z-[80] -translate-x-1/2 rounded-md bg-white px-4 py-2 text-sm font-semibold text-neutral-900">{toast}</div>}
 
-      <div className={layout === 'landscape' ? 'relative h-full w-full' : layout === 'desktop' ? 'flex h-full w-full' : 'flex h-full w-full flex-col'}>
-        {/* Main column: video (16:9, full width) + title + channel row + comments box */}
-        <div className={layout === 'landscape' ? 'h-full w-full' : `min-w-0 flex-1 overflow-y-auto ${layout === 'desktop' ? 'p-6' : ''}`}>
+      <div className={layout === 'desktop' ? 'flex h-full w-full' : 'relative h-full w-full'}>
+        {/* Phones: the video fills the screen (upright or sideways). Computers: video + title + channel row, chat at the side */}
+        <div className={layout === 'desktop' ? 'min-w-0 flex-1 overflow-y-auto p-6' : 'h-full w-full'}>
 
           {/* ===== VIDEO ===== */}
           <div data-testid="live-video-pane" onClick={onVideoTap} onMouseMove={layout === 'desktop' ? showControls : undefined}
-            className={`@container relative select-none overflow-hidden bg-black ${layout === 'landscape' ? 'h-full w-full' : `w-full ${layout === 'desktop' ? 'rounded-lg' : ''}`}`}
-            style={layout === 'landscape' || guestTiles.length ? (layout === 'landscape' ? undefined : { aspectRatio: '16 / 9' }) : videoBoxStyle(videoAspect, layout === 'desktop' ? '75vh' : '72dvh')}>
+            className={`@container relative select-none overflow-hidden bg-black ${layout === 'desktop' ? 'w-full rounded-lg' : 'h-full w-full'}`}
+            style={layout === 'desktop' ? (guestTiles.length ? { aspectRatio: '16 / 9' } : videoBoxStyle(videoAspect, '75vh')) : undefined}>
             {/* The box takes the host's video shape (upright phone 9:16, sideways 16:9): the whole picture fills it,
                 never cropped (the face stays whole), never stretched. Phone turned sideways: as big as the screen allows. */}
             <video ref={videoRef} autoPlay playsInline muted={currentStream.liveKitRoom ? true : isMuted} data-testid="live-viewer-video" className={`absolute h-full ${guestTiles.length ? 'inset-y-0 left-0 w-1/2 object-cover' : 'inset-0 w-full object-contain'} ${remoteVideo ? 'block' : 'hidden'}`} />
@@ -972,7 +981,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
             {!isHost && layout !== 'portrait' && <ProductPopup room={room} onBuy={id => void buyProduct(id)} />}
 
             {/* Top bar (always shown): host, Subscribe, LIVE, viewers, how long it has been live */}
-            <div className="absolute left-2 right-12 top-2 z-30 flex min-w-0 items-center gap-1.5" onClick={event => event.stopPropagation()}>
+            <div className="absolute left-2 right-12 z-30 flex min-w-0 items-center gap-1.5" style={{ top: 'max(0.5rem, env(safe-area-inset-top))' }} onClick={event => event.stopPropagation()}>
               <UserAvatar src={hostAvatar} name={hostName} size={28} className="shrink-0 ring-2 ring-white/60" />
               <span className="hidden min-w-0 items-center gap-1 rounded bg-black/50 px-1.5 py-0.5 text-xs font-bold @min-[380px]:flex"><span className="truncate">{hostName}</span>{hostVerified && <VerifiedBadge size={12} />}</span>
               {!isHost && <button type="button" onClick={() => void toggleFollow()} aria-pressed={following} className={`h-6 shrink-0 rounded-full px-2.5 text-[11px] font-bold ${following ? 'bg-white/25 text-white' : 'bg-white text-neutral-900'}`}>{following ? 'Subscribed' : 'Subscribe'}</button>}
@@ -982,14 +991,17 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
             </div>
 
             {/* New comments float over the video (Facebook / TikTok Live style), 5 s each */}
-            {!(layout === 'landscape' && commentsOpen) && <LiveFloatingComments comments={visibleComments} hostId={currentStream.hostId} max={layout === 'portrait' ? 3 : 4} className={layout === 'portrait' ? 'bottom-12' : ''} />}
+            {layout === 'portrait'
+              ? <LiveCommentOverlay comments={visibleComments} hostId={currentStream.hostId} max={5} className="bottom-[calc(4.25rem+env(safe-area-inset-bottom))]" />
+              : !(layout === 'landscape' && commentsOpen) && <LiveFloatingComments comments={visibleComments} hostId={currentStream.hostId} max={4} />}
+            {layout === 'portrait' && room?.pinned && <div className="absolute inset-x-3 z-30 overflow-hidden rounded-lg bg-black/60" style={{ top: 'calc(max(0.5rem, env(safe-area-inset-top)) + 2.5rem)' }} onClick={event => event.stopPropagation()}><PinnedBar room={room} canModerate={isModerator} onUnpin={() => roomAction('unpin')} /></div>}
 
             {/* ===== CONTROLS (auto-hide after 3 s, tap to show) ===== */}
             <div className={`absolute inset-0 z-30 transition-opacity duration-300 ${controlsShown ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
               <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/70 to-transparent" />
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/75 to-transparent" />
-              <button type="button" onClick={event => { event.stopPropagation(); onClose(); }} aria-label="Close live" className="absolute right-2 top-2 grid h-10 w-10 place-items-center rounded-full bg-black/40 hover:bg-black/60"><X size={20} /></button>
-              <div className="absolute inset-x-0 bottom-0 px-3 pb-2" onClick={event => event.stopPropagation()}>
+              {layout !== 'portrait' && <button type="button" onClick={event => { event.stopPropagation(); onClose(); }} aria-label="Close live" className="absolute right-2 top-2 grid h-10 w-10 place-items-center rounded-full bg-black/40 hover:bg-black/60"><X size={20} /></button>}
+              <div className={`absolute inset-x-0 px-3 ${layout === 'portrait' ? '' : 'bottom-0 pb-2'}`} style={layout === 'portrait' ? { top: `calc(max(0.5rem, env(safe-area-inset-top)) + ${room?.pinned ? '6.5rem' : '2.5rem'})` } : undefined} onClick={event => event.stopPropagation()}>
                 <div className="mb-1.5 h-1 w-full rounded-full bg-rose-600" aria-hidden="true" />
                 <div className="flex items-center gap-1">
                   <button type="button" onClick={() => { setPaused(value => !value); showControls(); }} aria-label={paused ? 'Play' : 'Pause'} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10">{paused ? <Play size={18} fill="white" /> : <Pause size={18} fill="white" />}</button>
@@ -1017,11 +1029,37 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
                 </div>
               </div>
             </div>
+
+            {/* ===== PHONE (upright): always on screen, like Facebook / YouTube Live ===== */}
+            {layout === 'portrait' && <>
+              <button type="button" onClick={event => { event.stopPropagation(); onClose(); }} aria-label="Close live" className="absolute right-2 z-40 grid h-9 w-9 place-items-center rounded-full bg-black/45" style={{ top: 'max(0.5rem, env(safe-area-inset-top))' }}><X size={19} /></button>
+              <nav aria-label="Live actions" data-testid="live-viewer-rail" onClick={event => event.stopPropagation()} className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-2 z-40 flex flex-col items-center gap-3">
+                {railItem(votes.myVote === 1 ? 'Liked' : 'Like', <Heart size={21} fill={votes.myVote === 1 ? '#E41E3F' : 'none'} className={votes.myVote === 1 ? 'text-[#E41E3F]' : ''} />, () => void vote(1), { label: compact(votes.likesCount), pressed: votes.myVote === 1 })}
+                {!isHost && (features.gifts || features.superChat) && railItem('Send a gift', <Gift size={21} />, () => openPay(features.gifts ? 'gift' : 'superchat'), { label: 'Gift' })}
+                {railItem('Share', <Share2 size={20} />, () => void share(), { label: 'Share' })}
+                {railItem('Open comments', <MessageCircle size={21} />, () => setCommentsOpen(true), { label: compact(visibleComments.length) })}
+                {railItem('More about this live', <MoreHorizontal size={21} />, () => setInfoOpen(true), { label: 'More' })}
+              </nav>
+              <form onSubmit={handleSendComment} onClick={event => event.stopPropagation()} className="absolute inset-x-0 bottom-0 z-40 flex items-center gap-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
+                <input type="text" value={commentInput} onChange={e => setCommentInput(e.target.value)} maxLength={500} disabled={chatLocked} data-testid="live-viewer-comment-input"
+                  placeholder={!user ? 'Sign in to comment' : chatLocked ? 'Only subscribers can chat' : room?.emojiOnly ? 'Emoji-only chat' : slowWait ? `Slow mode · wait ${slowWait}s` : 'Add a comment…'}
+                  aria-label="Add a comment" className="h-11 min-w-0 flex-1 rounded-full bg-black/55 px-4 text-sm text-white outline-none placeholder:text-white/70" />
+                {commentInput.trim()
+                  ? <button type="submit" aria-label="Send comment" disabled={slowWait > 0} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#0B5C3F] disabled:opacity-50"><Send size={17} /></button>
+                  : <>
+                      {!isHost && features.gifts && <button type="button" onClick={() => openPay('gift')} aria-label="Gift" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-black/55"><Gift size={19} /></button>}
+                      <button type="button" onClick={() => handleSendReaction('❤️')} aria-label="Send a heart" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-black/55"><Heart size={19} /></button>
+                    </>}
+              </form>
+            </>}
           </div>
 
           {/* ===== TITLE + CHANNEL ROW + COMMENTS (like YouTube) ===== */}
-          {layout !== 'landscape' && <div className={layout === 'desktop' ? 'pt-4' : 'px-3 pb-6 pt-3'}>
-            <h1 className={`font-extrabold leading-tight ${layout === 'desktop' ? 'text-xl' : 'text-lg'} ${descOpen ? '' : 'line-clamp-2'}`}>{liveData?.title || `${hostName} is live`}</h1>
+          {layout === 'portrait' && infoOpen && <div className="fixed inset-0 z-[64] bg-black/40" onClick={() => setInfoOpen(false)} aria-hidden="true" />}
+          {(layout === 'desktop' || (layout === 'portrait' && infoOpen)) && <div data-testid="live-viewer-info" role={layout === 'portrait' ? 'dialog' : undefined} aria-label={layout === 'portrait' ? 'About this live' : undefined}
+            className={layout === 'desktop' ? 'pt-4' : 'fixed inset-x-0 bottom-0 z-[65] max-h-[78dvh] overflow-y-auto rounded-t-2xl bg-[#212121] px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2 animate-in slide-in-from-bottom'}>
+            {layout === 'portrait' && <div className="mb-1 flex items-center justify-between"><span className="mx-auto h-1 w-10 rounded-full bg-white/30" /><button type="button" onClick={() => setInfoOpen(false)} aria-label="Close" className="absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-full hover:bg-white/10"><X size={18} /></button></div>}
+            <h1 className={`font-extrabold leading-tight ${layout === 'desktop' ? 'text-xl' : 'pr-10 text-lg'} ${descOpen ? '' : 'line-clamp-2'}`}>{liveData?.title || `${hostName} is live`}</h1>
             <button type="button" onClick={() => setDescOpen(open => !open)} className="mt-1 text-left text-xs text-neutral-400">
               <span className="font-semibold text-neutral-300">{handle}</span> · {compact(viewers)} watching · {compact(votes.likesCount)} likes{liveFor ? ` · ${liveFor}` : ''} <span className="font-bold text-white">{descOpen ? ' less' : ' ...more'}</span>
             </button>
@@ -1060,7 +1098,7 @@ export const LiveViewerModal: React.FC<LiveViewerModalProps> = ({ session, strea
             </div>}
 
             {/* Comments box → bottom sheet with the full live chat */}
-            {layout === 'portrait' && <button type="button" onClick={() => setCommentsOpen(true)} aria-label="Open comments" className="mt-3 w-full rounded-xl bg-white/10 p-3 text-left hover:bg-white/15">
+            {layout === 'portrait' && <button type="button" onClick={() => { setInfoOpen(false); setCommentsOpen(true); }} aria-label="Open comments" className="mt-3 w-full rounded-xl bg-white/10 p-3 text-left hover:bg-white/15">
               <span className="flex items-center justify-between text-sm font-bold">Comments {visibleComments.length}<ChevronDown size={16} className="text-neutral-400" /></span>
               {latestComment ? <span className="mt-2 flex items-start gap-2"><UserAvatar src={latestComment.userAvatar} name={latestComment.userName} size={24} /><span className="line-clamp-2 text-sm text-neutral-200">{latestComment.text}</span></span>
                 : <span className="mt-2 block text-sm text-neutral-400">Be the first to comment</span>}
