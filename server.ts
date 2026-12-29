@@ -567,25 +567,34 @@ function liveAccountAgeDays(user: any): number {
   return Number.isFinite(createdAt) && createdAt > 0 ? Math.max(0, (Date.now() - createdAt) / LIVE_DAY_MS) : 0;
 }
 
+/**
+ * Copy who may go live (approve / revoke / block) to the Firestore profile in BOTH databases: the app's, and the
+ * live database the Go Live functions (Vercel) check before starting a live. Only profiles that already exist
+ * are updated (a missing live profile is made by Go Live from the Echat server's record, so it is right anyway).
+ */
 async function syncLiveProfileToFirestore(user: any): Promise<void> {
   if (!user?.id || !firestore) return;
-  const ref = firestore.collection('users').doc(user.firebaseUid || user.id);
-  try {
-    const snapshot = await ref.get();
-    if (!snapshot.exists) return;
-    const data = snapshot.data() || {};
-    const fields = {
-      role: user.role,
-      liveAccess: user.liveAccess || 'none',
-      createdAt: user.createdAt,
-      isOfficialDeveloper: user.isOfficialDeveloper === true,
-      canApproveLive: user.canApproveLive === true,
-      isBlocked: user.isBlocked === true
-    };
-    if (!Object.entries(fields).every(([key, value]) => data[key] === value)) await ref.set(fields, { merge: true });
-  } catch (error) {
-    console.warn('[Echat] Could not sync server live eligibility to Firestore:', error instanceof Error ? error.message : error);
-  }
+  const uid = user.firebaseUid || user.id;
+  const fields = {
+    role: user.role,
+    liveAccess: user.liveAccess || 'none',
+    createdAt: user.createdAt,
+    isOfficialDeveloper: user.isOfficialDeveloper === true,
+    canApproveLive: user.canApproveLive === true,
+    isBlocked: user.isBlocked === true
+  };
+  const stores = liveFirestore && liveFirestore !== firestore ? [firestore, liveFirestore] : [firestore];
+  await Promise.all(stores.map(async store => {
+    const ref = store.collection('users').doc(uid);
+    try {
+      const snapshot = await ref.get();
+      if (!snapshot.exists) return;
+      const data = snapshot.data() || {};
+      if (!Object.entries(fields).every(([key, value]) => data[key] === value)) await ref.set(fields, { merge: true });
+    } catch (error) {
+      console.warn('[Echat] Could not sync server live eligibility to Firestore:', error instanceof Error ? error.message : error);
+    }
+  }));
 }
 
 /** Account age no longer approves anyone: only an admin's Approve does (so Revoke always sticks). */
@@ -5213,10 +5222,11 @@ app.post('/api/admin/live-access/requests/:id/review', async (req: Request, res:
   res.json({ success: true, request, liveAccess: decision === 'approved' ? 'approved' : decision === 'blocked' ? 'blocked' : 'none' });
 });
 
-app.post('/api/admin/live-access/users/:id', (req: Request, res: Response) => {
+app.post('/api/admin/live-access/users/:id', async (req: Request, res: Response) => {
   const admin = getLiveAuthUser(req);
   if (!isSuperAdminLiveUser(admin)) return res.status(403).json({ error: 'Super-admin access required' });
-  const target = db.getUserById(req.params.id);
+  // By Echat id, or by Firebase id (a live report names the host by their Firebase id).
+  const target = db.getUserById(req.params.id) || db.getUserByFirebaseUid(req.params.id);
   if (!target) return res.status(404).json({ error: 'User not found.' });
   if (isDeveloperUser(target)) return res.status(403).json({ error: 'Super-admin live access cannot be changed.' });
   const action = req.body?.action;
@@ -5228,7 +5238,9 @@ app.post('/api/admin/live-access/users/:id', (req: Request, res: Response) => {
     endLiveForBlockedUser(target.id);
   }
   const updated = db.updateUser(target.id, { liveAccess: access });
-  syncLiveProfileToFirestore(updated);
+  // Saved in both Firestore databases before answering, so Go Live refuses at once (and nothing written after
+  // this answer is overwritten by it).
+  await syncLiveProfileToFirestore(updated);
   if (action === 'grant') {
     const notification = db.addNotification({ userId: target.id, actorId: admin!.id, type: 'announcement', message: 'You have been approved to go live!', read: false });
     socketManager.sendToUser(target.id, { type: 'new_notification', notification: populateNotification(notification) });

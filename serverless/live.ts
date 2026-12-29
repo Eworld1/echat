@@ -284,7 +284,7 @@ export async function notifyLiveAudience(host: { uid: string; name: string }, st
   // Follows and account blocks are saved by the app in its own database; bans made in a live are in the live
   // database. The Live tab reads its notices from the app's database, so they are written there.
   const appDatabase = requireAppFirestore();
-  const blockDatabases = appDatabase === database ? [database] : [database, appDatabase];
+  const blockDatabases = liveAndAppFirestores();
   const [followers, ...blockLists] = await Promise.all([
     announceFollowers ? appDatabase.collection('followers').where('followingId', '==', host.uid).limit(1000).get().then(result => result.docs.map(item => String(item.get('followerId') || ''))) : Promise.resolve([] as string[]),
     ...blockDatabases.flatMap(store => [
@@ -512,9 +512,15 @@ function requireFirestore(): Firestore {
   return firestoreInstance;
 }
 /** The app's own database (follows, account blocks, Live-tab notices). */
-function requireAppFirestore(): Firestore {
+export function requireAppFirestore(): Firestore {
   requireFirestore();
   return appFirestoreInstance as Firestore;
+}
+/** The live database, then the app's (once when they are the same): for blocks, which are saved in both. */
+export function liveAndAppFirestores(): Firestore[] {
+  const live = requireFirestore();
+  const app = requireAppFirestore();
+  return app === live ? [live] : [live, app];
 }
 // Lazy proxies keep missing production secrets from crashing module initialization/build.
 const firestore = new Proxy({} as Firestore, {

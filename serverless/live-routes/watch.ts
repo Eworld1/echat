@@ -1,5 +1,5 @@
 import type { ApiRequest, ApiResponse } from '../live.js';
-import { createRoomToken, firestore, handleError, hostLiveRef, isHeartbeatStale, liveKitUrl, lives, sendJson, verifyLiveUser } from '../live.js';
+import { createRoomToken, handleError, hostLiveRef, isHeartbeatStale, liveAndAppFirestores, liveKitUrl, lives, sendJson, verifyLiveUser } from '../live.js';
 
 /**
  * GET /api/live/watch?hostId=…  (or legacy ?streamId=…)
@@ -33,12 +33,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
     console.info('[Vercel Live API] watch', { hostId: live.hostId, streamId, roomName: live.liveKitRoom });
     if (live.hostId !== user.uid) {
-      const [hostBlockedViewer, viewerBlockedHost, viewerProfile] = await Promise.all([
-        firestore.collection('blocks').doc(`${live.hostId}_${user.uid}`).get(),
-        firestore.collection('blocks').doc(`${user.uid}_${live.hostId}`).get(),
-        firestore.collection('users').doc(user.uid).get()
-      ]);
-      if (hostBlockedViewer.exists || viewerBlockedHost.exists || viewerProfile.data()?.isBlocked === true) {
+      // Bans made in a live are in the live database; blocks from Settings and an admin's account block are in the
+      // app's database. Either one, either way round, refuses the video.
+      const checks = await Promise.all(liveAndAppFirestores().flatMap(store => [
+        store.collection('blocks').doc(`${live!.hostId}_${user.uid}`).get().then(doc => doc.exists),
+        store.collection('blocks').doc(`${user.uid}_${live!.hostId}`).get().then(doc => doc.exists),
+        store.collection('users').doc(user.uid).get().then(doc => doc.data()?.isBlocked === true)
+      ]));
+      if (checks.some(Boolean)) {
         return sendJson(res, 403, { error: 'You cannot view this live stream.', code: 'live-view-blocked' });
       }
     }

@@ -608,5 +608,8 @@ export async function resolveLiveReport(reportId: string, status: 'reviewed' | '
 }
 
 export async function banLiveUser(userId: string): Promise<void> {
+  // The Echat server blocks Go Live first (its own record + both Firestore databases, so Go Live on Vercel
+  // refuses too), then the account block is saved in the app's database (which also stops watching lives).
+  await api.updateUserLiveAccess(userId, 'block');
   await updateDoc(doc(db, 'users', userId), { isBlocked: true, liveAccess: 'blocked' });
 }
