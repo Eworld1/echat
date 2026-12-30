@@ -35,6 +35,7 @@ import { isChatMuted, useChatSettings, wallpaperFor } from '../services/chatSett
 import { ViewOnceBubble } from '../components/chat/ViewOnce';
 import { setOpenChatPartner, useContentProtection } from '../components/security/ContentShield';
 import { isLockedChatOpen, openLockedChatForNow, requestPin, saveAdvanced, useAdvanced } from '../services/advancedSecurity';
+import { useNativeSecure } from '../services/nativePrivacy';
 import { ChatWallpaperLayer, DisappearingSheet, GeneralChatSettingsSheet, MuteSheet, WallpaperSheet, disappearingLabel, muteLabel, saveChatSettings } from '../components/chat/ChatSettingsSheets';
 import { LiveChatBar } from '../components/chat/liveconnect/LiveChatBar';
 import { openGoLive, useLivesICanWatch } from '../services/liveConnect';
@@ -688,6 +689,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   // Screenshot Block: on for this chat when the other person turned it on (or I did: ContentShield).
   useContentProtection(Boolean(selectedUser?.contentProtected) && !chatLocked, selectedUserId || '');
   useEffect(() => { setOpenChatPartner(chatLocked ? '' : selectedUserId || ''); return () => setOpenChatPartner(''); }, [selectedUserId, chatLocked]);
+  // "Block screenshots in chats" (Echat Android app): the whole chats screen is secure while open; drawn once that is on.
+  const chatsSecure = useNativeSecure(Boolean(advancedSecurity?.chatScreenshotBlock));
   const [clearOpen, setClearOpen] = useState(false);
   // Chat settings (3 dots): every one is saved on the account (see services/chatSettings + server/chatSettings).
   const { updateUser } = useAuth();
@@ -1589,7 +1592,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
     {!search && !showArchived && !showLocked && <div role="tablist" aria-label="Show chats" className="-mx-1 mt-1 flex gap-2 overflow-x-auto px-1 py-1.5 [scrollbar-width:none]">{([['all','All'],['unread','Unread'],['favorites','Favorites'],['groups','Groups']] as const).map(([id,label])=><button key={id} type="button" role="tab" aria-selected={listFilter===id} onClick={()=>setListFilter(id)} data-testid={`chat-filter-${id}`} className={`h-8 shrink-0 rounded-full px-3.5 text-[14px] font-semibold transition-colors active:scale-95 ${listFilter===id?'bg-[#E3F4EA] text-[#0B5C3F]':'bg-[#F0F2F5] text-[#3A3B3C] hover:bg-[#E4E6EB]'}`}>{label}{id==='unread' && unreadRowCount>0 ? <span className="ml-1.5 text-[12px] font-bold">{unreadRowCount}</span> : null}</button>)}</div>}
   </div>;
 
-  return <ChatCardsContext.Provider value={cardsEnv}><section style={{height: `${chatHeight}px`}} className={isMessenger ? 'ec-human relative flex min-h-0 w-full flex-col overflow-hidden bg-white' : 'ec-human relative mx-auto flex min-h-0 w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-[#DADDE1] bg-white'}>
+  return <ChatCardsContext.Provider value={cardsEnv}><section style={{height: `${chatHeight}px`, visibility: chatsSecure ? undefined : 'hidden'}} className={isMessenger ? 'ec-human relative flex min-h-0 w-full flex-col overflow-hidden bg-white' : 'ec-human relative mx-auto flex min-h-0 w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-[#DADDE1] bg-white'}>
     {!isMessenger && topBanner && <div className={chatOpenOnPhone ? 'hidden md:block' : ''}>{topBanner}</div>}
     <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] md:grid-cols-[300px_minmax(0,1fr)]">
       <aside className={`${chatOpenOnPhone ? 'hidden md:flex' : 'flex'} min-h-0 flex-col border-b border-slate-200 md:border-b-0 md:border-r`}>

@@ -1,0 +1,15 @@
+{
+  "appId": "com.echat.app.capacitor",
+  "appName": "Echat Test",
+  "webDir": "www",
+  "server": {
+    "url": "https://echat-ivory.vercel.app",
+    "androidScheme": "https",
+    "allowNavigation": ["echat-ivory.vercel.app", "echat-iunx.onrender.com", "echat-studio-6e215.firebaseapp.com"]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": true
+  }
+}

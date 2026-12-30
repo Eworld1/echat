@@ -1,0 +1,16 @@
+{
+  "name": "echat-capacitor-android",
+  "private": true,
+  "version": "0.1.0",
+  "description": "TEST build: Echat for Android in a Capacitor WebView (native screenshot blocking). Separate from the Trusted Web Activity in ../android, which stays the production app.",
+  "scripts": {
+    "sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "7.6.11",
+    "@capacitor/core": "7.6.11"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.6.11"
+  }
+}

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useNativeSecure } from '../services/nativePrivacy';
 import { MessageCircle, MessageSquare, Send, ThumbsUp, Trash2, User as UserIcon, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useBackButton } from '../hooks/useBackButton';
@@ -66,6 +67,8 @@ const AvatarViewer: React.FC<{ target: AvatarViewerTarget; onClose: () => void; 
   const { user } = useAuth();
   const isMe = Boolean(user && user.id === target.userId);
   const hasPhoto = isUsableAvatarUrl(target.avatar);
+  // Echat Android app: someone else's full-screen profile picture can't be screenshotted or recorded (drawn once that is on).
+  const secure = useNativeSecure(!isMe && hasPhoto);
   const src = avatarSrc(target.avatar, target.name);
 
   // ---- Like / comment: the profile-picture post for this picture, when there is one ----
@@ -199,6 +202,7 @@ const AvatarViewer: React.FC<{ target: AvatarViewerTarget; onClose: () => void; 
           className="max-h-full w-full object-contain"
           style={{
             maxWidth: 'min(100vw, 900px)',
+            visibility: secure ? undefined : 'hidden',
             transform: `translate(${offset.x}px, ${offset.y + dragY}px) scale(${scale})`,
             transition: animating ? 'transform 180ms ease-out' : 'none',
             cursor: scale > 1 ? 'grab' : 'zoom-in'

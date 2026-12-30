@@ -57,6 +57,8 @@ export interface AdvancedSecurity {
   /** Seconds new messages live in chats where no timer was chosen (0 = off). */
   defaultTimer?: number;
   screenshotBlock?: boolean;
+  /** "Block screenshots in chats": the Echat Android app blocks screenshots / screen recording of my open chats (off by default). */
+  chatScreenshotBlock?: boolean;
   /** Photos and voice notes this person sends in chats can be opened once, then they are removed. */
   viewOnce?: boolean;
   loginLockdown?: boolean;

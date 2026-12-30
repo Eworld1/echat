@@ -3514,7 +3514,7 @@ function recordSettings(userId: string) {
     ['app_lock_fingerprint', onOff(security.appLock?.fingerprint)],
     ['app_lock_after_seconds', String(security.appLock?.autoLockSeconds ?? 60)],
     ['disappearing_default_seconds', String(Number(advanced.defaultTimer || 0))],
-    ['screenshot_block', onOff(advanced.screenshotBlock)], ['view_once', onOff(advanced.viewOnce)],
+    ['screenshot_block', onOff(advanced.screenshotBlock)], ['chat_screenshot_block', onOff(advanced.chatScreenshotBlock)], ['view_once', onOff(advanced.viewOnce)],
     ['login_lockdown', onOff(advanced.loginLockdown)], ['pin_for_live_payments', onOff(advanced.pinForMoney && security.appLock)],
     ['locked_chats', JSON.stringify(advanced.lockedChats || [])]
   ];
@@ -3634,7 +3634,7 @@ const securityView = (user: User, req: Request) => {
     // The owner's own App Lock (salt + PIN hash made on the phone): needed to unlock offline.
     appLock: security.appLock ? { pinSalt: security.appLock.pinSalt, pinHash: security.appLock.pinHash, fingerprint: security.appLock.fingerprint, autoLockSeconds: security.appLock.autoLockSeconds } : null,
     reports: (security.reports || []).slice(0, 20).map(item => ({ id: item.id, at: item.at, type: item.type, subject: item.subject })),
-    advanced: { ...advancedView(user), defaultTimer: Number(saved.disappearing_default_seconds || 0), screenshotBlock: saved.screenshot_block === 'on', viewOnce: saved.view_once === 'on', loginLockdown: saved.login_lockdown === 'on', pinForMoney: saved.pin_for_live_payments === 'on' }
+    advanced: { ...advancedView(user), defaultTimer: Number(saved.disappearing_default_seconds || 0), screenshotBlock: saved.screenshot_block === 'on', chatScreenshotBlock: saved.chat_screenshot_block === 'on', viewOnce: saved.view_once === 'on', loginLockdown: saved.login_lockdown === 'on', pinForMoney: saved.pin_for_live_payments === 'on' }
   };
 };
 /** Settings > Security & Privacy > Advanced Security, as the app shows it. */
@@ -3644,6 +3644,7 @@ function advancedView(user: User) {
   return {
     defaultTimer: Number(advanced.defaultTimer || 0),
     screenshotBlock: Boolean(advanced.screenshotBlock),
+    chatScreenshotBlock: Boolean(advanced.chatScreenshotBlock),
     viewOnce: Boolean(advanced.viewOnce),
     loginLockdown: Boolean(advanced.loginLockdown),
     lockdownAvailable: realEmail(user.email) && emailConfigured(),
@@ -3933,7 +3934,7 @@ app.patch('/api/security/advanced', async (req: Request, res: Response) => {
   if (setting === 'defaultTimer') {
     if (!DISAPPEARING_CHOICES.includes(Number(value))) return res.status(400).json({ error: 'Choose Off, 24 hours, 7 days or 90 days.' });
     advanced.defaultTimer = Number(value);
-  } else if (setting === 'screenshotBlock' || setting === 'viewOnce') {
+  } else if (setting === 'screenshotBlock' || setting === 'chatScreenshotBlock' || setting === 'viewOnce') {
     if (onOff === null) return res.status(400).json({ error: 'Choose On or Off.' });
     advanced[setting] = onOff;
   } else if (setting === 'loginLockdown') {

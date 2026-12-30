@@ -8,6 +8,8 @@ import { useEffect, useState } from 'react';
 export interface AdvancedView {
   defaultTimer: number;
   screenshotBlock: boolean;
+  /** "Block screenshots in chats" (Echat Android app). Missing on copies saved before it existed = off. */
+  chatScreenshotBlock?: boolean;
   viewOnce: boolean;
   loginLockdown: boolean;
   lockdownAvailable: boolean;

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Echat Test</string>
+    <string name="title_activity_main">Echat Test</string>
+    <string name="package_name">com.echat.app.capacitor</string>
+    <string name="custom_url_scheme">com.echat.app.capacitor</string>
+</resources>

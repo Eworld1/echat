@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, EyeOff, Folder, Grip, Hourglass, Info, Loader2, Lock, ScanEye, Shield, ShieldCheck, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, EyeOff, Folder, Grip, Hourglass, Info, Loader2, Lock, MessageSquareLock, ScanEye, Shield, ShieldCheck, X } from 'lucide-react';
 import { api, type SecurityView } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useBackButton } from '../../hooks/useBackButton';
 import { openLockedChatForNow, requestPin, saveAdvanced } from '../../services/advancedSecurity';
 import { avatarSrc } from '../UserAvatar';
+import { nativeScreenBlocking } from '../../services/nativePrivacy';
 
 /**
  * Settings > Security & Privacy > Advanced Security (built to the owner's photo): light grey page, one white
@@ -133,8 +134,19 @@ export const AdvancedSecurity: React.FC<{ view: SecurityView; onView: (view: Sec
 
         <Card testId="adv-screenshot">
           <Circle><ScanEye size={28} /></Circle>
-          <Title title="Screenshot Block" />
-          <Switch on={advanced.screenshotBlock} label="Screenshot Block" busy={busy === 'screenshotBlock'} onClick={() => void save('screenshotBlock', !advanced.screenshotBlock, undefined, !advanced.screenshotBlock ? 'Screenshot Block is on for your chats, stories and profile photo.' : '')} />
+          <Title title="Screenshot Block" hint={<>
+            Hides your chats, stories and profile photo when Echat is switched away from, and stops long-press saving of photos and videos.
+            <span data-testid="adv-screenshot-limit" className="mt-1 block">Screenshot blocking works in the Echat Android/iPhone app only. Browser and PWA versions provide limited privacy protection.</span>
+          </>} />
+          <Switch on={advanced.screenshotBlock} label="Screenshot Block" busy={busy === 'screenshotBlock'} onClick={() => void save('screenshotBlock', !advanced.screenshotBlock, undefined, !advanced.screenshotBlock ? 'Screenshot Block is on. In a browser this gives limited privacy protection, not full screenshot blocking.' : '')} />
+        </Card>
+
+        <Card testId="adv-chat-screenshot">
+          <Circle><MessageSquareLock size={28} /></Circle>
+          <Title title="Block screenshots in chats" hint={nativeScreenBlocking()
+            ? 'Screenshots and screen recordings of your open chats are blocked in this app.'
+            : <span data-testid="adv-chat-screenshot-web">Screenshot blocking works in the Echat Android/iPhone app only.</span>} />
+          <Switch on={Boolean(advanced.chatScreenshotBlock)} label="Block screenshots in chats" busy={busy === 'chatScreenshotBlock'} onClick={() => void save('chatScreenshotBlock', !advanced.chatScreenshotBlock, undefined, !advanced.chatScreenshotBlock ? (nativeScreenBlocking() ? 'Screenshots of your chats are now blocked in this app.' : 'Saved. Screenshots of your chats will be blocked when you use the Echat Android app.') : '')} />
         </Card>
 
         <Card testId="adv-view-once">

@@ -64,7 +64,7 @@ export const ContentShield: React.FC = () => {
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'PrintScreen' || event.code === 'PrintScreen') { event.preventDefault(); flash('Screenshot blocked'); }
-      else if (event.metaKey && event.shiftKey && ['3', '4', '5', 's', 'S'].includes(event.key)) flash('Screenshot blocked');
+      else if (event.metaKey && event.shiftKey && ['3', '4', '5', 's', 'S'].includes(event.key)) flash('Screenshots are not allowed here');
     };
     const noSave = (event: Event) => {
       const target = event.target as HTMLElement | null;
@@ -93,7 +93,7 @@ export const ContentShield: React.FC = () => {
   return (
     <div data-testid="screenshot-shield" aria-hidden={!notice} className="fixed inset-0 z-[9800] flex flex-col items-center justify-center bg-black text-white" style={{ backgroundColor: '#000' }}>
       <EyeOff size={34} className="text-white/80" />
-      <p className="mt-3 text-[17px] font-semibold">{notice || 'Screenshot blocked'}</p>
+      <p className="mt-3 text-[17px] font-semibold">{notice || 'Hidden for privacy'}</p>
       {!notice && <p className="mt-1 text-sm text-white/60">Screenshot Block is on. Tap to come back.</p>}
     </div>
   );

@@ -3,6 +3,7 @@ import { friendlyError } from '../../services/friendlyError';
 import { Loader2, Mic, X } from 'lucide-react';
 import { api, type DirectMessage } from '../../services/api';
 import { assetUrl } from '../../services/apiBase';
+import { useNativeSecure } from '../../services/nativePrivacy';
 
 const BLUE = '#1877F2';
 
@@ -23,6 +24,8 @@ export const ViewOnceBubble: React.FC<{ message: DirectMessage; isMine: boolean;
   const label = kind === 'voice' ? 'Voice message' : 'Photo';
   const [openedHere, setOpenedHere] = useState(false);
   const opened = Boolean(message.viewedAt) || openedHere;
+  // Echat Android app: screenshots and screen recording are blocked while it is open (shown only once that is on).
+  const secure = useNativeSecure(Boolean(shown));
 
   const open = async () => {
     if (isMine || opened || busy) return;
@@ -56,7 +59,8 @@ export const ViewOnceBubble: React.FC<{ message: DirectMessage; isMine: boolean;
           <span className="text-[15px] font-semibold">View once · it is removed when you close it</span>
         </div>
         <div className="grid min-h-0 flex-1 place-items-center p-3">
-          {shown.kind === 'photo'
+          {!secure ? <Loader2 size={28} className="animate-spin text-white/70" aria-label="Opening" />
+            : shown.kind === 'photo'
             ? <img src={shown.url} alt="View once photo" draggable={false} onContextMenu={event => event.preventDefault()} className="max-h-full max-w-full select-none object-contain" />
             : <div className="flex w-full max-w-sm flex-col items-center gap-4 text-white"><span className="grid h-20 w-20 place-items-center rounded-full" style={{ backgroundColor: BLUE }}><Mic size={36} /></span><audio src={shown.url} controls autoPlay controlsList="nodownload noplaybackrate" className="w-full" /></div>}
         </div>
