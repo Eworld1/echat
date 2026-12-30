@@ -1,1 +1,3 @@
 node_modules/
+# Firebase app config (from the Firebase Console): kept on this Mac only
+android/app/google-services.json
