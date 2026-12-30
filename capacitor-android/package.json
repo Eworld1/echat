@@ -7,8 +7,10 @@
     "sync": "cap sync android"
   },
   "dependencies": {
+    "@capacitor-firebase/authentication": "^7.5.0",
     "@capacitor/android": "7.6.11",
-    "@capacitor/core": "7.6.11"
+    "@capacitor/core": "7.6.11",
+    "@capacitor/push-notifications": "^7.0.7"
   },
   "devDependencies": {
     "@capacitor/cli": "7.6.11"

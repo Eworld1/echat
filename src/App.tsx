@@ -1,6 +1,7 @@
 import { PostDetail } from './pages/PostDetail';
 import { MonimeReturn } from './components/payments/PaymentPieces';
 import { AvatarViewerHost } from './components/AvatarViewer';
+import { NATIVE_OPEN_EVENT, clearPendingNotificationUrl, takePendingNotificationUrl } from './services/nativePush';
 import { OPEN_PROFILE_EVENT } from './utils/profileNav';
 import { PushPermissionPrompt } from './components/PushNotifications';
 import { PermissionsWelcome } from './components/AppPermissions';
@@ -271,7 +272,12 @@ export function MainApp() {
     window.addEventListener('echat:navigate', openChatFromUrl);
     window.addEventListener('echat:open-chat', onOpenChat);
     navigator.serviceWorker?.addEventListener('message', onWorkerMessage);
-    return () => { window.removeEventListener('echat:navigate', openChatFromUrl); window.removeEventListener('echat:open-chat', onOpenChat); navigator.serviceWorker?.removeEventListener('message', onWorkerMessage); };
+    // Echat Android app: a tapped native notification opens its page the same way (also one that started the app).
+    const onNativeOpen = (event: Event) => { clearPendingNotificationUrl(); onWorkerMessage({ data: { type: 'echat:open', url: (event as CustomEvent<string>).detail } } as MessageEvent); };
+    window.addEventListener(NATIVE_OPEN_EVENT, onNativeOpen);
+    const pendingOpen = takePendingNotificationUrl();
+    if (pendingOpen) onWorkerMessage({ data: { type: 'echat:open', url: pendingOpen } } as MessageEvent);
+    return () => { window.removeEventListener('echat:navigate', openChatFromUrl); window.removeEventListener('echat:open-chat', onOpenChat); navigator.serviceWorker?.removeEventListener('message', onWorkerMessage); window.removeEventListener(NATIVE_OPEN_EVENT, onNativeOpen); };
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Back closes the Menu drawer / Messenger prompt first (never leaves the screen behind them).
   useBackButton(mobileMenuOpen, () => setMobileMenuOpen(false), 'menu-drawer');

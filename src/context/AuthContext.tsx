@@ -19,6 +19,7 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithRedirect,
+  signInWithCredential,
   getRedirectResult,
   setPersistence,
   browserLocalPersistence,
@@ -36,6 +37,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../services/firebase';
 import { disablePush } from '../services/push';
+import { GoogleSignInCancelled, nativeGoogleAvailable, nativeGoogleIdToken, nativeGoogleSignOut } from '../services/nativeGoogle';
 import { 
   getUserById, 
   getUserByEmail
@@ -637,6 +639,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loginWithProvider = async (provider: SocialProvider, remember = true) => {
     await applyRememberMe(remember);
+    // Echat Android app: Google blocks its web sign-in inside apps, so Android's own account picker is used and
+    // Firebase signs in with that Google account (same Firebase user, same Echat account as on the website).
+    if (nativeGoogleAvailable()) {
+      let idToken: string;
+      try { idToken = await nativeGoogleIdToken(); }
+      catch (error) { if (error instanceof GoogleSignInCancelled) return; throw error; }
+      try {
+        const credential = await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+        await finishSocialSignIn(credential.user, provider);
+      } catch (error) {
+        const code = String((error as { code?: string })?.code || '');
+        console.warn('[Google sign-in] Firebase refused the Google account:', code || (error as Error)?.message);
+        throw new Error(code === 'auth/invalid-credential' ? 'Google sign-in could not be confirmed. Please try again, or log in with your email and password.' : friendlyAuthError(error, provider));
+      }
+      return;
+    }
     const authProvider = new GoogleAuthProvider();
     authProvider.setCustomParameters({ prompt: 'select_account' });
     try {
@@ -932,6 +950,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           lastSeen: Date.now()
         }).catch(() => {});
       }
+      await nativeGoogleSignOut(); // Echat Android app: the Google account picker shows again next time
       await signOut(auth);
     } catch (err) {
       console.error('Logout error:', err);

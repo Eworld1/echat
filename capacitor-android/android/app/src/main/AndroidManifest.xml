@@ -25,6 +25,11 @@
 
         </activity>
 
+        <!-- Push notifications (FCM): Echat's green icon colour and the "Messages" channel (made by the website at start). -->
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@mipmap/ic_launcher_monochrome" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/iconBackground" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="echat_messages" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

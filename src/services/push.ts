@@ -1,5 +1,6 @@
 import app, { auth } from './firebase';
 import { apiUrl } from './apiBase';
+import { askNativePermission, isAndroidAppPush, nativePermission, nativeToken, onTokenChange, stopNativePush } from './nativePush';
 
 /**
  * Push notifications (Firebase Cloud Messaging).
@@ -7,6 +8,8 @@ import { apiUrl } from './apiBase';
  *   users/{uid}/tokens and sends pushes for new messages, friend requests and group posts.
  * - public/sw.js shows them, so they arrive even when Echat is closed (as long as there is internet).
  * - The choice is per device: Settings & Privacy → Push Notifications.
+ * - Inside the Echat Android app (Capacitor) the WebView has no web push: the same switches use the app's
+ *   native FCM token instead (services/nativePush.ts), so there is never a web token AND a native one.
  */
 
 const PREF_KEY = 'echat_push';            // 'on' | 'off' (null = never asked)
@@ -35,6 +38,7 @@ let supported: Promise<boolean> | null = null;
 export function pushSupported(): Promise<boolean> {
   if (!supported) {
     supported = (async () => {
+      if (isAndroidAppPush()) return true;
       if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return false;
       try { const { isSupported } = await import('firebase/messaging'); return await isSupported(); } catch { return false; }
     })();
@@ -44,6 +48,11 @@ export function pushSupported(): Promise<boolean> {
 
 export async function getPushState(): Promise<PushState> {
   if (!(await pushSupported())) return 'unsupported';
+  if (isAndroidAppPush()) {
+    const permission = await nativePermission().catch(() => 'prompt' as const);
+    if (permission === 'denied') return 'blocked';
+    return permission === 'granted' && read(PREF_KEY) !== 'off' && read(TOKEN_KEY) ? 'on' : 'off';
+  }
   if (Notification.permission === 'denied') return 'blocked';
   return Notification.permission === 'granted' && read(PREF_KEY) !== 'off' && read(TOKEN_KEY) ? 'on' : 'off';
 }
@@ -140,6 +149,7 @@ export function enablePush(): Promise<PushState> {
 
 async function enablePushNow(): Promise<PushState> {
   if (!(await pushSupported())) return 'unsupported';
+  if (isAndroidAppPush()) return enableNativePush();
   const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
   write(ASKED_KEY, String(Date.now()));
   if (permission !== 'granted') { changed(); return permission === 'denied' ? 'blocked' : 'off'; }
@@ -167,6 +177,7 @@ async function disablePushNow(options: { keepChoice?: boolean }): Promise<void> 
   if (!options.keepChoice) write(PREF_KEY, 'off');
   remove(TOKEN_KEY);
   if (token) await callServer('/api/push/token/remove', { token }).catch(() => {});
+  if (isAndroidAppPush()) { onTokenChange(null); await stopNativePush(); changed(); return; }
   if (await pushSupported()) {
     try { const { getMessaging, deleteToken } = await import('firebase/messaging'); await withRetry(() => deleteToken(getMessaging(app))); } catch { /* nothing to delete */ }
   }
@@ -176,15 +187,50 @@ async function disablePushNow(options: { keepChoice?: boolean }): Promise<void> 
 
 /** After login: quietly refresh the token if this device already said yes. */
 export async function syncPushAfterLogin(): Promise<void> {
+  if (isAndroidAppPush()) {
+    if (read(PREF_KEY) === 'off' || (await nativePermission().catch(() => 'prompt')) !== 'granted') return;
+    try { await enablePush(); } catch (error) { console.warn('Push notifications could not refresh:', error); }
+    return;
+  }
   if (read(PREF_KEY) === 'off' || !(await pushSupported()) || Notification.permission !== 'granted') return;
   try { await enablePush(); } catch (error) { console.warn('Push notifications could not refresh:', error); }
 }
 
 /** Show the "Turn on notifications?" card? Only when the browser hasn't been asked (or "Not now" was a week ago). */
 export async function shouldAskForPush(): Promise<boolean> {
+  if (isAndroidAppPush()) {
+    if (read(PREF_KEY) !== null) return false;
+    const permission = await nativePermission().catch(() => 'denied' as const);
+    if (permission !== 'prompt' && permission !== 'prompt-with-rationale') return false;
+    return Date.now() - Number(read(ASKED_KEY) || 0) > ASK_AGAIN_MS;
+  }
   if (read(PREF_KEY) !== null || !(await pushSupported()) || Notification.permission !== 'default') return false;
   const askedAt = Number(read(ASKED_KEY) || 0);
   return Date.now() - askedAt > ASK_AGAIN_MS;
+}
+
+/** Echat Android app: ask Android (13+), register with FCM, save this phone's token as platform "android". */
+async function enableNativePush(): Promise<PushState> {
+  let permission = await nativePermission();
+  if (permission !== 'granted') permission = await askNativePermission();
+  write(ASKED_KEY, String(Date.now()));
+  if (permission !== 'granted') { changed(); return permission === 'denied' ? 'blocked' : 'off'; }
+  const token = await nativeToken();
+  await withRetry(() => callServer('/api/push/token', { token, platform: 'android' }));
+  const previous = read(TOKEN_KEY);
+  if (previous && previous !== token) await callServer('/api/push/token/remove', { token: previous }).catch(() => {});
+  write(TOKEN_KEY, token);
+  write(PREF_KEY, 'on');
+  // FCM can replace the token later (rotation / app data cleared): keep the server's copy current.
+  onTokenChange(fresh => {
+    void callServer('/api/push/token', { token: fresh, platform: 'android' }).then(() => {
+      const old = read(TOKEN_KEY);
+      write(TOKEN_KEY, fresh);
+      if (old && old !== fresh) void callServer('/api/push/token/remove', { token: old }).catch(() => {});
+    }).catch(error => console.warn('[Push] Could not save the new notification token:', error));
+  });
+  changed();
+  return 'on';
 }
 
 export const snoozePushPrompt = () => write(ASKED_KEY, String(Date.now()));

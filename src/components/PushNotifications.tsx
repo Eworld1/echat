@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Bell, BellOff, BellRing, Loader2, X } from 'lucide-react';
 import { PUSH_CHANGED_EVENT, disablePush, enablePush, getPushState, isInstalledApp, shouldAskForPush, snoozePushPrompt, syncPushAfterLogin, type PushState } from '../services/push';
+import { isAndroidAppPush } from '../services/nativePush';
 import { friendlyError } from '../services/friendlyError';
 
 /** The live viewer and the host's Live Studio. */
@@ -92,7 +93,7 @@ export const PushNotificationsCard: React.FC = () => {
       if (on) await disablePush();
       else {
         const result = await enablePush();
-        if (result === 'blocked') setError('Notifications are blocked. Allow them for this site in your browser settings, then try again.');
+        if (result === 'blocked') setError(isAndroidAppPush() ? 'Notifications are off for Echat on this phone. Open Settings → Apps → Echat → Notifications, allow them, then try again.' : 'Notifications are blocked. Allow them for this site in your browser settings, then try again.');
       }
     } catch (err) { setError(friendlyError(err, 'Could not update notifications.')); }
     finally { setBusy(false); refresh(); }
@@ -100,6 +101,7 @@ export const PushNotificationsCard: React.FC = () => {
 
   const hint =
     state === 'unsupported' ? (isIOS() && !isInstalledApp() ? 'On iPhone: tap Share → Add to Home Screen, open Echat from there, then turn this on.' : 'This browser can\'t receive push notifications. Try Chrome, or install Echat (Add to Home Screen).')
+    : state === 'blocked' && isAndroidAppPush() ? 'Off in your phone\'s settings. Open Settings → Apps → Echat → Notifications, allow them, then come back.'
     : state === 'blocked' ? 'Blocked in your browser. Tap the lock icon next to the address (or Site settings), allow Notifications, then come back.'
     : on ? 'On for this device. You\'ll get messages, friend requests and group posts even when Echat is closed.'
     : 'Off. Turn on to get messages, friend requests and group posts when Echat is closed.';

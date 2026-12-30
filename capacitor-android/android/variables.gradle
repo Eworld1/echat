@@ -1,4 +1,6 @@
 ext {
+    // Native Google sign-in (account picker) for @capacitor-firebase/authentication
+    rgcfaIncludeGoogle = true
     minSdkVersion = 23
     compileSdkVersion = 35
     targetSdkVersion = 35

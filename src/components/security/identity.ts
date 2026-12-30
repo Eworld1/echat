@@ -1,4 +1,5 @@
 import { EmailAuthProvider, GoogleAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, updatePassword } from 'firebase/auth';
+import { GoogleSignInCancelled, nativeGoogleAvailable, nativeGoogleIdToken } from '../../services/nativeGoogle';
 import { auth } from '../../services/firebase';
 
 /** How this account signs in: 'password' (email + password), 'google', or 'other' (e.g. phone). */
@@ -33,7 +34,13 @@ export async function confirmIdentity(password?: string): Promise<void> {
     if (!password) throw new Error('Enter your password.');
     await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email || '', password));
   } else if (method === 'google') {
-    await reauthenticateWithPopup(user, new GoogleAuthProvider());
+    // Echat Android app: the native Google account picker (web pop-ups are blocked inside apps).
+    if (nativeGoogleAvailable()) {
+      let idToken: string;
+      try { idToken = await nativeGoogleIdToken(); }
+      catch (error) { if (error instanceof GoogleSignInCancelled) throw new Error('Google sign-in was cancelled.'); throw error; }
+      await reauthenticateWithCredential(user, GoogleAuthProvider.credential(idToken));
+    } else await reauthenticateWithPopup(user, new GoogleAuthProvider());
   } else {
     throw new Error('Log out and log in again, then try once more.');
   }

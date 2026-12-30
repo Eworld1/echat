@@ -10,7 +10,10 @@ import { firebaseAdminApp, firestore } from './firebase-admin';
  * Function would need the Blaze (billing) plan and could not see these events anyway.
  *
  * Device tokens are stored in Firestore at users/{firebaseUid}/tokens/{sha256(token)}.
- * Messages are data-only: public/sw.js draws the notification, so it works when the app is closed.
+ * Browsers / the PWA: data-only messages; public/sw.js draws the notification, so it works when Echat is closed.
+ * The Echat Android app (Capacitor, platform "android"): a real Android notification (title + body, high
+ * priority, the app's "echat_messages" channel), which Android itself shows in the foreground, the background
+ * and when the app is closed; the same data rides along so a tap opens the right chat.
  */
 
 let messaging: Messaging | null = null;
@@ -50,6 +53,9 @@ const DEAD_TOKEN_CODES = new Set([
   'messaging/invalid-argument'
 ]);
 
+/** Android app tokens: only removed when FCM says the token itself is gone ("invalid-argument" can also mean a bad message). */
+const DEAD_ANDROID_TOKEN_CODES = new Set(['messaging/registration-token-not-registered', 'messaging/invalid-registration-token']);
+
 const tokenId = (token: string) => createHash('sha256').update(token).digest('hex').slice(0, 40);
 const tokensOf = (uid: string) => firestore!.collection('users').doc(uid).collection('tokens');
 
@@ -65,7 +71,7 @@ export async function savePushToken(uid: string, token: string, info: { platform
   const existing = await ref.get();
   await ref.set({
     token,
-    platform: info.platform === 'pwa' ? 'pwa' : 'browser',
+    platform: info.platform === 'android' ? 'android' : info.platform === 'pwa' ? 'pwa' : 'browser',
     userAgent: String(info.userAgent || '').slice(0, 300),
     createdAt: existing.exists ? existing.get('createdAt') ?? now : now,
     updatedAt: now
@@ -81,9 +87,8 @@ export async function removePushToken(uid: string, token: string): Promise<void>
   await tokensOf(uid).doc(tokenId(token)).delete();
 }
 
-/** Send a push to every device of these users. Never throws: a failed push must not break the request. */
-export async function sendPush(uids: string[], payload: PushPayload): Promise<void> {
-  if (!pushReady() || uids.length === 0) return;
+/** Messages for one person's devices: browsers / PWA get data-only web pushes, the Android app a real notification. */
+export function pushMessagesFor(devices: { token: string; platform?: string }[], payload: PushPayload) {
   const data: Record<string, string> = {
     kind: payload.kind,
     title: payload.title.slice(0, 120),
@@ -93,19 +98,47 @@ export async function sendPush(uids: string[], payload: PushPayload): Promise<vo
     icon: payload.icon || '/logo-192.png',
     ...(payload.badge !== undefined ? { badge: String(payload.badge) } : {})
   };
+  const web = devices.filter(device => device.platform !== 'android');
+  const android = devices.filter(device => device.platform === 'android');
+  return {
+    web: web.length ? { devices: web, message: { tokens: web.map(device => device.token), data, webpush: { headers: { Urgency: 'high', TTL: String(24 * 60 * 60) } } } } : null,
+    android: android.length ? { devices: android, message: {
+      tokens: android.map(device => device.token),
+      notification: { title: data.title, body: data.body },
+      data,
+      android: {
+        priority: 'high' as const,
+        ttl: 24 * 60 * 60 * 1000,
+        collapseKey: payload.tag.slice(0, 100),
+        notification: { tag: payload.tag, channelId: 'echat_messages', defaultSound: true, ...(payload.badge !== undefined ? { notificationCount: payload.badge } : {}) }
+      }
+    } } : null
+  };
+}
+
+/** Send a push to every device of these users. Never throws: a failed push must not break the request. */
+export async function sendPush(uids: string[], payload: PushPayload): Promise<void> {
+  if (!pushReady() || uids.length === 0) return;
   await Promise.all([...new Set(uids)].map(async uid => {
     try {
       const snapshot = await tokensOf(uid).get();
       const docs = snapshot.docs.filter(doc => isValidPushToken(doc.get('token')));
       if (docs.length === 0) return;
-      const result = await messaging!.sendEachForMulticast({
-        tokens: docs.map(doc => doc.get('token') as string),
-        data,
-        webpush: { headers: { Urgency: 'high', TTL: String(24 * 60 * 60) } }
-      });
-      await Promise.all(result.responses.map((response, index) => {
-        const code = response.error?.code;
-        return code && DEAD_TOKEN_CODES.has(code) ? docs[index].ref.delete() : null;
+      const byToken = new Map(docs.map(doc => [doc.get('token') as string, doc]));
+      const batches = pushMessagesFor(docs.map(doc => ({ token: doc.get('token') as string, platform: doc.get('platform') as string | undefined })), payload);
+      // Web and Android are sent separately: one failing never stops the other.
+      await Promise.all([batches.web, batches.android].map(async batch => {
+        if (!batch) return;
+        try {
+          const result = await messaging!.sendEachForMulticast(batch.message);
+          await Promise.all(result.responses.map((response, index) => {
+            const code = response.error?.code;
+            const dead = batch === batches.android ? DEAD_ANDROID_TOKEN_CODES : DEAD_TOKEN_CODES;
+            return code && dead.has(code) ? byToken.get(batch.devices[index].token)?.ref.delete() : null;
+          }));
+        } catch (error) {
+          console.warn('[Push] Could not send to', uid, error instanceof Error ? error.message : error);
+        }
       }));
     } catch (error) {
       console.warn('[Push] Could not send to', uid, error instanceof Error ? error.message : error);
