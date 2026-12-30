@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { friendlyError } from '../../services/friendlyError';
 import { Loader2, Mic, X } from 'lucide-react';
 import { api, type DirectMessage } from '../../services/api';
 import { assetUrl } from '../../services/apiBase';
-import { useNativeSecure } from '../../services/nativePrivacy';
+import { holdNativeSecure, nativeScreenBlocking } from '../../services/nativePrivacy';
 
 const BLUE = '#1877F2';
 
@@ -24,13 +24,22 @@ export const ViewOnceBubble: React.FC<{ message: DirectMessage; isMine: boolean;
   const label = kind === 'voice' ? 'Voice message' : 'Photo';
   const [openedHere, setOpenedHere] = useState(false);
   const opened = Boolean(message.viewedAt) || openedHere;
-  // Echat Android app: screenshots and screen recording are blocked while it is open (shown only once that is on).
-  const secure = useNativeSecure(Boolean(shown));
+  // Echat Android app: screenshots and screen recording are blocked BEFORE it is opened (the server removes it
+  // after one view), and stay blocked until it is closed. If the app can't block them, it is not opened.
+  const protection = useRef<null | (() => void)>(null);
+  const endProtection = () => { protection.current?.(); protection.current = null; };
+  useEffect(() => endProtection, []);
+  const close = () => { setShown(null); endProtection(); };
 
   const open = async () => {
     if (isMine || opened || busy) return;
     setBusy(true); setError('');
     try {
+      if (nativeScreenBlocking()) {
+        const hold = await holdNativeSecure();
+        protection.current = hold.release;
+        if (!hold.secure) { endProtection(); throw new Error('Screenshot protection could not be turned on, so it was not opened. It can still be opened later.'); }
+      }
       const content = await api.openViewOnce(message._id);
       const url = content.text?.startsWith('[VOICE]') ? content.text.slice(7)
         : content.text?.startsWith('[IMAGE]') ? content.text.slice(7)
@@ -38,7 +47,7 @@ export const ViewOnceBubble: React.FC<{ message: DirectMessage; isMine: boolean;
       if (!url) throw new Error('This was already removed.');
       setShown({ kind, url: assetUrl(url) });
       setOpenedHere(true); // it can't be opened again, even before the server's update arrives
-    } catch (err) { setError(friendlyError(err, 'Could not open it.')); if ((err as { status?: number })?.status === 410) setOpenedHere(true); }
+    } catch (err) { endProtection(); setError(friendlyError(err, 'Could not open it.')); if ((err as { status?: number })?.status === 410) setOpenedHere(true); }
     finally { setBusy(false); }
   };
 
@@ -55,12 +64,11 @@ export const ViewOnceBubble: React.FC<{ message: DirectMessage; isMine: boolean;
     {shown && (
       <div role="dialog" aria-modal="true" aria-label={`View once ${label.toLowerCase()}`} data-testid="view-once-open" data-protect="" className="fixed inset-0 z-[9400] flex flex-col bg-black">
         <div className="flex items-center gap-3 px-3 py-3 text-white">
-          <button type="button" onClick={() => setShown(null)} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10"><X size={24} /></button>
+          <button type="button" onClick={close} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10"><X size={24} /></button>
           <span className="text-[15px] font-semibold">View once · it is removed when you close it</span>
         </div>
         <div className="grid min-h-0 flex-1 place-items-center p-3">
-          {!secure ? <Loader2 size={28} className="animate-spin text-white/70" aria-label="Opening" />
-            : shown.kind === 'photo'
+          {shown.kind === 'photo'
             ? <img src={shown.url} alt="View once photo" draggable={false} onContextMenu={event => event.preventDefault()} className="max-h-full max-w-full select-none object-contain" />
             : <div className="flex w-full max-w-sm flex-col items-center gap-4 text-white"><span className="grid h-20 w-20 place-items-center rounded-full" style={{ backgroundColor: BLUE }}><Mic size={36} /></span><audio src={shown.url} controls autoPlay controlsList="nodownload noplaybackrate" className="w-full" /></div>}
         </div>

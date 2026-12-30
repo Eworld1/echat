@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useNativeSecure } from '../services/nativePrivacy';
+import { PROTECTION_FAILED, useNativeSecure } from '../services/nativePrivacy';
 import { MessageCircle, MessageSquare, Send, ThumbsUp, Trash2, User as UserIcon, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useBackButton } from '../hooks/useBackButton';
@@ -195,6 +195,7 @@ const AvatarViewer: React.FC<{ target: AvatarViewerTarget; onClose: () => void; 
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onWheel={onWheel}
         onDoubleClick={() => zoomTo(scale > 1 ? 1 : 2.5)}
       >
+        {secure.failed && <p role="alert" className="absolute inset-x-6 top-1/2 z-10 -translate-y-1/2 text-center text-sm text-white/80">{PROTECTION_FAILED}</p>}
         <img
           src={src}
           alt={`${target.name}'s profile picture`}
@@ -202,7 +203,7 @@ const AvatarViewer: React.FC<{ target: AvatarViewerTarget; onClose: () => void; 
           className="max-h-full w-full object-contain"
           style={{
             maxWidth: 'min(100vw, 900px)',
-            visibility: secure ? undefined : 'hidden',
+            visibility: secure.show ? undefined : 'hidden',
             transform: `translate(${offset.x}px, ${offset.y + dragY}px) scale(${scale})`,
             transition: animating ? 'transform 180ms ease-out' : 'none',
             cursor: scale > 1 ? 'grab' : 'zoom-in'

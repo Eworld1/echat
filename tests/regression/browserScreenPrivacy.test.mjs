@@ -22,12 +22,16 @@ async function pretendAndroidApp(page) {
     window.__calls = [];
     window.__leaks = [];
     window.__watchChats = sessionStorage.getItem('watch-chats') === '1'; // from the very first frame of a page load
+    // A slow network: the account's security settings don't arrive (sessionStorage hold-security).
+    const realFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => (sessionStorage.getItem('hold-security') === '1' && /\/api\/security(\?|$)/.test(String(input?.url || input)) && !(init?.method && init.method !== 'GET') ? new Promise(() => {}) : realFetch(input, init));
     window.Capacitor = {
       isNativePlatform: () => true,
       getPlatform: () => 'android',
       nativePromise: async (plugin, method, options) => {
         window.__calls.push({ plugin, method, secure: options?.secure });
         await new Promise(resolve => setTimeout(resolve, 40)); // the app switches the window flag on its UI thread
+        if (options?.secure && sessionStorage.getItem('fail-secure') === '1') throw new Error('FLAG_SECURE refused (test)');
         window.__secure = Boolean(options?.secure);
         return { secure: window.__secure };
       }
@@ -73,6 +77,12 @@ describe('Screen capture privacy: honest web wording, Android app FLAG_SECURE re
       assert.equal((await call(ama, 'GET', '/api/security')).json.advanced.chatScreenshotBlock, true, 'saved on the account');
       assert.equal(await side.page.evaluate(() => typeof window.Capacitor), 'undefined', 'no app bridge in a browser');
       await side.page.screenshot({ path: path.join(SHOTS, 'privacy-advanced-web.png') });
+      // A new login session (another browser, nothing saved on it) gets the setting from the account.
+      const second = await openBrowser(PHONE);
+      try {
+        await login(second.page, ama, second.logs);
+        assert.ok(await waitFor(() => second.page.evaluate(() => JSON.parse(localStorage.getItem(`echat_advanced_${localStorage.getItem('echat_user_id')}`) || '{}').chatScreenshotBlock === true), 15000), 'a new login session gets the setting');
+      } finally { await second.browser.close().catch(() => {}); }
       assert.equal((await call(ama, 'PATCH', '/api/security/advanced', { setting: 'chatScreenshotBlock', value: false })).status, 200, 'turned off again');
       assert.equal((await call(ama, 'GET', '/api/security')).json.advanced.chatScreenshotBlock, false);
       assert.deepEqual(side.errors, [], 'no page errors');
@@ -144,6 +154,56 @@ describe('Screen capture privacy: honest web wording, Android app FLAG_SECURE re
       assert.ok(await waitFor(async () => !(await secureNow(side.page)), 8000), 'unprotected after leaving chats');
 
       assert.deepEqual(await leaks(side.page), [], 'protected content never drawn before the window was secure');
+      assert.deepEqual(side.errors, [], 'no page errors');
+    } finally { await side.browser.close().catch(() => {}); }
+  });
+
+  it('Android app fails closed: if protection can\'t be switched on, nothing private is shown (and a view-once photo is not used up); unknown chat setting = protected', async () => {
+    const kofi = await newAccount('Kofi Closed');
+    const ama = await newAccount('Ama Closed');
+    const side = await openBrowser(PHONE);
+    await pretendAndroidApp(side.page);
+    try {
+      await login(side.page, kofi, side.logs);
+      // The chat setting not known on this phone yet (new install): chats protected until it is.
+      await side.page.evaluate(() => { localStorage.removeItem(`echat_advanced_${localStorage.getItem('echat_user_id')}`); sessionStorage.setItem('watch-chats', '1'); });
+      await side.page.evaluate(() => sessionStorage.setItem('hold-security', '1'));
+      await side.page.goto(`${stack.webUrl}/messages`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(() => side.page.$('section.ec-human'), 20000), 'chats open');
+      assert.ok(await waitFor(() => secureNow(side.page), 5000), 'setting unknown: chats protected');
+      assert.deepEqual(await leaks(side.page), [], 'chats never drawn before the window was secure');
+      await side.page.evaluate(() => { sessionStorage.removeItem('watch-chats'); sessionStorage.removeItem('hold-security'); });
+
+      // The app refuses FLAG_SECURE from now on.
+      await side.page.evaluate(() => sessionStorage.setItem('fail-secure', '1'));
+      await call(ama, 'PATCH', '/api/security/advanced', { setting: 'viewOnce', value: true });
+      await call(ama, 'POST', `/api/dm/${kofi.uid}`, { text: `[IMAGE]${PHOTO}` });
+      await side.page.goto(`${stack.webUrl}/home`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => /what's on your mind/i.test(await bodyText(side.page)), 25000), 'home shown');
+      await side.page.evaluate(() => { window.__watchAvatar = true; });
+      await openAvatar(side.page, { userId: ama.uid, name: 'Ama Closed', avatar: PHOTO });
+      assert.ok(await waitFor(() => side.page.$('[role=dialog][aria-label$="profile picture"] [role=alert]'), 10000), 'profile picture: says protection could not be turned on');
+      assert.equal(await side.page.$eval('[role=dialog][aria-label$="profile picture"] img', el => getComputedStyle(el).visibility), 'hidden', 'picture stays hidden');
+      assert.deepEqual(await leaks(side.page), [], 'picture never drawn');
+      await closeDialog(side.page);
+      await side.page.evaluate(() => { window.__watchAvatar = false; });
+
+      assert.equal((await call(kofi, 'PATCH', '/api/security/advanced', { setting: 'chatScreenshotBlock', value: true })).status, 200);
+      await side.page.goto(`${stack.webUrl}/messages?chat=${ama.uid}`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(() => side.page.$('[data-testid=chat-protection-failed]'), 20000), 'chats: says protection could not be turned on');
+      assert.equal(await side.page.$eval('section.ec-human', el => getComputedStyle(el).visibility), 'hidden', 'chats stay hidden');
+      const unopened = async () => { const data = (await call(kofi, 'GET', `/api/dm/${ama.uid}`)).json; return (Array.isArray(data) ? data : data.messages).filter(m => m.viewOnce === 'photo' && !m.viewedAt).length; };
+      assert.equal(await unopened(), 1, 'the view-once photo is still unopened');
+      // Turn the setting off so chats show, then try the view-once photo: refused, and NOT used up.
+      assert.equal((await call(kofi, 'PATCH', '/api/security/advanced', { setting: 'chatScreenshotBlock', value: false })).status, 200);
+      assert.ok(await waitFor(() => side.page.evaluate(() => JSON.parse(localStorage.getItem(`echat_advanced_${localStorage.getItem('echat_user_id')}`) || '{}').chatScreenshotBlock === false), 15000), 'setting off reached this phone');
+      await side.page.goto(`${stack.webUrl}/messages?chat=${ama.uid}`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(() => side.page.$('[data-testid=view-once]:not([disabled])'), 20000), 'view-once bubble');
+      await side.page.click('[data-testid=view-once]:not([disabled])');
+      assert.ok(await waitFor(async () => /Screenshot protection could not be turned on, so it was not opened/.test(await bodyText(side.page)), 10000), 'view-once: refused with a clear message');
+      assert.equal(await side.page.$('[data-testid=view-once-open]'), null, 'not shown');
+      assert.equal(await unopened(), 1, 'still unopened on the server (can be opened later)');
+      assert.equal(await secureNow(side.page), false, 'nothing left switched on');
       assert.deepEqual(side.errors, [], 'no page errors');
     } finally { await side.browser.close().catch(() => {}); }
   });
