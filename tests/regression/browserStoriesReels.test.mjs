@@ -18,7 +18,8 @@ const SHOTS = path.join(RUN, 'screens');
 fs.mkdirSync(SHOTS, { recursive: true });
 const CDN = 'https://res.cloudinary.com/gcsxnba1/image/upload/v1/echat/test';
 const VCDN = 'https://res.cloudinary.com/gcsxnba1/video/upload/v1/echat/test';
-const FS = 'http://127.0.0.1:8085/v1/projects/demo-echat/databases/(default)/documents';
+// Stories and reels are app data: the app's own database (a named one when ECHAT_TEST_APP_DB is set).
+const FS = `http://127.0.0.1:8085/v1/projects/demo-echat/databases/${encodeURIComponent(process.env.ECHAT_TEST_APP_DB || '(default)')}/documents`;
 /** A real 2-second video, recorded in Chrome (canvas + MediaRecorder) before the test. */
 const VIDEO = { bytes: null };
 

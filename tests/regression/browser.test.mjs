@@ -666,7 +666,8 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
   it('Calls tab (WhatsApp style): photo, name, arrows, day, time and length, missed in red, Missed filter, Load older, tap opens the chat, call back', async () => {
     const me = await newAccount('Calls Tab Owner');
     const friend = await newAccount('Calls Tab Friend');
-    const FS = 'http://127.0.0.1:8085/v1/projects/demo-echat/databases/(default)/documents';
+    // Call history is app data: written to the app's own database (a named one when ECHAT_TEST_APP_DB is set).
+    const FS = `http://127.0.0.1:8085/v1/projects/demo-echat/databases/${encodeURIComponent(process.env.ECHAT_TEST_APP_DB || '(default)')}/documents`;
     const val = v => (typeof v === 'number' ? { integerValue: String(v) } : { stringValue: String(v) });
     const now = Date.now();
     // 35 past calls (before the first visit): every 3rd one a missed incoming video call, the rest answered voice calls of 65 s.
@@ -748,6 +749,13 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
       // Tap a call: that person's chat opens.
       await page.evaluate(() => document.querySelector('[data-testid=call-row] button[aria-label^="Open chat with"]').click());
       assert.ok(await waitFor(() => page.evaluate(() => Boolean(document.querySelector('[aria-label="Voice call"]')) && /Calls Tab Friend/.test(document.body.innerText)), 15000), 'the chat with that person opens');
+
+      // By design, calls live only in Echat Chat: the main Echat (Facebook style) has no Calls tab.
+      await page.goto(`${stack.webUrl}/home`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(() => page.$('nav[aria-label="Mobile navigation"] button'), 20000), 'main Echat bottom bar');
+      const mainTabs = await page.$$eval('nav[aria-label="Mobile navigation"] button', items => items.map(item => item.innerText.trim().split('\n').pop()));
+      assert.ok(!mainTabs.some(name => /^calls$/i.test(name)), `no Calls tab in the main Echat (${mainTabs.join(', ')})`);
+      assert.equal(await page.$('[data-testid=chat-tab-calls], [data-testid=calls-tab]'), null, 'no Echat Chat Calls screen in the main Echat');
     } finally { await fresh.browser.close(); }
   });
 
