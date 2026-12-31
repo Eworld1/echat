@@ -1,8 +1,26 @@
 apply plugin: 'com.android.application'
 
+def uploadKeyFile = rootProject.file('../../android/keystore.properties')
+def uploadKey = null
+if (uploadKeyFile.exists()) {
+    uploadKey = new Properties()
+    uploadKeyFile.withInputStream { uploadKey.load(it) }
+}
+
 android {
     namespace "com.echat.app.capacitor"
     compileSdk rootProject.ext.compileSdkVersion
+    // Upload key for the Play AAB: passwords stay in ../../../android/keystore.properties (never in git, never printed).
+    signingConfigs {
+        if (uploadKey != null) {
+            upload {
+                storeFile file(uploadKey['storeFile'])
+                storePassword uploadKey['storePassword']
+                keyAlias uploadKey['keyAlias']
+                keyPassword uploadKey['keyPassword']
+            }
+        }
+    }
     defaultConfig {
         applicationId "com.echat.app.capacitor"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -14,6 +32,25 @@ android {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    // Two versions of the same app (same code, screen privacy, notifications and Google sign-in):
+    //  - echatTest: "Echat Test", com.echat.app.capacitor, debug key, installed by hand for phone tests
+    //  - play:      "Echat", com.echat.app, the Play Store AAB, signed with the existing upload key
+    flavorDimensions "store"
+    productFlavors {
+        echatTest {
+            dimension "store"
+            applicationId "com.echat.app.capacitor"
+            versionCode 1
+            versionName "1.0"
+        }
+        play {
+            dimension "store"
+            applicationId "com.echat.app"
+            versionCode 2
+            versionName "1.0.1"
+            if (uploadKey != null) signingConfig signingConfigs.upload
         }
     }
     buildTypes {

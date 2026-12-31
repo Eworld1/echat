@@ -13,8 +13,7 @@
   },
   "android": {
     "allowMixedContent": false,
-    "captureInput": false,
-    "webContentsDebuggingEnabled": true
+    "captureInput": false
   },
   "plugins": {
     "PushNotifications": {
