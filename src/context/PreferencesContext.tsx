@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { nativeCall, nativePlugin } from '../services/nativeApp';
 import { LANGUAGES, en, isLanguageName, type LanguageName, type TranslationKey } from '../i18n/translations';
 
 export type ThemeChoice = 'light' | 'dark' | 'system';
@@ -49,6 +50,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
     root.classList.toggle('dark', resolvedTheme === 'dark');
     root.style.colorScheme = resolvedTheme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolvedTheme === 'dark' ? '#18191A' : '#FFFFFF');
+    // Android app only: clock/battery icons dark on the light theme, white on the dark theme.
+    if (nativePlugin('EchatSystemBars')) nativeCall('EchatSystemBars', 'setStyle', { dark: resolvedTheme === 'dark' }).catch(() => {});
   }, [resolvedTheme]);
 
   useEffect(() => {

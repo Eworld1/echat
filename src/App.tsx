@@ -2,6 +2,7 @@ import { PostDetail } from './pages/PostDetail';
 import { MonimeReturn } from './components/payments/PaymentPieces';
 import { AvatarViewerHost } from './components/AvatarViewer';
 import { NATIVE_OPEN_EVENT, clearPendingNotificationUrl, takePendingNotificationUrl } from './services/nativePush';
+import { inAndroidApp } from './services/nativeApp';
 import { OPEN_PROFILE_EVENT } from './utils/profileNav';
 import { PushPermissionPrompt } from './components/PushNotifications';
 import { PermissionsWelcome } from './components/AppPermissions';
@@ -472,19 +473,25 @@ export function MainApp() {
         window.history.pushState({ echatApp: true, tab: currentViewRef.current }, '', shownUrl);
         return;
       }
+      if (stepBack()) return;
+      // Already on Home: Back does nothing (no toast, the app never closes). Put the back-stop entry back.
+      window.history.pushState({ echatApp: true, tab: 'feed' }, '', `${window.location.pathname}${window.location.search}`);
+    };
+    // One step back from the page on show (not Home): true when it moved somewhere.
+    const stepBack = (): boolean => {
       const view = currentViewRef.current;
       // Post screen: back to where it was opened from (Notifications, Profile…).
-      if (view === 'post') { closePostRef.current(); return; }
+      if (view === 'post') { closePostRef.current(); return true; }
       // Inside Marketplace (and its Orders page), Back goes to the Marketplace page underneath, never Home.
       if (view === 'marketplace' || view === 'orders') {
         if (view === 'orders') {
           setCurrentView('marketplace');
           currentViewRef.current = 'marketplace';
           window.history.pushState({ echatApp: true, tab: 'marketplace' }, '', marketRouteRef.current);
-          return;
+          return true;
         }
         marketBackRef.current();
-        return;
+        return true;
       }
       if (view === 'profile' && profileUserId && profileUserId !== user?.id && previousViewRef.current !== 'profile') {
         const previous = previousViewRef.current;
@@ -492,7 +499,7 @@ export function MainApp() {
         setCurrentView(previous);
         currentViewRef.current = previous;
         window.history.pushState({ echatApp: true, tab: previous }, '', `${window.location.pathname}${window.location.search}`);
-        return;
+        return true;
       }
       if (view !== 'feed') {
         setProfileUserId(null);
@@ -501,11 +508,18 @@ export function MainApp() {
         previousViewRef.current = 'feed';
         window.history.pushState({ echatApp: true, tab: 'feed' }, '', `${window.location.pathname}${window.location.search}`);
         if (!keepsFeedPlace(view, 'feed')) window.scrollTo({ top: 0, behavior: 'smooth' });
-        return;
+        return true;
       }
-      // Already on Home: Back does nothing (no toast, the app never closes). Put the back-stop entry back.
-      window.history.pushState({ echatApp: true, tab: 'feed' }, '', `${window.location.pathname}${window.location.search}`);
+      return false;
     };
+    // Android app (Capacitor) only: the phone's Back button asks here first. Close what's on top, else go one
+    // step back (Messages -> Home), and only on Home does the app close ('exit'). The website never uses this.
+    const androidApp = inAndroidApp();
+    const nativeBack = (): 'handled' | 'exit' => {
+      if (runTopBackAction()) return 'handled';
+      return stepBack() ? 'handled' : 'exit';
+    };
+    if (androidApp) (window as unknown as { echatNativeBack?: () => string }).echatNativeBack = nativeBack;
     /*
      * Chrome may skip history entries that were added without a tap (it treats them as "back traps").
      * So after a Back press, the next tap anywhere adds one fresh back-stop entry; that one is never
@@ -521,6 +535,7 @@ export function MainApp() {
     return () => {
       window.removeEventListener('popstate', handlePopState);
       window.removeEventListener('pointerdown', armFromTap, true);
+      if (androidApp) delete (window as unknown as { echatNativeBack?: () => string }).echatNativeBack;
     };
   }, [profileUserId, user?.id]);
 

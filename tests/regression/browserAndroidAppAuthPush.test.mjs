@@ -6,7 +6,9 @@
 // - Google sign-in: the native picker (not the web popup); cancel = nothing happens; if Android's account sheet is
 //   unavailable the classic picker is used; a new Google account goes through the normal "Almost done" step; signing
 //   in again later opens the SAME Echat account (no duplicate). Email/password login works in the app.
-// - Website (no app bridge): Google still uses the web popup; the native plugins are never touched.
+// - Phone Back (MainActivity asks window.echatNativeBack): closes what's on top, then Messages -> Home, and only
+//   on Home answers "exit" (the app closes). Status bar icons follow the theme (dark icons on the light theme).
+// - Website (no app bridge): Google still uses the web popup; the native plugins are never touched; no Back hook.
 // The real FCM delivery and the real Google picker can only be checked on a phone.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,7 +26,7 @@ async function pretendAndroidApp(page) {
     window.Capacitor = {
       isNativePlatform: () => true,
       getPlatform: () => 'android',
-      PluginHeaders: [{ name: 'EchatPrivacy' }, { name: 'PushNotifications' }, { name: 'FirebaseAuthentication' }],
+      PluginHeaders: [{ name: 'EchatPrivacy' }, { name: 'PushNotifications' }, { name: 'FirebaseAuthentication' }, { name: 'EchatSystemBars' }],
       nativeCallback(plugin, method, options, callback) {
         if (method !== 'addListener') return String(nextId++);
         const key = `${plugin}:${options.eventName}`;
@@ -40,6 +42,7 @@ async function pretendAndroidApp(page) {
       async nativePromise(plugin, method, options = {}) {
         log(`${plugin}.${method}${options.useCredentialManager !== undefined ? `(${options.useCredentialManager})` : ''}`);
         if (plugin === 'EchatPrivacy') return { secure: Boolean(options.secure) };
+        if (plugin === 'EchatSystemBars') { log(`EchatSystemBars.dark=${Boolean(options.dark)}`); return {}; }
         if (plugin === 'PushNotifications') {
           if (method === 'checkPermissions') return { receive: sessionStorage.getItem('push-perm') || 'prompt' };
           if (method === 'requestPermissions') { sessionStorage.setItem('push-perm', 'granted'); return { receive: 'granted' }; }
@@ -183,6 +186,38 @@ describe('Echat Android app: native notifications and native Google sign-in (web
     } finally { await second.browser.close().catch(() => {}); }
   });
 
+  it('phone Back in the app: chat -> Messages -> Home, and only Home closes the app; status bar icons follow the theme', async () => {
+    const kofi = await newAccount('Kofi Back');
+    const ama = await newAccount('Ama Back');
+    await call(ama, 'POST', `/api/dm/${kofi.uid}`, { text: 'Hello for Back' });
+    const side = await openBrowser(PHONE);
+    await pretendAndroidApp(side.page);
+    try {
+      await login(side.page, kofi, side.logs);
+      assert.ok(await waitFor(async () => (await nativeLog(side.page)).includes('EchatSystemBars.dark=false'), 15000), 'light theme: dark status bar icons');
+      await side.page.goto(`${stack.webUrl}/messages?chat=${ama.uid}`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => /Hello for Back/.test(await bodyText(side.page)), 25000), 'chat open');
+      assert.ok(await waitFor(() => side.page.evaluate(() => typeof window.echatNativeBack === 'function'), 10000), 'Back hook ready in the app');
+      await closePrompts(side.page);
+      const answers = [];
+      for (let press = 0; press < 4; press += 1) {
+        const answer = await side.page.evaluate(() => window.echatNativeBack());
+        answers.push(answer);
+        await sleep(1200);
+        if (answer === 'exit') break;
+      }
+      assert.equal(answers.at(-1), 'exit', `Back eventually closes the app\n${answers.join(',')}`);
+      assert.ok(answers.length >= 2 && answers.slice(0, -1).every(answer => answer === 'handled'), `Messages first goes back inside the app\n${answers.join(',')}`);
+      assert.ok(/what's on your mind/i.test(await bodyText(side.page)), 'Home is on show when the app closes');
+      assert.equal(await side.page.evaluate(() => window.echatNativeBack()), 'exit', 'on Home, Back closes the app');
+      // Dark theme: white status bar icons.
+      await side.page.evaluate(() => localStorage.setItem('echat_color_theme', 'dark'));
+      await side.page.goto(`${stack.webUrl}/home`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(async () => (await nativeLog(side.page)).includes('EchatSystemBars.dark=true'), 15000), 'dark theme: white status bar icons');
+      assert.deepEqual(side.errors, [], 'no page errors');
+    } finally { await side.browser.close().catch(() => {}); }
+  });
+
   it('website (no app): Google keeps the web popup; native plugins never used', async () => {
     const side = await openBrowser(PHONE);
     try {
@@ -195,6 +230,7 @@ describe('Echat Android app: native notifications and native Google sign-in (web
       assert.ok(await clickButton(side.page, /continue with google/), 'Google button');
       assert.ok(await waitFor(async () => googleRequests.length > 0 || (await side.page.evaluate(() => window.__popups.length)) > 0, 15000), `the website's own Google sign-in started\n${side.logs.slice(-6).join('\n')}`);
       assert.equal(await side.page.evaluate(() => typeof window.Capacitor), 'undefined', 'no app bridge on the website');
+      assert.equal(await side.page.evaluate(() => typeof window.echatNativeBack), 'undefined', 'no app Back hook on the website');
     } finally { await side.browser.close().catch(() => {}); }
   });
 });
