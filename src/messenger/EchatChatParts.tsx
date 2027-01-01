@@ -123,7 +123,9 @@ export function callLine(call: CallHistoryItem): { label: string; missed: boolea
   switch (call.status) {
     case 'answered': return { label: `${incoming ? 'Incoming' : 'Outgoing'} ${kind}`, missed: false, icon: arrow };
     case 'ringing': return { label: incoming ? `Incoming ${kind}` : `Calling · ${kind}`, missed: false, icon: arrow };
-    case 'rejected': return { label: incoming ? `Rejected · ${kind}` : `Rejected by them · ${kind}`, missed: false, icon: arrow };
+    case 'rejected':
+      if (incoming && call.note === 'privacy') return { label: `Not allowed by your privacy settings · ${kind}`, missed: false, icon: arrow };
+      return { label: incoming ? `Rejected · ${kind}` : `Rejected by them · ${kind}`, missed: false, icon: arrow };
     case 'failed': return { label: `Call failed · ${kind}`, missed: false, icon: arrow };
     case 'cancelled': return incoming ? { label: `Missed ${kind}`, missed: true, icon: PhoneMissed } : { label: `Cancelled · ${kind}`, missed: false, icon: PhoneOutgoing };
     default: return incoming ? { label: `Missed ${kind}`, missed: true, icon: PhoneMissed } : { label: `Not answered · ${kind}`, missed: false, icon: PhoneOutgoing };

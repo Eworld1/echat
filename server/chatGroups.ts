@@ -54,16 +54,21 @@ const isGroupAdmin = (group: ChatGroup, userId: string) => group.admins.includes
 const cleanText = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const cleanPhoto = (value: unknown) => (typeof value === 'string' && value.length <= 1000 && (/^https:\/\/[^\s"'<>]+$/i.test(value) || /^\/uploads\/[\w./-]+$/.test(value)) ? value : '');
 
-/** Can `adder` put `target` in a group? Same rule as messaging them, and nobody blocked. */
+/**
+ * Can `adder` put `target` in a group? Privacy > Groups (Everyone / My contacts / My contacts except… /
+ * Nobody) when the person chose it, else the same rule as messaging them; and nobody blocked.
+ */
 export function addProblem(adder: User, targetId: string, isTeam: boolean): string {
   const target = db.getUserById(targetId);
   if (!target || target.isBlocked) return 'not found';
   if (target.id === adder.id) return 'yourself';
   if (db.isBlockedBetween(adder.id, target.id)) return 'blocked';
   if (isTeam) return '';
-  const who = target.privacySettings?.whoCanMessage || 'everyone';
+  const chosen = target.privacySettings?.groupAdd;
+  const who = chosen || target.privacySettings?.whoCanMessage || 'everyone';
   if (who === 'nobody') return 'not accepting';
   if (who === 'friends' && !target.friends.includes(adder.id)) return 'friends only';
+  if (chosen === 'friends' && db.privacyExcept(target, 'groups').includes(adder.id)) return 'friends only';
   return '';
 }
 

@@ -5,6 +5,8 @@ import {
 } from 'lucide-react';
 import { CHAT_LOGO_LARGE } from './chatBase';
 import { searchHelp, type HelpArticle } from './helpArticles';
+import { ContactPicker, Screen as StatusScreen, StatusPrivacyScreen } from './updates/StatusPrivacy';
+import { loadStatusPrivacy, type StatusContact } from '../services/statusPrivacy';
 import { echatConfirm } from '../components/EchatDialog';
 import { QUICK_MAX_MESSAGE, deleteQuickReply, saveQuickReply, takeQuickReplyError, useQuickReplies, type QuickReply } from '../services/quickReplies';
 import { useAuth } from '../context/AuthContext';
@@ -33,7 +35,7 @@ const SecurityPrivacy = React.lazy(() => import('../components/security/Security
  * Help). Every switch here is real: it is saved on the account by the server (or, where it only concerns this
  * phone, like Data Saver and Storage, it says "on this phone"), and shown as saved only after it was saved.
  */
-export type HubPage = 'account' | 'privacy' | 'chats' | 'backup' | 'translation' | 'quick-replies' | 'notifications' | 'storage' | 'security' | 'help' | 'appearance' | 'about' | 'licences' | 'feedback';
+export type HubPage = 'account' | 'privacy' | 'chats' | 'backup' | 'translation' | 'quick-replies' | 'notifications' | 'storage' | 'security' | 'help' | 'appearance' | 'about' | 'licences' | 'feedback' | 'privacy-calls' | 'privacy-advanced' | 'privacy-checkup';
 
 /* ------------------------------------------------------------------ small pieces */
 
@@ -104,7 +106,6 @@ function ChoiceRow<T extends string>({ icon, title, value, options, onPick, busy
 }
 
 /** "Everyone / My friends / Nobody" (saved as public / friends / only_me). */
-const WHO: { id: PrivacyChoice; label: string }[] = [{ id: 'public', label: 'Everyone' }, { id: 'friends', label: 'My friends' }, { id: 'only_me', label: 'Nobody' }];
 const errorText = (error: unknown, fallback: string) => friendlyError(error, fallback);
 
 /** Run one save at a time per key, with an error / saved note. */
@@ -180,41 +181,100 @@ const AccountPage: React.FC<{ user: User; onBack: () => void }> = ({ user, onBac
 
 const TIMERS = [{ id: '0', label: 'Off' }, { id: String(24 * 3600), label: '24 hours' }, { id: String(7 * 24 * 3600), label: '7 days' }, { id: String(90 * 24 * 3600), label: '90 days' }];
 
-type PrivacyKey = 'lastSeen' | 'photo' | 'about' | 'status' | 'readReceipts';
-const PrivacyPage: React.FC<{ onBack: () => void; onSecurity: () => void }> = ({ onBack, onSecurity }) => {
+/**
+ * Who can see / do something: Everyone, My contacts, My contacts except…, Nobody. Saved on the account as
+ * public / friends (+ the people left out) / only_me; the server enforces it everywhere (profiles, chats,
+ * live updates, groups, calls). "My contacts" = people who are friends with you on Echat.
+ */
+type WhoSetting = 'lastSeen' | 'photo' | 'about' | 'groups' | 'calls' | 'messages';
+type ExceptSetting = 'lastSeen' | 'photo' | 'about' | 'groups' | 'calls';
+type WhoValue = PrivacyChoice | 'friends_except';
+
+/** Loads Settings > Privacy once per page and saves one choice at a time (the server's answer is shown). */
+function usePrivacy() {
   const { user, updateUser } = useAuth();
   const [view, setView] = useState<SecurityView | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [blocked, setBlocked] = useState<{ id: string; name: string; avatar: string }[] | null>(null);
-  const [showBlocked, setShowBlocked] = useState(false);
-  const { busy, error, run } = useSaver();
+  const saver = useSaver();
   const load = useCallback(() => { setLoadError(''); api.getSecurity().then(setView).catch(err => setLoadError(errorText(err, 'Could not load your privacy settings.'))); }, []);
   useEffect(load, [load]);
-  useEffect(() => { if (showBlocked && !blocked) api.securityCall<{ blocked: { id: string; name: string; avatar: string }[] }>('/blocked', 'GET').then(result => setBlocked(result.blocked)).catch(() => setBlocked([])); }, [showBlocked, blocked]);
-
-  const privacy = (view?.privacy || {}) as Record<string, string>;
-  const set = (setting: PrivacyKey, value: string) => void run(setting, async () => {
-    const result = await api.securityCall<{ privacy: SecurityView['privacy']; privacySettings: Record<string, unknown> }>('/privacy', 'PATCH', { setting, value });
+  const save = (setting: string, value: string, except?: string[]) => saver.run(setting, async () => {
+    const result = await api.securityCall<{ privacy: SecurityView['privacy']; privacySettings: Record<string, unknown> }>('/privacy', 'PATCH', { setting, value, ...(except ? { except } : {}) });
     setView(current => current ? { ...current, privacy: result.privacy } : current);
     if (user) updateUser({ ...user, privacySettings: result.privacySettings });
   });
+  return { view, setView, loadError, load, save, ...saver };
+}
+type PrivacyState = ReturnType<typeof usePrivacy>;
+
+const Loading: React.FC<{ state: PrivacyState }> = ({ state }) => (
+  <p className="py-10 text-center text-sm text-[#65676B]">{state.loadError ? <>{state.loadError} <button type="button" onClick={state.load} className="font-semibold text-[#0B5C3F] underline">Try again</button></> : <span className="inline-flex items-center gap-2"><Loader2 size={16} className="animate-spin" />Loading…</span>}</p>
+);
+
+/** Choose the people left out ("My contacts except…"): my contacts, search, tick, save. */
+const ExceptPicker: React.FC<{ title: string; initial: string[]; onSave: (ids: string[]) => Promise<void>; onClose: () => void }> = ({ title, initial, onSave, onClose }) => {
+  const [contacts, setContacts] = useState<StatusContact[] | null>(null);
+  const [problem, setProblem] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    loadStatusPrivacy(controller.signal).then(data => setContacts(data.contacts)).catch(err => { if (!controller.signal.aborted) setProblem(friendlyError(err, 'Could not load your contacts. Please try again.')); });
+    return () => controller.abort();
+  }, []);
+  if (!contacts) return <StatusScreen title={title} onBack={onClose} testId="privacy-except-loading"><p role={problem ? 'alert' : undefined} className="px-6 py-12 text-center text-[14px] text-[#65676B]">{problem || 'Loading…'}</p></StatusScreen>;
+  return <ContactPicker title={title} hint="These contacts won't be included. Everyone else in My contacts is." contacts={contacts} initial={initial} requireOne onSave={onSave} onClose={onClose} />;
+};
+
+const WhoRow: React.FC<{ state: PrivacyState; setting: WhoSetting; title: string; icon?: React.ElementType; testId: string; noExcept?: boolean; pickerTitle?: string }> = ({ state, setting, title, icon, testId, noExcept, pickerTitle }) => {
+  const [picking, setPicking] = useState(false);
+  const privacy = state.view?.privacy;
+  const choice = ((privacy as Record<string, unknown> | undefined)?.[setting] || 'public') as PrivacyChoice;
+  const except = noExcept ? [] : (privacy?.except?.[setting as ExceptSetting] || []);
+  const value: WhoValue = choice === 'friends' && except.length ? 'friends_except' : choice;
+  const options: { id: WhoValue; label: string }[] = [
+    { id: 'public', label: 'Everyone' }, { id: 'friends', label: 'My contacts' },
+    ...(noExcept ? [] : [{ id: 'friends_except' as WhoValue, label: except.length ? `My contacts except ${except.length}` : 'My contacts except…' }]),
+    { id: 'only_me', label: 'Nobody' },
+  ];
+  const pick = (next: WhoValue) => {
+    if (next === 'friends_except') { setPicking(true); return; }
+    void state.save(setting, next, next === 'friends' && !noExcept ? [] : undefined);
+  };
+  return <>
+    <ChoiceRow testId={testId} icon={icon} title={title} value={value} options={options} onPick={pick} busy={state.busy === setting} />
+    {value === 'friends_except' && <button type="button" onClick={() => setPicking(true)} data-testid={`${testId}-edit-except`} className="mb-1 ml-[60px] text-[14px] font-semibold text-[#0B5C3F]">Change who is left out</button>}
+    {picking && <ExceptPicker title={pickerTitle || `${title}: leave out`} initial={except} onClose={() => setPicking(false)}
+      onSave={async ids => { if (!(await state.save(setting, 'friends', ids))) throw new Error(state.error || 'Could not save. Please try again.'); }} />}
+  </>;
+};
+
+const PrivacyPage: React.FC<{ onBack: () => void; onSecurity: () => void; onOpen: (page: HubPage) => void }> = ({ onBack, onSecurity, onOpen }) => {
+  const state = usePrivacy();
+  const { view, busy, error, run, save, setView } = state;
+  const [blocked, setBlocked] = useState<{ id: string; name: string; avatar: string }[] | null>(null);
+  const [showBlocked, setShowBlocked] = useState(false);
+  const [statusScreen, setStatusScreen] = useState(false);
+  useEffect(() => { if (showBlocked && !blocked) api.securityCall<{ blocked: { id: string; name: string; avatar: string }[] }>('/blocked', 'GET').then(result => setBlocked(result.blocked)).catch(() => setBlocked([])); }, [showBlocked, blocked]);
+
+  const privacy = (view?.privacy || {}) as Record<string, string>;
   const setTimer = (value: string) => void run('timer', async () => setView(await api.advancedSetting('defaultTimer', Number(value))));
   const unblock = (id: string) => void run(`unblock-${id}`, async () => { await api.setBlocked(id, false); setBlocked(list => (list || []).filter(item => item.id !== id)); setView(current => current ? { ...current, blockedCount: Math.max(0, current.blockedCount - 1) } : current); });
 
   return (
     <Panel title="Privacy" onBack={onBack} testId="settings-privacy">
-      {!view ? <p className="py-10 text-center text-sm text-[#65676B]">{loadError ? <>{loadError} <button type="button" onClick={load} className="font-semibold text-[#0B5C3F] underline">Try again</button></> : <span className="inline-flex items-center gap-2"><Loader2 size={16} className="animate-spin" />Loading…</span>}</p> : <>
+      {!view ? <Loading state={state} /> : <>
+        <Row icon={ShieldCheck} title="Privacy checkup" text="Go through your privacy choices step by step" onClick={() => onOpen('privacy-checkup')} testId="privacy-open-checkup" />
         <Problem text={error} />
         <Heading>Who can see my personal info</Heading>
-        <ChoiceRow testId="privacy-lastSeen" title="Last seen and online" value={(privacy.lastSeen || 'public') as PrivacyChoice} options={WHO} onPick={value => set('lastSeen', value)} busy={busy === 'lastSeen'} />
-        <ChoiceRow testId="privacy-photo" title="Profile photo" value={(privacy.photo || 'public') as PrivacyChoice} options={WHO} onPick={value => set('photo', value)} busy={busy === 'photo'} />
-        <ChoiceRow testId="privacy-about" title="About" value={(privacy.about || 'public') as PrivacyChoice} options={WHO} onPick={value => set('about', value)} busy={busy === 'about'} />
-        <ChoiceRow testId="privacy-status" title="Status" value={(privacy.status || 'friends') as 'friends' | 'only_me'} options={[{ id: 'friends', label: 'My friends' }, { id: 'only_me', label: 'Only me' }]} onPick={value => set('status', value)} busy={busy === 'status'} />
-        <Note>"My friends" means people who are friends with you on Echat. If you don't share your last seen, you can't see other people's either. Status choices apply to new statuses.</Note>
-        <SwitchRow title="Read receipts" text="Blue ticks. If you turn them off, you won't see other people's either." on={privacy.readReceipts !== 'off'} onChange={on => set('readReceipts', on ? 'on' : 'off')} busy={busy === 'readReceipts'} testId="privacy-readReceipts" />
-        <Heading>Messages</Heading>
-        <ChoiceRow testId="privacy-timer" icon={MessagesSquare} title="Default message timer" value={String(view.advanced?.defaultTimer || 0)} options={TIMERS} onPick={setTimer} busy={busy === 'timer'} />
-        <Note>New chats you start use this disappearing-messages timer. Change it for one chat from that chat's menu.</Note>
+        <WhoRow state={state} setting="lastSeen" title="Last seen and online" testId="privacy-lastSeen" />
+        <WhoRow state={state} setting="photo" title="Profile picture" testId="privacy-photo" />
+        <WhoRow state={state} setting="about" title="About" testId="privacy-about" />
+        <ChoiceRow testId="privacy-status" title="Status" value={(privacy.status || 'friends') as 'friends' | 'only_me'} options={[{ id: 'friends', label: 'My contacts' }, { id: 'only_me', label: 'Only me' }]} onPick={value => void save('status', value)} busy={busy === 'status'} />
+        <button type="button" onClick={() => setStatusScreen(true)} data-testid="privacy-status-audience" className="mb-1 ml-4 text-[14px] font-semibold text-[#0B5C3F]">Status audience: except, only share with, close friends</button>
+        <Note>If you don't share your last seen, you can't see other people's either. Status choices apply to new statuses.</Note>
+        <Heading>Who can contact me</Heading>
+        <WhoRow state={state} setting="groups" title="Groups" testId="privacy-groups" pickerTitle="Groups: who can't add me" />
+        <Note>Who can add you to groups. People who can't add you are told "their privacy settings".</Note>
+        <Row icon={Phone} title="Calls" text={whoText(view, 'calls')} onClick={() => onOpen('privacy-calls')} testId="privacy-open-calls" />
         <Row icon={UserX} title="Blocked contacts" text={view.blockedCount ? `${view.blockedCount} blocked` : 'None'} onClick={() => setShowBlocked(open => !open)} testId="privacy-blocked" right={<ChevronDown size={18} className={`text-[#8A8D91] transition ${showBlocked ? 'rotate-180' : ''}`} />} />
         {showBlocked && (blocked === null ? <p className="px-4 py-2 text-sm text-[#65676B]">Loading…</p> : blocked.length === 0 ? <Note>You haven't blocked anyone. Block someone from their chat's menu.</Note> : (
           <ul className="mx-4 mb-2 divide-y divide-[#E4E6EB] rounded-lg border border-[#DADDE1]">
@@ -227,7 +287,94 @@ const PrivacyPage: React.FC<{ onBack: () => void; onSecurity: () => void }> = ({
             ))}
           </ul>
         ))}
-        <Row icon={Lock} title="Chat lock" text={view.appLock ? `PIN is on${view.appLock.fingerprint ? ' · fingerprint' : ''}. Lock a chat from its menu.` : 'Lock Echat and single chats with a PIN or fingerprint.'} onClick={onSecurity} testId="privacy-chat-lock" />
+        <Heading>Messages</Heading>
+        <ChoiceRow testId="privacy-timer" icon={MessagesSquare} title="Disappearing messages" value={String(view.advanced?.defaultTimer || 0)} options={TIMERS} onPick={setTimer} busy={busy === 'timer'} />
+        <Note>The timer for new chats you start. Change it for one chat from that chat's menu.</Note>
+        <SwitchRow title="Read receipts" text="Blue ticks. If you turn them off, you won't see other people's either." on={privacy.readReceipts !== 'off'} onChange={on => void save('readReceipts', on ? 'on' : 'off')} busy={busy === 'readReceipts'} testId="privacy-readReceipts" />
+        <Heading>More protection</Heading>
+        <Row icon={Lock} title="App lock" text={view.appLock ? `PIN is on${view.appLock.fingerprint ? ' · fingerprint' : ''}. Lock a chat from its menu.` : 'Lock Echat and single chats with a PIN or fingerprint.'} onClick={onSecurity} testId="privacy-chat-lock" />
+        <Row icon={Shield} title="Advanced" text="Who can message me, screenshots in chats" onClick={() => onOpen('privacy-advanced')} testId="privacy-open-advanced" />
+      </>}
+      {statusScreen && <StatusPrivacyScreen onClose={() => setStatusScreen(false)} />}
+    </Panel>
+  );
+};
+
+function whoText(view: SecurityView | null, setting: WhoSetting): string {
+  const privacy = view?.privacy as (SecurityView['privacy'] & Record<string, unknown>) | undefined;
+  const choice = (privacy?.[setting] || 'public') as PrivacyChoice;
+  const except = setting === 'messages' ? [] : (privacy?.except?.[setting as ExceptSetting] || []);
+  return choice === 'public' ? 'Everyone' : choice === 'only_me' ? 'Nobody' : except.length ? `My contacts except ${except.length}` : 'My contacts';
+}
+
+/** Privacy > Calls: who can call me (the server refuses everyone else). */
+const CallsPrivacyPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+  const state = usePrivacy();
+  return (
+    <Panel title="Calls" onBack={onBack} testId="settings-privacy-calls">
+      {!state.view ? <Loading state={state} /> : <>
+        <Problem text={state.error} />
+        <Heading>Who can call me</Heading>
+        <WhoRow state={state} setting="calls" title="Who can call me" icon={Phone} testId="privacy-calls" pickerTitle="Calls: who can't call me" />
+        <Note>People who can't call you see that the call could not go through. They can still message you if your message settings allow it.</Note>
+      </>}
+    </Panel>
+  );
+};
+
+/** Privacy > Advanced: who can message me, and the screenshot protection that lives in Security. */
+const AdvancedPrivacyPage: React.FC<{ onBack: () => void; onSecurity: () => void }> = ({ onBack, onSecurity }) => {
+  const state = usePrivacy();
+  return (
+    <Panel title="Advanced privacy" onBack={onBack} testId="settings-privacy-advanced">
+      {!state.view ? <Loading state={state} /> : <>
+        <Problem text={state.error} />
+        <Heading>Messages</Heading>
+        <WhoRow state={state} setting="messages" title="Who can message me" icon={MessagesSquare} testId="privacy-messages" noExcept />
+        <Note>People you don't allow can't start a new chat with you. Chats you already have stay.</Note>
+        <Heading>Screenshots</Heading>
+        <Row icon={Shield} title="Block screenshots in chats" text={state.view.advanced?.chatScreenshotBlock ? 'On (in the Echat Android app)' : 'Off'} onClick={onSecurity} testId="privacy-screenshots" />
+      </>}
+    </Panel>
+  );
+};
+
+const Step: React.FC<{ n: number; title: string; text: string; children: React.ReactNode; testId: string }> = ({ n, title, text, children, testId }) => (
+  <section className="mx-3 mt-3 overflow-hidden rounded-xl border border-[#DADDE1]" data-testid={testId}>
+    <div className="flex items-start gap-3 bg-[#E7F1EC] px-4 py-3">
+      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#0B5C3F] text-[14px] font-bold text-white">{n}</span>
+      <span><span className="block text-[16px] font-bold text-[#1A1A1A]">{title}</span><span className="block text-[13px] text-[#4B4F56]">{text}</span></span>
+    </div>
+    <div className="py-1">{children}</div>
+  </section>
+);
+
+/** Privacy checkup: the real settings, in three steps. */
+const PrivacyCheckupPage: React.FC<{ onBack: () => void; onSecurity: () => void; onOpen: (page: HubPage) => void }> = ({ onBack, onSecurity, onOpen }) => {
+  const state = usePrivacy();
+  const { view } = state;
+  return (
+    <Panel title="Privacy checkup" onBack={onBack} testId="settings-privacy-checkup">
+      {!view ? <Loading state={state} /> : <>
+        <Problem text={state.error} />
+        <Step n={1} title="Choose who can contact you" text="Limit who can call you, add you to groups and message you." testId="checkup-contact">
+          <WhoRow state={state} setting="calls" title="Calls" icon={Phone} testId="checkup-calls" pickerTitle="Calls: who can't call me" />
+          <WhoRow state={state} setting="groups" title="Groups" icon={MessagesSquare} testId="checkup-groups" pickerTitle="Groups: who can't add me" />
+          <WhoRow state={state} setting="messages" title="Messages" icon={MessageSquareText} testId="checkup-messages" noExcept />
+          <Row icon={UserX} title="Blocked contacts" text={view.blockedCount ? `${view.blockedCount} blocked` : 'None'} onClick={() => onOpen('privacy')} />
+        </Step>
+        <Step n={2} title="Control your personal information" text="Choose who sees your last seen, photo, About and status." testId="checkup-info">
+          <WhoRow state={state} setting="lastSeen" title="Last seen and online" testId="checkup-lastSeen" />
+          <WhoRow state={state} setting="photo" title="Profile picture" testId="checkup-photo" />
+          <WhoRow state={state} setting="about" title="About" testId="checkup-about" />
+          <ChoiceRow testId="checkup-status" title="Status" value={((view.privacy as Record<string, string>).status || 'friends') as 'friends' | 'only_me'} options={[{ id: 'friends', label: 'My contacts' }, { id: 'only_me', label: 'Only me' }]} onPick={value => void state.save('status', value)} busy={state.busy === 'status'} />
+        </Step>
+        <Step n={3} title="Add more privacy to your chats" text="Disappearing messages, read receipts and locks." testId="checkup-chats">
+          <ChoiceRow testId="checkup-timer" icon={MessagesSquare} title="Disappearing messages" value={String(view.advanced?.defaultTimer || 0)} options={TIMERS} onPick={value => void state.run('timer', async () => state.setView(await api.advancedSetting('defaultTimer', Number(value))))} busy={state.busy === 'timer'} />
+          <SwitchRow title="Read receipts" on={(view.privacy as Record<string, string>).readReceipts !== 'off'} onChange={on => void state.save('readReceipts', on ? 'on' : 'off')} busy={state.busy === 'readReceipts'} testId="checkup-readReceipts" />
+          <Row icon={Lock} title="App lock and chat lock" text={view.appLock ? 'PIN is on' : 'Off'} onClick={onSecurity} />
+        </Step>
+        <p className="px-4 pb-8 pt-4 text-center text-[13px] text-[#65676B]">Every change is saved at once on your account.</p>
       </>}
     </Panel>
   );
@@ -732,10 +879,15 @@ const SEARCH_INDEX: { title: string; where: HubPage; words?: string }[] = [
   ...SECTIONS.map(section => ({ title: section.title, where: section.page, words: section.text })),
   { title: 'Profile photo and name', where: 'account', words: 'picture avatar about bio' },
   { title: 'Last seen and online', where: 'privacy' },
-  { title: 'Profile photo privacy', where: 'privacy', words: 'who can see picture' },
+  { title: 'Profile picture privacy', where: 'privacy', words: 'who can see photo' },
   { title: 'Status privacy', where: 'privacy', words: 'who can see status' },
   { title: 'Read receipts', where: 'privacy', words: 'blue ticks seen' },
-  { title: 'Default message timer', where: 'privacy', words: 'disappearing messages' },
+  { title: 'Disappearing messages', where: 'privacy', words: 'default message timer' },
+  { title: 'Groups privacy', where: 'privacy', words: 'who can add me to groups' },
+  { title: 'Who can call me', where: 'privacy-calls', words: 'calls privacy' },
+  { title: 'Who can message me', where: 'privacy-advanced', words: 'messages advanced' },
+  { title: 'Privacy checkup', where: 'privacy-checkup', words: 'check review' },
+  { title: 'My contacts except', where: 'privacy', words: 'exclude leave out hide from' },
   { title: 'Blocked contacts', where: 'privacy', words: 'block unblock' },
   { title: 'Two-step verification', where: 'security', words: 'code login 2fa' },
   { title: 'App lock and chat lock', where: 'security', words: 'pin fingerprint lock' },
@@ -759,7 +911,7 @@ const SEARCH_INDEX: { title: string; where: HubPage; words?: string }[] = [
   { title: 'Privacy Policy', where: 'about' },
   { title: 'Open-source licences', where: 'licences', words: 'licenses software' },
 ];
-const PAGE_TITLE: Partial<Record<HubPage, string>> = Object.fromEntries([...SECTIONS.map(section => [section.page, section.title]), ['feedback', 'Help and feedback'], ['licences', 'About Echat']]);
+const PAGE_TITLE: Partial<Record<HubPage, string>> = Object.fromEntries([...SECTIONS.map(section => [section.page, section.title]), ['feedback', 'Help and feedback'], ['licences', 'About Echat'], ['privacy-calls', 'Privacy'], ['privacy-advanced', 'Privacy'], ['privacy-checkup', 'Privacy']]);
 
 export const SettingsSections: React.FC<{ onOpen: (page: HubPage) => void }> = ({ onOpen }) => {
   const [query, setQuery] = useState('');
@@ -788,7 +940,10 @@ export const SettingsPages: React.FC<{ user: User; page: HubPage | 'security-ful
   const back = (to: HubPage | null = null) => () => onPage(to);
   switch (page) {
     case 'account': return <AccountPage user={user} onBack={back()} />;
-    case 'privacy': return <PrivacyPage onBack={back()} onSecurity={() => onPage('security-full')} />;
+    case 'privacy': return <PrivacyPage onBack={back()} onSecurity={() => onPage('security-full')} onOpen={onPage} />;
+    case 'privacy-calls': return <CallsPrivacyPage onBack={back('privacy')} />;
+    case 'privacy-advanced': return <AdvancedPrivacyPage onBack={back('privacy')} onSecurity={() => onPage('security-full')} />;
+    case 'privacy-checkup': return <PrivacyCheckupPage onBack={back('privacy')} onSecurity={() => onPage('security-full')} onOpen={onPage} />;
     case 'chats': return <ChatsPage uid={user.id} onBack={back()} onBackup={() => onPage('backup')} onAppearance={() => onPage('appearance')} />;
     case 'appearance': return <AppearancePage uid={user.id} onBack={back()} />;
     case 'backup': return <BackupPage user={user} onBack={back('chats')} />;

@@ -864,6 +864,25 @@ class Database {
    * Privacy > Last seen and online (Everyone / My friends / Nobody). Like WhatsApp: someone who hides their
    * own last seen can't see other people's either. Nobody signed in: never shown.
    */
+  /**
+   * Privacy "My contacts except…": the people left out of one setting (lastSeen, photo, about, groups, calls).
+   * Saved as privacySettings.except[setting]; an empty list = plain "My contacts".
+   */
+  privacyExcept(subject: User, setting: 'lastSeen' | 'photo' | 'about' | 'groups' | 'calls'): string[] {
+    const list = (subject.privacySettings?.except as Record<string, unknown> | undefined)?.[setting];
+    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : [];
+  }
+
+  /** Privacy > Calls (Everyone / My contacts / My contacts except… / Nobody) and blocking: may `fromId` call `toId`? */
+  callAllowed(fromId: string, toId: string): boolean {
+    const target = this.getUserById(toId);
+    if (!target || !this.getUserById(fromId) || this.isBlockedBetween(fromId, toId)) return false;
+    const policy = target.privacySettings?.whoCanCallMe ?? 'everyone';
+    if (policy === 'nobody') return false;
+    if (policy === 'friends') return Boolean(target.friends?.includes(fromId)) && !this.privacyExcept(target, 'calls').includes(fromId);
+    return true;
+  }
+
   canSeePresence(subject: User, viewerId?: string): boolean {
     if (!viewerId) return false;
     if (viewerId === subject.id) return true;
@@ -873,7 +892,7 @@ class Database {
     if (choice(viewer) === 'nobody') return false;
     const mine = choice(subject);
     if (mine === 'nobody') return false;
-    if (mine === 'friends') return subject.friends.includes(viewer.id) && viewer.friends.includes(subject.id);
+    if (mine === 'friends') return subject.friends.includes(viewer.id) && viewer.friends.includes(subject.id) && !this.privacyExcept(subject, 'lastSeen').includes(viewer.id);
     return true;
   }
 
@@ -887,14 +906,15 @@ class Database {
    * Privacy > Profile photo / About: may this viewer see it? 'public' = everyone, 'friends' = friends on
    * both sides, 'only_me' = nobody else. The person themself and Echat admins always can.
    */
-  canSeePrivate(subject: User, choice: unknown, viewerId: string): boolean {
+  canSeePrivate(subject: User, choice: unknown, viewerId: string, setting?: 'photo' | 'about'): boolean {
     if (choice !== 'friends' && choice !== 'only_me') return true;
     if (!viewerId) return false;
     if (viewerId === subject.id) return true;
     const viewer = this.getUserById(viewerId);
     if (!viewer) return false;
     if (['developer', 'super_admin', 'admin'].includes(viewer.role) || (viewer as { isAdmin?: boolean }).isAdmin === true) return true;
-    return choice === 'friends' && subject.friends.includes(viewer.id) && viewer.friends.includes(subject.id);
+    return choice === 'friends' && subject.friends.includes(viewer.id) && viewer.friends.includes(subject.id)
+      && !(setting && this.privacyExcept(subject, setting).includes(viewer.id));
   }
 
   /**
@@ -915,6 +935,12 @@ class Database {
     // Status privacy lists (who is excluded, close friends) too.
     if (isOwner) Object.assign(safe, { ...(chatSettings ? { chatSettings } : {}), ...(blockedUsers ? { blockedUsers } : {}), ...(statusPrivacy ? { statusPrivacy } : {}) });
     const viewer = viewerId ? this.getUserById(viewerId) : undefined;
+    // Who someone left out ("My contacts except…") is private: only the person themself gets those lists.
+    if (!isOwner && safe.privacySettings && typeof safe.privacySettings === 'object' && 'except' in safe.privacySettings) {
+      const { except: _except, ...shared } = safe.privacySettings as Record<string, unknown>;
+      void _except;
+      safe.privacySettings = shared;
+    }
     // Email and phone are private: only the person themself (and Echat admins) see them.
     const viewerIsAdmin = Boolean(viewer && (['developer', 'super_admin', 'admin'].includes(viewer.role) || (viewer as { isAdmin?: boolean }).isAdmin === true));
     if (!isOwner && !viewerIsAdmin) {
@@ -928,12 +954,12 @@ class Database {
     }
     // Privacy > Profile photo and About: the grey person icon / no About for people who may not see them.
     if (!isOwner) {
-      if (!this.canSeePrivate(user, photoAudience(user), photoViewer)) {
+      if (!this.canSeePrivate(user, photoAudience(user), photoViewer, 'photo')) {
         safe.avatar = '';
         const v2 = (safe as { v2?: Record<string, unknown> }).v2;
         if (v2 && (v2.realAvatar || v2.avatarConfig)) (safe as { v2?: Record<string, unknown> }).v2 = { ...v2, realAvatar: undefined, avatarConfig: undefined, avatarMode: 'photo' };
       }
-      if (!this.canSeePrivate(user, user.privacySettings?.aboutVisibility, photoViewer)) safe.bio = '';
+      if (!this.canSeePrivate(user, user.privacySettings?.aboutVisibility, photoViewer, 'about')) safe.bio = '';
     }
     const isFriend = Boolean(viewer && user.friends.includes(viewer.id) && viewer.friends.includes(user.id));
     if (!dob || isOwner || dobVisibility === 'public' || (dobVisibility === 'friends' && isFriend)) {

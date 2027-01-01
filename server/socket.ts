@@ -89,6 +89,23 @@ export class SocketManager {
     return undefined;
   }
 
+  /** Connections whose "auth" message is still being checked. */
+  private authPending = new WeakMap<WebSocket, Promise<unknown>>();
+
+  /**
+   * Who is really calling on this connection: the signed-in account, never just the callerId the phone
+   * wrote (so nobody can pretend to be someone's contact to get past Privacy > Calls). While the login is
+   * still being checked, the message is handled again once it is done ('wait').
+   */
+  private verifiedCaller(ws: WebSocket, payload: any, setCurrentUser: (uid: string) => void): string | 'wait' {
+    const signedIn = this.userIdOf(ws);
+    if (signedIn) return signedIn;
+    const pending = this.authPending.get(ws);
+    if (pending) { void pending.then(() => { if (this.userIdOf(ws)) this.handleMessage(ws, payload, setCurrentUser); }); return 'wait'; }
+    // No login check on this server (local development only): the phone's own id.
+    return this.authVerifier ? '' : String(payload?.callerId || '');
+  }
+
   private clearPending(callerId: string, receiverId: string): boolean {
     const key = `${callerId}>${receiverId}`;
     const p = this.pendingCalls.get(key);
@@ -264,12 +281,7 @@ export class SocketManager {
     return { id: userId, name: user?.name || 'Echat user', avatar: user?.avatar || '', muted: state?.muted === true, video: state?.video === true, ws };
   }
   private canCall(fromId: string, toId: string): boolean {
-    const target = db.getUserById(toId);
-    if (!target || !db.getUserById(fromId) || db.isBlockedBetween(fromId, toId)) return false;
-    const policy = target.privacySettings?.whoCanCallMe ?? 'everyone';
-    if (policy === 'nobody') return false;
-    if (policy === 'friends' && !target.friends?.includes(fromId)) return false;
-    return true;
+    return db.callAllowed(fromId, toId);
   }
   /** Members + people ringing + my 1-to-1 partner who is still joining. */
   private seatsTaken(room: GroupRoom): number {
@@ -489,14 +501,16 @@ export class SocketManager {
         if (!this.authVerifier) { this.registerSocket(ws, userId, setCurrentUser); break; }
         const deviceId = typeof payload.deviceId === 'string' && /^[\w-]{6,80}$/.test(payload.deviceId) ? payload.deviceId : '';
         const fail = () => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'auth_failed' })); };
-        void this.authVerifier(userId, typeof idToken === 'string' ? idToken : '', deviceId)
+        const checking = this.authVerifier(userId, typeof idToken === 'string' ? idToken : '', deviceId)
           .then(ok => {
             if (!ok) { fail(); return; }
             if (ws.readyState !== WebSocket.OPEN) return;
             this.socketDevice.set(ws, { deviceId, authTime: ok.authTime });
             this.registerSocket(ws, userId, setCurrentUser);
           })
-          .catch(fail);
+          .catch(fail)
+          .finally(() => { if (this.authPending.get(ws) === checking) this.authPending.delete(ws); });
+        this.authPending.set(ws, checking);
         break;
       }
 
@@ -639,14 +653,15 @@ export class SocketManager {
       case 'call_initiate': {
         const { callerId, receiverId, callType, offer } = payload;
         const receiverSockets = this.userSockets.get(receiverId);
+        const realCaller = this.verifiedCaller(ws, payload, setCurrentUser);
+        if (realCaller === 'wait') break;
 
         const caller = db.getUserById(callerId);
 
-        // Respect the receiver's privacy: "Who can call me" (everyone / friends / nobody) and blocking.
+        // Respect the receiver's privacy: Calls (Everyone / My contacts / My contacts except… / Nobody) and blocking.
+        // Only the signed-in account itself can start a call as itself.
         const target = db.getUserById(receiverId);
-        const policy = target?.privacySettings?.whoCanCallMe ?? 'everyone';
-        const isFriend = Boolean(target?.friends?.includes(callerId));
-        if (!target || !caller || db.isBlockedBetween(callerId, receiverId) || policy === 'nobody' || (policy === 'friends' && !isFriend)) {
+        if (!target || !caller || realCaller !== String(callerId) || !db.callAllowed(callerId, receiverId)) {
           ws.send(JSON.stringify({ type: 'call:rejected', rawType: 'call_rejected', receiverId, reason: 'not_allowed' }));
           break;
         }
@@ -694,8 +709,10 @@ export class SocketManager {
       case 'call_offer': {
         const { callerId, targetUserId, receiverId, offer, callType } = payload;
         const toUser = targetUserId || receiverId;
-        // The same privacy check as starting a call (Calls: Public / Friends / Only Me, and blocking).
-        if (toUser && callerId && !this.canCall(String(callerId), String(toUser))) {
+        const realCaller = this.verifiedCaller(ws, payload, setCurrentUser);
+        if (realCaller === 'wait') break;
+        // The same privacy check as starting a call (Privacy > Calls, and blocking), as the signed-in account.
+        if (toUser && callerId && (realCaller !== String(callerId) || !this.canCall(String(callerId), String(toUser)))) {
           ws.send(JSON.stringify({ type: 'call:rejected', rawType: 'call_rejected', receiverId: toUser, reason: 'not_allowed' }));
           break;
         }
@@ -855,7 +872,7 @@ export function privateProfilesFor(data: unknown, viewerId: string): unknown {
     const person = db.getUserById(id);
     if (!person) return false;
     const choice = what === 'photo' ? person.privacySettings?.profilePhotoVisibility : person.privacySettings?.aboutVisibility;
-    return !db.canSeePrivate(person, choice, viewerId);
+    return !db.canSeePrivate(person, choice, viewerId, what);
   };
   const walk = (value: unknown, depth: number): unknown => {
     if (!value || typeof value !== 'object' || depth > 8) return value;

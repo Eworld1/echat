@@ -3243,6 +3243,19 @@ function callPartner(log: CallLog, viewerId: string) {
   return { id: partnerId, name: (outgoing ? log.receiverName : log.callerName) || 'Echat user', avatar: '' };
 }
 
+/**
+ * A call is ringing on my phone: may this person call me (Privacy > Calls: Everyone / My contacts / My contacts
+ * except… / Nobody, and blocks)? Asked by the phone being called, about its own settings only.
+ */
+app.get('/api/calls/allowed/:callerId', (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  res.setHeader('Cache-Control', 'no-store');
+  const callerId = String(req.params.callerId || '');
+  if (!/^[\w-]{1,128}$/.test(callerId)) return res.status(400).json({ error: 'Unknown caller.' });
+  res.json({ allowed: db.callAllowed(callerId, authUser.id) });
+});
+
 app.get('/api/calls', async (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
@@ -3302,7 +3315,9 @@ app.get('/api/calls', async (req: Request, res: Response) => {
       startedAt: log.startedAt,
       answeredAt: log.answeredAt ?? null,
       endedAt: log.endedAt ?? null,
-      duration: log.status === 'answered' && typeof log.duration === 'number' ? log.duration : null
+      duration: log.status === 'answered' && typeof log.duration === 'number' ? log.duration : null,
+      // Privacy > Calls turned it away (it never rang): said so in the receiver's own Calls list.
+      ...(log.reason === 'privacy' && log.receiverId === authUser.id ? { note: 'privacy' as const } : {})
     };
     });
     res.json({ calls, hasMore, ...(warnings.length ? { warnings } : {}) });
@@ -3508,7 +3523,9 @@ function recordSettings(userId: string) {
     ['two_factor', [security.totpEnabled && 'authenticator', security.emailCodes && 'email'].filter(Boolean).join('+') || 'off'],
     ['login_alerts', onOff(security.loginAlerts !== false)],
     ['privacy_profile', plain(p.profileVisibility)], ['privacy_posts', plain(p.postVisibility)], ['privacy_reels', plain(p.reelsAudience)],
-    ['privacy_messages', who(p.whoCanMessage)], ['privacy_calls', who(p.whoCanCallMe)],
+    ['privacy_messages', who(p.whoCanMessage)], ['privacy_calls', who(p.whoCanCallMe)], ['privacy_groups', who(p.groupAdd || p.whoCanMessage)],
+    ['privacy_last_seen', who(p.lastSeenVisibility)], ['privacy_photo', plain(p.profilePhotoVisibility)], ['privacy_about', plain(p.aboutVisibility)],
+    ...EXCEPT_SETTINGS.map((setting): [string, string] => [`privacy_except_${setting}`, JSON.stringify(db.privacyExcept(user, setting))]),
     ['blocked_users', JSON.stringify(user.blockedUsers || [])],
     ['app_lock_pin', security.appLock ? 'set' : 'not_set'],
     ['app_lock_fingerprint', onOff(security.appLock?.fingerprint)],
@@ -3655,11 +3672,17 @@ function advancedView(user: User) {
 }
 /** Security & Privacy > Privacy: the five choices as Public / Friends / Only Me. */
 type PrivacyChoice = 'public' | 'friends' | 'only_me';
-function privacyView(user: User): Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls' | 'lastSeen' | 'photo' | 'about' | 'status', PrivacyChoice> & { readReceipts: 'on' | 'off' } {
+/** Settings that have a "My contacts except…" list (Echat Chat > Settings > Privacy). */
+const EXCEPT_SETTINGS = ['lastSeen', 'photo', 'about', 'groups', 'calls'] as const;
+type ExceptSetting = typeof EXCEPT_SETTINGS[number];
+function privacyView(user: User): Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls' | 'lastSeen' | 'photo' | 'about' | 'status' | 'groups', PrivacyChoice> & { readReceipts: 'on' | 'off'; except: Record<ExceptSetting, string[]> } {
   const p = user.privacySettings || {};
   const fromWho = (value: string | undefined): PrivacyChoice => value === 'friends' ? 'friends' : value === 'nobody' ? 'only_me' : 'public';
   const plain = (value: string | undefined): PrivacyChoice => value === 'friends' || value === 'only_me' ? value : 'public';
-  return { profile: plain(p.profileVisibility), posts: plain(p.postVisibility), reels: plain(p.reelsAudience), messages: fromWho(p.whoCanMessage), calls: fromWho(p.whoCanCallMe), lastSeen: fromWho(p.lastSeenVisibility), photo: plain(p.profilePhotoVisibility), about: plain(p.aboutVisibility), status: p.statusVisibility === 'only_me' ? 'only_me' : 'friends', readReceipts: p.readReceipts === false ? 'off' : 'on' };
+  // Who can add me to groups: my own choice, or (never chosen) the "who can message me" rule that applies today.
+  const groups = fromWho(p.groupAdd || p.whoCanMessage);
+  const except = Object.fromEntries(EXCEPT_SETTINGS.map(setting => [setting, db.privacyExcept(user, setting).filter(id => db.getUserById(id))])) as Record<ExceptSetting, string[]>;
+  return { profile: plain(p.profileVisibility), posts: plain(p.postVisibility), reels: plain(p.reelsAudience), messages: fromWho(p.whoCanMessage), calls: fromWho(p.whoCanCallMe), lastSeen: fromWho(p.lastSeenVisibility), photo: plain(p.profilePhotoVisibility), about: plain(p.aboutVisibility), status: p.statusVisibility === 'only_me' ? 'only_me' : 'friends', groups, readReceipts: p.readReceipts === false ? 'off' : 'on', except };
 }
 async function securityUser(req: Request, res: Response, opts: { recentLogin?: boolean } = {}) {
   const authUser = getAuthUser(req);
@@ -3828,14 +3851,25 @@ app.patch('/api/security/privacy', async (req: Request, res: Response) => {
   const toWho = value === 'public' ? 'everyone' : value === 'friends' ? 'friends' : 'nobody';
   // Status (24-hour stories) only goes to friends or to no one: there is no "everyone" for it.
   if (setting === 'status' && value === 'public') return res.status(400).json({ error: 'Choose Friends or Only Me.' });
-  const keys: Record<string, [string, string]> = { profile: ['profileVisibility', value], posts: ['postVisibility', value], reels: ['reelsAudience', value], messages: ['whoCanMessage', toWho], calls: ['whoCanCallMe', toWho], lastSeen: ['lastSeenVisibility', toWho], photo: ['profilePhotoVisibility', value], about: ['aboutVisibility', value], status: ['statusVisibility', value] };
+  const keys: Record<string, [string, string]> = { profile: ['profileVisibility', value], posts: ['postVisibility', value], reels: ['reelsAudience', value], messages: ['whoCanMessage', toWho], calls: ['whoCanCallMe', toWho], lastSeen: ['lastSeenVisibility', toWho], photo: ['profilePhotoVisibility', value], about: ['aboutVisibility', value], status: ['statusVisibility', value], groups: ['groupAdd', toWho] };
   const change = keys[setting];
   if (!change) return res.status(400).json({ error: 'Unknown setting.' });
-  const updated = db.updateUser(user.id, { privacySettings: { ...(user.privacySettings || {}), [change[0]]: change[1] } });
+  // "My contacts except…": value friends + the people left out (only my contacts, at most 2000). Sent with
+  // another choice, the list is kept for later (like WhatsApp); not sent = unchanged.
+  let exceptPatch: Record<string, string[]> | null = null;
+  if (req.body?.except !== undefined) {
+    if (!(EXCEPT_SETTINGS as readonly string[]).includes(setting)) return res.status(400).json({ error: 'This setting has no exceptions.' });
+    if (!Array.isArray(req.body.except) || req.body.except.length > 2000) return res.status(400).json({ error: 'Choose up to 2000 contacts.' });
+    const contacts = new Set(user.friends || []);
+    const list = [...new Set((req.body.except as unknown[]).filter((id): id is string => typeof id === 'string' && contacts.has(id)))];
+    if (value !== 'friends' && list.length) return res.status(400).json({ error: 'Exceptions are only for My contacts.' });
+    exceptPatch = { ...((user.privacySettings?.except as Record<string, string[]>) || {}), [setting]: list };
+  }
+  const updated = db.updateUser(user.id, { privacySettings: { ...(user.privacySettings || {}), [change[0]]: change[1], ...(exceptPatch ? { except: exceptPatch } : {}) } });
   if (!updated) return res.status(503).json({ error: 'Could not save. Please try again.' });
   recordSettings(user.id);
   if (setting === 'reels') void applyReelsCeiling(updated).catch(error => console.warn('[Privacy] Could not update reels:', error));
-  if (setting === 'photo' && change[1] !== String(user.privacySettings?.profilePhotoVisibility || 'public')) {
+  if (setting === 'photo' && (change[1] !== String(user.privacySettings?.profilePhotoVisibility || 'public') || exceptPatch)) {
     refreshProfileCopies(updated);
     socketManager.broadcast({ type: 'user_updated', user: db.sanitizeUser(updated, null) });
   }

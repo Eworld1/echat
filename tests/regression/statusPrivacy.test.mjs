@@ -5,7 +5,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { call, newAccount, openSocket, sleep, waitFor } from '../harness/client.mjs';
 
-const FS = 'http://127.0.0.1:8085/v1/projects/demo-echat/databases/(default)/documents';
+// App data (calls, stories): the app's own database (a named one when ECHAT_TEST_APP_DB is set).
+const FS = `http://127.0.0.1:8085/v1/projects/demo-echat/databases/${encodeURIComponent(process.env.ECHAT_TEST_APP_DB || '(default)')}/documents`;
 const CDN = 'https://res.cloudinary.com/demo/image/upload/v1/echat/stories';
 const befriend = async (a, b) => {
   assert.ok((await call(a, 'POST', '/api/friends/request', { toUserId: b.uid })).status < 300);

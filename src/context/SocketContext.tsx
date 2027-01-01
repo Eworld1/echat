@@ -42,6 +42,7 @@ import { callDiagnostics, describeIceServers, explainIceError, testTurnRelay } f
 import { createWsAudioRelay, TYPE_ECHO, type WsAudioRelay } from '../services/wsAudioRelay';
 import { GroupMesh, type GroupSignal } from '../services/groupCall';
 import { CALL_HISTORY_EVENT, recordCall, startCallHistorySync } from '../services/callHistory';
+import { screenIncomingCall } from '../services/callPrivacy';
 import { createVideoReceiver, startVideoSender, TYPE_VIDEO, type VideoReceiver } from '../services/wsVideoRelay';
 
 export interface GroupMemberState { id: string; name: string; avatar: string; muted: boolean; video: boolean; away?: boolean }
@@ -386,6 +387,9 @@ export function startCallTone(kind: 'incoming' | 'outgoing'): () => void {
 export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
   const socketRef = useRef<WebSocket | null>(null);
+  /** The signed-in person as now (their privacy choices and contacts), for screening incoming calls. */
+  const meRef = useRef(user);
+  meRef.current = user;
   const [isConnected, setIsConnected] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
   const [typingUsers, setTypingUsers] = useState<Record<string, boolean>>({});
@@ -666,6 +670,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // Calls already waiting when the app opens are checked by age instead (stale ones never ring).
     let synced = false;
     const live = new Set<string>();
+    // Privacy > Calls: every new call is checked once before it may ring. 'checking' while asking,
+    // 'ring' = allowed, 'privacy' = turned away (it never rings; the caller is told).
+    const screened = new Map<string, 'checking' | 'ring' | 'privacy'>();
+    let latest: (CallDoc & { id: string })[] = [];
+    let handle: () => void = () => {};
     const unsubscribe = onSnapshot(callsQuery, { includeMetadataChanges: true }, snapshot => {
       if (synced) snapshot.docChanges().forEach(change => { if (change.type === 'added') live.add(change.doc.id); });
       const fresh = (item: CallDoc & { id: string }) => live.has(item.id) || Math.abs(Date.now() - (item.createdAt || 0)) < CALL_RING_MAX_AGE_MS;
@@ -683,8 +692,29 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         showIncomingCall(null);
       }
 
-      for (const item of ringing) {
+      latest = ringing;
+      handle();
+    }, error => {
+      console.warn('Incoming call listener failed:', error);
+    });
+    handle = () => {
+      for (const item of latest) {
         if (item.id === incomingCallRef.current?.id || item.id === activeCallRef.current?.id) continue;
+        const verdict = screened.get(item.id);
+        if (verdict === 'checking' || verdict === 'privacy') continue;
+        if (!verdict) {
+          screened.set(item.id, 'checking');
+          const me = meRef.current;
+          void (me ? screenIncomingCall(me, item.callerId) : Promise.resolve('ring' as const)).then(answer => {
+            screened.set(item.id, answer);
+            if (answer === 'privacy') {
+              updateDoc(doc(firestore, 'calls', item.id), { status: 'declined', reason: 'privacy', endedAt: Date.now(), endedBy: user.id }).then(() => recordCall(item.id)).catch(() => {});
+              return;
+            }
+            handle(); // allowed: ring it now, if it is still ringing
+          });
+          continue;
+        }
         const busy = Boolean(activeCallRef.current || incomingCallRef.current);
         if (busy) {
           updateDoc(doc(firestore, 'calls', item.id), { status: 'missed', reason: 'busy', endedAt: Date.now() }).then(() => recordCall(item.id)).catch(() => {});
@@ -703,10 +733,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updateDoc(doc(firestore, 'calls', item.id), { ringingAt: Date.now() }).catch(() => {});
         if (!stopRingtoneRef.current) stopRingtoneRef.current = startCallTone('incoming');
       }
-    }, error => {
-      console.warn('Incoming call listener failed:', error);
-    });
-    return () => unsubscribe();
+    };
+    return () => { handle = () => {}; unsubscribe(); };
   }, [user?.id, showIncomingCall]);
 
   // WebSocket for chat & feed real-time events
@@ -1254,7 +1282,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             return;
           }
           if (!byMe) {
-            if (data.status === 'declined') setCallNotice(data.reason === 'no_permission' ? `${current.partnerName} could not use their microphone/camera.` : `${current.partnerName} declined the call.`);
+            if (data.status === 'declined') setCallNotice(data.reason === 'no_permission' ? `${current.partnerName} could not use their microphone/camera.` : data.reason === 'privacy' ? `${current.partnerName} isn't taking calls from you. Their privacy settings don't allow it.` : `${current.partnerName} declined the call.`);
             else if (data.status === 'missed' && role === 'caller') {
               setCallNotice(unavailableMessage(current.partnerName, data.reason));
               logMissedCall(current);

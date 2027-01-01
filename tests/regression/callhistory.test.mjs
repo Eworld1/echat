@@ -7,7 +7,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { call, newAccount, openSocket, waitFor } from '../harness/client.mjs';
 
-const FS = 'http://127.0.0.1:8085/v1/projects/demo-echat/databases/(default)/documents';
+// App data (calls, stories): the app's own database (a named one when ECHAT_TEST_APP_DB is set).
+const FS = `http://127.0.0.1:8085/v1/projects/demo-echat/databases/${encodeURIComponent(process.env.ECHAT_TEST_APP_DB || '(default)')}/documents`;
 const value = v => (typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : typeof v === 'boolean' ? { booleanValue: v } : v === null ? { nullValue: null } : { stringValue: String(v) });
 const fields = data => Object.fromEntries(Object.entries(data).map(([k, v]) => [k, value(v)]));
 

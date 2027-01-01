@@ -1830,17 +1830,17 @@ describe('website (real browser)', { skip: !CHROME && 'Chrome not found (set CHR
     assert.match(await bodyText(page), /Account ID/);
     await back('settings-account');
 
-    // B. Privacy: profile photo -> My friends, saved and shown after reopening.
+    // B. Privacy: profile picture -> My contacts (friends on Echat), saved and shown after reopening.
     await open('settings-open-privacy', 'settings-privacy');
     await page.waitForSelector('[data-testid=privacy-photo]', { timeout: 10000 });
     await choose('privacy-photo', 'friends');
-    assert.ok(await waitFor(async () => /My friends/.test(await page.$eval('[data-testid=privacy-photo]', el => el.innerText)), 8000), 'photo privacy saved');
+    assert.ok(await waitFor(async () => /My contacts/.test(await page.$eval('[data-testid=privacy-photo]', el => el.innerText)), 8000), 'photo privacy saved');
     await choose('privacy-status', 'only_me');
     assert.ok(await waitFor(async () => /Only me/.test(await page.$eval('[data-testid=privacy-status]', el => el.innerText)), 8000), 'status privacy saved');
     await back('settings-privacy');
     await open('settings-open-privacy', 'settings-privacy');
     await page.waitForSelector('[data-testid=privacy-photo]', { timeout: 10000 });
-    assert.match(await page.$eval('[data-testid=privacy-photo]', el => el.innerText), /My friends/, 'still My friends after reopening');
+    assert.match(await page.$eval('[data-testid=privacy-photo]', el => el.innerText), /My contacts/, 'still My contacts after reopening');
     await choose('privacy-photo', 'public');
     assert.ok(await waitFor(async () => /Everyone/.test(await page.$eval('[data-testid=privacy-photo]', el => el.innerText)), 8000));
     await back('settings-privacy');
