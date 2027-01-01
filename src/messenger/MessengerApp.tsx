@@ -414,7 +414,7 @@ export const MessengerRoot: React.FC = () => (
     <SocketProvider>
       <ChatSettingsSync />
       <TwoStepGate />
-      <AppLockGate />
+      <AppLockGate variant="chat" />
         <PinRequestHost />
         <ContentShield />
         <EmailReminder />

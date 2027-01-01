@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(EchatPrivacyPlugin.class); // before super.onCreate, as Capacitor requires
         registerPlugin(EchatSystemBarsPlugin.class);
+        registerPlugin(EchatBiometricPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Light theme by default: dark clock / battery icons (the website switches them for its dark theme).

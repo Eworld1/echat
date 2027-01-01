@@ -3568,6 +3568,7 @@ function recordSettings(userId: string) {
     ['blocked_users', JSON.stringify(user.blockedUsers || [])],
     ['app_lock_pin', security.appLock ? 'set' : 'not_set'],
     ['app_lock_fingerprint', onOff(security.appLock?.fingerprint)],
+    ['app_lock_on', onOff(security.appLock && (security.appLock.enabled ?? security.appLock.fingerprint))],
     ['app_lock_after_seconds', String(security.appLock?.autoLockSeconds ?? 60)],
     ['disappearing_default_seconds', String(Number(advanced.defaultTimer || 0))],
     ['screenshot_block', onOff(advanced.screenshotBlock)], ['chat_screenshot_block', onOff(advanced.chatScreenshotBlock)], ['view_once', onOff(advanced.viewOnce)],
@@ -3688,7 +3689,7 @@ const securityView = (user: User, req: Request) => {
     privacy: { ...privacyView(user), profile: asChoice(saved.privacy_profile), posts: asChoice(saved.privacy_posts), reels: asChoice(saved.privacy_reels), messages: asChoice(saved.privacy_messages), calls: asChoice(saved.privacy_calls) },
     blockedCount: (JSON.parse(saved.blocked_users || '[]') as string[]).length,
     // The owner's own App Lock (salt + PIN hash made on the phone): needed to unlock offline.
-    appLock: security.appLock ? { pinSalt: security.appLock.pinSalt, pinHash: security.appLock.pinHash, fingerprint: security.appLock.fingerprint, autoLockSeconds: security.appLock.autoLockSeconds } : null,
+    appLock: security.appLock ? { pinSalt: security.appLock.pinSalt, pinHash: security.appLock.pinHash, fingerprint: security.appLock.fingerprint, autoLockSeconds: security.appLock.autoLockSeconds, ...(typeof security.appLock.enabled === 'boolean' ? { enabled: security.appLock.enabled } : {}) } : null,
     reports: (security.reports || []).slice(0, 20).map(item => ({ id: item.id, at: item.at, type: item.type, subject: item.subject })),
     advanced: { ...advancedView(user), defaultTimer: Number(saved.disappearing_default_seconds || 0), screenshotBlock: saved.screenshot_block === 'on', chatScreenshotBlock: saved.chat_screenshot_block === 'on', viewOnce: saved.view_once === 'on', loginLockdown: saved.login_lockdown === 'on', pinForMoney: saved.pin_for_live_payments === 'on' }
   };
@@ -3967,10 +3968,13 @@ app.patch('/api/security/app-lock', async (req: Request, res: Response) => {
   const pinSalt = hex(body.pinSalt, 32) || current?.pinSalt || '';
   const pinHash = hex(body.pinHash, 64) || current?.pinHash || '';
   if (!pinSalt || !pinHash) return res.status(400).json({ error: 'Set a PIN first.' });
-  // Lock after 1 minute / 5 minutes in the background, or -1 = only when Echat is opened ("Never").
-  const autoLockSeconds = [-1, 60, 300].includes(Number(body.autoLockSeconds)) ? Number(body.autoLockSeconds) : (current?.autoLockSeconds ?? 60);
+  // Lock after: Immediately (0), 1 minute, 15 minutes, 1 hour (Echat Chat); 5 minutes and -1 = only when
+  // Echat is opened ("Never") from the main Echat settings.
+  const autoLockSeconds = [-1, 0, 60, 300, 900, 3600].includes(Number(body.autoLockSeconds)) ? Number(body.autoLockSeconds) : (current?.autoLockSeconds ?? 60);
   const fingerprint = typeof body.fingerprint === 'boolean' ? body.fingerprint : Boolean(current?.fingerprint);
-  saveSecurity(user.id, { ...security, appLock: { pinSalt, pinHash, fingerprint, autoLockSeconds, updatedAt: Date.now() } });
+  // App Lock on / off (Echat Chat): with the PIN alone, or also fingerprint / face. Not sent = unchanged.
+  const enabled = typeof body.enabled === 'boolean' ? body.enabled : current?.enabled;
+  saveSecurity(user.id, { ...security, appLock: { pinSalt, pinHash, fingerprint, autoLockSeconds, updatedAt: Date.now(), ...(typeof enabled === 'boolean' ? { enabled } : {}) } });
   syncLivePin(user.id);
   res.json(securityView(db.getUserById(user.id)!, req));
 });

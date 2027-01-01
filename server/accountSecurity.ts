@@ -38,7 +38,11 @@ export interface AccountSecurity {
   sessions?: Record<string, SessionRecord>;
   history?: LoginEvent[];
   /** App Lock: PIN (PBKDF2 hash made on the phone, so the lock works offline), fingerprint, auto-lock. */
-  appLock?: { pinSalt: string; pinHash: string; fingerprint: boolean; autoLockSeconds: number; updatedAt: number };
+  /**
+   * enabled: App Lock on (PIN, plus fingerprint / face when `fingerprint`). Older saves have no `enabled`:
+   * then the lock is on exactly when fingerprint is on (as before).
+   */
+  appLock?: { pinSalt: string; pinHash: string; fingerprint: boolean; autoLockSeconds: number; updatedAt: number; enabled?: boolean };
   /** "Report a problem or a person" sent from Security & Privacy (also sent to the admins' bell). */
   reports?: { id: string; at: number; type: string; subject: string; details: string }[];
   /** Settings > Security & Privacy > Advanced Security. */

@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, Bell, BookOpen, Camera, ChevronDown, ChevronRight, Database, Download, FileText, Flag, HardDrive, HelpCircle,
+  ArrowLeft, Bell, BookOpen, Camera, ChevronDown, ChevronRight, Database, Download, FileText, Fingerprint, Flag, HardDrive, HelpCircle,
   Info, KeyRound, Languages, Loader2, Lock, MessageSquareText, MessagesSquare, Palette, Pencil, Phone, PhoneOff, Plus, ScrollText, Search, Shield, ShieldCheck, Trash2, Upload, User as UserIcon, UserX, X, Zap
 } from 'lucide-react';
 import { CHAT_LOGO_LARGE } from './chatBase';
 import { helpArticle, searchHelp, type HelpArticle } from './helpArticles';
 import { ContactPicker, Screen as StatusScreen, StatusPrivacyScreen } from './updates/StatusPrivacy';
 import { loadStatusPrivacy, type StatusContact } from '../services/statusPrivacy';
+import { LOCK_AFTER, biometricAvailable, biometricKinds, forgetBiometric, hashPin, hasDeviceBiometric, lockIsOn, newSalt, registerBiometric, saveLockConfig, validPin } from '../services/appLock';
+import { inAndroidApp } from '../services/nativeApp';
 import { echatConfirm } from '../components/EchatDialog';
 import { QUICK_MAX_MESSAGE, deleteQuickReply, saveQuickReply, takeQuickReplyError, useQuickReplies, type QuickReply } from '../services/quickReplies';
 import { useAuth } from '../context/AuthContext';
@@ -35,7 +37,7 @@ const SecurityPrivacy = React.lazy(() => import('../components/security/Security
  * Help). Every switch here is real: it is saved on the account by the server (or, where it only concerns this
  * phone, like Data Saver and Storage, it says "on this phone"), and shown as saved only after it was saved.
  */
-export type HubPage = 'account' | 'privacy' | 'chats' | 'backup' | 'translation' | 'quick-replies' | 'notifications' | 'storage' | 'security' | 'help' | 'appearance' | 'about' | 'licences' | 'feedback' | 'privacy-calls' | 'privacy-advanced' | 'privacy-checkup';
+export type HubPage = 'app-lock' | 'account' | 'privacy' | 'chats' | 'backup' | 'translation' | 'quick-replies' | 'notifications' | 'storage' | 'security' | 'help' | 'appearance' | 'about' | 'licences' | 'feedback' | 'privacy-calls' | 'privacy-advanced' | 'privacy-checkup';
 
 /* ------------------------------------------------------------------ small pieces */
 
@@ -292,7 +294,7 @@ const PrivacyPage: React.FC<{ onBack: () => void; onSecurity: () => void; onOpen
         <Note>The timer for new chats you start. Change it for one chat from that chat's menu.</Note>
         <SwitchRow title="Read receipts" text="Blue ticks. If you turn them off, you won't see other people's either." on={privacy.readReceipts !== 'off'} onChange={on => void save('readReceipts', on ? 'on' : 'off')} busy={busy === 'readReceipts'} testId="privacy-readReceipts" />
         <Heading>More protection</Heading>
-        <Row icon={Lock} title="App lock" text={view.appLock ? `PIN is on${view.appLock.fingerprint ? ' · fingerprint' : ''}. Lock a chat from its menu.` : 'Lock Echat and single chats with a PIN or fingerprint.'} onClick={onSecurity} testId="privacy-chat-lock" />
+        <Row icon={Lock} title="App lock" text={lockIsOn(view.appLock) ? `On${view.appLock?.fingerprint ? ' · fingerprint or face' : ' · PIN'}` : view.appLock ? 'Off. Your PIN protects Locked chats.' : 'Off. Lock Echat with a PIN, fingerprint or face.'} onClick={() => onOpen('app-lock')} testId="privacy-chat-lock" />
         <Row icon={Shield} title="Advanced" text="Who can message me, screenshots in chats" onClick={() => onOpen('privacy-advanced')} testId="privacy-open-advanced" />
       </>}
       {statusScreen && <StatusPrivacyScreen onClose={() => setStatusScreen(false)} />}
@@ -350,6 +352,111 @@ const AdvancedPrivacyPage: React.FC<{ onBack: () => void; onSecurity: () => void
   );
 };
 
+/**
+ * Privacy > App lock (Echat Chat): a 4-digit PIN (hashed on this phone, saved on the account), App lock on / off,
+ * unlock with fingerprint or face where the phone really has it (Android's own prompt in the Echat app, the
+ * browser's passkey prompt elsewhere), and when to lock. Changes need the current PIN.
+ */
+const AppLockPage: React.FC<{ uid: string; name: string; onBack: () => void }> = ({ uid, name, onBack }) => {
+  const [view, setView] = useState<SecurityView | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [current, setCurrent] = useState('');
+  const [pin, setPin] = useState('');
+  const [pin2, setPin2] = useState('');
+  const [bioReady, setBioReady] = useState<boolean | null>(null);
+  const [bioWords, setBioWords] = useState('fingerprint or face');
+  const { busy, error, saved, run, setError, setSaved } = useSaver();
+  const load = useCallback(() => { setLoadError(''); api.getSecurity().then(setView).catch(err => setLoadError(errorText(err, 'Could not load App lock.'))); }, []);
+  useEffect(load, [load]);
+  useEffect(() => {
+    void biometricAvailable().then(setBioReady);
+    void biometricKinds().then(kinds => setBioWords(kinds.face && !kinds.fingerprint ? 'face' : kinds.fingerprint && !kinds.face ? 'fingerprint' : 'fingerprint or face'));
+  }, []);
+  const lock = view?.appLock || null;
+  const on = lockIsOn(lock);
+  const digits = (value: string) => value.replace(/\D/g, '').slice(0, 4);
+  const apply = (next: SecurityView) => { setView(next); saveLockConfig(uid, next.appLock || null); };
+  const currentHash = async () => (lock ? hashPin(current, lock.pinSalt) : undefined);
+  const needPin = !lock || current.length === 4;
+  const change = (key: string, body: Record<string, unknown>, done: string) => {
+    if (!needPin) { setError('Type your current PIN first.'); return; }
+    void run(key, async () => apply(await api.securityCall<SecurityView>('/app-lock', 'PATCH', { currentHash: await currentHash(), ...body })), done);
+  };
+  const createPin = () => {
+    if (!validPin(pin)) { setError('Your PIN must be 4 digits.'); return; }
+    if (pin !== pin2) { setError('The PINs are not the same.'); return; }
+    void run('pin', async () => {
+      const salt = newSalt();
+      apply(await api.securityCall<SecurityView>('/app-lock', 'PATCH', { currentHash: await currentHash(), pinSalt: salt, pinHash: await hashPin(pin, salt), ...(lock ? {} : { enabled: true, autoLockSeconds: 60 }) }));
+      setPin(''); setPin2(''); setCurrent('');
+    }, lock ? 'PIN changed.' : 'App lock is on. Echat asks for your PIN when it opens.');
+  };
+  const toggleBio = (next: boolean) => {
+    if (!needPin) { setError('Type your current PIN first.'); return; }
+    void run('bio', async () => {
+      if (next) { try { await registerBiometric(uid, name); } catch { throw new Error(`Your ${bioWords} was not confirmed. Try again, or keep using your PIN.`); } }
+      else forgetBiometric(uid);
+      apply(await api.securityCall<SecurityView>('/app-lock', 'PATCH', { currentHash: await currentHash(), fingerprint: next }));
+    }, next ? `Unlock with ${bioWords} is on.` : `Unlock with ${bioWords} is off. Your PIN still unlocks Echat.`);
+  };
+  const removePin = async () => {
+    if (!needPin) { setError('Type your current PIN first.'); return; }
+    if (!(await echatConfirm({ title: 'Remove your PIN?', message: 'App lock, Locked chats and the PIN for Live & Payments turn off.', confirmLabel: 'Remove PIN', danger: true }))) return;
+    void run('remove', async () => { apply(await api.securityCall<SecurityView>('/app-lock', 'PATCH', { currentHash: await currentHash(), off: true })); forgetBiometric(uid); setCurrent(''); }, 'PIN removed. App lock is off.');
+  };
+  useEffect(() => { if (!saved) return; const timer = window.setTimeout(() => setSaved(''), 3000); return () => window.clearTimeout(timer); }, [saved, setSaved]);
+  const after = lock?.autoLockSeconds ?? 60;
+  const field = 'h-12 w-full rounded-md border border-[#DADDE1] px-3 text-center text-[20px] tracking-[0.6em] outline-none focus:border-[#0B5C3F]';
+
+  return (
+    <Panel title="App lock" onBack={onBack} testId="settings-app-lock">
+      {!view ? <p className="py-10 text-center text-sm text-[#65676B]">{loadError ? <>{loadError} <button type="button" onClick={load} className="font-semibold text-[#0B5C3F] underline">Try again</button></> : <span className="inline-flex items-center gap-2"><Loader2 size={16} className="animate-spin" />Loading…</span>}</p> : <>
+        <div className="mx-4 mt-4 flex flex-col items-center rounded-2xl bg-[#E7F1EC] px-4 py-5 text-center">
+          <img src={CHAT_LOGO_LARGE} alt="" width={56} height={56} className="h-14 w-14 rounded-[14px]" />
+          <p className="mt-2 text-[17px] font-bold text-[#1A1A1A]">{on ? 'Echat is locked when you leave it' : 'Lock Echat'}</p>
+          <p className="text-[14px] text-[#4B4F56]">Unlock with your PIN{bioReady ? ` or ${bioWords}` : ''}.</p>
+        </div>
+        <Problem text={error} /><Saved text={saved} />
+        {!lock ? <>
+          <Heading>Create a PIN</Heading>
+          <Note>4 digits. You use it to unlock Echat, and when your {bioWords} can't be used.</Note>
+          <div className="space-y-3 px-4">
+            <input type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={event => setPin(digits(event.target.value))} placeholder="PIN" aria-label="New PIN" data-testid="app-lock-new-pin" className={field} />
+            <input type="password" inputMode="numeric" autoComplete="new-password" value={pin2} onChange={event => setPin2(digits(event.target.value))} placeholder="PIN again" aria-label="Type the PIN again" data-testid="app-lock-new-pin-again" className={field} />
+            <button type="button" onClick={createPin} disabled={busy === 'pin' || pin.length !== 4 || pin2.length !== 4} data-testid="app-lock-save-pin" className="flex h-12 w-full items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[16px] font-bold text-white disabled:opacity-50">{busy === 'pin' ? <><Loader2 size={18} className="animate-spin" />Saving…</> : 'Turn on App lock'}</button>
+          </div>
+        </> : <>
+          <Heading>Your PIN</Heading>
+          <Note>Type your current PIN to change App lock.</Note>
+          <div className="px-4"><input type="password" inputMode="numeric" autoComplete="current-password" value={current} onChange={event => setCurrent(digits(event.target.value))} placeholder="Current PIN" aria-label="Current PIN" data-testid="app-lock-current" className={field} /></div>
+          <SwitchRow icon={Lock} title="App lock" text={on ? 'On. Echat asks to unlock when you open it.' : 'Off. Your PIN still protects Locked chats.'} on={on} onChange={next => change('enabled', { enabled: next }, next ? 'App lock is on.' : 'App lock is off.')} busy={busy === 'enabled'} testId="app-lock-enabled" />
+          {bioReady ? (
+            <SwitchRow icon={Fingerprint} title={`Unlock with ${bioWords}`} text={lock.fingerprint && !hasDeviceBiometric(uid) ? 'On for your account. On this phone, turn it off and on again to set it up here.' : inAndroidApp() ? 'Uses your phone\'s own fingerprint or face lock.' : 'Uses your device\'s own lock (for example Face ID or Windows Hello) where the browser supports it.'} on={Boolean(lock.fingerprint && hasDeviceBiometric(uid))} onChange={toggleBio} busy={busy === 'bio'} testId="app-lock-biometric" />
+          ) : bioReady === false ? <Note>This phone has no fingerprint or face unlock that Echat can use here, so your PIN unlocks Echat.</Note> : null}
+          <Heading>Lock Echat</Heading>
+          <div role="radiogroup" aria-label="Lock Echat" data-testid="app-lock-after">
+            {LOCK_AFTER.map(item => (
+              <button key={item.seconds} type="button" role="radio" aria-checked={after === item.seconds} data-choice={item.seconds} disabled={Boolean(busy)} onClick={() => change(`after-${item.seconds}`, { autoLockSeconds: item.seconds }, 'Saved.')}
+                className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-[15px] hover:bg-[#F0F2F5] disabled:opacity-60">
+                <span className={`grid h-5 w-5 place-items-center rounded-full border-2 ${after === item.seconds ? 'border-[#0B5C3F]' : 'border-[#8A8D91]'}`}>{after === item.seconds && <span className="h-2.5 w-2.5 rounded-full bg-[#0B5C3F]" />}</span>{item.label}
+              </button>
+            ))}
+          </div>
+          {!LOCK_AFTER.some(item => item.seconds === after) && <Note>{after < 0 ? 'Now: only when Echat is opened (set in Echat settings). Choose one above to change it.' : `Now: after ${Math.round(after / 60)} minutes. Choose one above to change it.`}</Note>}
+          <Note>Leaving for the camera, a photo or file picker, or the {bioWords} check doesn't lock Echat.</Note>
+          <Heading>Change PIN</Heading>
+          <div className="space-y-3 px-4">
+            <input type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={event => setPin(digits(event.target.value))} placeholder="New PIN" aria-label="New PIN" data-testid="app-lock-new-pin" className={field} />
+            <input type="password" inputMode="numeric" autoComplete="new-password" value={pin2} onChange={event => setPin2(digits(event.target.value))} placeholder="New PIN again" aria-label="Type the new PIN again" data-testid="app-lock-new-pin-again" className={field} />
+            <button type="button" onClick={() => { if (!needPin) { setError('Type your current PIN first.'); return; } createPin(); }} disabled={busy === 'pin' || pin.length !== 4 || pin2.length !== 4} data-testid="app-lock-save-pin" className="h-12 w-full rounded-md bg-[#0B5C3F] text-[16px] font-bold text-white disabled:opacity-50">{busy === 'pin' ? 'Saving…' : 'Change PIN'}</button>
+          </div>
+          <div className="px-4 pb-8 pt-5"><button type="button" onClick={() => void removePin()} disabled={Boolean(busy)} data-testid="app-lock-remove" className="h-12 w-full rounded-md border border-[#F3C5C0] text-[16px] font-semibold text-[#C62828] hover:bg-[#FDECEA] disabled:opacity-60">Remove PIN</button></div>
+        </>}
+      </>}
+    </Panel>
+  );
+};
+
 const Step: React.FC<{ n: number; title: string; text: string; children: React.ReactNode; testId: string }> = ({ n, title, text, children, testId }) => (
   <section className="mx-3 mt-3 overflow-hidden rounded-xl border border-[#DADDE1]" data-testid={testId}>
     <div className="flex items-start gap-3 bg-[#E7F1EC] px-4 py-3">
@@ -384,7 +491,7 @@ const PrivacyCheckupPage: React.FC<{ onBack: () => void; onSecurity: () => void;
         <Step n={3} title="Add more privacy to your chats" text="Disappearing messages, read receipts and locks." testId="checkup-chats">
           <ChoiceRow testId="checkup-timer" icon={MessagesSquare} title="Disappearing messages" value={String(view.advanced?.defaultTimer || 0)} options={TIMERS} onPick={value => void state.run('timer', async () => state.setView(await api.advancedSetting('defaultTimer', Number(value))))} busy={state.busy === 'timer'} />
           <SwitchRow title="Read receipts" on={(view.privacy as Record<string, string>).readReceipts !== 'off'} onChange={on => void state.save('readReceipts', on ? 'on' : 'off')} busy={state.busy === 'readReceipts'} testId="checkup-readReceipts" />
-          <Row icon={Lock} title="App lock and chat lock" text={view.appLock ? 'PIN is on' : 'Off'} onClick={onSecurity} />
+          <Row icon={Lock} title="App lock" text={lockIsOn(view.appLock) ? 'On' : 'Off'} onClick={() => onOpen('app-lock')} testId="checkup-app-lock" />
         </Step>
         <p className="px-4 pb-8 pt-4 text-center text-[13px] text-[#65676B]">Every change is saved at once on your account.</p>
       </>}
@@ -903,7 +1010,8 @@ const SEARCH_INDEX: { title: string; where: HubPage; words?: string }[] = [
   { title: 'My contacts except', where: 'privacy', words: 'exclude leave out hide from' },
   { title: 'Blocked contacts', where: 'privacy', words: 'block unblock' },
   { title: 'Two-step verification', where: 'security', words: 'code login 2fa' },
-  { title: 'App lock and chat lock', where: 'security', words: 'pin fingerprint lock' },
+  { title: 'App lock', where: 'app-lock', words: 'pin fingerprint face lock unlock' },
+  { title: 'Chat lock', where: 'security', words: 'lock a chat locked chats' },
   { title: 'Active sessions and devices', where: 'security', words: 'log out devices' },
   { title: 'Enter is send', where: 'chats', words: 'keyboard typing' },
   { title: 'Chat backup and restore', where: 'chats', words: 'export file password' },
@@ -924,7 +1032,7 @@ const SEARCH_INDEX: { title: string; where: HubPage; words?: string }[] = [
   { title: 'Privacy Policy', where: 'about' },
   { title: 'Open-source licences', where: 'licences', words: 'licenses software' },
 ];
-const PAGE_TITLE: Partial<Record<HubPage, string>> = Object.fromEntries([...SECTIONS.map(section => [section.page, section.title]), ['feedback', 'Help and feedback'], ['licences', 'About Echat'], ['privacy-calls', 'Privacy'], ['privacy-advanced', 'Privacy'], ['privacy-checkup', 'Privacy']]);
+const PAGE_TITLE: Partial<Record<HubPage, string>> = Object.fromEntries([...SECTIONS.map(section => [section.page, section.title]), ['feedback', 'Help and feedback'], ['licences', 'About Echat'], ['privacy-calls', 'Privacy'], ['privacy-advanced', 'Privacy'], ['privacy-checkup', 'Privacy'], ['app-lock', 'Privacy']]);
 
 export const SettingsSections: React.FC<{ onOpen: (page: HubPage) => void }> = ({ onOpen }) => {
   const [query, setQuery] = useState('');
@@ -955,6 +1063,7 @@ export const SettingsPages: React.FC<{ user: User; page: HubPage | 'security-ful
     case 'account': return <AccountPage user={user} onBack={back()} />;
     case 'privacy': return <PrivacyPage onBack={back()} onSecurity={() => onPage('security-full')} onOpen={onPage} />;
     case 'privacy-calls': return <CallsPrivacyPage onBack={back('privacy')} />;
+    case 'app-lock': return <AppLockPage uid={user.id} name={user.name} onBack={back('privacy')} />;
     case 'privacy-advanced': return <AdvancedPrivacyPage onBack={back('privacy')} onSecurity={() => onPage('security-full')} />;
     case 'privacy-checkup': return <PrivacyCheckupPage onBack={back('privacy')} onSecurity={() => onPage('security-full')} onOpen={onPage} />;
     case 'chats': return <ChatsPage uid={user.id} onBack={back()} onBackup={() => onPage('backup')} onAppearance={() => onPage('appearance')} />;
