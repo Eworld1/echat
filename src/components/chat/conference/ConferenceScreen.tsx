@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ConnectionQuality, DisconnectReason, Room, RoomEvent, Track, type LocalVideoTrack, type Participant, type RemoteTrack } from 'livekit-client';
-import { ArrowLeft, Mic, MicOff, Phone, PhoneOff, SwitchCamera, Users, Video, VideoOff, Volume2, X } from 'lucide-react';
+import { ConnectionQuality, DisconnectReason, Room, RoomEvent, Track, type LocalVideoTrack, type Participant, type RemoteTrack, type TrackProcessor } from 'livekit-client';
+import { ArrowLeft, Mic, MicOff, Phone, PhoneOff, SwitchCamera, Users, Video, VideoOff, Volume2, Wand2, X } from 'lucide-react';
+import { useAuth } from '../../../context/AuthContext';
+import { EFFECTS, cameraEffectsAllowed, effectProcessor, rememberEffect, supportedEffects, type CameraEffect } from '../../../services/cameraEffects';
 import { conferenceApi, CONFERENCE_EVENT, type ConferenceEntry, type ConferenceNews } from '../../../services/conference';
 import { friendlyError } from '../../../services/friendlyError';
 import { useBackButton } from '../../../hooks/useBackButton';
@@ -42,6 +44,13 @@ export const ConferenceScreen: React.FC<ConferenceScreenProps> = ({ groupId, gro
   const [peopleOpen, setPeopleOpen] = useState(false);
   const [endChoice, setEndChoice] = useState(false);
   const [facing, setFacing] = useState<'user' | 'environment'>('user');
+  // Camera effects (Privacy > Allow camera effects): a LiveKit processor on my camera track.
+  const { user } = useAuth();
+  const effectsAllowed = cameraEffectsAllowed(user?.privacySettings);
+  const [effect, setEffect] = useState<CameraEffect>('none');
+  const [effectsOpen, setEffectsOpen] = useState(false);
+  const [effectsHere, setEffectsHere] = useState<CameraEffect[] | null>(null);
+  const appliedEffect = useRef<{ track: LocalVideoTrack; effect: CameraEffect } | null>(null);
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
   const [output, setOutput] = useState('');
   const [now, setNow] = useState(Date.now());
@@ -112,6 +121,23 @@ export const ConferenceScreen: React.FC<ConferenceScreenProps> = ({ groupId, gro
   const micOn = Boolean(local?.isMicrophoneEnabled);
   const camOn = Boolean(local?.isCameraEnabled);
   const run = async (work: () => Promise<unknown>, fail: string) => { try { await work(); setProblem(''); } catch { setProblem(fail); } refresh(); };
+  // Keep the chosen effect on my camera: after choosing, after the camera is turned back on (a new track), and
+  // off at once when Allow camera effects is turned off.
+  const cameraTrack = local?.getTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined;
+  const wanted: CameraEffect = effectsAllowed && camOn ? effect : 'none';
+  useEffect(() => {
+    if (!cameraTrack) { appliedEffect.current = null; return; }
+    const now = appliedEffect.current;
+    if (now && now.track === cameraTrack && now.effect === wanted) return;
+    appliedEffect.current = { track: cameraTrack, effect: wanted };
+    const job = wanted === 'none'
+      ? (cameraTrack.getProcessor() ? cameraTrack.stopProcessor() : Promise.resolve())
+      : cameraTrack.setProcessor(effectProcessor(wanted) as unknown as TrackProcessor<Track.Kind.Video>);
+    void job.catch(() => { appliedEffect.current = null; setEffect('none'); setProblem('This effect could not start on this phone.'); });
+  }, [cameraTrack, wanted]);
+  useEffect(() => { if (effectsOpen && !effectsHere) void supportedEffects().then(setEffectsHere); }, [effectsOpen, effectsHere]);
+  const chooseEffect = (next: CameraEffect) => { setEffect(next); if (next !== 'none') rememberEffect(next); };
+
   const flip = async () => {
     const track = local?.getTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined;
     if (!track) return;
@@ -150,6 +176,7 @@ export const ConferenceScreen: React.FC<ConferenceScreenProps> = ({ groupId, gro
           <p className="truncate text-[17px] font-semibold">{groupName}</p>
           <p className="text-[13px] text-white/70" data-testid="conference-status">{entry.conference.kind === 'video' ? 'Video call' : 'Voice call'} · {stateLine}</p>
         </div>
+        {camOn && <button type="button" onClick={() => (effectsAllowed ? setEffectsOpen(true) : setProblem('Camera effects are off. Turn them on in Settings > Privacy > Allow camera effects.'))} aria-label="Camera effects" data-testid="conference-effects" className="grid h-10 w-10 place-items-center rounded-full hover:bg-white/10"><Wand2 size={20} /></button>}
         <button type="button" onClick={() => setPeopleOpen(true)} aria-label="Participants" data-testid="conference-people" className="flex h-10 items-center gap-1.5 rounded-full px-3 text-[14px] font-semibold hover:bg-white/10"><Users size={19} />{people.length}</button>
       </header>
 
@@ -176,6 +203,25 @@ export const ConferenceScreen: React.FC<ConferenceScreenProps> = ({ groupId, gro
         <button type="button" onClick={() => (canEndForAll ? setEndChoice(true) : close())} aria-label="End call" data-testid="conference-end" className="grid h-14 w-14 place-items-center rounded-full bg-[#E5343A] active:bg-[#C82A30]"><PhoneOff size={26} /></button>
       </footer>
 
+      {effectsOpen && (
+        <Sheet title="Camera effects" onClose={() => setEffectsOpen(false)}>
+          <div className="px-2 pb-2" data-testid="conference-effects-sheet">
+            {!effectsHere ? <p className="py-3 text-sm text-[#65676B]">Checking what this phone can do…</p> : (['effects', 'filters'] as const).map(group => {
+              const items = EFFECTS.filter(item => item.group === group && effectsHere.includes(item.id));
+              if (!items.length) return null;
+              return (
+                <div key={group} className="mt-2">
+                  <p className="pb-2 text-[12px] font-bold uppercase tracking-wide text-[#65676B]">{group === 'effects' ? 'Effects' : 'Filters'}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {items.map(item => <button key={item.id} type="button" aria-pressed={effect === item.id} data-testid={`effect-${item.id}`} onClick={() => chooseEffect(item.id)} className={`h-10 rounded-full px-4 text-[14px] font-semibold ${effect === item.id ? 'bg-[#0B5C3F] text-white' : 'bg-[#F0F2F5] text-[#1A1A1A]'}`}>{item.label}</button>)}
+                  </div>
+                </div>
+              );
+            })}
+            {effectsHere && effectsHere.length === 1 && <p className="pt-2 text-sm text-[#65676B]">This phone can't use camera effects in calls.</p>}
+          </div>
+        </Sheet>
+      )}
       {endChoice && (
         <Sheet title="Leave this call?" onClose={() => setEndChoice(false)}>
           <button type="button" onClick={() => close()} data-testid="conference-leave" className="flex min-h-12 w-full items-center rounded-lg px-3 text-left text-[15px] font-semibold text-[#1A1A1A] hover:bg-[#F0F2F5]">Leave call</button>

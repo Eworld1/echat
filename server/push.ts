@@ -45,6 +45,12 @@ export interface PushPayload {
   badge?: number;
   /** No sound or vibration (e.g. a silenced call): Android's quiet "echat_quiet" channel, a silent web notification. */
   quiet?: boolean;
+  /**
+   * A 1-to-1 call. ring: the Echat Android app rings full screen itself (data-only message to its native
+   * EchatMessagingService), browsers show a notification that stays until tapped. end: stop ringing (and, when
+   * missed, a "Missed call" notification).
+   */
+  call?: { id: string; event: 'ring' | 'end'; missed?: boolean; callType: 'audio' | 'video'; callerName: string; declineUrl?: string; declineToken?: string };
 }
 
 const TOKEN_PATTERN = /^[\w:.-]{20,4096}$/;
@@ -103,6 +109,23 @@ export function pushMessagesFor(devices: { token: string; platform?: string }[],
   };
   const web = devices.filter(device => device.platform !== 'android');
   const android = devices.filter(device => device.platform === 'android');
+  if (payload.call) {
+    const call = payload.call;
+    const callData: Record<string, string> = {
+      ...data,
+      echat: call.event === 'ring' ? 'call_ring' : 'call_end',
+      callId: call.id, callType: call.callType, callerName: call.callerName.slice(0, 80),
+      ...(call.missed ? { missed: '1' } : {}),
+      ...(call.declineUrl && call.declineToken ? { declineUrl: call.declineUrl, declineToken: call.declineToken } : {}),
+    };
+    const ttl = call.event === 'ring' ? 45_000 : 60 * 60 * 1000;
+    return {
+      // Browsers: the same data-only push (sw.js keeps a ringing call notification up, and closes it at the end).
+      web: web.length ? { devices: web, message: { tokens: web.map(device => device.token), data: { ...data, callEvent: call.event, ...(call.missed ? { missed: '1' } : {}) }, webpush: { headers: { Urgency: 'high', TTL: String(Math.round(ttl / 1000)) } } } } : null,
+      // The Android app: data only, so its native service rings full screen (or stops ringing) even when closed.
+      android: android.length ? { devices: android, message: { tokens: android.map(device => device.token), data: callData, android: { priority: 'high' as const, ttl } } } : null
+    };
+  }
   return {
     web: web.length ? { devices: web, message: { tokens: web.map(device => device.token), data, webpush: { headers: { Urgency: 'high', TTL: String(24 * 60 * 60) } } } } : null,
     android: android.length ? { devices: android, message: {

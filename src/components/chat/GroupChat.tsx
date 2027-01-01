@@ -1,6 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { withRetry } from '../../services/retry';
-import { Radio, ArrowLeft, ArrowRight, FolderOpen, Flag, Phone, Star, Video, Bell, BellOff, Camera, Check, ChevronDown, ChevronUp, Image as ImageIcon, Loader2, LogOut, MoreVertical, Pencil, Pin, PinOff, Heart, Archive, ArchiveRestore, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, X, MessageCircle, UserRound } from 'lucide-react';
+import { Radio, ArrowLeft, ArrowRight, FolderOpen, Flag, Phone, Star, Video, Bell, BellOff, Camera, Check, ChevronDown, ChevronUp, Image as ImageIcon, Loader2, LogOut, MoreVertical, Pencil, Pin, PinOff, Heart, Archive, ArchiveRestore, Search, ShieldCheck, Trash2, UserMinus, UserPlus, Users, X, MessageCircle, UserRound, FileDown } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { UserAvatar } from '../UserAvatar';
@@ -9,6 +9,7 @@ import type { User } from '../../types';
 import { messagePreview } from '../../../server/messagePreview';
 import { friendlyError } from '../../services/friendlyError';
 import { useBackButton } from '../../hooks/useBackButton';
+import { ExportChatSheet } from './ExportChatSheet';
 import { groupChatId, useActivitySender, useChatActivity } from '../../services/chatActivity';
 import { ChatActivityIndicator } from '../ChatActivityIndicator';
 import { ChatMediaViewer, downloadChatAttachment, shareChatAttachment, type ChatAttachmentItem, type ChatMediaItem } from '../ChatMediaViewer';
@@ -386,6 +387,7 @@ export const GroupChatView: React.FC<{
   const [infoOpen, setInfoOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState<null | 'mute' | 'wallpaper'>(null);
   const [clearOpen, setClearOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [exitOpen, setExitOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -795,6 +797,7 @@ export const GroupChatView: React.FC<{
               // Echat Chat only: the Favorites filter on the chat list.
               ...(chatApp ? [['favorite', <Heart key="i" size={18} fill={favorite ? 'currentColor' : 'none'} />, favorite ? 'Remove from Favorites' : 'Add to Favorites', () => void setFlag('favorite', !favorite)] as const] : [])
             ] as const).map(([key, icon, label, act]) => <button key={key} type="button" role="menuitem" data-testid={`group-menu-${key}`} onClick={act} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="text-[#54656F]">{icon}</span>{label}</button>)}
+            {chatApp && <button type="button" role="menuitem" data-testid="group-menu-export" onClick={() => { setMenuOpen(false); setExportOpen(true); }} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="text-[#54656F]"><FileDown size={18} /></span>Export chat</button>}
             <div className="my-1 border-t border-slate-100" />
             <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setClearOpen(true); }} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-red-600 hover:bg-red-50"><Trash2 size={18} />Clear chat</button>
             <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setExitOpen(true); }} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-red-600 hover:bg-red-50"><LogOut size={18} />Exit group</button>
@@ -872,6 +875,7 @@ export const GroupChatView: React.FC<{
     {reportFor && <ReportMessageSheet name={reportFor.senderName} onSend={reason => api.reportGroupMessage(groupId, reportFor._id, reason)} onClose={() => setReportFor(null)} />}
     {infoFor && group && <ReadInfoSheet message={infoFor} group={group} myId={myId} onClose={() => setInfoFor(null)} />}
     {deleteFor && <DeleteMessageModal canDeleteForEveryone={!deleteFor.deletedForEveryone && (deleteFor.senderId === myId || amAdmin)} busy={deleteBusy} error={deleteError} onEveryone={() => void confirmDelete('everyone')} onMe={() => void confirmDelete('me')} onCancel={() => setDeleteFor(null)} />}
+    {exportOpen && me && group && <ExportChatSheet me={{ id: me.id, name: me.name }} target={{ kind: 'group', id: group.id, name: group.name }} onClose={() => setExportOpen(false)} />}
     {clearOpen && <ConfirmDialog title="Clear this chat?" message="All messages in this group are cleared for you. Others keep theirs." confirmLabel="Clear chat" busy={busy} onConfirm={() => void clearChat()} onCancel={() => setClearOpen(false)} />}
     {exitOpen && <ConfirmDialog title={`Exit "${group?.name || 'this group'}"?`} message="You will stop getting messages from this group. An admin can add you again." confirmLabel="Exit group" busy={busy} onConfirm={() => void exitGroup()} onCancel={() => setExitOpen(false)} />}
     {sheetOpen === 'mute' && <MuteSheet uid={myId} partnerId={groupId} partnerName={group?.name || 'this group'} onClose={() => setSheetOpen(null)} />}

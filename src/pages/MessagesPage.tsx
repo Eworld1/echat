@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatMediaGate } from '../components/LowData';
-import { Eye, Radio, Archive, ArchiveRestore, Heart, ArrowLeft, Ban, ChevronRight, CalendarDays, FolderOpen, Star, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Languages, MessageSquare, Paperclip, SquarePen, MapPin, BarChart3, Zap, Phone, Play, SendHorizontal, Smile, Video, X , Plus } from 'lucide-react';
+import { ExportChatSheet } from '../components/chat/ExportChatSheet';
+import { FileDown, Eye, Radio, Archive, ArchiveRestore, Heart, ArrowLeft, Ban, ChevronRight, CalendarDays, FolderOpen, Star, Users, Pin, PinOff, Lock, LockOpen, BellOff, Bell, ChevronDown, ChevronUp, Search, Settings as SettingsIcon, Timer, UserRound, Camera, Check, CheckCheck, Clock3, Download, Loader2, MoreVertical, Pencil, Trash2, FileArchive, FileAudio, FileText, Image as ImageIcon, Languages, MessageSquare, Paperclip, SquarePen, MapPin, BarChart3, Zap, Phone, Play, SendHorizontal, Smile, Video, X , Plus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { UserAvatar } from '../components/UserAvatar';
@@ -700,6 +701,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   const [deleteChatOpen, setDeleteChatOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
   const [chatActionBusy, setChatActionBusy] = useState(false);
+  /** Echat Chat: Export chat (the person this chat is with). */
+  const [exportChatWith, setExportChatWith] = useState<{ id: string; name: string } | null>(null);
   const [chatActionError, setChatActionError] = useState('');
   // Pinned chats (top of the list, max 3) and Archived chats (hidden under "Archived"), saved on the account.
   const [showArchived, setShowArchived] = useState(false);
@@ -1160,9 +1163,12 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
   useEffect(() => {
     const onExpired = (event: Event) => { const ids = (event as CustomEvent<string[]>).detail || []; setMessages(p => p.filter(m => !ids.includes(m._id))); void loadConversations(); };
     const onDeleted = (event: Event) => { const partnerId = (event as CustomEvent<string>).detail; setConversations(list => list.filter(item => item.user.id !== partnerId)); if (partnerId === selectedUserIdRef.current) { setMessages([]); setSelectedUserId(null); } };
+    // Settings > Chats: Archive / Clear / Delete all chats: load the list again.
+    const onAll = () => { void loadConversations(); };
     window.addEventListener('echat:messages-expired', onExpired);
     window.addEventListener('echat:chat-deleted', onDeleted);
-    return () => { window.removeEventListener('echat:messages-expired', onExpired); window.removeEventListener('echat:chat-deleted', onDeleted); };
+    window.addEventListener('echat:chats-changed', onAll);
+    return () => { window.removeEventListener('echat:messages-expired', onExpired); window.removeEventListener('echat:chat-deleted', onDeleted); window.removeEventListener('echat:chats-changed', onAll); };
   }, [loadConversations]);
   const openChatAction = (action: 'contact' | 'media' | 'search' | 'mute' | 'wallpaper' | 'disappearing' | 'settings' | 'clear' | 'delete' | 'block') => {
     setChatMenuOpen(false); setChatActionError('');
@@ -1640,6 +1646,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
                   <button type="button" role="menuitem" data-testid="pin-chat" onClick={()=>void setChatFlag('pin', selectedUser.id, !pinnedIds.includes(selectedUser.id))} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="text-[#54656F]">{pinnedIds.includes(selectedUser.id) ? <PinOff size={18}/> : <Pin size={18}/>}</span>{pinnedIds.includes(selectedUser.id) ? 'Unpin chat' : 'Pin chat'}</button>
                   {!isSelfChat && <button type="button" role="menuitem" data-testid="archive-chat" onClick={()=>{ const on=!archivedIds.includes(selectedUser.id); void setChatFlag('archive', selectedUser.id, on); if(on) setSelectedUserId(null); }} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="text-[#54656F]">{archivedIds.includes(selectedUser.id) ? <ArchiveRestore size={18}/> : <Archive size={18}/>}</span>{archivedIds.includes(selectedUser.id) ? 'Unarchive chat' : 'Archive chat'}</button>}
                   {isMessenger && !isSelfChat && <button type="button" role="menuitem" data-testid="favorite-chat" onClick={()=>void setChatFlag('favorite', selectedUser.id, !favoriteIds.includes(selectedUser.id))} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="text-[#54656F]"><Heart size={18} fill={favoriteIds.includes(selectedUser.id) ? 'currentColor' : 'none'}/></span>{favoriteIds.includes(selectedUser.id) ? 'Remove from Favorites' : 'Add to Favorites'}</button>}
+                  {isMessenger && <button type="button" role="menuitem" data-testid="export-chat-menu" onClick={()=>{ setChatMenuOpen(false); setExportChatWith({ id: selectedUser.id, name: isSelfChat ? 'You (Message yourself)' : selectedUser.name }); }} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-[#1A1A1A] hover:bg-[#F0F2F5]"><span className="text-[#54656F]"><FileDown size={18}/></span>Export chat</button>}
                   <div className="my-1 border-t border-slate-100" />
                   <button type="button" role="menuitem" onClick={()=>openChatAction('clear')} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-red-600 hover:bg-red-50"><Trash2 size={18}/>Clear chat</button>
                   <button type="button" role="menuitem" onClick={()=>openChatAction('delete')} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-[15px] font-medium text-red-600 hover:bg-red-50"><Trash2 size={18}/>Delete chat</button>
@@ -1712,6 +1719,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ initialUserId, onVie
           {forwardFor && <ForwardSheet preview={messagePreview(forwardFor)} people={forwardPeople} self={isMessenger && currentUser ? currentUser : undefined} onSend={person=>forwardTo(forwardFor, person)} onClose={()=>setForwardFor(null)} />}
           {reportFor && selectedUser && <ReportMessageSheet name={selectedUser.name} onSend={reason=>api.reportDm(reportFor._id, reason)} onClose={()=>setReportFor(null)} onBlock={()=>{ setReportFor(null); void toggleBlock(true); }} />}
           {deleteFor && <DeleteMessageModal canDeleteForEveryone={!isSelfChat && deleteFor.senderId===currentUser?.id && !deleteFor.deletedForEveryone} busy={deleteBusy} error={deleteError} onEveryone={()=>void confirmDelete('everyone')} onMe={()=>void confirmDelete('me')} onCancel={()=>setDeleteFor(null)} />}
+          {exportChatWith && currentUser && <ExportChatSheet me={{ id: currentUser.id, name: currentUser.name }} target={{ kind: 'chat', id: exportChatWith.id, name: exportChatWith.name }} onClose={() => setExportChatWith(null)} />}
           {clearOpen && <ConfirmDialog title="Clear this chat?" message="Are you sure you want to clear all messages in this chat? This cannot be undone." confirmLabel="Clear chat" busy={clearBusy} error={clearError} onConfirm={()=>void confirmClearChat()} onCancel={()=>setClearOpen(false)} />}
           {deleteChatOpen && <ConfirmDialog title="Delete this chat?" message={`All messages will be deleted for you and the chat leaves your list. ${selectedUser.name} keeps their copy. This cannot be undone.`} confirmLabel="Delete chat" busy={chatActionBusy} error={chatActionError} onConfirm={()=>void confirmDeleteChat()} onCancel={()=>setDeleteChatOpen(false)} />}
           {blockOpen && <ConfirmDialog title={`Block ${selectedUser.name}?`} message="Blocked people can't message or call you, and you can't message them. They are not told." confirmLabel="Block" busy={chatActionBusy} error={chatActionError} onConfirm={()=>void toggleBlock(true)} onCancel={()=>setBlockOpen(false)} />}

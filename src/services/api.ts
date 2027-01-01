@@ -892,6 +892,13 @@ export const api = {
   },
 
   /** Clear chat for me only (the other person keeps their copy). */
+  /** Settings > Chats: archive / clear / delete ALL my chats (only for me), after the phone asked to confirm. */
+  async chatsAll(action: 'archive' | 'clear' | 'delete'): Promise<{ chats: number; groups: number }> {
+    const res = await fetch(apiUrl('/api/chats/all'), { method: 'POST', headers: await privateHeaders(), body: JSON.stringify({ action, confirm: action }) });
+    const data = await readResponse<{ chats: number; groups: number }>(res, 'Could not do this. Please try again.');
+    invalidateApiReadCache('dm:conversations');
+    return data;
+  },
   async clearDmChat(partnerId: string): Promise<void> {
     const res = await fetch(apiUrl(`/api/dm/${encodeURIComponent(partnerId)}/clear`), { method: 'POST', headers: await privateHeaders() });
     await readResponse<{ success: boolean }>(res, 'Could not clear this chat');

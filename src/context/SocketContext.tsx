@@ -43,6 +43,8 @@ import { createWsAudioRelay, TYPE_ECHO, type WsAudioRelay } from '../services/ws
 import { GroupMesh, type GroupSignal } from '../services/groupCall';
 import { CALL_HISTORY_EVENT, recordCall, startCallHistorySync } from '../services/callHistory';
 import { screenIncomingCall } from '../services/callPrivacy';
+import { rememberEffect, startEffect, type CameraEffect, type EffectEngine } from '../services/cameraEffects';
+import { saveIncomingMedia } from '../services/mediaSave';
 import { createVideoReceiver, startVideoSender, TYPE_VIDEO, type VideoReceiver } from '../services/wsVideoRelay';
 
 export interface GroupMemberState { id: string; name: string; avatar: string; muted: boolean; video: boolean; away?: boolean }
@@ -136,6 +138,9 @@ interface SocketContextType {
   facingMode: 'user' | 'environment';
   /** Flip front <-> back camera. Returns the camera now in use. */
   flipCamera: (deviceId?: string) => Promise<'user' | 'environment'>;
+  /** Camera effect on my video (Privacy > Allow camera effects): none, background blur, touch-up, low light, filters. */
+  cameraEffect: CameraEffect;
+  setCameraEffect: (effect: CameraEffect) => Promise<void>;
   /** Changes whenever my camera track changes (re-attach the preview). */
   localVersion: number;
   partnerMedia: { muted: boolean; video: boolean };
@@ -162,6 +167,24 @@ interface SocketContextType {
 }
 
 const SocketContext = createContext<SocketContextType | undefined>(undefined);
+
+/**
+ * Echat Android app: Answer / Decline on the full-screen incoming call opens Echat with ?answer=<id> or
+ * ?decline=<id> (Echat Chat cleans its address at once, so it is kept here first). When that call shows, it
+ * is answered / declined at once.
+ */
+const ANSWER_KEY = 'echat_answer_call';
+const DECLINE_KEY = 'echat_decline_call';
+if (typeof window !== 'undefined') {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('answer')) sessionStorage.setItem(ANSWER_KEY, params.get('answer')!.slice(0, 64));
+    if (params.get('decline')) sessionStorage.setItem(DECLINE_KEY, params.get('decline')!.slice(0, 64));
+  } catch { /* private mode */ }
+}
+const takeCallChoice = (key: string, callId: string) => {
+  try { if (sessionStorage.getItem(key) !== callId) return false; sessionStorage.removeItem(key); return true; } catch { return false; }
+};
 
 const TURN_URL: string = import.meta.env.VITE_TURN_URL ?? '';
 const TURN_USERNAME = import.meta.env.VITE_TURN_USERNAME?.trim() ?? '';
@@ -387,6 +410,8 @@ export function startCallTone(kind: 'incoming' | 'outgoing'): () => void {
 export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
   const socketRef = useRef<WebSocket | null>(null);
+  /** Answer / decline from outside the call screen (the Android app's full-screen call). */
+  const acceptCallRef = useRef<() => Promise<void>>(async () => {});
   /** The signed-in person as now (their privacy choices and contacts), for screening incoming calls. */
   const meRef = useRef(user);
   meRef.current = user;
@@ -402,6 +427,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const remoteTracksRef = useRef<Map<string, MediaStreamTrack>>(new Map());
   const [micMuted, setMicMutedState] = useState(false);
   const [cameraOn, setCameraOnState] = useState(false);
+  const [cameraEffect, setCameraEffectState] = useState<CameraEffect>('none');
+  const cameraEffectRef = useRef<CameraEffect>('none');
+  /** The running effect: my camera (raw) and the changed picture that is sent and shown. */
+  const effectEngineRef = useRef<EffectEngine | null>(null);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [localVersion, setLocalVersion] = useState(0);
   const [partnerMedia, setPartnerMediaState] = useState({ muted: false, video: false });
@@ -582,6 +611,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // WebRTC teardown helper
   const cleanUpCallMedia = useCallback(() => {
     isSettingUpCallRef.current = false;
+    // Camera effect: stop it (and its camera, below with the other tracks). Every call starts without one.
+    const engine = effectEngineRef.current;
+    effectEngineRef.current = null;
+    if (engine) { engine.stop(); try { engine.raw.stop(); } catch { /* ignore */ } }
+    cameraEffectRef.current = 'none';
+    setCameraEffectState('none');
     meshRef.current?.close();
     meshRef.current = null;
     meshStartRef.current = null;
@@ -739,6 +774,9 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
         // Tell the caller this device is ringing (otherwise they see "User is unavailable").
         updateDoc(doc(firestore, 'calls', item.id), { ringingAt: Date.now() }).catch(() => {});
+        // Answered / declined on the Android app's full-screen call: do it now (no second ring).
+        if (takeCallChoice(ANSWER_KEY, item.id)) { void acceptCallRef.current(); continue; }
+        if (takeCallChoice(DECLINE_KEY, item.id)) { void rejectCallRef.current(); continue; }
         if (!stopRingtoneRef.current) stopRingtoneRef.current = startCallTone('incoming');
       }
     };
@@ -857,6 +895,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               alertNewMessage(user?.id, 'group', { chatId: String(data.groupId || ''), group: true, title: String(data.groupName || 'Group'), sender: String(data.message?.senderName || ''), text: messagePreview(data.message) });
             }
             window.dispatchEvent(new CustomEvent('echat:chat-group', { detail: data }));
+            saveIncomingMedia(user?.id, data.message); // Settings > Chats > Save to Photos (Android app)
             break;
           // Echat Chat events: changed, cancelled, a reminder, or (for the creator) someone answered.
           // The card itself updates live; this is the small pop-up (muted chats stay quiet).
@@ -916,6 +955,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               alertNewMessage(user?.id, 'chat', { chatId: String(data.message?.senderId || ''), group: false, title: String(data.partner?.name || 'New message'), sender: '', text: messagePreview(data.message), avatar: String(data.partner?.avatar || '') });
             }
             directMessageListeners.current.forEach(cb => cb({ message: data.message, partner: data.partner }));
+            saveIncomingMedia(user?.id, data.message); // Settings > Chats > Save to Photos (Android app)
             break;
 
           case 'auth_failed':
@@ -943,6 +983,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
           case 'chat_deleted':
             if (typeof data.partnerId === 'string') window.dispatchEvent(new CustomEvent('echat:chat-deleted', { detail: data.partnerId }));
+            break;
+          case 'chat_group_cleared':
+            // Settings > Chats > Clear / Delete all chats (groups are cleared): the open group reloads.
+            window.dispatchEvent(new CustomEvent('echat:chats-changed', { detail: data }));
             break;
 
           case 'direct_messages_read':
@@ -1390,6 +1434,41 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     meshRef.current?.updateLocalTracks();
   };
 
+  /** Take the effect off: the camera itself goes back into my stream (the effect's picture stops). */
+  const detachEffect = () => {
+    const engine = effectEngineRef.current;
+    if (!engine) return;
+    effectEngineRef.current = null;
+    const stream = localStreamRef.current;
+    if (stream) {
+      stream.getVideoTracks().forEach(track => { if (track === engine.track) stream.removeTrack(track); });
+      if (engine.raw.readyState === 'live' && !stream.getTrackById(engine.raw.id)) stream.addTrack(engine.raw);
+    }
+    engine.stop();
+  };
+  /** Put the chosen effect on my camera (when the camera is on), and send the changed picture everywhere. */
+  const attachEffect = async () => {
+    const effect = cameraEffectRef.current;
+    const stream = localStreamRef.current;
+    if (effect === 'none' || !stream || !cameraOnRef.current || !activeCallRef.current || effectEngineRef.current) return;
+    const raw = stream.getVideoTracks().find(track => track.readyState === 'live');
+    if (!raw) return;
+    try {
+      const engine = await startEffect(raw, effect);
+      if (cameraEffectRef.current !== effect || !cameraOnRef.current || localStreamRef.current !== stream || !stream.getTrackById(raw.id)) { engine.stop(); return; }
+      stream.removeTrack(raw);
+      stream.addTrack(engine.track);
+      effectEngineRef.current = engine;
+      await sendVideoEverywhere(engine.track);
+      setLocalVersion(version => version + 1);
+    } catch (error) {
+      console.warn('[Call] camera effect failed', error);
+      cameraEffectRef.current = 'none';
+      setCameraEffectState('none');
+      setCallNotice('This effect could not start on this device. Your camera is shown without it.');
+    }
+  };
+
   const setMicMuted = useCallback((muted: boolean) => {
     localStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = !muted; });
     micMutedRef.current = muted;
@@ -1401,6 +1480,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const setCamera = useCallback(async (on: boolean) => {
     const stream = localStreamRef.current;
     if (!stream || !activeCallRef.current) return;
+    detachEffect();
     if (on) {
       let track = stream.getVideoTracks().find(item => item.readyState === 'live');
       if (!track) {
@@ -1413,6 +1493,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await sendVideoEverywhere(track);
       const facing = track.getSettings().facingMode;
       if (facing === 'user' || facing === 'environment') { facingRef.current = facing; setFacingMode(facing); }
+      await attachEffect();
     } else {
       cameraOnRef.current = false;
       await sendVideoEverywhere(null);
@@ -1426,8 +1507,31 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     broadcastMediaState(true);
   }, [broadcastMediaState, updateActiveCall]);
 
-  /** Front <-> back camera during the call. With a deviceId: use that exact camera. */
+  /** Front <-> back camera during the call (the effect stays on: it moves to the other camera). */
   const flipCamera = useCallback(async (deviceId?: string): Promise<'user' | 'environment'> => {
+    detachEffect();
+    try { return await flipCameraNow(deviceId); }
+    finally { await attachEffect(); }
+  }, []);
+
+  /** Choose a camera effect during a video call ('none' = off). */
+  const setCameraEffect = useCallback(async (effect: CameraEffect) => {
+    if (cameraEffectRef.current === effect && (effect === 'none' || effectEngineRef.current)) return;
+    cameraEffectRef.current = effect;
+    setCameraEffectState(effect);
+    if (effect !== 'none') rememberEffect(effect);
+    const hadEffect = Boolean(effectEngineRef.current);
+    detachEffect();
+    if (effect === 'none') {
+      const raw = localStreamRef.current?.getVideoTracks().find(track => track.readyState === 'live');
+      if (hadEffect && raw) { await sendVideoEverywhere(raw); setLocalVersion(version => version + 1); }
+      return;
+    }
+    await attachEffect();
+  }, []);
+
+  /** Front <-> back camera during the call. With a deviceId: use that exact camera. */
+  const flipCameraNow = async (deviceId?: string): Promise<'user' | 'environment'> => {
     const stream = localStreamRef.current;
     if (!stream || !cameraOnRef.current) throw Object.assign(new Error('Turn on video first'), { name: 'CameraOff' });
     const old = stream.getVideoTracks().find(track => track.readyState === 'live');
@@ -1470,7 +1574,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setFacingMode(facing);
     setLocalVersion(version => version + 1);
     return facing;
-  }, []);
+  };
 
   const sendDtmf = useCallback((digit: string) => {
     const pc = peerConnectionRef.current;
@@ -2100,6 +2204,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
+  acceptCallRef.current = acceptCall;
   const rejectCall = async () => {
     stopRingtoneRef.current?.();
     stopRingtoneRef.current = null;
@@ -2311,6 +2416,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setCamera,
         facingMode,
         flipCamera,
+        cameraEffect,
+        setCameraEffect,
         localVersion,
         partnerMedia,
         directGone,

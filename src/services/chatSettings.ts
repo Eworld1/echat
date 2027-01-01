@@ -17,6 +17,8 @@ export interface ChatSettingsData {
   wallpaperChats?: Record<string, Wallpaper>;
   fontSize?: 'small' | 'medium' | 'large';
   enterIsSend?: boolean;
+  /** Echat Android app: save photos and videos people send me to the Gallery. */
+  saveToPhotos?: boolean;
   theme?: 'light' | 'dark' | 'system';
   muted?: Record<string, number>;
   disappearing?: Record<string, number>;

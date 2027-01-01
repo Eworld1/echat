@@ -73,6 +73,12 @@ if (typeof window !== 'undefined' && nativePushAvailable()) {
     if (isNew) onNewToken?.(value);
   });
   nativeListen<{ error: string }>(PLUGIN, 'registrationError', ({ error }) => console.warn('[Push] The app could not register for notifications:', error));
+  // A call notification (Answer on the full-screen call, a missed call) asked the app to open a screen.
+  if (nativePlugin('EchatCalls')) {
+    const takePending = () => { void nativeCall<{ url?: string }>('EchatCalls', 'takePendingOpen').then(result => { if (result?.url && result.url.startsWith('/')) openNotificationUrl(result.url); }).catch(() => {}); };
+    takePending();
+    window.addEventListener('echat:native-pending-open', takePending);
+  }
   nativeListen<{ notification?: { data?: Record<string, string> } }>(PLUGIN, 'pushNotificationActionPerformed', action => {
     const url = action.notification?.data?.url;
     if (url) openNotificationUrl(url);

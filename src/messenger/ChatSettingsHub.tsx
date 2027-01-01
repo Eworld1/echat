@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, Bell, BookOpen, Camera, ChevronDown, ChevronRight, Database, Download, FileText, Fingerprint, Flag, HardDrive, HelpCircle,
+  Archive, Check, Eraser, FileDown, ImageDown, ArrowLeft, Bell, BookOpen, Camera, ChevronDown, ChevronRight, Database, Download, FileText, Fingerprint, Flag, HardDrive, HelpCircle,
   Info, KeyRound, Languages, Loader2, Lock, MessageSquareText, MessagesSquare, Palette, Pencil, Phone, PhoneOff, Plus, ScrollText, Search, Shield, ShieldCheck, Trash2, Upload, User as UserIcon, UserX, X, Zap
 } from 'lucide-react';
 import { CHAT_LOGO_LARGE } from './chatBase';
@@ -8,7 +8,9 @@ import { helpArticle, searchHelp, type HelpArticle } from './helpArticles';
 import { ContactPicker, Screen as StatusScreen, StatusPrivacyScreen } from './updates/StatusPrivacy';
 import { loadStatusPrivacy, type StatusContact } from '../services/statusPrivacy';
 import { LOCK_AFTER, biometricAvailable, biometricKinds, forgetBiometric, hashPin, hasDeviceBiometric, lockIsOn, newSalt, registerBiometric, saveLockConfig, validPin } from '../services/appLock';
-import { inAndroidApp } from '../services/nativeApp';
+import { inAndroidApp, nativeCall, nativePlugin } from '../services/nativeApp';
+import { saveToPhotosAvailable } from '../services/mediaSave';
+import { ExportChatSheet } from '../components/chat/ExportChatSheet';
 import { echatConfirm } from '../components/EchatDialog';
 import { QUICK_MAX_MESSAGE, deleteQuickReply, saveQuickReply, takeQuickReplyError, useQuickReplies, type QuickReply } from '../services/quickReplies';
 import { useAuth } from '../context/AuthContext';
@@ -255,12 +257,15 @@ const PrivacyPage: React.FC<{ onBack: () => void; onSecurity: () => void; onOpen
   const [blocked, setBlocked] = useState<{ id: string; name: string; avatar: string }[] | null>(null);
   const [showBlocked, setShowBlocked] = useState(false);
   const [statusScreen, setStatusScreen] = useState(false);
+  const [effectsHelp, setEffectsHelp] = useState(false);
+  const effectsArticle = helpArticle('camera-effects');
   useEffect(() => { if (showBlocked && !blocked) api.securityCall<{ blocked: { id: string; name: string; avatar: string }[] }>('/blocked', 'GET').then(result => setBlocked(result.blocked)).catch(() => setBlocked([])); }, [showBlocked, blocked]);
 
   const privacy = (view?.privacy || {}) as Record<string, string>;
   const setTimer = (value: string) => void run('timer', async () => setView(await api.advancedSetting('defaultTimer', Number(value))));
   const unblock = (id: string) => void run(`unblock-${id}`, async () => { await api.setBlocked(id, false); setBlocked(list => (list || []).filter(item => item.id !== id)); setView(current => current ? { ...current, blockedCount: Math.max(0, current.blockedCount - 1) } : current); });
 
+  if (effectsHelp && effectsArticle) return <ArticlePage article={effectsArticle} onBack={() => setEffectsHelp(false)} />;
   return (
     <Panel title="Privacy" onBack={onBack} testId="settings-privacy">
       {!view ? <Loading state={state} /> : <>
@@ -293,6 +298,9 @@ const PrivacyPage: React.FC<{ onBack: () => void; onSecurity: () => void; onOpen
         <ChoiceRow testId="privacy-timer" icon={MessagesSquare} title="Disappearing messages" value={String(view.advanced?.defaultTimer || 0)} options={TIMERS} onPick={setTimer} busy={busy === 'timer'} />
         <Note>The timer for new chats you start. Change it for one chat from that chat's menu.</Note>
         <SwitchRow title="Read receipts" text="Blue ticks. If you turn them off, you won't see other people's either." on={privacy.readReceipts !== 'off'} onChange={on => void save('readReceipts', on ? 'on' : 'off')} busy={busy === 'readReceipts'} testId="privacy-readReceipts" />
+        <Heading>Camera</Heading>
+        <SwitchRow icon={Camera} title="Allow camera effects" text="Background blur, touch-up, low light and filters in video calls. Done on your phone." on={privacy.cameraEffects !== 'off'} onChange={on => void save('cameraEffects', on ? 'on' : 'off')} busy={busy === 'cameraEffects'} testId="privacy-camera-effects" />
+        <button type="button" onClick={() => setEffectsHelp(true)} data-testid="privacy-camera-effects-help" className="mb-2 ml-[60px] text-[14px] font-semibold text-[#0B5C3F]">About camera effects</button>
         <Heading>More protection</Heading>
         <Row icon={Lock} title="App lock" text={lockIsOn(view.appLock) ? `On${view.appLock?.fingerprint ? ' · fingerprint or face' : ' · PIN'}` : view.appLock ? 'Off. Your PIN protects Locked chats.' : 'Off. Lock Echat with a PIN, fingerprint or face.'} onClick={() => onOpen('app-lock')} testId="privacy-chat-lock" />
         <Row icon={Shield} title="Advanced" text="Who can message me, screenshots in chats" onClick={() => onOpen('privacy-advanced')} testId="privacy-open-advanced" />
@@ -501,16 +509,78 @@ const PrivacyCheckupPage: React.FC<{ onBack: () => void; onSecurity: () => void;
 
 /* ------------------------------------------------------------------ C. Chats + backup */
 
-const ChatsPage: React.FC<{ uid: string; onBack: () => void; onBackup: () => void; onAppearance: () => void }> = ({ uid, onBack, onBackup, onAppearance }) => (
-  <Panel title="Chats" onBack={onBack} testId="settings-chats-page">
-    <Heading>Typing</Heading>
-    <ChatSettingsSection uid={uid} showMuted={false} showFont={false} showWallpaper={false} />
-    <Heading>Display</Heading>
-    <Row icon={Palette} title="Theme, font size and wallpaper" text="In Appearance" onClick={onAppearance} testId="chats-open-appearance" />
-    <Heading>Chat backup</Heading>
-    <Row icon={Database} title="Chat backup and restore" text="Save your chats to a file locked with your password, or open a backup." onClick={onBackup} testId="settings-backup" />
-  </Panel>
-);
+/** Export chat from Settings: choose a chat or group first. */
+const ExportPicker: React.FC<{ uid: string; name: string; onClose: () => void }> = ({ uid, name, onClose }) => {
+  const [rows, setRows] = useState<{ kind: 'chat' | 'group'; id: string; name: string; avatar?: string }[] | null>(null);
+  const [problem, setProblem] = useState('');
+  const [target, setTarget] = useState<{ kind: 'chat' | 'group'; id: string; name: string } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    Promise.all([api.getDmConversations(uid, { includeSelf: true }), api.getChatGroups().catch(() => [])])
+      .then(([chats, groups]) => { if (alive) setRows([...chats.map(row => ({ kind: 'chat' as const, id: row.user.id, name: row.user.id === uid ? 'You (Message yourself)' : row.user.name, avatar: row.user.avatar })), ...groups.map(row => ({ kind: 'group' as const, id: row.group.id, name: row.group.name, avatar: row.group.photo || '' }))]); })
+      .catch(err => { if (alive) setProblem(errorText(err, 'Could not load your chats.')); });
+    return () => { alive = false; };
+  }, [uid]);
+  return (
+    <Panel title="Export chat" onBack={onClose} testId="settings-export-chat">
+      <Note>Choose a chat. You get a text file you can save or share.</Note>
+      {problem ? <Problem text={problem} /> : !rows ? <p className="flex items-center gap-2 px-4 py-3 text-sm text-[#65676B]"><Loader2 size={16} className="animate-spin" />Loading…</p> : !rows.length ? <Note>You have no chats yet.</Note> : (
+        <ul data-testid="export-chat-list">
+          {rows.map(row => <li key={`${row.kind}-${row.id}`}><button type="button" onClick={() => setTarget(row)} data-testid="export-chat-pick" data-name={row.name} className="flex min-h-[60px] w-full items-center gap-3 px-4 py-2 text-left hover:bg-[#F0F2F5]"><UserAvatar src={row.avatar} name={row.name} size={44} /><span className="min-w-0 flex-1 truncate text-[16px]">{row.name}</span><span className="text-[12px] text-[#8A8D91]">{row.kind === 'group' ? 'Group' : ''}</span></button></li>)}
+        </ul>
+      )}
+      {target && <ExportChatSheet me={{ id: uid, name }} target={target} onClose={() => setTarget(null)} />}
+    </Panel>
+  );
+};
+
+/**
+ * Chats: Enter is send; Save to Photos (Echat Android app); Export chat; Archive / Clear / Delete all chats, each
+ * with its own clear confirmation (Delete asks twice); backup. Display settings are in Appearance.
+ */
+const ChatsPage: React.FC<{ uid: string; name: string; onBack: () => void; onBackup: () => void; onAppearance: () => void }> = ({ uid, name, onBack, onBackup, onAppearance }) => {
+  const settings = useChatSettings(uid) as ReturnType<typeof useChatSettings> & { saveToPhotos?: boolean };
+  const { busy, error, saved, run } = useSaver();
+  const [exporting, setExporting] = useState(false);
+  const bulk = async (action: 'archive' | 'clear' | 'delete') => {
+    const asks = {
+      archive: [{ title: 'Archive all chats?', message: 'All your chats and groups move to Archived. No message is deleted, and you can open them from Archived any time.', confirmLabel: 'Archive all', danger: false }],
+      clear: [{ title: 'Clear all chats?', message: 'Every message in all your chats and groups is removed for you. The chats stay in your list. Other people keep their messages. This can\'t be undone.', confirmLabel: 'Clear all chats', danger: true }],
+      delete: [
+        { title: 'Delete all chats?', message: 'All your private chats and their messages are removed from your list, for you only. Groups are cleared, and you stay in them (exit a group from the group). Other people keep their messages.', confirmLabel: 'Continue', danger: true },
+        { title: 'Delete all chats for good?', message: 'This can\'t be undone. If you want to keep them, make a backup first (Settings > Chats > Chat backup).', confirmLabel: 'Delete all chats', danger: true },
+      ],
+    }[action];
+    for (const ask of asks) if (!(await echatConfirm(ask))) return;
+    void run(`all-${action}`, async () => {
+      const result = await api.chatsAll(action);
+      window.dispatchEvent(new Event('echat:chats-changed'));
+      return result;
+    }, action === 'archive' ? 'All chats archived. Find them in Archived.' : action === 'clear' ? 'All chats cleared.' : 'All chats deleted.');
+  };
+  if (exporting) return <ExportPicker uid={uid} name={name} onClose={() => setExporting(false)} />;
+  return (
+    <Panel title="Chats" onBack={onBack} testId="settings-chats-page">
+      <Problem text={error} /><Saved text={saved} />
+      <Heading>Typing</Heading>
+      <ChatSettingsSection uid={uid} showMuted={false} showFont={false} showWallpaper={false} />
+      <Heading>Display</Heading>
+      <Row icon={Palette} title="Theme, font size and wallpaper" text="In Appearance" onClick={onAppearance} testId="chats-open-appearance" />
+      {saveToPhotosAvailable() && <>
+        <Heading>Media</Heading>
+        <SwitchRow icon={ImageDown} title="Save to Photos" text="Photos and videos people send you are saved to your phone's Gallery (Echat album). Never view-once media, and not while Data Saver is on." on={settings.saveToPhotos === true} onChange={on => void run('photos', () => saveChatSettings(uid, { saveToPhotos: on }))} busy={busy === 'photos'} testId="chats-save-to-photos" />
+      </>}
+      <Heading>Chat history</Heading>
+      <Row icon={FileDown} title="Export chat" text="A text file of one chat, to save or share" onClick={() => setExporting(true)} testId="chats-export" />
+      <Row icon={Archive} title="Archive all chats" text="Move every chat to Archived. Nothing is deleted." onClick={() => void bulk('archive')} testId="chats-archive-all" right={busy === 'all-archive' ? <Loader2 size={18} className="animate-spin text-[#65676B]" /> : undefined} />
+      <Row icon={Eraser} title="Clear all chats" text="Remove every message. The chats stay in your list." onClick={() => void bulk('clear')} testId="chats-clear-all" danger right={busy === 'all-clear' ? <Loader2 size={18} className="animate-spin text-[#65676B]" /> : undefined} />
+      <Row icon={Trash2} title="Delete all chats" text="Remove every chat and its messages from your list." onClick={() => void bulk('delete')} testId="chats-delete-all" danger right={busy === 'all-delete' ? <Loader2 size={18} className="animate-spin text-[#65676B]" /> : undefined} />
+      <Note>These only change your own chats. Other people keep their messages.</Note>
+      <Heading>Chat backup</Heading>
+      <Row icon={Database} title="Chat backup and restore" text="Save your chats to a file locked with your password, or open a backup." onClick={onBackup} testId="settings-backup" />
+    </Panel>
+  );
+};
 
 /** Appearance: theme (light / dark / phone setting), font size and wallpaper for all chats. Saved on the account. */
 const AppearancePage: React.FC<{ uid: string; onBack: () => void }> = ({ uid, onBack }) => (
@@ -634,6 +704,30 @@ const TranslationPage: React.FC<{ uid: string; onBack: () => void }> = ({ uid, o
 
 /* ------------------------------------------------------------------ D. Notifications */
 
+/**
+ * Echat Android app: incoming calls ring full screen (even on the lock screen) when Echat is closed. Android 14+
+ * asks people to allow that; this row says whether it is allowed and opens Android's setting.
+ */
+const FullScreenCallsRow: React.FC = () => {
+  const [status, setStatus] = useState<{ allowed: boolean; canAsk: boolean } | null>(null);
+  useEffect(() => {
+    if (!nativePlugin('EchatCalls')) return;
+    const check = () => { void nativeCall<{ allowed: boolean; canAsk: boolean }>('EchatCalls', 'fullScreenStatus').then(setStatus).catch(() => setStatus(null)); };
+    check();
+    const again = () => { if (document.visibilityState === 'visible') check(); };
+    document.addEventListener('visibilitychange', again);
+    return () => document.removeEventListener('visibilitychange', again);
+  }, []);
+  if (!status) return null;
+  return <>
+    <Heading>Calls</Heading>
+    <Row icon={Phone} title="Full-screen incoming calls" testId="notify-fullscreen-calls"
+      text={status.allowed ? 'On. When Echat is closed, calls ring full screen, even on the lock screen.' : 'Off. Calls ring as a notification. Tap to allow full-screen calls.'}
+      onClick={status.allowed ? undefined : () => void nativeCall('EchatCalls', 'openFullScreenSettings').catch(() => {})}
+      right={status.allowed ? <Check size={20} className="text-[#0B5C3F]" /> : undefined} />
+  </>;
+};
+
 const NotificationsPage: React.FC<{ uid: string; onBack: () => void }> = ({ uid, onBack }) => {
   const settings = useChatSettings(uid);
   const notify = notifyOf(settings);
@@ -653,6 +747,7 @@ const NotificationsPage: React.FC<{ uid: string; onBack: () => void }> = ({ uid,
       <Note>Muted chats and groups make no sound, vibration or pop-up.</Note>
       <Heading>When Echat is closed</Heading>
       <div className="px-4"><PushNotificationsCard /></div>
+      <FullScreenCallsRow />
       <Heading>Muted conversations</Heading>
       <ChatSettingsSection uid={uid} showMuted />
     </Panel>
@@ -1005,6 +1100,7 @@ const SEARCH_INDEX: { title: string; where: HubPage; words?: string }[] = [
   { title: 'Groups privacy', where: 'privacy', words: 'who can add me to groups' },
   { title: 'Who can call me', where: 'privacy-calls', words: 'calls privacy' },
   { title: 'Silence unknown callers', where: 'privacy-calls', words: 'calls quiet spam ring strangers' },
+  { title: 'Allow camera effects', where: 'privacy', words: 'video call blur background filter touch up low light' },
   { title: 'Who can message me', where: 'privacy-advanced', words: 'messages advanced' },
   { title: 'Privacy checkup', where: 'privacy-checkup', words: 'check review' },
   { title: 'My contacts except', where: 'privacy', words: 'exclude leave out hide from' },
@@ -1014,6 +1110,11 @@ const SEARCH_INDEX: { title: string; where: HubPage; words?: string }[] = [
   { title: 'Chat lock', where: 'security', words: 'lock a chat locked chats' },
   { title: 'Active sessions and devices', where: 'security', words: 'log out devices' },
   { title: 'Enter is send', where: 'chats', words: 'keyboard typing' },
+  { title: 'Export chat', where: 'chats', words: 'save share text file history' },
+  { title: 'Archive all chats', where: 'chats', words: 'archived' },
+  { title: 'Clear all chats', where: 'chats', words: 'remove messages' },
+  { title: 'Delete all chats', where: 'chats', words: 'remove' },
+  ...(saveToPhotosAvailable() ? [{ title: 'Save to Photos', where: 'chats' as HubPage, words: 'gallery media save photos videos' }] : []),
   { title: 'Chat backup and restore', where: 'chats', words: 'export file password' },
   { title: 'Theme', where: 'appearance', words: 'dark light mode' },
   { title: 'Font size', where: 'appearance', words: 'text size bigger smaller' },
@@ -1066,7 +1167,7 @@ export const SettingsPages: React.FC<{ user: User; page: HubPage | 'security-ful
     case 'app-lock': return <AppLockPage uid={user.id} name={user.name} onBack={back('privacy')} />;
     case 'privacy-advanced': return <AdvancedPrivacyPage onBack={back('privacy')} onSecurity={() => onPage('security-full')} />;
     case 'privacy-checkup': return <PrivacyCheckupPage onBack={back('privacy')} onSecurity={() => onPage('security-full')} onOpen={onPage} />;
-    case 'chats': return <ChatsPage uid={user.id} onBack={back()} onBackup={() => onPage('backup')} onAppearance={() => onPage('appearance')} />;
+    case 'chats': return <ChatsPage uid={user.id} name={user.name} onBack={back()} onBackup={() => onPage('backup')} onAppearance={() => onPage('appearance')} />;
     case 'appearance': return <AppearancePage uid={user.id} onBack={back()} />;
     case 'backup': return <BackupPage user={user} onBack={back('chats')} />;
     case 'translation': return <TranslationPage uid={user.id} onBack={back()} />;

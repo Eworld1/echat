@@ -180,6 +180,8 @@ export async function startStack({ web = false, env = {} } = {}) {
       FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(keys.serviceAccount),
       BREVO_API_KEY: 'test-only', EMAIL_FROM: 'eChat Tests <tests@echat.test>',
       MONGO_URI: '', ECHAT_TEST_CERT: keys.certFile, ECHAT_TEST_MAIL: mailFile,
+      // Known in tests only, so a test can make the one-time Decline token of a call notification.
+      CALL_PUSH_SECRET: 'echat-test-call-push-secret',
       ...env
     }
   });

@@ -17,8 +17,10 @@ import {
   Video,
   VideoOff,
   Volume2,
+  Wand2,
   X
 } from 'lucide-react';
+import { EFFECTS, cameraEffectsAllowed, supportedEffects, type CameraEffect } from '../services/cameraEffects';
 import { useSocket, type GroupMemberState } from '../context/SocketContext';
 import { useAuth } from '../context/AuthContext';
 import { useBackButton } from '../hooks/useBackButton';
@@ -117,8 +119,8 @@ const Sheet: React.FC<{ title: string; onClose: () => void; children: React.Reac
   </div>
 );
 
-const SheetRow: React.FC<{ icon: React.ReactNode; label: string; hint?: string; onClick: () => void }> = ({ icon, label, hint, onClick }) => (
-  <button type="button" onClick={onClick} className="flex w-full items-center gap-4 px-4 py-3 text-left hover:bg-white/5">
+const SheetRow: React.FC<{ icon: React.ReactNode; label: string; hint?: string; onClick: () => void; testId?: string }> = ({ icon, label, hint, onClick, testId }) => (
+  <button type="button" onClick={onClick} data-testid={testId} className="flex w-full items-center gap-4 px-4 py-3 text-left hover:bg-white/5">
     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#2B2F2E]">{icon}</span>
     <span className="min-w-0">
       <span className="block text-sm font-medium">{label}</span>
@@ -255,7 +257,7 @@ const CallScreenView: React.FC = () => {
   const { user } = useAuth();
   const {
     activeCall, incomingCall, acceptCall, rejectCall, endCall, localStreamRef, remoteStream, speakerEnabled, setSpeakerEnabled,
-    micMuted, setMicMuted, cameraOn, facingMode, flipCamera, localVersion, partnerMedia, directGone, sendDtmf,
+    micMuted, setMicMuted, cameraOn, facingMode, flipCamera, localVersion, partnerMedia, directGone, sendDtmf, cameraEffect, setCameraEffect,
     relayOn, videoRequest, toggleCallVideo, answerVideoRequest, cancelVideoRequest,
     group, groupPeers, groupInvite, inviteToCall, acceptGroupInvite, declineGroupInvite, groupKick, groupMute
   } = useSocket();
@@ -264,7 +266,12 @@ const CallScreenView: React.FC = () => {
   const [now, setNow] = useState(Date.now());
   const [toast, setToast] = useState('');
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<'' | 'more' | 'keypad' | 'add' | 'cameras'>('');
+  const [sheet, setSheet] = useState<'' | 'more' | 'keypad' | 'add' | 'cameras' | 'effects'>('');
+  // Privacy > Allow camera effects: off = no effect is ever applied (one that is on stops at once).
+  const effectsAllowed = cameraEffectsAllowed(user?.privacySettings);
+  const [effectsHere, setEffectsHere] = useState<CameraEffect[] | null>(null);
+  useEffect(() => { if (sheet === 'effects' && !effectsHere) void supportedEffects().then(setEffectsHere); }, [sheet, effectsHere]);
+  useEffect(() => { if (!effectsAllowed && cameraEffect !== 'none') void setCameraEffect('none'); }, [effectsAllowed, cameraEffect, setCameraEffect]);
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [typed, setTyped] = useState('');
   const [picked, setPicked] = useState<GroupMemberState | null>(null);
@@ -661,9 +668,35 @@ const CallScreenView: React.FC = () => {
         <Sheet title="More" onClose={() => setSheet('')}>
           <SheetRow icon={<SwitchCamera size={20} />} label="Flip camera" hint={cameraOn ? (facingMode === 'user' ? 'Now: front camera' : 'Now: back camera') : 'Turn on video first'} onClick={() => { setSheet(''); void flip(); }} />
           <SheetRow icon={<Video size={20} />} label="Switch camera" hint="Choose a camera" onClick={() => { if (!cameraOn) { setSheet(''); showToast('Turn on video to switch camera.'); } else void openCameras(); }} />
+          <SheetRow icon={<Wand2 size={20} />} label="Camera effects" testId="call-effects-row"
+            hint={!effectsAllowed ? 'Off in Settings > Privacy' : !cameraOn ? 'Turn on video first' : cameraEffect === 'none' ? 'None' : `On: ${EFFECTS.find(item => item.id === cameraEffect)?.label}`}
+            onClick={() => { if (!effectsAllowed) { setSheet(''); showToast('Camera effects are off. Turn them on in Settings > Privacy > Allow camera effects.'); } else if (!cameraOn) { setSheet(''); showToast('Turn on video to use camera effects.'); } else setSheet('effects'); }} />
           <SheetRow icon={<Grid3x3 size={20} />} label="Keypad" onClick={() => setSheet('keypad')} />
           <SheetRow icon={<UserPlus size={20} />} label="Add person" hint={`Up to ${MAX_PEOPLE} people`} onClick={() => setSheet('add')} />
           {!activeCall.group && <SheetRow icon={<MessageCircle size={20} />} label="Chat" hint="The call keeps going" onClick={openChat} />}
+        </Sheet>
+      )}
+      {sheet === 'effects' && (
+        <Sheet title="Camera effects" onClose={() => setSheet('')}>
+          <div className="px-4 pb-4 pt-1" data-testid="effects-sheet">
+            {!effectsHere ? <p className="py-3 text-sm text-white/70">Checking what this phone can do…</p> : (['effects', 'filters'] as const).map(group => {
+              const items = EFFECTS.filter(item => item.group === group && effectsHere.includes(item.id));
+              if (!items.length) return null;
+              return (
+                <div key={group} className="mt-2">
+                  <p className="pb-2 text-[12px] font-bold uppercase tracking-wide text-white/60">{group === 'effects' ? 'Effects' : 'Filters'}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {items.map(item => (
+                      <button key={item.id} type="button" aria-pressed={cameraEffect === item.id} data-testid={`effect-${item.id}`} onClick={() => void setCameraEffect(item.id)}
+                        className={`h-10 rounded-full px-4 text-[14px] font-semibold ${cameraEffect === item.id ? 'bg-white text-[#0B5C3F]' : 'bg-[#2B2F2E] text-white hover:bg-[#363B3A]'}`}>{item.label}</button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+            {effectsHere && effectsHere.length === 1 && <p className="pt-2 text-sm text-white/70">This phone can't use camera effects in calls.</p>}
+            <p className="pt-4 text-[12px] leading-snug text-white/55">Effects change your picture on this phone before it's sent. {effectsHere?.includes('blur') ? 'Background blur downloads a small model from Google the first time.' : ''}</p>
+          </div>
         </Sheet>
       )}
       {sheet === 'cameras' && (

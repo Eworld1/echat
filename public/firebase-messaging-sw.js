@@ -28,7 +28,9 @@ const readPush = (event) => {
     icon: data.icon || shown.icon || '/logo-192.png',
     kind: data.kind || 'general',
     badge: Number(data.badge || 0),
-    quiet: data.quiet === '1'
+    quiet: data.quiet === '1',
+    callEvent: data.callEvent || '',
+    missed: data.missed === '1'
   };
 };
 
@@ -37,6 +39,13 @@ self.addEventListener('push', (event) => {
   if (!push) return;
   event.waitUntil((async () => {
     if (push.badge > 0 && self.navigator.setAppBadge) await self.navigator.setAppBadge(push.badge).catch(() => {});
+    // A call ended (answered elsewhere, declined, cancelled): take its ringing notification away; a missed
+    // call shows as "Missed call" instead.
+    if (push.callEvent === 'end') {
+      const open = await self.registration.getNotifications({ tag: push.tag });
+      open.forEach((item) => item.close());
+      if (!push.missed) return;
+    }
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const onScreen = windows.find((client) => client.visibilityState === 'visible' && client.focused);
     if (onScreen) { onScreen.postMessage({ type: 'echat:push', push }); return; }
@@ -47,8 +56,8 @@ self.addEventListener('push', (event) => {
       tag: push.tag,
       renotify: Boolean(push.tag),
       data: { url: push.url, kind: push.kind },
-      // A silenced call: shown, but no sound or buzz.
-      ...(push.quiet ? { silent: true } : { vibrate: [80, 40, 80] })
+      // A ringing call stays until tapped and buzzes like a call; a silenced call: shown, no sound or buzz.
+      ...(push.callEvent === 'ring' ? { requireInteraction: true, vibrate: [600, 300, 600, 300, 600, 300, 600] } : push.quiet ? { silent: true } : { vibrate: [80, 40, 80] })
     });
   })());
 });

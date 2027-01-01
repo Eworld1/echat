@@ -965,6 +965,9 @@ app.use(PRIVATE_PREFIXES, async (req: Request, res: Response, next: express.Next
     res.locals.liveViewerId = viewer && await tokenOwnsUser(viewer.id, String(req.get('x-firebase-id-token') || '')) ? viewer.id : '';
     return next();
   }
+  // Decline on the Echat Android app's ringing call screen: no sign-in there; the call's one-time token
+  // (checked by the route itself) proves it.
+  if (req.baseUrl === '/api/calls' && req.method === 'POST' && /^\/[A-Za-z0-9_-]{6,64}\/decline-push$/.test(req.path)) return next();
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
   if (await tokenOwnsUser(authUser.id, String(req.get('x-firebase-id-token') || ''))) return next();
@@ -3221,12 +3224,20 @@ async function syncCallFromFirestore(callId: string, userId: string): Promise<Ca
  * answered: "Missed call" replaces it (same tag). Never for a caller the person's Privacy > Calls refuses.
  */
 const ringPushed = new Set<string>();
+/**
+ * Decline from the Android app's ringing call notification, without opening Echat: a one-time token for this
+ * call and receiver, in the push itself (CALL_PUSH_SECRET, or a new secret each time the server starts).
+ */
+const callPushSecret = process.env.CALL_PUSH_SECRET || crypto.randomBytes(32).toString('hex');
+const callDeclineToken = (callId: string, receiverId: string) => crypto.createHmac('sha256', callPushSecret).update(`${callId}:${receiverId}`).digest('base64url');
+const publicApiBase = String(process.env.PUBLIC_API_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
 function notifyCall(log: CallLog, previous: CallLog | undefined) {
   if (log.group || log.conference || !log.receiverId) return;
   const caller = db.getUserById(log.callerId);
   const receiver = db.getUserById(log.receiverId);
   if (!caller || !receiver || !db.callAllowed(caller.id, receiver.id)) return;
-  const push = callNotification(log, previous, { name: caller.name, icon: pushIcon(caller.avatar) }, ringPushed.has(log.id));
+  const links = /^https:\/\//.test(publicApiBase) ? { declineUrl: `${publicApiBase}/api/calls/${encodeURIComponent(log.id)}/decline-push`, declineToken: callDeclineToken(log.id, receiver.id) } : {};
+  const push = callNotification(log, previous, { name: caller.name, icon: pushIcon(caller.avatar) }, ringPushed.has(log.id), Date.now(), links);
   if (log.status !== 'ringing') ringPushed.delete(log.id);
   if (!push) return;
   if (push.ringing) {
@@ -3277,6 +3288,27 @@ function callPartner(log: CallLog, viewerId: string) {
   if (partner) return db.sanitizeUser(partner, viewerId);
   return { id: partnerId, name: (outgoing ? log.receiverName : log.callerName) || 'Echat user', avatar: '' };
 }
+
+/** Decline from the Android app's call notification (no sign-in on that screen: the one-time token proves it). */
+app.post('/api/calls/:id/decline-push', async (req: Request, res: Response) => {
+  const id = String(req.params.id || '');
+  const token = String(req.body?.token || '');
+  if (!/^[A-Za-z0-9_-]{6,64}$/.test(id) || !/^[A-Za-z0-9_-]{20,100}$/.test(token)) return res.status(400).json({ error: 'Not valid.' });
+  const log = db.getCallLog(id);
+  if (!log?.receiverId) return res.status(404).json({ error: 'Call not found.' });
+  const expected = Buffer.from(callDeclineToken(id, log.receiverId));
+  const given = Buffer.from(token);
+  if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return res.status(403).json({ error: 'Not valid.' });
+  if (!firestore) return res.status(503).json({ error: 'Not available right now.' });
+  const ref = firestore.collection('calls').doc(id);
+  const snapshot = await ref.get();
+  const data = snapshot.data() as FirestoreCallDoc | undefined;
+  if (!data || data.status !== 'ringing' || data.endedAt) return res.json({ ok: true, already: true });
+  const receiver = db.getUserById(log.receiverId);
+  await ref.update({ status: 'declined', reason: 'declined', endedAt: Date.now(), endedBy: receiver?.firebaseUid || log.receiverId });
+  await syncCallFromFirestore(id, log.receiverId).catch(() => 'unavailable');
+  res.json({ ok: true });
+});
 
 /**
  * A call is ringing on my phone: may this person call me (Privacy > Calls: Everyone / My contacts / My contacts
@@ -3397,6 +3429,50 @@ app.patch('/api/me/chat-settings', (req: Request, res: Response) => {
   if (!updated) return res.status(503).json({ error: 'Could not save. Please try again.' });
   socketManager.sendToUser(authUser.id, { type: 'chat_settings', settings: result.settings }); // the person's other phones / tabs
   res.json({ settings: result.settings });
+});
+
+/**
+ * Settings > Chats: Archive all chats / Clear all chats / Delete all chats (only for me; the other people keep
+ * their copy). { action, confirm: action } (the phone asked for confirmation first).
+ * - archive: every private chat and group goes to Archived (unpinned). No message is deleted.
+ * - clear: every message so far is removed from my chats and groups; the chats stay in my list.
+ * - delete: every private chat is removed from my list with its messages; groups are cleared (I stay in them;
+ *   leaving a group is done from the group).
+ */
+app.post('/api/chats/all', async (req: Request, res: Response) => {
+  const authUser = getAuthUser(req);
+  if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
+  const action = String(req.body?.action || '');
+  if (!['archive', 'clear', 'delete'].includes(action)) return res.status(400).json({ error: 'Choose what to do.' });
+  if (req.body?.confirm !== action) return res.status(400).json({ error: 'Please confirm first.' });
+  const legacy = db.listLegacyMessagesForUser(authUser.id).map(legacyAsDirect);
+  const heads = [...await db.listDirectMessageHeadsForUser(authUser.id), ...legacy].filter(message => visibleDm(authUser.id, message));
+  const partners = [...new Set(heads.map(message => (message.senderId === authUser.id ? message.receiverId : message.senderId)).filter(id => id && db.getUserById(id)))];
+  const groups = db.chatGroupsFor(authUser.id);
+  const now = Date.now();
+  if (action === 'archive') {
+    const settings = authUser.chatSettings || {};
+    const ids = [...new Set([...partners, ...groups.map(group => group.id), ...(settings.archived || [])])].slice(0, 500);
+    const next = { ...settings, archived: ids, pinned: (settings.pinned || []).filter(id => !ids.includes(id)) };
+    const updated = db.updateUser(authUser.id, { chatSettings: next });
+    if (!updated) return res.status(503).json({ error: 'Could not save. Please try again.' });
+    socketManager.sendToUser(authUser.id, { type: 'chat_settings', settings: next });
+    return res.json({ success: true, chats: partners.length, groups: groups.length });
+  }
+  for (const partnerId of partners) {
+    db.clearChatFor(authUser.id, partnerId, now);
+    await db.markDirectMessagesRead(partnerId, authUser.id, now).catch(() => {});
+    db.markConversationSeen(authUser.id, partnerId);
+    db.markMessageNotificationsRead(authUser.id, partnerId);
+    socketManager.sendToUser(authUser.id, action === 'delete' ? { type: 'chat_deleted', partnerId } : { type: 'dm_chat_cleared', partnerId, clearedAt: now });
+  }
+  for (const group of groups) {
+    db.clearChatFor(authUser.id, group.id, now);
+    db.changeChatGroup(group.id, g => { g.lastRead[authUser.id] = now; });
+    socketManager.sendToUser(authUser.id, { type: 'chat_group_cleared', groupId: group.id, clearedAt: now });
+  }
+  syncUnread(authUser.id);
+  res.json({ success: true, chats: partners.length, groups: groups.length });
 });
 
 /** Disappearing messages for one chat: Off / 24 hours / 7 days / 90 days, the same for both people. */
@@ -3562,7 +3638,7 @@ function recordSettings(userId: string) {
     ['login_alerts', onOff(security.loginAlerts !== false)],
     ['privacy_profile', plain(p.profileVisibility)], ['privacy_posts', plain(p.postVisibility)], ['privacy_reels', plain(p.reelsAudience)],
     ['privacy_messages', who(p.whoCanMessage)], ['privacy_calls', who(p.whoCanCallMe)], ['privacy_groups', who(p.groupAdd || p.whoCanMessage)],
-    ['silence_unknown_callers', onOff(p.silenceUnknown === true)],
+    ['silence_unknown_callers', onOff(p.silenceUnknown === true)], ['camera_effects', onOff(p.cameraEffects !== false)],
     ['privacy_last_seen', who(p.lastSeenVisibility)], ['privacy_photo', plain(p.profilePhotoVisibility)], ['privacy_about', plain(p.aboutVisibility)],
     ...EXCEPT_SETTINGS.map((setting): [string, string] => [`privacy_except_${setting}`, JSON.stringify(db.privacyExcept(user, setting))]),
     ['blocked_users', JSON.stringify(user.blockedUsers || [])],
@@ -3715,14 +3791,14 @@ type PrivacyChoice = 'public' | 'friends' | 'only_me';
 /** Settings that have a "My contacts except…" list (Echat Chat > Settings > Privacy). */
 const EXCEPT_SETTINGS = ['lastSeen', 'photo', 'about', 'groups', 'calls'] as const;
 type ExceptSetting = typeof EXCEPT_SETTINGS[number];
-function privacyView(user: User): Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls' | 'lastSeen' | 'photo' | 'about' | 'status' | 'groups', PrivacyChoice> & { readReceipts: 'on' | 'off'; silenceUnknown: 'on' | 'off'; except: Record<ExceptSetting, string[]> } {
+function privacyView(user: User): Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls' | 'lastSeen' | 'photo' | 'about' | 'status' | 'groups', PrivacyChoice> & { readReceipts: 'on' | 'off'; silenceUnknown: 'on' | 'off'; cameraEffects: 'on' | 'off'; except: Record<ExceptSetting, string[]> } {
   const p = user.privacySettings || {};
   const fromWho = (value: string | undefined): PrivacyChoice => value === 'friends' ? 'friends' : value === 'nobody' ? 'only_me' : 'public';
   const plain = (value: string | undefined): PrivacyChoice => value === 'friends' || value === 'only_me' ? value : 'public';
   // Who can add me to groups: my own choice, or (never chosen) the "who can message me" rule that applies today.
   const groups = fromWho(p.groupAdd || p.whoCanMessage);
   const except = Object.fromEntries(EXCEPT_SETTINGS.map(setting => [setting, db.privacyExcept(user, setting).filter(id => db.getUserById(id))])) as Record<ExceptSetting, string[]>;
-  return { profile: plain(p.profileVisibility), posts: plain(p.postVisibility), reels: plain(p.reelsAudience), messages: fromWho(p.whoCanMessage), calls: fromWho(p.whoCanCallMe), lastSeen: fromWho(p.lastSeenVisibility), photo: plain(p.profilePhotoVisibility), about: plain(p.aboutVisibility), status: p.statusVisibility === 'only_me' ? 'only_me' : 'friends', groups, readReceipts: p.readReceipts === false ? 'off' : 'on', silenceUnknown: p.silenceUnknown === true ? 'on' : 'off', except };
+  return { profile: plain(p.profileVisibility), posts: plain(p.postVisibility), reels: plain(p.reelsAudience), messages: fromWho(p.whoCanMessage), calls: fromWho(p.whoCanCallMe), lastSeen: fromWho(p.lastSeenVisibility), photo: plain(p.profilePhotoVisibility), about: plain(p.aboutVisibility), status: p.statusVisibility === 'only_me' ? 'only_me' : 'friends', groups, readReceipts: p.readReceipts === false ? 'off' : 'on', silenceUnknown: p.silenceUnknown === true ? 'on' : 'off', cameraEffects: p.cameraEffects === false ? 'off' : 'on', except };
 }
 async function securityUser(req: Request, res: Response, opts: { recentLogin?: boolean } = {}) {
   const authUser = getAuthUser(req);
@@ -3879,10 +3955,10 @@ app.patch('/api/security/privacy', async (req: Request, res: Response) => {
   const user = await securityUser(req, res); if (!user) return;
   const setting = String(req.body?.setting || '');
   const value = String(req.body?.value || '');
-  // Calls > Silence unknown callers: On / Off.
-  if (setting === 'silenceUnknown') {
+  // Calls > Silence unknown callers, and Allow camera effects (in video calls): On / Off.
+  if (setting === 'silenceUnknown' || setting === 'cameraEffects') {
     if (value !== 'on' && value !== 'off') return res.status(400).json({ error: 'Choose On or Off.' });
-    const updated = db.updateUser(user.id, { privacySettings: { ...(user.privacySettings || {}), silenceUnknown: value === 'on' } });
+    const updated = db.updateUser(user.id, { privacySettings: { ...(user.privacySettings || {}), [setting]: value === 'on' } });
     if (!updated) return res.status(503).json({ error: 'Could not save. Please try again.' });
     recordSettings(user.id);
     return res.json({ privacy: privacyView(updated), privacySettings: updated.privacySettings });

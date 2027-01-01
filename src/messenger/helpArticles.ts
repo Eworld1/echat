@@ -14,6 +14,18 @@ export interface HelpArticle {
 
 export const HELP_ARTICLES: HelpArticle[] = [
   {
+    id: 'camera-effects',
+    title: 'Camera effects in video calls',
+    summary: 'Blur your background, touch up or brighten your picture, or add a filter.',
+    keywords: 'camera effects video call blur background filter touch up low light privacy',
+    sections: [
+      { heading: 'What you can use', text: ['Background blur keeps you sharp and blurs what is behind you.', 'Touch-up makes your picture a little softer and brighter. Low light brightens a dark room.', 'Filters: Warm, Cool, Black & white and Vivid.', 'You only see the effects your phone can do. Some older phones and browsers can\'t use background blur.'] },
+      { heading: 'Use an effect during a call', text: ['In a video call, tap More, then Camera effects, and choose one. Tap None to turn it off.', 'In a group call, tap the camera effects button at the top. The effect stays on when you switch between the front and back camera.'] },
+      { heading: 'Turn camera effects on or off', text: ['Go to Settings > Privacy > Allow camera effects. When it is off, no effect is used in any call, and an effect that is on stops at once.'] },
+      { heading: 'Your privacy', text: ['Effects change your picture on your own phone before it is sent. Nothing extra is uploaded. Background blur downloads a small model from Google the first time you use it.'] },
+    ],
+  },
+  {
     id: 'silence-unknown-callers',
     title: 'Silence unknown callers',
     summary: 'Calls from people who aren\'t your contacts don\'t ring. You still see them.',

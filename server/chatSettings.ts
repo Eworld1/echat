@@ -20,6 +20,8 @@ export interface ChatSettings {
   wallpaperChats?: Record<string, Wallpaper>;
   fontSize?: 'small' | 'medium' | 'large';
   enterIsSend?: boolean;
+  /** Echat Android app: save photos and videos people send me to the phone's Gallery (Echat album). */
+  saveToPhotos?: boolean;
   theme?: 'light' | 'dark' | 'system';
   /** partnerId -> muted until (ms). MUTE_ALWAYS = until unmuted. */
   muted?: Record<string, number>;
@@ -102,6 +104,11 @@ export function applyChatSettingsChange(current: ChatSettings | undefined, body:
   if (body.enterIsSend !== undefined) {
     if (typeof body.enterIsSend !== 'boolean') return { error: 'Choose On or Off.' };
     next.enterIsSend = body.enterIsSend;
+    changed = true;
+  }
+  if (body.saveToPhotos !== undefined) {
+    if (typeof body.saveToPhotos !== 'boolean') return { error: 'Choose On or Off.' };
+    next.saveToPhotos = body.saveToPhotos;
     changed = true;
   }
   if (body.theme !== undefined) {

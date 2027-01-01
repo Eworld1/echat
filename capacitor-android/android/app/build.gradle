@@ -74,6 +74,8 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     // App Lock: Android's own fingerprint / face prompt (EchatBiometricPlugin).
     implementation "androidx.biometric:biometric:1.1.0"
+    // Calls: EchatMessagingService (full-screen incoming calls) extends the push plugin's service.
+    implementation "com.google.firebase:firebase-messaging:24.1.0"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
