@@ -14,6 +14,8 @@ import { appDatabaseId, firebaseProjectId, firestore, getFirebaseAdminAuth, live
 import { cloudinaryDeleteConfigured, destroyCloudinaryImage, removeDuplicateProfilePhotoPostsIfDue } from './server/photoCleanup.js';
 import { deleteExpiredStoryViews } from './server/storyViewCleanup.js';
 import { firestoreGuard, isQuotaError, nextQuotaReset } from './server/firestoreGuard.js';
+import { createCallPrivacyMirror } from './server/callPrivacyMirror.js';
+import { callNotification } from './server/callNotifications.js';
 import { startMarketListingsMirror, type MarketListingsMirror } from './server/marketListings.js';
 import { registerLiveConnectRoutes } from './server/liveConnect.js';
 import { createCheckout, flutterwaveEnabled, isFlutterwaveWebhook, verifyFlutterwavePayment } from './server/flutterwave.js';
@@ -1399,6 +1401,7 @@ app.put('/api/users/:id', (req: Request, res: Response) => {
 
   if (!updated) return res.status(404).json({ error: 'User not found' });
   const sanitized = db.sanitizeUser(updated);
+  if (cleanPrivacy && 'whoCanCallMe' in cleanPrivacy) callPrivacyMirror.touch(updated.id);
 
   // Replaced profile / cover picture: delete the old file from Cloudinary (it is no longer shown anywhere).
   const previousCover = before?.coverPhoto;
@@ -1450,6 +1453,9 @@ app.post('/api/friends/request', (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
+/** Privacy > Calls copy for the Firestore rules (see server/callPrivacyMirror.ts). */
+const callPrivacyMirror = createCallPrivacyMirror({ firestore, getUser: id => db.getUserById(id), privacyExcept: (user, setting) => db.privacyExcept(user, setting), isPaused: () => firestoreGuard.isPaused() });
+
 app.post('/api/friends/accept', (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
@@ -1458,6 +1464,7 @@ app.post('/api/friends/accept', (req: Request, res: Response) => {
   const success = db.acceptFriendRequest(authUser.id, fromUserId);
   if (!success) return res.status(400).json({ error: 'This friend request is no longer there.' });
   if (success === 'already') return res.json({ success: true, already: true });
+  callPrivacyMirror.touch(authUser.id, String(fromUserId));
 
   socketManager.sendToUser(fromUserId, {
     type: 'new_notification',
@@ -1483,6 +1490,7 @@ app.post('/api/friends/unfriend', (req: Request, res: Response) => {
   const { friendId } = req.body;
 
   const success = db.unfriend(authUser.id, friendId);
+  if (success) callPrivacyMirror.touch(authUser.id, String(friendId));
   res.json({ success });
 });
 
@@ -3195,10 +3203,37 @@ async function syncCallFromFirestore(callId: string, userId: string): Promise<Ca
   if (data.callerId !== userId && data.receiverId !== userId) return 'not_yours';
   const log = callLogFromDoc(callId, data);
   if (!log) return 'invalid';
+  const previous = db.getCallLog(callId);
+  // Silence unknown callers: decided once, when the call first reaches the server (ringing, or already over
+  // if the phones reported it late), and kept. An answered call was never silenced.
+  const silenced = previous ? previous.silenced === true : (log.status !== 'answered' && log.reason !== 'privacy' && db.callSilenced(log.callerId, log.receiverId));
+  if (silenced) log.silenced = true;
   if (!db.upsertCallLog(log)) return 'unchanged';
   // Every phone of both people refreshes its Calls list (same history on all devices).
   for (const person of [log.callerId, log.receiverId]) socketManager.sendToUser(person, { type: 'call_history_changed', callId });
+  notifyCall(log, previous);
   return 'saved';
+}
+
+/**
+ * Call notifications, so a call reaches the person when Echat is closed (the phones only ring while it's open).
+ * New ringing call: "Incoming voice call" (sound), or for a silenced caller a quiet "Silenced call". Nobody
+ * answered: "Missed call" replaces it (same tag). Never for a caller the person's Privacy > Calls refuses.
+ */
+const ringPushed = new Set<string>();
+function notifyCall(log: CallLog, previous: CallLog | undefined) {
+  if (log.group || log.conference || !log.receiverId) return;
+  const caller = db.getUserById(log.callerId);
+  const receiver = db.getUserById(log.receiverId);
+  if (!caller || !receiver || !db.callAllowed(caller.id, receiver.id)) return;
+  const push = callNotification(log, previous, { name: caller.name, icon: pushIcon(caller.avatar) }, ringPushed.has(log.id));
+  if (log.status !== 'ringing') ringPushed.delete(log.id);
+  if (!push) return;
+  if (push.ringing) {
+    ringPushed.add(log.id);
+    if (ringPushed.size > 2000) ringPushed.delete(ringPushed.values().next().value as string);
+  }
+  pushTo([receiver.id], push.payload);
 }
 
 /**
@@ -3251,9 +3286,12 @@ app.get('/api/calls/allowed/:callerId', (req: Request, res: Response) => {
   const authUser = getAuthUser(req);
   if (!authUser) return res.status(401).json({ error: 'Please log in again.' });
   res.setHeader('Cache-Control', 'no-store');
-  const callerId = String(req.params.callerId || '');
-  if (!/^[\w-]{1,128}$/.test(callerId)) return res.status(400).json({ error: 'Unknown caller.' });
-  res.json({ allowed: db.callAllowed(callerId, authUser.id) });
+  const raw = String(req.params.callerId || '');
+  if (!/^[\w-]{1,128}$/.test(raw)) return res.status(400).json({ error: 'Unknown caller.' });
+  // Phones use Firebase ids in calls/{id}; a few older accounts have a different server id.
+  const caller = db.getUserById(raw) || db.getUserByFirebaseUid(raw);
+  const allowed = caller ? db.callAllowed(caller.id, authUser.id) : false;
+  res.json({ allowed, silence: Boolean(allowed && caller && db.callSilenced(caller.id, authUser.id)) });
 });
 
 app.get('/api/calls', async (req: Request, res: Response) => {
@@ -3317,7 +3355,7 @@ app.get('/api/calls', async (req: Request, res: Response) => {
       endedAt: log.endedAt ?? null,
       duration: log.status === 'answered' && typeof log.duration === 'number' ? log.duration : null,
       // Privacy > Calls turned it away (it never rang): said so in the receiver's own Calls list.
-      ...(log.reason === 'privacy' && log.receiverId === authUser.id ? { note: 'privacy' as const } : {})
+      ...(log.reason === 'privacy' && log.receiverId === authUser.id ? { note: 'privacy' as const } : log.silenced && log.receiverId === authUser.id ? { note: 'silenced' as const } : {})
     };
     });
     res.json({ calls, hasMore, ...(warnings.length ? { warnings } : {}) });
@@ -3524,6 +3562,7 @@ function recordSettings(userId: string) {
     ['login_alerts', onOff(security.loginAlerts !== false)],
     ['privacy_profile', plain(p.profileVisibility)], ['privacy_posts', plain(p.postVisibility)], ['privacy_reels', plain(p.reelsAudience)],
     ['privacy_messages', who(p.whoCanMessage)], ['privacy_calls', who(p.whoCanCallMe)], ['privacy_groups', who(p.groupAdd || p.whoCanMessage)],
+    ['silence_unknown_callers', onOff(p.silenceUnknown === true)],
     ['privacy_last_seen', who(p.lastSeenVisibility)], ['privacy_photo', plain(p.profilePhotoVisibility)], ['privacy_about', plain(p.aboutVisibility)],
     ...EXCEPT_SETTINGS.map((setting): [string, string] => [`privacy_except_${setting}`, JSON.stringify(db.privacyExcept(user, setting))]),
     ['blocked_users', JSON.stringify(user.blockedUsers || [])],
@@ -3675,14 +3714,14 @@ type PrivacyChoice = 'public' | 'friends' | 'only_me';
 /** Settings that have a "My contacts except…" list (Echat Chat > Settings > Privacy). */
 const EXCEPT_SETTINGS = ['lastSeen', 'photo', 'about', 'groups', 'calls'] as const;
 type ExceptSetting = typeof EXCEPT_SETTINGS[number];
-function privacyView(user: User): Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls' | 'lastSeen' | 'photo' | 'about' | 'status' | 'groups', PrivacyChoice> & { readReceipts: 'on' | 'off'; except: Record<ExceptSetting, string[]> } {
+function privacyView(user: User): Record<'profile' | 'posts' | 'reels' | 'messages' | 'calls' | 'lastSeen' | 'photo' | 'about' | 'status' | 'groups', PrivacyChoice> & { readReceipts: 'on' | 'off'; silenceUnknown: 'on' | 'off'; except: Record<ExceptSetting, string[]> } {
   const p = user.privacySettings || {};
   const fromWho = (value: string | undefined): PrivacyChoice => value === 'friends' ? 'friends' : value === 'nobody' ? 'only_me' : 'public';
   const plain = (value: string | undefined): PrivacyChoice => value === 'friends' || value === 'only_me' ? value : 'public';
   // Who can add me to groups: my own choice, or (never chosen) the "who can message me" rule that applies today.
   const groups = fromWho(p.groupAdd || p.whoCanMessage);
   const except = Object.fromEntries(EXCEPT_SETTINGS.map(setting => [setting, db.privacyExcept(user, setting).filter(id => db.getUserById(id))])) as Record<ExceptSetting, string[]>;
-  return { profile: plain(p.profileVisibility), posts: plain(p.postVisibility), reels: plain(p.reelsAudience), messages: fromWho(p.whoCanMessage), calls: fromWho(p.whoCanCallMe), lastSeen: fromWho(p.lastSeenVisibility), photo: plain(p.profilePhotoVisibility), about: plain(p.aboutVisibility), status: p.statusVisibility === 'only_me' ? 'only_me' : 'friends', groups, readReceipts: p.readReceipts === false ? 'off' : 'on', except };
+  return { profile: plain(p.profileVisibility), posts: plain(p.postVisibility), reels: plain(p.reelsAudience), messages: fromWho(p.whoCanMessage), calls: fromWho(p.whoCanCallMe), lastSeen: fromWho(p.lastSeenVisibility), photo: plain(p.profilePhotoVisibility), about: plain(p.aboutVisibility), status: p.statusVisibility === 'only_me' ? 'only_me' : 'friends', groups, readReceipts: p.readReceipts === false ? 'off' : 'on', silenceUnknown: p.silenceUnknown === true ? 'on' : 'off', except };
 }
 async function securityUser(req: Request, res: Response, opts: { recentLogin?: boolean } = {}) {
   const authUser = getAuthUser(req);
@@ -3839,6 +3878,14 @@ app.patch('/api/security/privacy', async (req: Request, res: Response) => {
   const user = await securityUser(req, res); if (!user) return;
   const setting = String(req.body?.setting || '');
   const value = String(req.body?.value || '');
+  // Calls > Silence unknown callers: On / Off.
+  if (setting === 'silenceUnknown') {
+    if (value !== 'on' && value !== 'off') return res.status(400).json({ error: 'Choose On or Off.' });
+    const updated = db.updateUser(user.id, { privacySettings: { ...(user.privacySettings || {}), silenceUnknown: value === 'on' } });
+    if (!updated) return res.status(503).json({ error: 'Could not save. Please try again.' });
+    recordSettings(user.id);
+    return res.json({ privacy: privacyView(updated), privacySettings: updated.privacySettings });
+  }
   // Read receipts: On / Off (blue ticks both ways, like WhatsApp).
   if (setting === 'readReceipts') {
     if (value !== 'on' && value !== 'off') return res.status(400).json({ error: 'Choose On or Off.' });
@@ -3869,6 +3916,7 @@ app.patch('/api/security/privacy', async (req: Request, res: Response) => {
   if (!updated) return res.status(503).json({ error: 'Could not save. Please try again.' });
   recordSettings(user.id);
   if (setting === 'reels') void applyReelsCeiling(updated).catch(error => console.warn('[Privacy] Could not update reels:', error));
+  if (setting === 'calls') callPrivacyMirror.touch(user.id);
   if (setting === 'photo' && (change[1] !== String(user.privacySettings?.profilePhotoVisibility || 'public') || exceptPatch)) {
     refreshProfileCopies(updated);
     socketManager.broadcast({ type: 'user_updated', user: db.sanitizeUser(updated, null) });
@@ -7806,6 +7854,8 @@ async function startServer() {
   server.listen(PORT, '0.0.0.0', () => {
     console.info(`[Echat] Listening on ${PORT}`);
   });
+  // Privacy > Calls copies for the Firestore rules: everyone who limits calls (a minute after start).
+  setTimeout(() => void callPrivacyMirror.backfill(db.getUsers(true)).catch(error => console.warn('[CallPrivacy] Backfill failed:', error)), 60 * 1000).unref?.();
   // No stock / AI faces: clear demo portraits and generated pictures from accounts (real photos stay).
   try { const cleared = db.clearPlaceholderAvatars(); if (cleared) console.info(`[Echat] Removed ${cleared} stock / generated avatars`); } catch (error) { console.warn('[Echat] Avatar clean-up failed', error); }
   // Paid blue ticks: remove the ones past 30 days, now and every hour.

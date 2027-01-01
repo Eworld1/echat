@@ -672,7 +672,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const live = new Set<string>();
     // Privacy > Calls: every new call is checked once before it may ring. 'checking' while asking,
     // 'ring' = allowed, 'privacy' = turned away (it never rings; the caller is told).
-    const screened = new Map<string, 'checking' | 'ring' | 'privacy'>();
+    const screened = new Map<string, 'checking' | 'ring' | 'silence' | 'privacy'>();
     let latest: (CallDoc & { id: string })[] = [];
     let handle: () => void = () => {};
     const unsubscribe = onSnapshot(callsQuery, { includeMetadataChanges: true }, snapshot => {
@@ -701,7 +701,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       for (const item of latest) {
         if (item.id === incomingCallRef.current?.id || item.id === activeCallRef.current?.id) continue;
         const verdict = screened.get(item.id);
-        if (verdict === 'checking' || verdict === 'privacy') continue;
+        if (verdict === 'checking' || verdict === 'privacy' || verdict === 'silence') continue;
         if (!verdict) {
           screened.set(item.id, 'checking');
           const me = meRef.current;
@@ -709,6 +709,14 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             screened.set(item.id, answer);
             if (answer === 'privacy') {
               updateDoc(doc(firestore, 'calls', item.id), { status: 'declined', reason: 'privacy', endedAt: Date.now(), endedBy: user.id }).then(() => recordCall(item.id)).catch(() => {});
+              return;
+            }
+            if (answer === 'silence') {
+              // Silence unknown callers: no ringtone and no call screen. The caller hears it ringing as usual;
+              // it shows in Calls as a silenced call, with a quiet notice here.
+              recordCall(item.id);
+              updateDoc(doc(firestore, 'calls', item.id), { ringingAt: Date.now() }).catch(() => {});
+              setCallNotice(`Silenced a call from ${item.callerName || 'someone'}. They aren't in your contacts. See Calls.`);
               return;
             }
             handle(); // allowed: ring it now, if it is still ringing
@@ -2027,7 +2035,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       watchCallDoc(callRef.id, 'caller');
     } catch (err) {
       logCallSetupError(stage, err);
-      setCallNotice(stage === 'getUserMedia' ? callMediaErrorMessage(err, callType, 'start') : 'Could not start the call. Check your internet connection and try again.');
+      const refused = stage === 'creating the call' && (err as { code?: string })?.code === 'permission-denied';
+      setCallNotice(stage === 'getUserMedia' ? callMediaErrorMessage(err, callType, 'start')
+        : refused ? `${targetName || 'This person'} isn't taking calls from you. Their privacy settings don't allow it, or one of you blocked the other.`
+        : 'Could not start the call. Check your internet connection and try again.');
       if (stage !== 'getUserMedia') updateDoc(callRef, { status: 'missed', reason: 'failed', endedAt: Date.now(), endedBy: user.id }).then(() => recordCall(callRef.id)).catch(() => {});
       cleanUpCallMedia();
     } finally {

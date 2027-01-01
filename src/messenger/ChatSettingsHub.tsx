@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Camera, ChevronDown, ChevronRight, Database, Download, FileText, Flag, HardDrive, HelpCircle,
-  Info, KeyRound, Languages, Loader2, Lock, MessageSquareText, MessagesSquare, Palette, Pencil, Phone, Plus, ScrollText, Search, Shield, ShieldCheck, Trash2, Upload, User as UserIcon, UserX, X, Zap
+  Info, KeyRound, Languages, Loader2, Lock, MessageSquareText, MessagesSquare, Palette, Pencil, Phone, PhoneOff, Plus, ScrollText, Search, Shield, ShieldCheck, Trash2, Upload, User as UserIcon, UserX, X, Zap
 } from 'lucide-react';
 import { CHAT_LOGO_LARGE } from './chatBase';
-import { searchHelp, type HelpArticle } from './helpArticles';
+import { helpArticle, searchHelp, type HelpArticle } from './helpArticles';
 import { ContactPicker, Screen as StatusScreen, StatusPrivacyScreen } from './updates/StatusPrivacy';
 import { loadStatusPrivacy, type StatusContact } from '../services/statusPrivacy';
 import { echatConfirm } from '../components/EchatDialog';
@@ -307,16 +307,27 @@ function whoText(view: SecurityView | null, setting: WhoSetting): string {
   return choice === 'public' ? 'Everyone' : choice === 'only_me' ? 'Nobody' : except.length ? `My contacts except ${except.length}` : 'My contacts';
 }
 
-/** Privacy > Calls: who can call me (the server refuses everyone else). */
+/** Privacy > Calls: who can call me (the server and Firestore refuse everyone else), Silence unknown callers. */
 const CallsPrivacyPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const state = usePrivacy();
+  const [reading, setReading] = useState(false);
+  const silence = (state.view?.privacy as Record<string, string> | undefined)?.silenceUnknown === 'on';
+  const article = helpArticle('silence-unknown-callers');
+  if (reading && article) return <ArticlePage article={article} onBack={() => setReading(false)} />;
   return (
     <Panel title="Calls" onBack={onBack} testId="settings-privacy-calls">
       {!state.view ? <Loading state={state} /> : <>
         <Problem text={state.error} />
+        <div className="mx-4 mt-4 flex flex-col items-center rounded-2xl bg-[#E7F1EC] px-4 py-5 text-center">
+          <span className="grid h-14 w-14 place-items-center rounded-full bg-white text-[#0B5C3F]"><PhoneOff size={26} /></span>
+          <p className="mt-2 text-[17px] font-bold text-[#1A1A1A]">Silence unknown callers</p>
+          <p className="text-[14px] text-[#4B4F56]">Calls from people who aren't your contacts won't ring.</p>
+        </div>
+        <SwitchRow icon={PhoneOff} title="Silence unknown callers" text={silence ? 'On. They still show in Calls, with a quiet notification.' : 'Off. Every allowed call rings.'} on={silence} onChange={on => void state.save('silenceUnknown', on ? 'on' : 'off')} busy={state.busy === 'silenceUnknown'} testId="privacy-silence-unknown" />
+        <button type="button" onClick={() => setReading(true)} data-testid="privacy-silence-help" className="mb-2 ml-[60px] text-[14px] font-semibold text-[#0B5C3F]">How Silence unknown callers works</button>
         <Heading>Who can call me</Heading>
         <WhoRow state={state} setting="calls" title="Who can call me" icon={Phone} testId="privacy-calls" pickerTitle="Calls: who can't call me" />
-        <Note>People who can't call you see that the call could not go through. They can still message you if your message settings allow it.</Note>
+        <Note>People who can't call you are told the call can't go through. They can still message you if your message settings allow it.</Note>
       </>}
     </Panel>
   );
@@ -359,6 +370,7 @@ const PrivacyCheckupPage: React.FC<{ onBack: () => void; onSecurity: () => void;
         <Problem text={state.error} />
         <Step n={1} title="Choose who can contact you" text="Limit who can call you, add you to groups and message you." testId="checkup-contact">
           <WhoRow state={state} setting="calls" title="Calls" icon={Phone} testId="checkup-calls" pickerTitle="Calls: who can't call me" />
+          <SwitchRow icon={PhoneOff} title="Silence unknown callers" on={(view.privacy as Record<string, string>).silenceUnknown === 'on'} onChange={on => void state.save('silenceUnknown', on ? 'on' : 'off')} busy={state.busy === 'silenceUnknown'} testId="checkup-silence-unknown" />
           <WhoRow state={state} setting="groups" title="Groups" icon={MessagesSquare} testId="checkup-groups" pickerTitle="Groups: who can't add me" />
           <WhoRow state={state} setting="messages" title="Messages" icon={MessageSquareText} testId="checkup-messages" noExcept />
           <Row icon={UserX} title="Blocked contacts" text={view.blockedCount ? `${view.blockedCount} blocked` : 'None'} onClick={() => onOpen('privacy')} />
@@ -885,6 +897,7 @@ const SEARCH_INDEX: { title: string; where: HubPage; words?: string }[] = [
   { title: 'Disappearing messages', where: 'privacy', words: 'default message timer' },
   { title: 'Groups privacy', where: 'privacy', words: 'who can add me to groups' },
   { title: 'Who can call me', where: 'privacy-calls', words: 'calls privacy' },
+  { title: 'Silence unknown callers', where: 'privacy-calls', words: 'calls quiet spam ring strangers' },
   { title: 'Who can message me', where: 'privacy-advanced', words: 'messages advanced' },
   { title: 'Privacy checkup', where: 'privacy-checkup', words: 'check review' },
   { title: 'My contacts except', where: 'privacy', words: 'exclude leave out hide from' },

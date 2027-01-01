@@ -120,6 +120,8 @@ export function callLine(call: CallHistoryItem): { label: string; missed: boolea
   const incoming = call.direction === 'incoming';
   const kind = `${call.group ? 'group ' : ''}${call.callType === 'video' ? 'video call' : 'voice call'}`;
   const arrow = incoming ? PhoneIncoming : PhoneOutgoing;
+  // Silence unknown callers: it didn't ring, it waits here (counted with missed calls).
+  if (incoming && call.note === 'silenced' && call.status !== 'answered') return { label: `Silenced ${kind}`, missed: true, icon: PhoneMissed };
   switch (call.status) {
     case 'answered': return { label: `${incoming ? 'Incoming' : 'Outgoing'} ${kind}`, missed: false, icon: arrow };
     case 'ringing': return { label: incoming ? `Incoming ${kind}` : `Calling · ${kind}`, missed: false, icon: arrow };

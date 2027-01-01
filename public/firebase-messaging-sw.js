@@ -27,7 +27,8 @@ const readPush = (event) => {
     tag: data.tag || undefined,
     icon: data.icon || shown.icon || '/logo-192.png',
     kind: data.kind || 'general',
-    badge: Number(data.badge || 0)
+    badge: Number(data.badge || 0),
+    quiet: data.quiet === '1'
   };
 };
 
@@ -46,7 +47,8 @@ self.addEventListener('push', (event) => {
       tag: push.tag,
       renotify: Boolean(push.tag),
       data: { url: push.url, kind: push.kind },
-      vibrate: [80, 40, 80]
+      // A silenced call: shown, but no sound or buzz.
+      ...(push.quiet ? { silent: true } : { vibrate: [80, 40, 80] })
     });
   })());
 });

@@ -30,7 +30,7 @@ if (firebaseAdminApp) {
 
 export const pushReady = () => Boolean(messaging && firestore);
 
-export type PushKind = 'message' | 'friend_request' | 'friend_accept' | 'group_post' | 'activity' | 'channel';
+export type PushKind = 'message' | 'friend_request' | 'friend_accept' | 'group_post' | 'activity' | 'channel' | 'call';
 
 export interface PushPayload {
   kind: PushKind;
@@ -43,6 +43,8 @@ export interface PushPayload {
   icon?: string;
   /** Unread count shown on the app icon. */
   badge?: number;
+  /** No sound or vibration (e.g. a silenced call): Android's quiet "echat_quiet" channel, a silent web notification. */
+  quiet?: boolean;
 }
 
 const TOKEN_PATTERN = /^[\w:.-]{20,4096}$/;
@@ -96,7 +98,8 @@ export function pushMessagesFor(devices: { token: string; platform?: string }[],
     url: payload.url,
     tag: payload.tag,
     icon: payload.icon || '/logo-192.png',
-    ...(payload.badge !== undefined ? { badge: String(payload.badge) } : {})
+    ...(payload.badge !== undefined ? { badge: String(payload.badge) } : {}),
+    ...(payload.quiet ? { quiet: '1' } : {})
   };
   const web = devices.filter(device => device.platform !== 'android');
   const android = devices.filter(device => device.platform === 'android');
@@ -110,7 +113,7 @@ export function pushMessagesFor(devices: { token: string; platform?: string }[],
         priority: 'high' as const,
         ttl: 24 * 60 * 60 * 1000,
         collapseKey: payload.tag.slice(0, 100),
-        notification: { tag: payload.tag, channelId: 'echat_messages', defaultSound: true, ...(payload.badge !== undefined ? { notificationCount: payload.badge } : {}) }
+        notification: { tag: payload.tag, channelId: payload.quiet ? 'echat_quiet' : 'echat_messages', defaultSound: !payload.quiet, ...(payload.badge !== undefined ? { notificationCount: payload.badge } : {}) }
       }
     } } : null
   };

@@ -30,6 +30,19 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/blocks/$(first + '_' + second));
     }
 
+    // Privacy > Calls (Everyone / My contacts / My contacts except… / Nobody). The Echat server keeps
+    // callPrivacy/{uid} for people who limit calls; no document = allows everyone (like before).
+    function callPrivacyAllows(receiverId, callerId) {
+      let path = /databases/$(database)/documents/callPrivacy/$(receiverId);
+      return !exists(path) || callPolicyAllows(get(path).data, callerId);
+    }
+    function callPolicyAllows(privacy, callerId) {
+      return privacy.get('policy', 'everyone') == 'everyone' ||
+        (privacy.get('policy', 'everyone') == 'friends' &&
+          callerId in privacy.get('contacts', []) &&
+          !(callerId in privacy.get('except', [])));
+    }
+
     function liveHost(streamId) {
       return get(/databases/$(database)/documents/liveStreams/$(streamId)).data.get('hostId', '');
     }
@@ -738,6 +751,11 @@ service cloud.firestore {
         request.resource.data.at is int;
     }
 
+    // Only the Echat server writes these (Firebase Admin); the app never reads or writes them.
+    match /callPrivacy/{uid} {
+      allow read, write: if false;
+    }
+
     match /calls/{callId} {
       allow read: if callParty();
       allow create: if signedIn() &&
@@ -747,7 +765,8 @@ service cloud.firestore {
         request.resource.data.status == 'ringing' &&
         request.resource.data.type in ['audio', 'video'] &&
         request.resource.data.createdAt is int &&
-        !isBlockedPair(request.resource.data.receiverId, request.auth.uid);
+        !isBlockedPair(request.resource.data.receiverId, request.auth.uid) &&
+        callPrivacyAllows(request.resource.data.receiverId, request.auth.uid);
       allow update: if callParty() &&
         request.resource.data.callerId == resource.data.callerId &&
         request.resource.data.receiverId == resource.data.receiverId &&

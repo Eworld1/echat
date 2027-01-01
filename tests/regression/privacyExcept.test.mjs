@@ -8,7 +8,16 @@
 //   the live connection refuses a call that pretends to come from someone else.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, newAccount, openSocket, sleep, waitFor } from '../harness/client.mjs';
+import { call, newAccount, openSocket, sleep, tokenFor, waitFor } from '../harness/client.mjs';
+
+const FS_APP = `http://127.0.0.1:8085/v1/projects/demo-echat/databases/${encodeURIComponent(process.env.ECHAT_TEST_APP_DB || '(default)')}/documents`;
+const fsValue = v => (typeof v === 'number' ? { integerValue: String(v) } : { stringValue: String(v) });
+/** The caller's phone creating calls/{id} in Firestore, as that person (the real Firestore rules decide). */
+const createCallDoc = (caller, receiver, id) => fetch(`${FS_APP}/calls?documentId=${id}`, {
+  method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tokenFor(caller)}` },
+  body: JSON.stringify({ fields: Object.fromEntries(Object.entries({ callerId: caller.uid, receiverId: receiver.uid, status: 'ringing', type: 'audio', callType: 'audio', createdAt: Date.now() }).map(([k, v]) => [k, fsValue(v)])) })
+});
+const rulesCopy = async person => (await fetch(`${FS_APP}/callPrivacy/${person.uid}`, { headers: { authorization: 'Bearer owner' } })).status;
 
 const PHOTO = 'https://res.cloudinary.com/demo/image/upload/v1/echat/avatars/except-test.jpg';
 const befriend = async (a, b) => {
@@ -120,5 +129,68 @@ describe('Privacy: My contacts except…, Groups and Calls (server)', () => {
       assert.equal(ownerSocket.received.filter(m => m.type === 'call:initiate').length, 1, 'the pretend call never rang');
       keptSocket.ws.send(JSON.stringify({ type: 'call_end', targetUserId: owner.uid }));
     } finally { ownerSocket.close(); strangerSocket.close(); keptSocket.close(); }
+  });
+
+  it('Silence unknown callers: saved, asked by the phone being called, silenced calls kept as Silenced in Calls', async () => {
+    const owner = await newAccount('Silence Owner');
+    const contact = await newAccount('Silence Contact');
+    const unknown = await newAccount('Silence Unknown');
+    await befriend(owner, contact);
+    const verdict = async caller => (await call(owner, 'GET', `/api/calls/allowed/${caller.uid}`)).json;
+    assert.deepEqual(await verdict(unknown), { allowed: true, silence: false }, 'off by default: everyone rings');
+    const saved = await privacy(owner, { setting: 'silenceUnknown', value: 'on' });
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+    assert.equal(saved.json.privacy.silenceUnknown, 'on');
+    assert.equal((await call(owner, 'GET', '/api/security')).json.privacy.silenceUnknown, 'on', 'read back');
+    assert.deepEqual(await verdict(unknown), { allowed: true, silence: true }, 'unknown caller: silenced');
+    assert.deepEqual(await verdict(contact), { allowed: true, silence: false }, 'contact: rings');
+    assert.equal((await privacy(owner, { setting: 'silenceUnknown', value: 'maybe' })).status, 400);
+
+    // The unknown person calls (Firestore, as themself); the phones report it; it is kept as silenced.
+    const stamp = Date.now().toString(36);
+    assert.equal((await createCallDoc(unknown, owner, `s_${stamp}_1`)).status, 200, 'silenced is not refused: the call is allowed');
+    assert.equal((await call(unknown, 'POST', '/api/calls/sync', { ids: [`s_${stamp}_1`] })).status, 200);
+    assert.equal((await createCallDoc(contact, owner, `s_${stamp}_2`)).status, 200);
+    assert.equal((await call(contact, 'POST', '/api/calls/sync', { ids: [`s_${stamp}_2`] })).status, 200);
+    const listed = async () => (await call(owner, 'GET', '/api/calls')).json.calls;
+    const silencedRow = (await listed()).find(item => item.id === `s_${stamp}_1`);
+    assert.equal(silencedRow?.note, 'silenced', 'shown as silenced in my Calls');
+    assert.equal((await listed()).find(item => item.id === `s_${stamp}_2`)?.note, undefined, 'the contact call is normal');
+    assert.equal((await call(unknown, 'GET', '/api/calls')).json.calls.find(item => item.id === `s_${stamp}_1`)?.note, undefined, 'the caller is not told');
+    // Still silenced after it ends, and after I turn the setting off (decided when it rang).
+    await fetch(`${FS_APP}/calls/s_${stamp}_1?updateMask.fieldPaths=status&updateMask.fieldPaths=reason&updateMask.fieldPaths=endedAt`, { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer owner' }, body: JSON.stringify({ fields: { status: { stringValue: 'missed' }, reason: { stringValue: 'no_answer' }, endedAt: { integerValue: String(Date.now()) } } }) });
+    await call(unknown, 'POST', '/api/calls/sync', { ids: [`s_${stamp}_1`] });
+    await privacy(owner, { setting: 'silenceUnknown', value: 'off' });
+    const ended = (await listed()).find(item => item.id === `s_${stamp}_1`);
+    assert.equal(ended.status, 'missed'); assert.equal(ended.note, 'silenced', 'kept as silenced');
+    assert.deepEqual(await verdict(unknown), { allowed: true, silence: false }, 'off again: rings');
+  });
+
+  it('Calls in the Firestore rules: the server keeps callPrivacy/{uid}; a refused caller cannot even create the call', async () => {
+    const owner = await newAccount('Rules Owner');
+    const left = await newAccount('Rules Left Out');
+    const kept = await newAccount('Rules Kept');
+    const stranger = await newAccount('Rules Stranger');
+    await befriend(owner, left); await befriend(owner, kept);
+    const stamp = Date.now().toString(36);
+    assert.equal((await createCallDoc(stranger, owner, `r_${stamp}_0`)).status, 200, 'default: everyone may call (no copy)');
+    assert.equal(await rulesCopy(owner), 404, 'no copy while calls are open to everyone');
+
+    await privacy(owner, { setting: 'calls', value: 'friends', except: [left.uid] });
+    assert.ok(await waitFor(async () => (await rulesCopy(owner)) === 200, 10000), 'the server wrote the rules copy');
+    assert.equal((await createCallDoc(left, owner, `r_${stamp}_1`)).status, 403, 'left-out contact: refused by the rules');
+    assert.equal((await createCallDoc(stranger, owner, `r_${stamp}_2`)).status, 403, 'stranger: refused');
+    assert.equal((await createCallDoc(kept, owner, `r_${stamp}_3`)).status, 200, 'other contact: allowed');
+    assert.equal((await fetch(`${FS_APP}/callPrivacy/${owner.uid}`, { headers: { authorization: `Bearer ${tokenFor(owner)}` } })).status, 403, 'nobody can read the copy, not even its owner');
+
+    // A new contact can call at once (the copy follows friendships).
+    const newFriend = await newAccount('Rules New Friend');
+    assert.equal((await createCallDoc(newFriend, owner, `r_${stamp}_4`)).status, 403);
+    await befriend(owner, newFriend);
+    assert.ok(await waitFor(async () => (await createCallDoc(newFriend, owner, `r_${stamp}_5_${Date.now()}`)).status === 200, 10000), 'new contact allowed after the copy updates');
+
+    await privacy(owner, { setting: 'calls', value: 'public' });
+    assert.ok(await waitFor(async () => (await rulesCopy(owner)) === 404, 10000), 'Everyone again: copy removed');
+    assert.equal((await createCallDoc(stranger, owner, `r_${stamp}_6`)).status, 200, 'Everyone: stranger allowed again');
   });
 });

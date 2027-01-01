@@ -883,6 +883,15 @@ class Database {
     return true;
   }
 
+  /**
+   * Privacy > Calls > Silence unknown callers: an allowed call from someone who is not my contact doesn't
+   * ring. It still shows in Calls (as Silenced) and as a quiet notification.
+   */
+  callSilenced(fromId: string, toId: string): boolean {
+    const target = this.getUserById(toId);
+    return Boolean(target?.privacySettings?.silenceUnknown === true && !target.friends?.includes(fromId));
+  }
+
   canSeePresence(subject: User, viewerId?: string): boolean {
     if (!viewerId) return false;
     if (viewerId === subject.id) return true;
@@ -2012,8 +2021,10 @@ class Database {
   upsertCallLog(log: CallLog): boolean {
     const list = this.data.callLogs || (this.data.callLogs = []);
     const index = list.findIndex(item => item.id === log.id);
+    // "Silenced" is decided once by this server (not in the phones' Firestore copy): a re-read keeps it.
+    if (index >= 0 && list[index].silenced && log.silenced === undefined) log = { ...log, silenced: true };
     if (index >= 0) {
-      const fields: (keyof CallLog)[] = ['callerId', 'receiverId', 'callType', 'startedAt', 'status', 'answeredAt', 'endedAt', 'duration', 'reason', 'callerName', 'receiverName'];
+      const fields: (keyof CallLog)[] = ['callerId', 'receiverId', 'callType', 'startedAt', 'status', 'answeredAt', 'endedAt', 'duration', 'reason', 'callerName', 'receiverName', 'silenced'];
       if (fields.every(field => list[index][field] === log[field]) && JSON.stringify(list[index].group ?? null) === JSON.stringify(log.group ?? null)) return false;
       list[index] = { ...log, updatedAt: Date.now() };
     } else {

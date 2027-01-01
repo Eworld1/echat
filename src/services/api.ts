@@ -90,8 +90,8 @@ export interface CallHistoryItem {
   callType: 'audio' | 'video';
   /** rejected = the receiver said no; cancelled = the caller hung up before an answer; failed = never connected. */
   status: 'ringing' | 'answered' | 'rejected' | 'missed' | 'cancelled' | 'failed';
-  /** privacy = my Privacy > Calls setting turned it away (it never rang). */
-  note?: 'privacy';
+  /** privacy = my Privacy > Calls setting turned it away; silenced = Silence unknown callers (neither rang). */
+  note?: 'privacy' | 'silenced';
   startedAt: number;
   answeredAt: number | null;
   endedAt: number | null;

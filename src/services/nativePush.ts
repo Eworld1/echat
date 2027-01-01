@@ -63,6 +63,8 @@ export function clearPendingNotificationUrl() { try { sessionStorage.removeItem(
 // Set up as soon as Echat loads inside the app, so a tap that started the app (from closed) is not missed.
 if (typeof window !== 'undefined' && nativePushAvailable()) {
   void nativeCall(PLUGIN, 'createChannel', { id: NATIVE_CHANNEL, name: 'Messages', description: 'New messages, friend requests and activity', importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#0B5C3F' }).catch(() => {});
+  // Quiet notices with no sound or vibration, e.g. a call from someone who isn't a contact (Silence unknown callers).
+  void nativeCall(PLUGIN, 'createChannel', { id: 'echat_quiet', name: 'Silenced calls', description: 'Calls that did not ring because of Silence unknown callers', importance: 2, visibility: 1, vibration: false, lights: false }).catch(() => {});
   nativeListen<{ value: string }>(PLUGIN, 'registration', ({ value }) => {
     if (!value) return;
     const isNew = latestToken && latestToken !== value;

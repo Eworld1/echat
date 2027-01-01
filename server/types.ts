@@ -281,6 +281,8 @@ export interface CallLog {
   group?: { participants: GroupCallParticipant[] };
   /** Echat Conference: a group call in an Echat Chat group (server/conference.ts), with the group's name then. */
   conference?: { groupId: string; groupName: string };
+  /** Privacy > Calls > Silence unknown callers: the caller was not the receiver's contact, so it did not ring. */
+  silenced?: boolean;
 }
 
 /** One person in a group call: invited (still ringing), joined, didn't answer, declined, or busy in another call. */

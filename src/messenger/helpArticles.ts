@@ -14,6 +14,19 @@ export interface HelpArticle {
 
 export const HELP_ARTICLES: HelpArticle[] = [
   {
+    id: 'silence-unknown-callers',
+    title: 'Silence unknown callers',
+    summary: 'Calls from people who aren\'t your contacts don\'t ring. You still see them.',
+    keywords: 'calls silence unknown callers spam ring quiet privacy contacts',
+    sections: [
+      { heading: 'What it does', text: ['When it is on, a call from someone who isn\'t in your contacts doesn\'t ring and no call screen opens. Your contacts are the people who are friends with you on Echat.', 'Calls from your contacts ring as usual.'] },
+      { heading: 'Turn it on or off', text: ['Go to Settings > Privacy > Calls and turn on Silence unknown callers. Turn it off the same way, and every allowed call rings again.', 'It is saved on your account, so it works on every phone where you use Echat.'] },
+      { heading: 'When an unknown person calls', text: ['Your phone stays quiet. If Echat is open, you see a short note: "Silenced a call from…". If Echat is closed, you get a quiet notification with no sound.', 'The caller isn\'t told. For them, the call rings until they hang up or nobody answers.'] },
+      { heading: 'Where to find silenced calls', text: ['Open the Calls tab. Silenced calls say "Silenced voice call" or "Silenced video call" and also appear under Missed. Tap the call button to call the person back.'] },
+      { heading: 'Want to stop someone calling at all?', text: ['Use Settings > Privacy > Calls > Who can call me (Everyone, My contacts, My contacts except…, Nobody), or block the person. Those calls never reach you.'] },
+    ],
+  },
+  {
     id: 'start-chat',
     title: 'Start a chat or a group',
     summary: 'Message one person, or make a group with several people.',
@@ -81,6 +94,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
     ],
   },
 ];
+
+export const helpArticle = (id: string) => HELP_ARTICLES.find(article => article.id === id) || null;
 
 export function searchHelp(query: string): HelpArticle[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
