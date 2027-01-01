@@ -243,7 +243,7 @@ export const DisappearingSheet: React.FC<{ uid: string; partnerId: string; partn
 /* ------------------------------------------------------------------ general chat settings */
 
 /** Font size + Enter is send (+ Theme in the chat sheet). Used in the chat's 3-dot menu and on the Settings page. */
-export const ChatPreferencesControls: React.FC<{ uid: string; showTheme: boolean }> = ({ uid, showTheme }) => {
+export const ChatPreferencesControls: React.FC<{ uid: string; showTheme: boolean; showFont?: boolean; showEnter?: boolean }> = ({ uid, showTheme, showFont = true, showEnter = true }) => {
   const { theme, setTheme } = usePreferences();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -271,18 +271,19 @@ export const ChatPreferencesControls: React.FC<{ uid: string; showTheme: boolean
       <div role="radiogroup" aria-label="Theme">
         {([['light', 'Light'], ['dark', 'Dark'], ['system', 'System default']] as [ThemeChoice, string][]).map(([value, label]) => <Radio key={value} checked={theme === value} label={label} busy={Boolean(busy)} onClick={() => void chooseTheme(value)} />)}
       </div></>}
+      {showFont && <>
       <p className="px-4 pb-1 pt-3 text-[15px] font-bold">Font size</p>
       <div role="radiogroup" aria-label="Font size">
         {([['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] as const).map(([value, label]) => <Radio key={value} checked={fontSize === value} label={label} busy={Boolean(busy)} onClick={() => void change('font', { fontSize: value })} />)}
       </div>
       <div className="mx-4 mt-1 rounded-lg bg-[#EFEAE2] p-3 dark:bg-[#0B141A]">
         <span className="ec-bubble inline-block rounded-lg bg-white px-2.5 py-1.5 text-[#111B21] shadow-sm" style={{ fontSize: previewSize, lineHeight: 1.3 }}>This is how messages look</span>
-      </div>
-      <button type="button" role="switch" aria-checked={enterIsSend} onClick={() => void change('enter', { enterIsSend: !enterIsSend })} disabled={Boolean(busy)}
+      </div></>}
+      {showEnter && <button type="button" role="switch" aria-checked={enterIsSend} onClick={() => void change('enter', { enterIsSend: !enterIsSend })} disabled={Boolean(busy)}
         className="mt-3 flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-[#F0F2F5] disabled:opacity-60 dark:hover:bg-white/5">
         <span className="min-w-0 flex-1"><span className="block text-[15px] font-bold">Enter is send</span><span className="block text-xs text-[#65676B]">{enterIsSend ? 'Enter sends your message. Shift + Enter makes a new line.' : 'Enter makes a new line. Tap the send button to send.'}</span></span>
         <span className={`relative h-6 w-11 shrink-0 rounded-full transition ${enterIsSend ? 'bg-[#0B5C3F]' : 'bg-[#BCC0C4]'}`}><span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${enterIsSend ? 'left-[22px]' : 'left-0.5'}`} /></span>
-      </button>
+      </button>}
     </>
   );
 };
@@ -292,7 +293,7 @@ export const GeneralChatSettingsSheet: React.FC<{ uid: string; onClose: () => vo
 );
 
 /** Settings page > Chats: text size, Enter is send, wallpaper for all chats, muted chats (each one real and saved). */
-export const ChatSettingsSection: React.FC<{ uid: string; showTheme?: boolean; showMuted?: boolean }> = ({ uid, showTheme = false, showMuted = true }) => {
+export const ChatSettingsSection: React.FC<{ uid: string; showTheme?: boolean; showMuted?: boolean; showFont?: boolean; showEnter?: boolean; showWallpaper?: boolean }> = ({ uid, showTheme = false, showMuted = true, showFont = true, showEnter = true, showWallpaper = true }) => {
   const settings = useChatSettingsLive(uid);
   const [wallpaperOpen, setWallpaperOpen] = useState(false);
   const [names, setNames] = useState<Record<string, string>>({});
@@ -318,12 +319,12 @@ export const ChatSettingsSection: React.FC<{ uid: string; showTheme?: boolean; s
   const allLabel = all.kind === 'none' ? 'No wallpaper' : all.kind === 'photo' ? 'Your photo' : all.kind === 'preset' ? (WALLPAPER_PRESETS.find(item => item.id === all.id)?.label || 'Echat') : 'Echat default';
   return (
     <div data-testid="settings-chats" className="-mx-4 text-[#1A1A1A] dark:text-white">
-      <ChatPreferencesControls uid={uid} showTheme={showTheme} />
-      <button type="button" onClick={() => setWallpaperOpen(true)} className="mt-2 flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-[#F0F2F5] dark:hover:bg-white/5">
+      <ChatPreferencesControls uid={uid} showTheme={showTheme} showFont={showFont} showEnter={showEnter} />
+      {showWallpaper && <button type="button" onClick={() => setWallpaperOpen(true)} className="mt-2 flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-[#F0F2F5] dark:hover:bg-white/5">
         <span className="relative h-12 w-9 shrink-0 overflow-hidden rounded-md border border-[#DADDE1]"><ChatWallpaperLayer wallpaper={all} /></span>
         <span className="min-w-0 flex-1"><span className="block text-[15px] font-bold">Chat wallpaper</span><span className="block text-xs text-[#65676B]">{`All chats: ${allLabel}${all.kind !== 'none' && all.dim ? ` · ${all.dim}% dim` : ''}`}</span></span>
         <span className="text-sm font-semibold text-[#0B5C3F]">Change</span>
-      </button>
+      </button>}
       {showMuted && <div className="px-4 pt-3" data-testid="muted-chats">
         <p className="text-[15px] font-bold">Muted chats</p>
         <Problem text={error} />

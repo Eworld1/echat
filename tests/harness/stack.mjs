@@ -75,6 +75,7 @@ async function buildWeb(apiUrl) {
   const { build } = await import('vite');
   const react = (await import('@vitejs/plugin-react')).default;
   const tailwind = (await import('@tailwindcss/vite')).default;
+  const { openSourceLicences } = await import('../../scripts/vite-open-source-licences.mjs');
   process.env.VITE_API_URL = apiUrl;
   process.env.VITE_SOCKET_URL = apiUrl;
   // The same Firebase project and database as the test server (as in production, where both use the real
@@ -86,7 +87,7 @@ async function buildWeb(apiUrl) {
   await build({
     root: ROOT, configFile: false, logLevel: 'warn', cacheDir: path.join(RUN, 'vite-cache'),
     build: { outDir, emptyOutDir: true, minify: false, rollupOptions: { input: { main: path.join(ROOT, 'index.html'), messenger: path.join(ROOT, 'messenger.html'), chat: path.join(ROOT, 'chat.html') } } },
-    plugins: [react(), tailwind(), {
+    plugins: [react(), tailwind(), openSourceLicences(), {
       name: 'echat-test-emulators', enforce: 'pre',
       // The test website signs in to the emulators, never to the real Firebase project.
       transform(code, id) {

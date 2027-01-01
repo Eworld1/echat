@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, Bell, BookOpen, Camera, ChevronDown, ChevronRight, Database, Download, FileText, Flag, HardDrive, HelpCircle,
-  Info, KeyRound, Languages, Loader2, Lock, MessagesSquare, Pencil, Phone, Plus, Search, Shield, ShieldCheck, Trash2, Upload, User as UserIcon, UserX, Zap
+  Info, KeyRound, Languages, Loader2, Lock, MessageSquareText, MessagesSquare, Palette, Pencil, Phone, Plus, ScrollText, Search, Shield, ShieldCheck, Trash2, Upload, User as UserIcon, UserX, X, Zap
 } from 'lucide-react';
+import { CHAT_LOGO_LARGE } from './chatBase';
+import { searchHelp, type HelpArticle } from './helpArticles';
 import { echatConfirm } from '../components/EchatDialog';
 import { QUICK_MAX_MESSAGE, deleteQuickReply, saveQuickReply, takeQuickReplyError, useQuickReplies, type QuickReply } from '../services/quickReplies';
 import { useAuth } from '../context/AuthContext';
@@ -31,7 +33,7 @@ const SecurityPrivacy = React.lazy(() => import('../components/security/Security
  * Help). Every switch here is real: it is saved on the account by the server (or, where it only concerns this
  * phone, like Data Saver and Storage, it says "on this phone"), and shown as saved only after it was saved.
  */
-export type HubPage = 'account' | 'privacy' | 'chats' | 'backup' | 'translation' | 'quick-replies' | 'notifications' | 'storage' | 'security' | 'help';
+export type HubPage = 'account' | 'privacy' | 'chats' | 'backup' | 'translation' | 'quick-replies' | 'notifications' | 'storage' | 'security' | 'help' | 'appearance' | 'about' | 'licences' | 'feedback';
 
 /* ------------------------------------------------------------------ small pieces */
 
@@ -233,12 +235,21 @@ const PrivacyPage: React.FC<{ onBack: () => void; onSecurity: () => void }> = ({
 
 /* ------------------------------------------------------------------ C. Chats + backup */
 
-const ChatsPage: React.FC<{ uid: string; onBack: () => void; onBackup: () => void }> = ({ uid, onBack, onBackup }) => (
+const ChatsPage: React.FC<{ uid: string; onBack: () => void; onBackup: () => void; onAppearance: () => void }> = ({ uid, onBack, onBackup, onAppearance }) => (
   <Panel title="Chats" onBack={onBack} testId="settings-chats-page">
-    <Heading>Display and conversations</Heading>
-    <ChatSettingsSection uid={uid} showTheme showMuted={false} />
+    <Heading>Typing</Heading>
+    <ChatSettingsSection uid={uid} showMuted={false} showFont={false} showWallpaper={false} />
+    <Heading>Display</Heading>
+    <Row icon={Palette} title="Theme, font size and wallpaper" text="In Appearance" onClick={onAppearance} testId="chats-open-appearance" />
     <Heading>Chat backup</Heading>
     <Row icon={Database} title="Chat backup and restore" text="Save your chats to a file locked with your password, or open a backup." onClick={onBackup} testId="settings-backup" />
+  </Panel>
+);
+
+/** Appearance: theme (light / dark / phone setting), font size and wallpaper for all chats. Saved on the account. */
+const AppearancePage: React.FC<{ uid: string; onBack: () => void }> = ({ uid, onBack }) => (
+  <Panel title="Appearance" onBack={onBack} testId="settings-appearance">
+    <ChatSettingsSection uid={uid} showTheme showMuted={false} showEnter={false} />
   </Panel>
 );
 
@@ -491,51 +502,155 @@ const FullSecurityPage: React.FC<{ onBack: () => void }> = ({ onBack }) => (
 
 /* ------------------------------------------------------------------ G. Help */
 
-const HELP: { q: string; a: string }[] = [
-  { q: 'How do I start a chat or a group?', a: 'On Chats, tap the green pencil button. Pick a person, or tap "New group", choose people and give the group a name.' },
-  { q: 'Can I use Echat Chat without internet?', a: 'Yes. Chats you opened before are saved on your phone. Messages you write offline wait in the queue and are sent once when you are back online.' },
-  { q: 'Are my messages encrypted?', a: 'They travel over an encrypted connection (HTTPS) and are kept on Echat\'s servers. They are not end-to-end encrypted.' },
-  { q: 'How do I lock a chat?', a: 'Create a PIN in Settings > Security > App lock and chat lock. Then open the chat, tap the menu and choose Lock chat.' },
-  { q: 'Why don\'t photos or videos load by themselves?', a: 'Check Settings > Storage and data > Automatic downloads, and whether Data Saver is on. Tap a photo or video to download it.' },
-  { q: 'How do I back up my chats?', a: 'Settings > Chats > Chat backup and restore. Choose a password and tap "Back up to a file". Keep the password safe.' },
-  { q: 'How do I block or report someone?', a: 'Open the chat, tap the menu and choose Block or Report. To report a single message, long-press it and tap Report.' }
-];
+const buildInfo = () => (typeof __ECHAT_BUILD__ !== 'undefined' ? __ECHAT_BUILD__ : { version: '1.0.0', builtAt: '', commit: '' });
+const versionText = () => { const build = buildInfo(); return `Version ${build.version}${build.builtAt ? ` · built ${build.builtAt}` : ''}${build.commit ? ` · ${build.commit}` : ''}`; };
+const openLegal = (file: 'privacy' | 'terms') => window.open(`/${file}.html`, '_blank', 'noopener');
 
-const HelpPage: React.FC<{ onBack: () => void; onSupport: () => void }> = ({ onBack, onSupport }) => {
-  const [open, setOpen] = useState(-1);
+/** One Help Center article, full screen. */
+const ArticlePage: React.FC<{ article: HelpArticle; onBack: () => void }> = ({ article, onBack }) => (
+  <Panel title="Help Center" onBack={onBack} testId="help-article">
+    <article className="px-4 pb-8 pt-4 text-[#1A1A1A]" data-article={article.id}>
+      <h3 className="text-[22px] font-bold leading-tight">{article.title}</h3>
+      <p className="mt-1 text-[15px] text-[#65676B]">{article.summary}</p>
+      {article.sections.map((section, index) => (
+        <section key={index} className="mt-5">
+          {section.heading && <h4 className="text-[16px] font-bold text-[#0B5C3F]">{section.heading}</h4>}
+          {section.text.map(line => <p key={line} className="mt-1.5 text-[15px] leading-relaxed">{line}</p>)}
+        </section>
+      ))}
+    </article>
+  </Panel>
+);
+
+/** Help Center list with search (used on Help and feedback). Opens an article. */
+const HelpCenterList: React.FC<{ onOpen: (article: HelpArticle) => void }> = ({ onOpen }) => {
+  const [query, setQuery] = useState('');
+  const found = searchHelp(query);
+  return (
+    <>
+      <div className="px-4 pb-2">
+        <label className="flex h-11 items-center gap-2 rounded-full bg-[#F0F2F5] px-4">
+          <Search size={17} className="text-[#65676B]" />
+          <input value={query} onChange={event => setQuery(event.target.value.slice(0, 60))} placeholder="Search help" aria-label="Search help" data-testid="help-search" className="min-w-0 flex-1 bg-transparent text-[15px] outline-none" />
+          {query && <button type="button" onClick={() => setQuery('')} aria-label="Clear search"><X size={17} className="text-[#65676B]" /></button>}
+        </label>
+      </div>
+      <div className="mx-4 divide-y divide-[#E4E6EB] rounded-lg border border-[#DADDE1]" data-testid="help-center">
+        {found.map(article => (
+          <button key={article.id} type="button" onClick={() => onOpen(article)} data-testid="help-article-link" data-article={article.id} className="flex min-h-[56px] w-full items-center gap-3 px-3 py-2 text-left hover:bg-[#F0F2F5]">
+            <BookOpen size={19} className="shrink-0 text-[#0B5C3F]" />
+            <span className="min-w-0 flex-1"><span className="block text-[15px] font-semibold text-[#1A1A1A]">{article.title}</span><span className="block text-[13px] leading-snug text-[#65676B]">{article.summary}</span></span>
+            <ChevronRight size={18} className="shrink-0 text-[#8A8D91]" />
+          </button>
+        ))}
+        {!found.length && <p className="px-3 py-4 text-[14px] text-[#65676B]">No articles match. Try other words, or contact support.</p>}
+      </div>
+    </>
+  );
+};
+
+/** Send feedback or report a problem: goes to the Echat team (Admin > Reports). */
+const FeedbackForm: React.FC = () => {
+  const [kind, setKind] = useState<'feedback' | 'problem'>('feedback');
   const [subject, setSubject] = useState('');
   const [details, setDetails] = useState('');
   const { busy, error, saved, run } = useSaver();
-  const build = typeof __ECHAT_BUILD__ !== 'undefined' ? __ECHAT_BUILD__ : { version: '1.0.0', builtAt: '', commit: '' };
-  const send = () => void run('report', async () => { await api.securityCall('/reports', 'POST', { type: 'A problem with eChat', subject: subject.trim() || 'Echat Chat', details: details.trim() }); setSubject(''); setDetails(''); }, 'Thank you. The Echat team got your report.');
+  const send = () => void run('report', async () => {
+    await api.securityCall('/reports', 'POST', { type: 'A problem with eChat', subject: `${kind === 'feedback' ? 'Feedback' : 'Problem'}: ${subject.trim() || 'Echat Chat'}`.slice(0, 120), details: details.trim() });
+    setSubject(''); setDetails('');
+  }, 'Thank you. The Echat team got your report.');
   return (
-    <Panel title="Help" onBack={onBack} testId="settings-help">
-      <Heading>Echat Help Center</Heading>
-      <div className="mx-4 divide-y divide-[#E4E6EB] rounded-lg border border-[#DADDE1]" data-testid="help-center">
-        {HELP.map((item, index) => (
-          <div key={item.q}>
-            <button type="button" onClick={() => setOpen(current => current === index ? -1 : index)} aria-expanded={open === index} className="flex min-h-12 w-full items-center gap-3 px-3 text-left text-[15px] font-semibold text-[#1A1A1A]">
-              <span className="flex-1">{item.q}</span><ChevronDown size={18} className={`shrink-0 text-[#8A8D91] transition ${open === index ? 'rotate-180' : ''}`} />
-            </button>
-            {open === index && <p className="px-3 pb-3 text-[14px] leading-snug text-[#65676B]">{item.a}</p>}
-          </div>
-        ))}
+    <>
+      <Problem text={error} /><Saved text={saved} />
+      <div className="space-y-3 px-4" data-testid="feedback-form">
+        <div role="radiogroup" aria-label="What is it?" className="flex gap-2">
+          {([['feedback', 'Feedback or idea'], ['problem', 'Something is wrong']] as const).map(([value, label]) => (
+            <button key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)} data-choice={value}
+              className={`h-10 flex-1 rounded-full border text-[14px] font-semibold ${kind === value ? 'border-[#0B5C3F] bg-[#E7F1EC] text-[#0B5C3F]' : 'border-[#DADDE1] text-[#1A1A1A]'}`}>{label}</button>
+          ))}
+        </div>
+        <input value={subject} onChange={event => setSubject(event.target.value)} maxLength={100} placeholder={kind === 'feedback' ? 'Your idea in a few words' : 'What\'s wrong? (short)'} data-testid="problem-subject" className="h-12 w-full rounded-md border border-[#DADDE1] px-3 text-[16px] outline-none focus:border-[#0B5C3F]" />
+        <textarea value={details} onChange={event => setDetails(event.target.value)} maxLength={1500} rows={4} placeholder={kind === 'feedback' ? 'Tell us what would make Echat better for you.' : 'Tell us what happened and what you expected.'} data-testid="problem-details" className="w-full resize-none rounded-md border border-[#DADDE1] px-3 py-2 text-[16px] outline-none focus:border-[#0B5C3F]" />
+        <button type="button" onClick={send} disabled={details.trim().length < 5 || busy === 'report'} data-testid="problem-send" className="flex h-12 w-full items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[16px] font-bold text-white disabled:opacity-50">{kind === 'feedback' ? <MessageSquareText size={18} /> : <Flag size={18} />}{busy === 'report' ? 'Sending…' : 'Send'}</button>
+        <p className="text-[12px] text-[#8A8D91]">Your name and account are sent with it so the Echat team can reply.</p>
       </div>
+    </>
+  );
+};
+
+const HelpPage: React.FC<{ onBack: () => void; onSupport: () => void; onAbout: () => void }> = ({ onBack, onSupport, onAbout }) => {
+  const [article, setArticle] = useState<HelpArticle | null>(null);
+  if (article) return <ArticlePage article={article} onBack={() => setArticle(null)} />;
+  return (
+    <Panel title="Help and feedback" onBack={onBack} testId="settings-help">
+      <Heading>Echat Help Center</Heading>
+      <HelpCenterList onOpen={setArticle} />
       <Heading>Get help</Heading>
       <Row icon={HelpCircle} title="Contact support" text="Chat with the Echat team." onClick={onSupport} testId="help-support" />
-      <Heading>Report a problem</Heading>
-      <Problem text={error} /><Saved text={saved} />
-      <div className="space-y-3 px-4">
-        <input value={subject} onChange={event => setSubject(event.target.value)} maxLength={120} placeholder="What's wrong? (short)" data-testid="problem-subject" className="h-12 w-full rounded-md border border-[#DADDE1] px-3 text-[16px] outline-none focus:border-[#0B5C3F]" />
-        <textarea value={details} onChange={event => setDetails(event.target.value)} maxLength={1500} rows={4} placeholder="Tell us what happened and what you expected." data-testid="problem-details" className="w-full resize-none rounded-md border border-[#DADDE1] px-3 py-2 text-[16px] outline-none focus:border-[#0B5C3F]" />
-        <button type="button" onClick={send} disabled={details.trim().length < 5 || busy === 'report'} data-testid="problem-send" className="flex h-12 w-full items-center justify-center gap-2 rounded-md bg-[#0B5C3F] text-[16px] font-bold text-white disabled:opacity-50"><Flag size={18} />{busy === 'report' ? 'Sending…' : 'Send report'}</button>
-      </div>
+      <Heading>Send feedback</Heading>
+      <FeedbackForm />
       <Heading>Legal</Heading>
-      <Row icon={Shield} title="Privacy Policy" onClick={() => window.open('/privacy.html', '_blank', 'noopener')} />
-      <Row icon={FileText} title="Terms of Service" onClick={() => window.open('/terms.html', '_blank', 'noopener')} />
+      <Row icon={Shield} title="Privacy Policy" onClick={() => openLegal('privacy')} />
+      <Row icon={FileText} title="Terms of Service" onClick={() => openLegal('terms')} />
       <Heading>App information</Heading>
-      <Row icon={Info} title="Echat Chat" text={`Version ${build.version}${build.builtAt ? ` · built ${build.builtAt}` : ''}${build.commit ? ` · ${build.commit}` : ''}`} testId="help-app-info" />
+      <Row icon={Info} title="Echat Chat" text={versionText()} onClick={onAbout} testId="help-app-info" />
       <p className="px-4 pb-6 pt-2 text-center text-[12px] text-[#8A8D91]">Echat Chat · by EWORLD</p>
+    </Panel>
+  );
+};
+
+const FeedbackPage: React.FC<{ onBack: () => void }> = ({ onBack }) => (
+  <Panel title="Send feedback" onBack={onBack} testId="settings-feedback">
+    <Note>Ideas, praise or problems: it all goes straight to the Echat team.</Note>
+    <FeedbackForm />
+  </Panel>
+);
+
+/** About Echat: logo, version, Help Center, feedback, legal, open-source licences. */
+const AboutPage: React.FC<{ onBack: () => void; onHelp: () => void; onFeedback: () => void; onLicences: () => void }> = ({ onBack, onHelp, onFeedback, onLicences }) => (
+  <Panel title="About Echat" onBack={onBack} testId="settings-about">
+    <div className="flex flex-col items-center px-4 pb-4 pt-8 text-center">
+      <img src={CHAT_LOGO_LARGE} alt="Echat Chat" width={88} height={88} className="h-[88px] w-[88px] rounded-[22px]" />
+      <p className="mt-3 text-[20px] font-bold text-[#1A1A1A]">Echat Chat</p>
+      <p className="text-[14px] text-[#65676B]" data-testid="about-version">{versionText()}</p>
+      <p className="mt-1 text-[13px] text-[#8A8D91]">by EWORLD</p>
+    </div>
+    <Row icon={BookOpen} title="Help Center" text="Answers about chats, calls, privacy and more" onClick={onHelp} testId="about-help" />
+    <Row icon={MessageSquareText} title="Send feedback" text="Tell the Echat team what you think" onClick={onFeedback} testId="about-feedback" />
+    <Row icon={FileText} title="Terms of Service" onClick={() => openLegal('terms')} testId="about-terms" />
+    <Row icon={Shield} title="Privacy Policy" onClick={() => openLegal('privacy')} testId="about-privacy" />
+    <Row icon={ScrollText} title="Open-source licences" text="Software Echat is built with" onClick={onLicences} testId="about-licences" />
+    <p className="px-4 pb-6 pt-4 text-center text-[12px] text-[#8A8D91]">© {new Date().getFullYear()} EWORLD · Echat</p>
+  </Panel>
+);
+
+/** Open-source licences: made from the finished build (licences.json), so it lists what is really in the app. */
+const LicencesPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+  const [list, setList] = useState<{ name: string; version: string; license: string; url: string }[] | null>(null);
+  const [problem, setProblem] = useState('');
+  useEffect(() => {
+    let alive = true;
+    fetch('/licences.json', { cache: 'no-cache' })
+      .then(response => (response.ok ? response.json() : Promise.reject(new Error('missing'))))
+      .then(data => { if (alive) setList(Array.isArray(data?.packages) ? data.packages : []); })
+      .catch(() => { if (alive) setProblem(navigator.onLine ? 'The list could not be loaded. Please try again later.' : 'You are offline. Connect to the internet to see the list.'); });
+    return () => { alive = false; };
+  }, []);
+  return (
+    <Panel title="Open-source licences" onBack={onBack} testId="settings-licences">
+      <Note>Echat Chat is built with these open-source packages. Thank you to everyone who makes them. Tap one to read its licence.</Note>
+      {problem ? <Note>{problem}</Note> : !list ? <p className="flex items-center gap-2 px-4 py-3 text-sm text-[#65676B]"><Loader2 size={16} className="animate-spin" />Loading…</p> : (
+        <ul className="divide-y divide-[#F0F2F5] pb-6" data-testid="licence-list">
+          {list.map(item => (
+            <li key={`${item.name}@${item.version}`}>
+              <a href={item.url} target="_blank" rel="noopener noreferrer" data-testid="licence-item" className="flex min-h-[52px] items-center gap-3 px-4 py-2 hover:bg-[#F0F2F5]">
+                <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-[#1A1A1A]">{item.name}</span><span className="block text-[13px] text-[#65676B]">{item.version} · {item.license}</span></span>
+                <ChevronRight size={18} className="shrink-0 text-[#8A8D91]" />
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
     </Panel>
   );
 };
@@ -598,26 +713,84 @@ const QuickRepliesPage: React.FC<{ uid: string; onBack: () => void }> = ({ uid, 
 
 /* ------------------------------------------------------------------ hub list + page switch */
 
-export const SettingsSections: React.FC<{ onOpen: (page: HubPage) => void }> = ({ onOpen }) => (
-  <div className="py-1" data-testid="settings-sections">
-    <Row icon={UserIcon} title="Account" text="Profile photo, name, About, phone number" onClick={() => onOpen('account')} testId="settings-open-account" />
-    <Row icon={Lock} title="Privacy" text="Last seen, profile photo, About, Status, read receipts, blocked" onClick={() => onOpen('privacy')} testId="settings-open-privacy" />
-    <Row icon={MessagesSquare} title="Chats" text="Wallpaper, font size, theme, backup and restore" onClick={() => onOpen('chats')} testId="settings-chats" />
-    <Row icon={Languages} title="Translation" text="My language, translate messages automatically" onClick={() => onOpen('translation')} testId="settings-open-translation" />
-    <Row icon={Zap} title="Quick replies" text="Saved messages: tap the quick reply button or type / in a chat" onClick={() => onOpen('quick-replies')} testId="settings-open-quick-replies" />
-    <Row icon={Bell} title="Notifications" text="Message and group tones, vibration, pop-up, muted" onClick={() => onOpen('notifications')} testId="settings-open-notifications" />
-    <Row icon={HardDrive} title="Storage and data" text="Manage storage, automatic downloads, Data Saver" onClick={() => onOpen('storage')} testId="settings-open-storage" />
-    <Row icon={Shield} title="Security" text="Two-step, sessions and devices, security notifications" onClick={() => onOpen('security')} testId="settings-open-security" />
-    <Row icon={BookOpen} title="Help" text="Help Center, contact support, report a problem, app info" onClick={() => onOpen('help')} testId="settings-open-help" />
-  </div>
-);
+const SECTIONS: { page: HubPage; icon: React.ElementType; title: string; text: string; testId: string }[] = [
+  { page: 'account', icon: UserIcon, title: 'Account', text: 'Profile photo, name, About, phone number', testId: 'settings-open-account' },
+  { page: 'privacy', icon: Lock, title: 'Privacy', text: 'Last seen, profile photo, About, Status, read receipts, blocked', testId: 'settings-open-privacy' },
+  { page: 'security', icon: Shield, title: 'Security', text: 'Two-step, sessions and devices, app lock, security notifications', testId: 'settings-open-security' },
+  { page: 'chats', icon: MessagesSquare, title: 'Chats', text: 'Enter is send, backup and restore', testId: 'settings-chats' },
+  { page: 'appearance', icon: Palette, title: 'Appearance', text: 'Theme, font size, chat wallpaper', testId: 'settings-open-appearance' },
+  { page: 'notifications', icon: Bell, title: 'Notifications', text: 'Message and group tones, vibration, pop-up, muted', testId: 'settings-open-notifications' },
+  { page: 'storage', icon: HardDrive, title: 'Storage and data', text: 'Manage storage, automatic downloads, Data Saver', testId: 'settings-open-storage' },
+  { page: 'translation', icon: Languages, title: 'Translation', text: 'My language, translate messages automatically', testId: 'settings-open-translation' },
+  { page: 'quick-replies', icon: Zap, title: 'Quick replies', text: 'Saved messages: tap the quick reply button or type / in a chat', testId: 'settings-open-quick-replies' },
+  { page: 'help', icon: HelpCircle, title: 'Help and feedback', text: 'Help Center, contact support, send feedback', testId: 'settings-open-help' },
+  { page: 'about', icon: Info, title: 'About Echat', text: 'Version, terms, privacy policy, licences', testId: 'settings-open-about' },
+];
+
+/** What Settings search finds: every section, and the settings inside them (each opens the page it is on). */
+const SEARCH_INDEX: { title: string; where: HubPage; words?: string }[] = [
+  ...SECTIONS.map(section => ({ title: section.title, where: section.page, words: section.text })),
+  { title: 'Profile photo and name', where: 'account', words: 'picture avatar about bio' },
+  { title: 'Last seen and online', where: 'privacy' },
+  { title: 'Profile photo privacy', where: 'privacy', words: 'who can see picture' },
+  { title: 'Status privacy', where: 'privacy', words: 'who can see status' },
+  { title: 'Read receipts', where: 'privacy', words: 'blue ticks seen' },
+  { title: 'Default message timer', where: 'privacy', words: 'disappearing messages' },
+  { title: 'Blocked contacts', where: 'privacy', words: 'block unblock' },
+  { title: 'Two-step verification', where: 'security', words: 'code login 2fa' },
+  { title: 'App lock and chat lock', where: 'security', words: 'pin fingerprint lock' },
+  { title: 'Active sessions and devices', where: 'security', words: 'log out devices' },
+  { title: 'Enter is send', where: 'chats', words: 'keyboard typing' },
+  { title: 'Chat backup and restore', where: 'chats', words: 'export file password' },
+  { title: 'Theme', where: 'appearance', words: 'dark light mode' },
+  { title: 'Font size', where: 'appearance', words: 'text size bigger smaller' },
+  { title: 'Chat wallpaper', where: 'appearance', words: 'background' },
+  { title: 'Notification tone', where: 'notifications', words: 'sound ringtone' },
+  { title: 'Vibrate', where: 'notifications' },
+  { title: 'Muted chats', where: 'notifications', words: 'mute unmute' },
+  { title: 'Automatic downloads', where: 'storage', words: 'photos videos wifi mobile data' },
+  { title: 'Data Saver', where: 'storage', words: 'low data' },
+  { title: 'Clear storage', where: 'storage', words: 'space free up' },
+  { title: 'Help Center', where: 'help', words: 'questions answers articles' },
+  { title: 'Contact support', where: 'help' },
+  { title: 'Send feedback', where: 'feedback', words: 'report a problem idea' },
+  { title: 'Version', where: 'about', words: 'app information build' },
+  { title: 'Terms of Service', where: 'about' },
+  { title: 'Privacy Policy', where: 'about' },
+  { title: 'Open-source licences', where: 'licences', words: 'licenses software' },
+];
+const PAGE_TITLE: Partial<Record<HubPage, string>> = Object.fromEntries([...SECTIONS.map(section => [section.page, section.title]), ['feedback', 'Help and feedback'], ['licences', 'About Echat']]);
+
+export const SettingsSections: React.FC<{ onOpen: (page: HubPage) => void }> = ({ onOpen }) => {
+  const [query, setQuery] = useState('');
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const results = words.length ? SEARCH_INDEX.filter(item => words.every(word => `${item.title} ${item.words || ''}`.toLowerCase().includes(word))) : [];
+  return (
+    <div className="py-1" data-testid="settings-sections">
+      <div className="px-4 pb-2 pt-2">
+        <label className="flex h-11 items-center gap-2 rounded-full bg-[#F0F2F5] px-4">
+          <Search size={17} className="text-[#65676B]" />
+          <input value={query} onChange={event => setQuery(event.target.value.slice(0, 60))} placeholder="Search settings" aria-label="Search settings" data-testid="settings-search" className="min-w-0 flex-1 bg-transparent text-[15px] outline-none" />
+          {query && <button type="button" onClick={() => setQuery('')} aria-label="Clear search"><X size={17} className="text-[#65676B]" /></button>}
+        </label>
+      </div>
+      {words.length ? (
+        <div data-testid="settings-search-results">
+          {results.map(item => <Row key={`${item.where}-${item.title}`} icon={Search} title={item.title} text={`Settings › ${PAGE_TITLE[item.where] || ''}`} onClick={() => { setQuery(''); onOpen(item.where); }} testId="settings-search-result" />)}
+          {!results.length && <Note>No settings match "{query.trim()}".</Note>}
+        </div>
+      ) : SECTIONS.map(section => <Row key={section.page} icon={section.icon} title={section.title} text={section.text} onClick={() => onOpen(section.page)} testId={section.testId} />)}
+    </div>
+  );
+};
 
 export const SettingsPages: React.FC<{ user: User; page: HubPage | 'security-full' | null; onPage: (page: HubPage | 'security-full' | null) => void; onSupport: () => void }> = ({ user, page, onPage, onSupport }) => {
   const back = (to: HubPage | null = null) => () => onPage(to);
   switch (page) {
     case 'account': return <AccountPage user={user} onBack={back()} />;
     case 'privacy': return <PrivacyPage onBack={back()} onSecurity={() => onPage('security-full')} />;
-    case 'chats': return <ChatsPage uid={user.id} onBack={back()} onBackup={() => onPage('backup')} />;
+    case 'chats': return <ChatsPage uid={user.id} onBack={back()} onBackup={() => onPage('backup')} onAppearance={() => onPage('appearance')} />;
+    case 'appearance': return <AppearancePage uid={user.id} onBack={back()} />;
     case 'backup': return <BackupPage user={user} onBack={back('chats')} />;
     case 'translation': return <TranslationPage uid={user.id} onBack={back()} />;
     case 'quick-replies': return <QuickRepliesPage uid={user.id} onBack={back()} />;
@@ -625,7 +798,10 @@ export const SettingsPages: React.FC<{ user: User; page: HubPage | 'security-ful
     case 'storage': return <StoragePage uid={user.id} onBack={back()} />;
     case 'security': return <SecurityPage onBack={back()} onFull={() => onPage('security-full')} onBackup={() => onPage('backup')} />;
     case 'security-full': return <FullSecurityPage onBack={back('security')} />;
-    case 'help': return <HelpPage onBack={back()} onSupport={onSupport} />;
+    case 'help': return <HelpPage onBack={back()} onSupport={onSupport} onAbout={() => onPage('about')} />;
+    case 'feedback': return <FeedbackPage onBack={back('about')} />;
+    case 'about': return <AboutPage onBack={back()} onHelp={() => onPage('help')} onFeedback={() => onPage('feedback')} onLicences={() => onPage('licences')} />;
+    case 'licences': return <LicencesPage onBack={back('about')} />;
     default: return null;
   }
 };

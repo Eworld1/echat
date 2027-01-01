@@ -2,13 +2,14 @@ import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { openSourceLicences } from './scripts/vite-open-source-licences.mjs';
 
 /** Absolute site address for the link-preview tags in index.html (WhatsApp needs absolute image URLs). */
 const SITE_URL = `https://${(process.env.VERCEL_PROJECT_PRODUCTION_URL || 'echat-ivory.vercel.app').replace(/^https?:\/\//, '')}`;
 const siteUrlInHtml = (): Plugin => ({ name: 'echat-site-url', transformIndexHtml: html => html.replaceAll('__SITE_URL__', SITE_URL) });
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), siteUrlInHtml()],
+  plugins: [react(), tailwindcss(), siteUrlInHtml(), openSourceLicences()],
   // Settings > Help > App information: which build this is (date + Vercel commit, never secrets).
   define: {
     __ECHAT_BUILD__: JSON.stringify({ version: process.env.npm_package_version || '1.0.0', builtAt: new Date().toISOString().slice(0, 10), commit: String(process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7) }),

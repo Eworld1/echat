@@ -1,0 +1,92 @@
+/**
+ * Echat Help Center (Echat Chat > Settings > Help and feedback). Plain Echat wording; every article describes
+ * how the app really works today. New features add their article here.
+ */
+export interface HelpArticle {
+  id: string;
+  title: string;
+  /** One line under the title in the list. */
+  summary: string;
+  sections: { heading?: string; text: string[] }[];
+  /** Extra words people may search for. */
+  keywords?: string;
+}
+
+export const HELP_ARTICLES: HelpArticle[] = [
+  {
+    id: 'start-chat',
+    title: 'Start a chat or a group',
+    summary: 'Message one person, or make a group with several people.',
+    keywords: 'new chat group message pencil',
+    sections: [
+      { heading: 'A chat with one person', text: ['On Chats, tap the green pencil button (or the + at the top).', 'Pick the person. The chat opens and you can start typing.'] },
+      { heading: 'A group', text: ['Tap the pencil button, then New group.', 'Choose the people and give the group a name.'] },
+    ],
+  },
+  {
+    id: 'offline',
+    title: 'Use Echat Chat without internet',
+    summary: 'Saved chats open offline, and messages wait until you are back online.',
+    keywords: 'offline no internet queue network data',
+    sections: [
+      { text: ['Chats you have opened before are saved on your phone, so you can read them without internet.', 'Messages you write while offline wait in the queue. They are sent once, in order, when you are back online. Nothing is sent twice.'] },
+    ],
+  },
+  {
+    id: 'encryption',
+    title: 'How your messages are protected',
+    summary: 'Encrypted on the way to Echat. Not end-to-end encrypted.',
+    keywords: 'encryption secure security https end-to-end',
+    sections: [
+      { text: ['Your messages travel to Echat over an encrypted connection (HTTPS) and are kept on Echat\'s servers.', 'They are not end-to-end encrypted. Backups you make in Settings > Chats > Chat backup are locked with your own password on your phone.'] },
+    ],
+  },
+  {
+    id: 'chat-lock',
+    title: 'Lock Echat or a single chat',
+    summary: 'Use a PIN, or your fingerprint where your phone supports it.',
+    keywords: 'lock pin fingerprint app lock chat lock password',
+    sections: [
+      { heading: 'Turn it on', text: ['Go to Settings > Security > App lock and chat lock and create a PIN.', 'To lock one chat, open it, tap the menu and choose Lock chat.'] },
+      { heading: 'Forgot your PIN?', text: ['On the lock screen, tap Forgot PIN? Log out. Log in again with your Echat password, then make a new PIN.'] },
+    ],
+  },
+  {
+    id: 'downloads',
+    title: 'Photos or videos don\'t load by themselves',
+    summary: 'Check Automatic downloads and Data Saver.',
+    keywords: 'download photo video media data saver automatic',
+    sections: [
+      { text: ['Go to Settings > Storage and data > Automatic downloads and check the switches for Wi-Fi and mobile data.', 'If Data Saver is on, nothing downloads by itself. Tap a photo or video to download it.'] },
+    ],
+  },
+  {
+    id: 'backup',
+    title: 'Back up and restore your chats',
+    summary: 'Save your chats in a file locked with your password.',
+    keywords: 'backup restore export file password',
+    sections: [
+      { heading: 'Back up', text: ['Go to Settings > Chats > Chat backup and restore.', 'Choose a password of at least 8 characters and tap Back up to a file. Keep the password safe: without it, nobody can open the file, not even Echat.'] },
+      { heading: 'Restore', text: ['On the same page, tap Choose a backup file, type the password and tap Open backup to read your chats.'] },
+    ],
+  },
+  {
+    id: 'block-report',
+    title: 'Block or report someone',
+    summary: 'Stop someone contacting you, or tell the Echat team.',
+    keywords: 'block report abuse spam unblock',
+    sections: [
+      { heading: 'Block', text: ['Open the chat, tap the menu and choose Block. They can\'t message or call you.', 'To unblock, go to Settings > Privacy > Blocked contacts.'] },
+      { heading: 'Report', text: ['Open the chat, tap the menu and choose Report. To report one message, press and hold it and tap Report.'] },
+    ],
+  },
+];
+
+export function searchHelp(query: string): HelpArticle[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return HELP_ARTICLES;
+  return HELP_ARTICLES.filter(article => {
+    const text = `${article.title} ${article.summary} ${article.keywords || ''} ${article.sections.map(section => `${section.heading || ''} ${section.text.join(' ')}`).join(' ')}`.toLowerCase();
+    return words.every(word => text.includes(word));
+  });
+}
