@@ -57,6 +57,27 @@ describe('Camera effects in video calls (two real browsers)', { skip: LIVE_BROWS
       await click(a, '[data-testid=effect-none]');
       assert.ok(await waitFor(() => allColourful(b), 15000), `None: colours again (${JSON.stringify(await colourfulness(b))})`);
 
+      // Fast switching, again and again (Normal -> Warm -> Black & white -> Background blur -> Normal), a few
+      // hundred milliseconds apart: one pipeline for the whole call, the call stays up, nothing freezes.
+      const effectLogs = [];
+      a.on('console', message => { if (/\[Effects\]/.test(message.text())) effectLogs.push(message.text()); });
+      for (let round = 0; round < 3; round += 1) {
+        for (const id of ['none', 'warm', 'mono', 'blur', 'none']) {
+          await click(a, `[data-testid=effect-${id}]`);
+          await new Promise(resolve => setTimeout(resolve, 180 + round * 120));
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      assert.ok(await waitFor(() => allColourful(b), 15000), `back to Normal: colours on the other phone (${JSON.stringify(await colourfulness(b))})`);
+      assert.ok(await a.$('[aria-label="End"], [aria-label="End call"]') || await a.$('[data-testid=call-controls]'), 'the call is still on (caller)');
+      assert.ok(await b.$('[aria-label="End"], [aria-label="End call"]') || await b.$('[data-testid=call-controls]'), 'the call is still on (receiver)');
+      assert.ok(effectLogs.filter(text => /pipeline ready/.test(text)).length <= 1, `one effect pipeline for the whole call (${effectLogs.filter(text => /pipeline ready/.test(text)).length})`);
+      // Background blur without its model (outside addresses are blocked in tests): the normal camera and a note.
+      await click(a, '[data-testid=effect-blur]');
+      assert.ok(await waitFor(async () => /Background blur isn.t available|can.t be used/.test(await a.evaluate(() => document.body.innerText)), 25000), 'a small note when blur can\'t load');
+      assert.ok(await waitFor(() => allColourful(b), 10000), 'normal camera, call still on');
+      assert.ok(await waitFor(async () => (await a.$eval('[data-testid=effect-none]', el => el.getAttribute('aria-pressed')).catch(() => 'true')) === 'true', 10000), 'None is chosen again');
+
       // Black & white again, then Allow camera effects off (Settings, call minimised): the effect stops at once.
       await click(a, '[data-testid=effect-mono]');
       assert.ok(await waitFor(() => someGrey(b), 15000));

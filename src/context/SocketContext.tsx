@@ -43,7 +43,7 @@ import { createWsAudioRelay, TYPE_ECHO, type WsAudioRelay } from '../services/ws
 import { GroupMesh, type GroupSignal } from '../services/groupCall';
 import { CALL_HISTORY_EVENT, recordCall, startCallHistorySync } from '../services/callHistory';
 import { screenIncomingCall } from '../services/callPrivacy';
-import { rememberEffect, startEffect, type CameraEffect, type EffectEngine } from '../services/cameraEffects';
+import { EffectPipeline, rememberEffect, type CameraEffect } from '../services/cameraEffects';
 import { saveIncomingMedia } from '../services/mediaSave';
 import { createVideoReceiver, startVideoSender, TYPE_VIDEO, type VideoReceiver } from '../services/wsVideoRelay';
 
@@ -429,8 +429,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [cameraOn, setCameraOnState] = useState(false);
   const [cameraEffect, setCameraEffectState] = useState<CameraEffect>('none');
   const cameraEffectRef = useRef<CameraEffect>('none');
-  /** The running effect: my camera (raw) and the changed picture that is sent and shown. */
-  const effectEngineRef = useRef<EffectEngine | null>(null);
+  /**
+   * Camera effects: one pipeline per call (made the first time an effect is chosen, closed when the call ends).
+   * Switching effects only changes its setting; taps are debounced and applied one at a time.
+   */
+  const effectPipelineRef = useRef<EffectPipeline | null>(null);
+  const effectQueueRef = useRef<{ timer: number; chain: Promise<void> }>({ timer: 0, chain: Promise.resolve() });
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [localVersion, setLocalVersion] = useState(0);
   const [partnerMedia, setPartnerMediaState] = useState({ muted: false, video: false });
@@ -611,10 +615,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // WebRTC teardown helper
   const cleanUpCallMedia = useCallback(() => {
     isSettingUpCallRef.current = false;
-    // Camera effect: stop it (and its camera, below with the other tracks). Every call starts without one.
-    const engine = effectEngineRef.current;
-    effectEngineRef.current = null;
-    if (engine) { engine.stop(); try { engine.raw.stop(); } catch { /* ignore */ } }
+    // Camera effect: close its pipeline and its camera (below with the other tracks). Every call starts without one.
+    const pipeline = effectPipelineRef.current;
+    effectPipelineRef.current = null;
+    window.clearTimeout(effectQueueRef.current.timer);
+    if (pipeline) { try { pipeline.source.stop(); } catch { /* ignore */ } pipeline.dispose(); }
     cameraEffectRef.current = 'none';
     setCameraEffectState('none');
     meshRef.current?.close();
@@ -1434,39 +1439,67 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     meshRef.current?.updateLocalTracks();
   };
 
-  /** Take the effect off: the camera itself goes back into my stream (the effect's picture stops). */
+  /** The effect's picture is what I send now. */
+  const effectOnAir = () => { const pipeline = effectPipelineRef.current; return Boolean(pipeline && localStreamRef.current?.getTrackById(pipeline.track.id)); };
+  /** Take the effect off the air: my camera itself goes back into my stream (the pipeline pauses, it isn't closed). */
   const detachEffect = () => {
-    const engine = effectEngineRef.current;
-    if (!engine) return;
-    effectEngineRef.current = null;
+    const pipeline = effectPipelineRef.current;
     const stream = localStreamRef.current;
-    if (stream) {
-      stream.getVideoTracks().forEach(track => { if (track === engine.track) stream.removeTrack(track); });
-      if (engine.raw.readyState === 'live' && !stream.getTrackById(engine.raw.id)) stream.addTrack(engine.raw);
-    }
-    engine.stop();
+    if (!pipeline) return;
+    pipeline.pause();
+    if (!stream) return;
+    stream.getVideoTracks().forEach(track => { if (track === pipeline.track) stream.removeTrack(track); });
+    if (pipeline.source.readyState === 'live' && !stream.getTrackById(pipeline.source.id)) stream.addTrack(pipeline.source);
   };
-  /** Put the chosen effect on my camera (when the camera is on), and send the changed picture everywhere. */
+  /** Something went wrong with the effect: back to the normal camera, the call goes on, a small note. */
+  const effectProblem = (message: string) => {
+    console.warn('[Effects] falling back to the normal camera:', message);
+    cameraEffectRef.current = 'none';
+    setCameraEffectState('none');
+    const wasOn = effectOnAir();
+    detachEffect();
+    const raw = localStreamRef.current?.getVideoTracks().find(track => track.readyState === 'live');
+    if (wasOn && raw) void sendVideoEverywhere(raw).then(() => setLocalVersion(version => version + 1));
+    setCallNotice(message);
+  };
+  /** Put the chosen effect on the air (camera on): reuse the call's pipeline, only its camera / effect change. */
   const attachEffect = async () => {
     const effect = cameraEffectRef.current;
     const stream = localStreamRef.current;
-    if (effect === 'none' || !stream || !cameraOnRef.current || !activeCallRef.current || effectEngineRef.current) return;
-    const raw = stream.getVideoTracks().find(track => track.readyState === 'live');
+    if (effect === 'none' || !stream || !cameraOnRef.current || !activeCallRef.current) return;
+    const existing = effectPipelineRef.current;
+    const raw = stream.getVideoTracks().find(track => track.readyState === 'live' && track !== existing?.track);
     if (!raw) return;
     try {
-      const engine = await startEffect(raw, effect);
-      if (cameraEffectRef.current !== effect || !cameraOnRef.current || localStreamRef.current !== stream || !stream.getTrackById(raw.id)) { engine.stop(); return; }
+      let pipeline = existing;
+      if (!pipeline) { pipeline = new EffectPipeline(raw, message => effectProblem(message)); effectPipelineRef.current = pipeline; }
+      else pipeline.setSource(raw);
+      pipeline.setEffect(effect);
+      pipeline.resume();
       stream.removeTrack(raw);
-      stream.addTrack(engine.track);
-      effectEngineRef.current = engine;
-      await sendVideoEverywhere(engine.track);
+      stream.addTrack(pipeline.track);
+      await sendVideoEverywhere(pipeline.track);
       setLocalVersion(version => version + 1);
     } catch (error) {
-      console.warn('[Call] camera effect failed', error);
-      cameraEffectRef.current = 'none';
-      setCameraEffectState('none');
-      setCallNotice('This effect could not start on this device. Your camera is shown without it.');
+      console.warn('[Effects] could not start', error);
+      if (effectPipelineRef.current && effectPipelineRef.current !== existing) { effectPipelineRef.current.dispose(); effectPipelineRef.current = null; }
+      effectProblem('This effect can\'t be used on this phone. Your normal camera is shown.');
     }
+  };
+  /** Apply the newest chosen effect (one at a time). */
+  const applyChosenEffect = async () => {
+    const effect = cameraEffectRef.current;
+    const started = performance.now();
+    const pipeline = effectPipelineRef.current;
+    if (effect === 'none') {
+      if (effectOnAir()) {
+        detachEffect();
+        const raw = localStreamRef.current?.getVideoTracks().find(track => track.readyState === 'live');
+        if (raw) { await sendVideoEverywhere(raw); setLocalVersion(version => version + 1); }
+      }
+    } else if (pipeline && effectOnAir()) pipeline.setEffect(effect); // already on the air: only the effect changes
+    else await attachEffect();
+    console.info('[Effects] switched', { effect, ms: Math.round(performance.now() - started) });
   };
 
   const setMicMuted = useCallback((muted: boolean) => {
@@ -1514,20 +1547,19 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     finally { await attachEffect(); }
   }, []);
 
-  /** Choose a camera effect during a video call ('none' = off). */
+  /**
+   * Choose a camera effect during a video call ('none' = off). The choice shows at once; it is applied 250 ms
+   * after the last tap, one change at a time (fast taps never pile up work).
+   */
   const setCameraEffect = useCallback(async (effect: CameraEffect) => {
-    if (cameraEffectRef.current === effect && (effect === 'none' || effectEngineRef.current)) return;
     cameraEffectRef.current = effect;
     setCameraEffectState(effect);
     if (effect !== 'none') rememberEffect(effect);
-    const hadEffect = Boolean(effectEngineRef.current);
-    detachEffect();
-    if (effect === 'none') {
-      const raw = localStreamRef.current?.getVideoTracks().find(track => track.readyState === 'live');
-      if (hadEffect && raw) { await sendVideoEverywhere(raw); setLocalVersion(version => version + 1); }
-      return;
-    }
-    await attachEffect();
+    const queue = effectQueueRef.current;
+    window.clearTimeout(queue.timer);
+    queue.timer = window.setTimeout(() => {
+      queue.chain = queue.chain.then(() => applyChosenEffect()).catch(error => effectProblem(`The effect could not change. Your normal camera is shown. ${error instanceof Error ? '' : ''}`.trim()));
+    }, 250);
   }, []);
 
   /** Front <-> back camera during the call. With a deviceId: use that exact camera. */

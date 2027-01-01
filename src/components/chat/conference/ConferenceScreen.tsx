@@ -50,7 +50,7 @@ export const ConferenceScreen: React.FC<ConferenceScreenProps> = ({ groupId, gro
   const [effect, setEffect] = useState<CameraEffect>('none');
   const [effectsOpen, setEffectsOpen] = useState(false);
   const [effectsHere, setEffectsHere] = useState<CameraEffect[] | null>(null);
-  const appliedEffect = useRef<{ track: LocalVideoTrack; effect: CameraEffect } | null>(null);
+  const appliedEffect = useRef<{ track: LocalVideoTrack; effect: CameraEffect; processor: ReturnType<typeof effectProcessor> | null } | null>(null);
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
   const [output, setOutput] = useState('');
   const [now, setNow] = useState(Date.now());
@@ -125,15 +125,25 @@ export const ConferenceScreen: React.FC<ConferenceScreenProps> = ({ groupId, gro
   // off at once when Allow camera effects is turned off.
   const cameraTrack = local?.getTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined;
   const wanted: CameraEffect = effectsAllowed && camOn ? effect : 'none';
+  // Applied 250 ms after the last tap. The same processor stays on the camera: another effect only changes its
+  // setting; None takes it off; a new camera track (turned off / on) gets one again.
   useEffect(() => {
-    if (!cameraTrack) { appliedEffect.current = null; return; }
-    const now = appliedEffect.current;
-    if (now && now.track === cameraTrack && now.effect === wanted) return;
-    appliedEffect.current = { track: cameraTrack, effect: wanted };
-    const job = wanted === 'none'
-      ? (cameraTrack.getProcessor() ? cameraTrack.stopProcessor() : Promise.resolve())
-      : cameraTrack.setProcessor(effectProcessor(wanted) as unknown as TrackProcessor<Track.Kind.Video>);
-    void job.catch(() => { appliedEffect.current = null; setEffect('none'); setProblem('This effect could not start on this phone.'); });
+    const timer = window.setTimeout(() => {
+      if (!cameraTrack) { appliedEffect.current = null; return; }
+      const now = appliedEffect.current;
+      if (now && now.track === cameraTrack && now.effect === wanted) return;
+      if (now && now.track === cameraTrack && now.processor && wanted !== 'none' && now.effect !== 'none') {
+        now.processor.setEffect(wanted);
+        appliedEffect.current = { ...now, effect: wanted };
+        return;
+      }
+      const fallBack = (message: string) => { appliedEffect.current = null; setEffect('none'); setProblem(message); };
+      const processor = wanted === 'none' ? null : effectProcessor(wanted, fallBack);
+      appliedEffect.current = { track: cameraTrack, effect: wanted, processor };
+      const job = processor ? cameraTrack.setProcessor(processor as unknown as TrackProcessor<Track.Kind.Video>) : (cameraTrack.getProcessor() ? cameraTrack.stopProcessor() : Promise.resolve());
+      void job.catch(error => { console.warn('[Effects] group call effect failed', error); fallBack('This effect can\'t be used on this phone. Your normal camera is shown.'); });
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, [cameraTrack, wanted]);
   useEffect(() => { if (effectsOpen && !effectsHere) void supportedEffects().then(setEffectsHere); }, [effectsOpen, effectsHere]);
   const chooseEffect = (next: CameraEffect) => { setEffect(next); if (next !== 'none') rememberEffect(next); };

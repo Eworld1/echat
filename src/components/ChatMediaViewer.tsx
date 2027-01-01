@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Download, Maximize, Share2, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Loader2, Maximize, Share2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { friendlyError } from '../services/friendlyError';
 import { saveMediaToDevice, savedMessage, shareMediaFile } from '../utils/saveMedia';
 import { useBackButton } from '../hooks/useBackButton';
@@ -48,6 +48,8 @@ export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, 
   useBackButton(true, onClose);
   const [zoom, setZoom] = useState(1);
   const [status, setStatus] = useState('');
+  const saving = useRef(false);
+  const [savingNow, setSavingNow] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const pinchStart = useRef<{ distance: number; zoom: number } | null>(null);
@@ -60,6 +62,8 @@ export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, 
   }, []);
 
   useEffect(() => { setZoom(1); setStatus(''); }, [index]);
+  // "Saved to Gallery" / an error: a short note that goes away by itself ("Saving…" stays until it's done).
+  useEffect(() => { if (!status || status === 'Saving…') return; const timer = window.setTimeout(() => setStatus(''), 3000); return () => window.clearTimeout(timer); }, [status]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -74,13 +78,20 @@ export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, 
   if (!item) return null;
 
   const changeZoom = (amount: number) => setZoom(value => Math.min(4, Math.max(1, value + amount)));
+  // One save at a time: more taps while it saves do nothing (no double copies).
   const download = async () => {
-    setStatus('');
+    if (saving.current) return;
+    saving.current = true;
+    setSavingNow(true);
+    setStatus('Saving…');
     try {
       await downloadChatAttachment(item);
       setStatus(savedMessage());
     } catch (error) {
-      setStatus(friendlyError(error, 'Could not download this media.'));
+      setStatus(friendlyError(error, 'Could not save this media. Please try again.'));
+    } finally {
+      saving.current = false;
+      setSavingNow(false);
     }
   };
   const share = async () => {
@@ -110,7 +121,7 @@ export const ChatMediaViewer: React.FC<Props> = ({ items, index, onIndexChange, 
           </>}
           {item.kind === 'video' && <button type="button" onClick={() => { void videoRef.current?.requestFullscreen().catch(error => setStatus(friendlyError(error, 'Fullscreen is unavailable.'))); }} aria-label="Fullscreen video" className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><Maximize size={19}/></button>}
           {!previewOnly && <>
-            <button type="button" onClick={download} aria-label="Download media" className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><Download size={19}/></button>
+            <button type="button" onClick={() => void download()} disabled={savingNow} aria-label="Download media" data-testid="media-save" className="grid h-10 w-10 place-items-center rounded-full bg-white/10 disabled:opacity-50">{savingNow ? <Loader2 size={19} className="animate-spin"/> : <Download size={19}/>}</button>
             <button type="button" onClick={() => void share()} aria-label="Share media" className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><Share2 size={19}/></button>
           </>}
           <button type="button" onClick={onClose} aria-label="Close media viewer" className="grid h-10 w-10 place-items-center rounded-full bg-white/10"><X size={20}/></button>

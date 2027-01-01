@@ -23,6 +23,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import android.util.Base64;
 
 /**
  * Echat files on the phone:
@@ -59,6 +60,7 @@ public class EchatFilesPlugin extends Plugin {
             values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
             values.put(MediaStore.MediaColumns.RELATIVE_PATH, (video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/Echat");
             values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            values.put(MediaStore.MediaColumns.DATE_TAKEN, System.currentTimeMillis()); // shows at the top of Recent
             Uri item = null;
             HttpURLConnection connection = null;
             try {
@@ -91,6 +93,51 @@ public class EchatFilesPlugin extends Plugin {
                 call.reject(error.getMessage() == null ? "Could not save." : error.getMessage(), "failed");
             } finally {
                 if (connection != null) connection.disconnect();
+            }
+        }).start();
+    }
+
+    /**
+     * A photo / video the website already has (inside a message, or downloaded through Echat's relay when this
+     * network blocks the photo host): its bytes, saved into Pictures/Echat (Movies/Echat). At most 50 MB.
+     */
+    @PluginMethod
+    public void saveImageData(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) { call.reject("Saving to the Gallery needs Android 10 or newer.", "old_android"); return; }
+        String mime = call.getString("mimeType", "image/jpeg");
+        boolean video = mime != null && mime.startsWith("video/");
+        if (mime == null || !(mime.startsWith("image/") || video)) { call.reject("Only photos and videos can be saved to the Gallery.", "bad_type"); return; }
+        String data = call.getString("base64", "");
+        String name = safeName(call.getString("name", ""), "Echat " + System.currentTimeMillis());
+        new Thread(() -> {
+            ContentResolver resolver = getContext().getContentResolver();
+            Uri item = null;
+            try {
+                byte[] bytes = Base64.decode(data == null ? "" : data, Base64.DEFAULT);
+                if (bytes.length == 0) throw new Exception("The photo is empty.");
+                if (bytes.length > 50L * 1024 * 1024) throw new Exception("The file is larger than 50 MB.");
+                Uri collection = video ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) : MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, (video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/Echat");
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                values.put(MediaStore.MediaColumns.DATE_TAKEN, System.currentTimeMillis());
+                item = resolver.insert(collection, values);
+                if (item == null) throw new Exception("The Gallery did not accept the file.");
+                try (OutputStream out = resolver.openOutputStream(item)) {
+                    if (out == null) throw new Exception("Could not write the file.");
+                    out.write(bytes);
+                }
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                resolver.update(item, done, null, null);
+                JSObject result = new JSObject();
+                result.put("saved", true);
+                call.resolve(result);
+            } catch (Exception error) {
+                if (item != null) { try { resolver.delete(item, null, null); } catch (Exception ignored) { } }
+                call.reject(error.getMessage() == null ? "Could not save." : error.getMessage(), "failed");
             }
         }).start();
     }
